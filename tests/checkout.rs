@@ -132,7 +132,7 @@ $items = [
     'first' => ['qty' => 3, 'unit_price' => 5, 'pack' => -2],
     10 => ['qty' => 1],
     17 => ['qty' => 0],
-    'last' => ['qty' => -2, 'unit_price' => 4, 'pack' => 0],
+    'last' => ['pack' => 0, 'unrelated' => 'skip', 'unit_price' => 4, 'qty' => -2],
 ];
 unset($items[10]);
 var_dump(checkout(7, []), checkout(items: $items, seed: 1), $items);

@@ -14,6 +14,31 @@ static inline bool phpc_divide(zend_long a, zend_long b, zend_long *out) {
     return true;
 }
 
+// Keep immutable key strings for the module lifetime. Zend still does the
+// full lookup and key comparison, regardless of row layout or key order.
+static const char *const phpc_names[] = {
+    /* field names */
+    NULL
+};
+static zend_string *phpc_keys[sizeof(phpc_names) / sizeof(*phpc_names)];
+
+PHP_MINIT_FUNCTION(phpc)
+{
+    for (size_t i = 0; phpc_names[i]; ++i) {
+        phpc_keys[i] = zend_string_init(phpc_names[i], strlen(phpc_names[i]), true);
+        zend_string_hash_val(phpc_keys[i]);
+    }
+    return SUCCESS;
+}
+
+PHP_MSHUTDOWN_FUNCTION(phpc)
+{
+    for (size_t i = 0; phpc_names[i]; ++i) {
+        zend_string_release(phpc_keys[i]);
+    }
+    return SUCCESS;
+}
+
 /* kernels */
 /* vm loader */
 
@@ -72,7 +97,7 @@ PHP_RINIT_FUNCTION(phpc)
 zend_module_entry phpc_module_entry = {
     STANDARD_MODULE_HEADER,
     "phpc", functions,
-    NULL, NULL, PHP_RINIT(phpc), NULL, NULL,
+    PHP_MINIT(phpc), PHP_MSHUTDOWN(phpc), PHP_RINIT(phpc), NULL, NULL,
     "0.1.0", STANDARD_MODULE_PROPERTIES
 };
 

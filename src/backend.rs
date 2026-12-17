@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
 use std::path::Path;
@@ -54,10 +55,11 @@ pub fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
 }
 
 fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
+    let mut fields = BTreeMap::new();
     let mut kernels = String::new();
     let mut entries = String::new();
     for (i, kernel) in program.native.iter().enumerate() {
-        emit_kernel(&mut kernels, i, kernel)?;
+        emit_kernel(&mut kernels, i, kernel, &mut fields)?;
         writeln!(
             entries,
             "ZEND_NS_FE(\"{}\", phpc_native_{i}, phpc_args_{i})",
@@ -74,7 +76,18 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
             program.helper_namespace
         ));
     }
+    let mut names = String::new();
+    let mut fields: Vec<_> = fields.into_iter().collect();
+    fields.sort_by_key(|(_, index)| *index);
+    for (name, _) in fields {
+        names.push_str("    \"");
+        for byte in name.bytes() {
+            write!(names, "\\x{byte:02x}")?;
+        }
+        writeln!(names, "\",")?;
+    }
     let c = template
+        .replace("/* field names */", &names)
         .replace("/* kernels */", &kernels)
         .replace("/* entries */", &entries);
     fs::write(out.join("native.c"), c)?;
@@ -114,7 +127,12 @@ fn value(v: Value) -> String {
     }
 }
 
-fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result {
+fn emit_steps(
+    c: &mut String,
+    steps: &[Step],
+    indent: &str,
+    fields: &mut BTreeMap<String, usize>,
+) -> std::fmt::Result {
     for step in steps {
         match *step {
             Step::Set { dest, value: src } => writeln!(c, "{indent}v{dest} = {};", value(src))?,
@@ -158,10 +176,10 @@ fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result 
                 };
                 let inner = format!("{indent}    ");
                 writeln!(c, "{indent}if ({a} {cmp} {b}) {{")?;
-                emit_steps(c, yes, &inner)?;
+                emit_steps(c, yes, &inner, fields)?;
                 if !no.is_empty() {
                     writeln!(c, "{indent}}} else {{")?;
-                    emit_steps(c, no, &inner)?;
+                    emit_steps(c, no, &inner, fields)?;
                 }
                 writeln!(c, "{indent}}}")?;
             }
@@ -178,14 +196,15 @@ fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result 
                     c,
                     "{indent}    if ((visited++ & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
                 )?;
-                emit_steps(c, body, &format!("{indent}    "))?;
+                emit_steps(c, body, &format!("{indent}    "), fields)?;
                 writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
             }
             Step::Field { dest, ref key } => {
-                let encoded: String = key.bytes().map(|b| format!("\\x{b:02x}")).collect();
+                let next = fields.len();
+                let id = fields.entry(key.clone()).or_insert(next);
                 writeln!(
                     c,
-                    "{indent}zval *field{dest} = zend_hash_str_find(Z_ARRVAL_P(row), ZEND_STRL(\"{encoded}\"));"
+                    "{indent}zval *field{dest} = zend_hash_find_known_hash(Z_ARRVAL_P(row), phpc_keys[{id}]);"
                 )?;
                 writeln!(
                     c,
@@ -217,7 +236,7 @@ fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result 
                     c,
                     "{indent}    if ((v{index} & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
                 )?;
-                emit_steps(c, body, &format!("{indent}    "))?;
+                emit_steps(c, body, &format!("{indent}    "), fields)?;
                 writeln!(c, "{indent}}}")?;
             }
         }
@@ -225,7 +244,12 @@ fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result 
     Ok(())
 }
 
-fn emit_kernel(c: &mut String, i: usize, kernel: &Kernel) -> std::fmt::Result {
+fn emit_kernel(
+    c: &mut String,
+    i: usize,
+    kernel: &Kernel,
+    fields: &mut BTreeMap<String, usize>,
+) -> std::fmt::Result {
     let n = kernel.params.len();
     writeln!(
         c,
@@ -258,7 +282,7 @@ fn emit_kernel(c: &mut String, i: usize, kernel: &Kernel) -> std::fmt::Result {
         writeln!(c, "        {parse}(v{p})")?;
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
-    emit_steps(c, &kernel.steps, "    ")?;
+    emit_steps(c, &kernel.steps, "    ", fields)?;
     writeln!(
         c,
         "    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} native\\n\");"
