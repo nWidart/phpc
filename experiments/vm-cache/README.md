@@ -34,8 +34,7 @@ file can be cached immediately. These settings apply only to the probe.
   or safe handling of untrusted artifacts.
 
 The stock CLI still needs an entry file. This experiment establishes disk
-reuse at a fixed path and leaves source-free module loading open. Next,
-prototype a loader pinned to one Zend build with stable logical module paths.
-Check build identity and payload integrity before loading, then test entry
-and sibling include resolution after removing the sources and moving the
-bundle. Keep source compilation available for generated PHP.
+reuse at a fixed path. The [experimental bundle loader](../../docs/bundles.md)
+builds on this result by supplying the same logical paths at compile and
+execution time. Run `cargo test --test vm` for the separate relocation,
+source removal and validation tests.

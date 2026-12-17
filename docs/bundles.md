@@ -1,0 +1,25 @@
+# Experimental compiled bundles
+
+A bundle holds native kernels and Zend opcodes for a specific local PHP build. Use the same CLI toolchain that built it. The current loader targets a Unix PHP CLI with OPcache available through `-n -d zend_extension=opcache` and an `opcache.so` file in the extension directory.
+
+~~~sh
+phpc pack path/to/main.php app.vm lib/math.php lib/messages.php
+phpc exec app.vm --flag "two words"
+~~~
+
+The output directory must be new. List every supporting module relative to the entry's directory. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative PHP filenames. It rejects parent traversal, duplicate modules and embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
+
+## Paths and autoloading
+
+The entry above sees `/__phpc__/main.php` as its filename and first argument. Use `require __DIR__ . '/lib/math.php';` for a bundled module. The loader normalizes dot segments under `/__phpc__/` and preserves include-once identity. A private launcher file satisfies the CLI's initial open. Zend compiles the virtual entry as the primary script so there is no extra require frame in backtraces.
+
+These virtual paths support loading PHP code. They do not form a general filesystem. Ordinary file reads, stat checks, bare relative includes, resources and writable paths still depend on the host. Use an authoritative Composer class map to avoid filesystem discovery. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
+
+## Runtime checks
+
+- The manifest records a format version, the entry, PHP version, PHP binary and OPcache SHA-256 fingerprints, Zend system ID, and hashes of `native.so` and each module.
+- The launcher compares runtime fingerprints, then copies only checksum-verified bytes into a fresh private directory. The extension checks Zend's system ID before executing the entry. Rebuild from source if the runtime changes or validation fails.
+- The module loader uses OPcache's file cache with timestamp validation off and consistency checks on. The private cache is discarded after the command. Startup includes hashing, staging and a PHP runtime probe.
+- Checksums detect accidental changes. Someone who can replace the bundle can replace its manifest. Treat a bundle as executable code and use trusted local inputs only. There is no signature, sandbox or portable bytecode guarantee.
+
+The [stock CLI probe](../experiments/vm-cache/README.md) shows why merely copying a cache file fails. The loader gives each open file its virtual name before OPcache compilation and uses that same key at execution. Integration tests move the output, remove inputs, compare against stock PHP with the root path substituted and reject missing files, damaged payloads and mismatched runtime metadata.

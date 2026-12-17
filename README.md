@@ -1,57 +1,63 @@
 # php-hybrid
 
-A Rust prototype for ahead-of-time compilation of small parts of PHP applications. The first experiment asks whether one script can call native arithmetic from ordinary PHP functions and let Zend handle dynamic dispatch and overflow.
+A Rust prototype that compiles small PHP functions to checked native arithmetic and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, or experiment with a bundle of compiled Zend modules.
 
 ## Try it
 
-Tested on macOS with Rust 1.99, PHP CLI 8.4.29, matching `php-config` and Apple command line tools. The CLI uses `php -n` for a predictable configuration and needs the tokenizer available in that mode. Make sure `cc` can find the SDK.
+Tested on macOS arm64 with Rust 1.99, PHP CLI 8.4.29 and 8.3.38 (NTS), matching `php-config` and Apple command line tools. The CLI uses `php -n` and requires the tokenizer in that mode. Make sure `cc` can find the SDK. Bundle tests also need OPcache. Install Composer 2 for the offline autoload test.
 
-```sh
+~~~sh
+cargo build --release
 php -n examples/demo.php
-PHPC_TRACE=1 cargo run -- run examples/demo.php
-cargo test
-```
+target/release/phpc inspect examples/demo.php
+PHPC_TRACE=1 target/release/phpc run examples/demo.php
+cargo test --locked
+~~~
 
-The example calls `add(40, 2)`, dynamically selects `multiply(6, 7)`, then tries `add(PHP_INT_MAX, 1)`. The first two calls print 42. The last call lets Zend enforce the return type after the sum becomes a float. The extension writes its dispatch decisions to stderr when PHPC_TRACE is set.
+Both the direct call and dynamically selected multiply print 42. The last call overflows. Zend evaluates the original expression and enforces the declared return type. Set `PHPC_TRACE` before launch to see dispatch on stderr.
 
-```text
+~~~text
 phpc_native_0 native
 phpc_native_1 native
 phpc_native_0 fallback
-```
+~~~
 
-To inspect and reuse a build, choose a new output directory. The second invocation below selects addition at runtime.
+## What gets compiled
 
-```sh
-cargo run -- build examples/demo.php dist
-php -n -d "extension=$PWD/dist/native.so" dist/main.php
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. Each function takes two plain integer parameters and returns one addition, subtraction or multiplication of those parameters. Recognition stops at the first other declaration or statement.
+
+The `inspect` command prints the selected functions as JSON. Each record maps a trace label to a qualified name, one-based declaration line, checked operation, operands and the half-open byte range Zend evaluates on overflow. An empty array means Zend handles everything.
+
+The generated extension returns null on overflow. The PHP wrapper calls a fully qualified helper in a namespace derived from the entry's SHA-256 digest. This example shortens the generated namespace for display.
+
+~~~php
+return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;
+~~~
+
+Application code can still declare a global function named `phpc_native_0`. The extension and its actual functions remain visible to reflection. Zend handles binding, argument checks, dynamic calls, includes and return checks.
+
+## Choose a launch mode
+
+**Run from the source tree.** `phpc run script.php [args...]` preserves the supplied path, working directory and CLI arguments. A one-shot hook supplies the rewritten buffer on the original entry handle without inserting newlines. Ordinary includes use PHP's loader. Keep the entry stable while the compiler builds its snapshot. Zend-only scripts run directly. Scripts with embedded payloads using `__halt_compiler()` stay in Zend to preserve offsets.
+
+**Reuse generated PHP.** Choose a new output directory.
+
+~~~sh
+target/release/phpc build examples/demo.php dist
 php -n -d "extension=$PWD/dist/native.so" dist/main.php add
-```
+~~~
 
-## What runs where
+A Zend-only build emits just `main.php`. The demo can move with its extension after deleting the input. File constants, reflection and script-relative lookups now refer to the output location. Supply dependencies and assets in the expected layout.
 
-1. PHP parses and tokenizes a UTF-8 script without executing it.
-2. Rust recognizes consecutive top-level functions immediately after `declare(strict_types=1);`. Each must take two plain `int` parameters and return an `int` from one addition, subtraction or multiplication of those parameters. Recognition stops at the first other declaration or statement.
-3. The host C compiler builds the generated helpers in `native.c` as a PHP extension named `native.so`. Checked arithmetic returns null on overflow. The rewritten PHP function uses that result to decide whether to evaluate the original expression.
+**Run compiled modules (experimental).** The following commands need a matching PHP CLI and OPcache shared extension.
 
-```php
-return \phpc_native_0($a, $b) ?? $a + $b;
-```
+~~~sh
+target/release/phpc pack examples/demo.php demo.vm
+PHPC_TRACE=1 target/release/phpc exec demo.vm add
+~~~
 
-4. Zend owns function binding, argument checks, dynamic calls, includes and return checks. The two commands differ in which file PHP sees as the entry point.
+This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Only run trusted bundles. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
 
-## File identity and includes
+## Performance and roadmap
 
-**`run` uses the original script path.** PHP starts in the caller's working directory with the supplied script name and arguments. For a hybrid script, a one-shot extension hook gives Zend the rewritten source buffer on the original entry file handle. The wrapper inserts no newlines. The hook restores the previous compiler before compiling the entry, so includes use PHP's normal loader. The source tree stays untouched. If no function qualifies, PHP runs the original file directly after tokenization.
-
-Tests compare `run` with `php -n` for `__FILE__`, `__DIR__`, `__LINE__`, CLI arguments, included files, function reflection and an overflow exception trace. From a different working directory they exercise a sibling require, a nested require, `require_once __FILE__`, competing filenames, `./` and `__DIR__` paths. Scripts with `__halt_compiler()` stay entirely in Zend because inserting bytes would shift the embedded payload offset.
-
-**`build` uses the generated `main.php` as its entry point.** A self-contained script like the demo can run after moving the output directory and deleting the input. Load `native.so` from its new location with the matching PHP runtime. A Zend-only build emits just `main.php`, runnable with `php -n dist/main.php`. File constants, reflection and script-relative lookups now refer to the output location. The build does not copy included files, Composer dependencies or assets. Supply them in the expected layout or use `run` against the source tree.
-
-## Current limits
-
-Only the entry script is optimized. Keep it stable during `run` because hybrid execution uses a snapshot taken before C compilation while file reads and includes see live disk contents. The hook depends on Zend internals and has been tested with the PHP CLI configuration above. The extension and its helpers are visible to PHP. The prefix `phpc_native_` is reserved across the application, including dynamically constructed names and included code.
-
-The build still contains PHP source and needs a matching PHP installation. PHP compiles the VM portion at launch. The native call adds overhead and no speedup has been measured.
-
-See the [implementation plan](docs/plan.md) for compatibility tests, persisted bytecode and standalone packaging.
+Only the entry script receives native kernels. On the [local release benchmark](benchmarks/results.md), calling the extension for each tiny operation cost more than stock PHP. The next performance question is whether larger regions can amortize dispatch. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.

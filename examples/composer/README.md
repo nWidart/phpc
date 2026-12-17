@@ -32,3 +32,18 @@ The hybrid run also writes these lines to stderr.
 phpc_native_0 native
 phpc_native_0 fallback
 ```
+
+## Run the same application from VM modules
+
+Build phpc in release mode first. This example uses a class map so the autoloader can look up the class without a physical PHP file. From the repository root, choose a fresh output directory.
+
+```sh
+COMPOSER_DISABLE_NETWORK=1 composer --working-dir=examples/composer dump-autoload \
+    --no-interaction --no-plugins --no-scripts --no-dev --classmap-authoritative
+target/release/phpc pack examples/composer/main.php calculator.vm \
+    src/Calculator.php vendor/autoload.php vendor/composer/ClassLoader.php \
+    vendor/composer/autoload_real.php vendor/composer/autoload_static.php
+PHPC_TRACE=1 target/release/phpc exec calculator.vm
+```
+
+The test repeats this in a private directory, deletes the entire source tree and checks the compiled run against stock PHP. Paths in reflection and exceptions start with `/__phpc__/`. The specific generated modules above were tested with Composer 2.10.3. The [bundle limits](../../docs/bundles.md) apply.

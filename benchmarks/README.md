@@ -1,5 +1,7 @@
 # Local release comparison
 
+See the [measured baseline](results.md) for a run on Apple silicon.
+
 From the repository root, use Python 3.9+ (standard library) and the project's
 usual Rust, C, PHP CLI and matching `php-config` toolchain on macOS or Linux.
 Use an idle machine, keep the same checkout and toolchain for a comparison,
