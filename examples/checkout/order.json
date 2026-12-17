@@ -1,0 +1,7 @@
+{
+  "items": [
+    {"unit_cents": 1299, "quantity": 2},
+    {"unit_cents": 249, "quantity": 12}
+  ],
+  "discount_percent": 10
+}
