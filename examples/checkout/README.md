@@ -60,7 +60,7 @@ Both print the same three totals.
 - Each physical line gets one JSON response on stdout, in input order, as soon as the record is processed. For example, a malformed second record yields `{"line":2,"error":"Syntax error"}`. Later records are still processed. A missing discount uses zero for that order.
 - Exit status is 0 for an entirely valid stream, 1 if any order failed and 2 for usage or detected stream errors. On status 1 keep the successful results. Traces and stream diagnostics go to stderr.
 
-The CLI decodes a single record, validates it and prices its decoded objects directly. It does not collect the batch or build a second array of line items. The same validation and pricing functions serve both modes. JSON parsing and validation stay in Zend. The compiler reads ordinary integer properties of `stdClass` rows only after checking their runtime representation. The [batch benchmark](../../benchmarks/checkout/batch.md) includes input, validation, pricing, output and startup.
+Both modes call the same PHP function for each record. The CLI never collects the batch. The [batch benchmark](../../benchmarks/checkout/batch.md) includes input, validation, pricing, output and startup.
 
 ## Native dispatch
 
@@ -70,10 +70,18 @@ target/release/phpc inspect examples/checkout/checkout.php
 PHPC_TRACE=1 target/release/phpc run examples/checkout/checkout.php < examples/checkout/order.json
 ~~~
 
-Expect `inspect` to list `lineTotal` then `checkout`. The traced run should
-print just `phpc_native_1 native` on stderr. The compiler inlines `lineTotal`
-inside the cart loop. Zend handles stdin, JSON, validation and output.
-See the [warm checkout benchmark](../../benchmarks/checkout/README.md).
+Expect `inspect` to list `lineTotal`, `checkout` and `priceOrder`. The sample prints just `phpc_native_2 native` on stderr. The generated helper checks the bytes, stores two integers per item in a private buffer and runs the same checked pricing loop used by `checkout`, including the inlined `lineTotal`. Zend handles framing, encoding and output.
+
+The compiler currently recognizes the exact sequence in [checkout.php](checkout.php) in the global namespace.
+
+1. Decode a string with `json_decode($json, false, 16, JSON_THROW_ON_ERROR)`. Require an array property with an explicit minimum and maximum length between 1 and 1,000.
+2. Use `property_exists` to select an optional integer or a literal default. Require an integer and check inclusive bounds.
+3. For each indexed row, read two distinct properties with `?? null`, then check each integer and its bounds. The guards throw `InvalidArgumentException`. All limits and the default must be nonnegative decimal integers.
+4. Return a call to a previously compiled function taking the array and option. Its loop may only read validated properties. Changing a guard, adding side effects or calling a different kind of consumer can leave the entire decoder in PHP. Eligible pricing functions still compile independently.
+
+JSON whitespace and either key order are supported. The helper accepts at most 1,048,578 bytes including any line ending. Longer single documents, extra or duplicate keys, escaped names, invalid input, disabled built-ins, pending interrupts and arithmetic failures cause `phpc_native_2 fallback`. PHP then runs the original decoder and guards in order. A valid order with extra fields can still emit `phpc_native_1 native` for pricing. An oversized batch line is rejected by the CLI before dispatch.
+
+See the [warm checkout benchmark](../../benchmarks/checkout/README.md) for pricing on already decoded carts.
 
 ## Run as one macOS executable
 

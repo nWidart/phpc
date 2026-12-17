@@ -24,26 +24,26 @@ phpc_native_0 fallback
 
 ## Try a JSON checkout
 
-The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. Zend decodes and validates the input. One native call prices the entire cart in integer cents, including the conditional per-line calculation.
+The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. For orders matching the inferred schema, one native call reads JSON, checks the order and prices the cart in integer cents. Other inputs run the original PHP body, including its validation and error handling.
 
 ~~~sh
 target/release/phpc inspect examples/checkout/checkout.php
 PHPC_TRACE=1 target/release/phpc run examples/checkout/checkout.php < examples/checkout/order.json
 ~~~
 
-The sample prints `{"total_cents":5359}` and traces `phpc_native_1 native` once. For a stream of orders, use one process and supply one JSON object per line.
+The sample prints `{"total_cents":5359}` and traces `phpc_native_2 native` once. For a stream of orders, use one process and supply one JSON object per line.
 
 ~~~sh
 target/release/phpc run examples/checkout/checkout.php --batch < examples/checkout/orders.ndjson
 ~~~
 
-Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. See the [batch protocol](examples/checkout/README.md#batch-mode) and [full process measurements](benchmarks/checkout/batch.md).
+Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. See the [batch protocol](examples/checkout/README.md#batch-mode) and [full process measurements](benchmarks/checkout/json.md).
 
 ## What gets compiled
 
 PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. Recognition stops at the first unsupported declaration or statement.
 
-Eligible functions take one to four parameters, return `int` and finish with one `return`. Parameters are plain `int` except for an optional read-only `array` used by `foreach`. The compiler handles the following constructs.
+Eligible arithmetic functions take one to four parameters, return `int` and finish with one `return`. Parameters are plain `int` except for an optional read-only `array` used by `foreach`. The compiler handles the following constructs.
 
 - Decimal integer literals, parentheses, unary minus, `+`, `-`, `*` and bitwise `&`, with PHP precedence.
 - Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
@@ -52,6 +52,8 @@ Eligible functions take one to four parameters, return `int` and finish with one
 - At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
 - Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use either array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
 - Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
+
+A separate [JSON pattern](examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
 
 Array writes, by-reference iteration, superglobals, early returns, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
 

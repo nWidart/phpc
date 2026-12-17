@@ -33,17 +33,23 @@ In the [order-size experiment](../benchmarks/loops.md), plain PHP and JIT both w
 
 ### Price validated JSON orders
 
-The [checkout example](../examples/checkout/README.md) exercises the split between ordinary application PHP and a native calculation. JSON parsing, input validation, error reporting and output stay in Zend. The compiler inlines conditional pricing into a read-only loop over the cart. It checks integer division before executing C division and tracks which locals are initialized along both paths through a branch. No user code runs while native results are speculative.
+The [checkout example](../examples/checkout/README.md) exercises the split between ordinary application PHP and a native calculation. In the pricing-only configuration Zend decodes and validates each order, reports errors and writes the result. The compiler inlines conditional pricing into a read-only loop over the cart. It checks integer division before executing C division and tracks which locals are initialized along both paths through a branch. No user code runs while native results are speculative.
 
 The compiler reads either array offsets or literal properties of plain `stdClass` rows, using Zend hash-table iteration and exact string lookups. The extension stores hashes of literal field names once per module. It makes no assumptions about field order, outer keys or array packing. Missing fields, references, non-integer values, custom handlers and lazy objects return control to PHP. Differential fixtures cover sparse arrays, skipped reads, user-defined offset access, property callbacks, warnings and exceptions after successful iterations.
 
 ### Stream independent orders
 
-The [batch CLI](../examples/checkout/README.md#batch-mode) reads one bounded record at a time and emits each response before accepting the next order. The single-document and streaming modes share validation and pricing. Decoded objects now feed the native loop directly, eliminating a second array of line items. The tests include a live pipe with stdin still open, invalid records between valid ones, oversized records and recovery after removing the source of a compiled module.
+The [batch CLI](../examples/checkout/README.md#batch-mode) reads one bounded record at a time and emits each response before accepting the next order. The single-document and streaming modes share validation and pricing. On the PHP decode path, decoded objects feed the native loop directly, eliminating a second array of line items. The tests include a live pipe with stdin still open, invalid records between valid ones, oversized records and recovery after removing the source of a compiled module.
 
 The [end-to-end comparison](../benchmarks/checkout/batch.md) includes process startup, input, decoding, validation, pricing, encoding, output capture and shutdown. It separates first extraction of each standalone from reuse of its runtime cache. A separate instrumented copy times the work inside the stream loop.
 
-Next, target the largest measured costs while preserving PHP's JSON and validation semantics. A fused validation and pricing loop would need to preserve the first failing item, exact error messages and the guarantee that invalid records cannot affect later orders. Keep mutable rows and effectful callbacks in Zend.
+### Compile bounded JSON decoding and validation
+
+The compiler now recognizes the [complete decoder and guards](../examples/checkout/README.md#native-dispatch) and emits one helper for a valid order. It reads a restricted JSON object into a flat integer buffer, then runs the existing checked loop over the buffer. This avoids creating PHP objects or crossing the PHP boundary for each item. It does two passes over the data and uses up to 16,000 bytes of scratch storage per call on 64-bit PHP.
+
+The [differential tests](../tests/json.rs) compare output, exceptions, line numbers and JSON error state against PHP. They exercise an unrelated schema, disabled functions, overflow, the input cap, unusual key spellings and recovery between records. Unexpected shapes and malformed bytes cause a full replay. The original code determines which validation error wins. The [measurements](../benchmarks/checkout/json.md) separate this change from pricing alone and from PHP's tracing JIT. For 50,000 matching orders the reusable build took 240 ms at p50 versus 416 ms with native pricing alone. When all 10,000 orders in a separate run included an ignored trailing key, replay made the full build 6.3% slower than pricing alone in plain mode.
+
+Next, compare the input pipe with file-backed stdin to separate producer waits from PHP stream costs. Investigate handling ignored fields without changing error precedence, UTF-8 validation or duplicate-key behavior. Extend recognition only where equivalent validation order and replay can be demonstrated. Keep mutable rows and effectful callbacks in Zend.
 
 ## 3. Persist the VM portion
 

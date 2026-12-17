@@ -48,9 +48,15 @@ def instrument(source, *, fused=False):
     $price += $priced - $validated;
     return $total;""")
     replace("    $line = 0;", f"""    {init}
-    $outputNs = 0;
+    $inputNs = $outputNs = 0;
     $start = hrtime(true);
     $line = 0;""")
+    replace("    while (($record = fgets(STDIN, MAX_RECORD_BYTES + 3)) !== false) {",
+            """    while (true) {
+        $beforeInput = hrtime(true);
+        $record = fgets(STDIN, MAX_RECORD_BYTES + 3);
+        $inputNs += hrtime(true) - $beforeInput;
+        if ($record === false) break;""")
     replace("    $output = json_encode", """    $beforeOutput = hrtime(true);
         $output = json_encode""")
     replace("    }\n    if (!feof(STDIN))", """        $outputNs += hrtime(true) - $beforeOutput;
@@ -58,9 +64,9 @@ def instrument(source, *, fused=False):
     $elapsed = hrtime(true) - $start;
     if (!feof(STDIN))""")
     replace("    return $status;", f"""    $stages = {stages};
-    $other = $elapsed - array_sum($stages) - $outputNs;
+    $other = $elapsed - array_sum($stages) - $inputNs - $outputNs;
     file_put_contents(getenv('CHECKOUT_STATS'), json_encode($stages + [
-        'orders' => $line, 'elapsed' => $elapsed, 'output' => $outputNs, 'other' => $other
+        'orders' => $line, 'elapsed' => $elapsed, 'input' => $inputNs, 'output' => $outputNs, 'other' => $other
     ], JSON_THROW_ON_ERROR));
     return $status;""")
     return source
@@ -86,7 +92,7 @@ def profile(tmp):
         values = json.loads(stats.read_text())
         stages = {"priceOrder"} if name.endswith("_native") else {"decode", "validate", "price"}
         if (not isinstance(values, dict) or values.pop("orders", None) != COUNT
-                or values.keys() != stages | {"elapsed", "output", "other"}
+                or values.keys() != stages | {"elapsed", "input", "output", "other"}
                 or any(type(t) is not int or t < 0 for t in values.values())):
             raise ValueError(f"invalid timings for {name}")
         return values

@@ -18,6 +18,8 @@ target/release/phpc standalone examples/checkout/checkout.php target/my-batch
 python3 benchmarks/checkout/batch.py --standalone target/my-batch > /tmp/checkout-batch-mac.json
 ~~~
 
+See [current JSON results](json.md) for the comparison with pricing alone and the cost of replay.
+
 ## Workload and timing
 
 Each process receives 1, 1,000 or 10,000 orders by default. The stream starts
@@ -28,11 +30,16 @@ is one compact JSON object followed by LF. The first output must be
 `{"total_cents":5359}` followed by LF. The runner computes every total with
 `compare.total` and compares the entire output byte for byte in input order.
 
-The runner builds [checkout.php](../../examples/checkout/checkout.php) once
-with the release compiler. Each round runs the original script and the
-reusable build under both plain PHP and tracing JIT, plus one standalone
-case if supplied. All invoke `--batch`. Launch order reverses each round.
-The default is 20 rounds per size.
+The runner builds [checkout.php](../../examples/checkout/checkout.php) twice
+with the release compiler. Each round runs three variants under plain PHP and
+again under PHP's tracing JIT. An optional standalone runs once per round.
+All invoke `--batch`. Launch order reverses each round. The default is 20 rounds per size.
+
+- `stock` runs the original PHP script.
+- `pricing` inserts an empty statement immediately before `priceOrder` in a temporary copy. This ends the compiler's eligible prefix after `checkout`. PHP decodes and validates the input.
+- `native` compiles the original script, including the decoder, guards and pricing. The standalone uses the same optimization with its own packaged runtime.
+
+Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. This forces replay after all items have been read. Zero disables it, 1 forces every order to replay, and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`.
 
 Each wall time spans a fresh process, startup and extension loading, stdin
 transfer, JSON decoding, order validation, pricing, JSON encoding, output
@@ -54,9 +61,11 @@ timed rounds reuse that directory.
 - Every case must pass a `PHPC_TRACE=1` preflight at the requested size.
   The single-order case also checks two orders without tracing to catch
   CLIs that ignore `--batch`. Stock must be
-  silent on stderr. Compiled variants must emit exactly one
-  `phpc_native_1 native` line per order. All other launches remove inherited
-  tracing and require empty stderr. Every launch requires exit zero and
+  silent on stderr. Pricing alone must emit `phpc_native_1 native` once per order.
+  The full build and standalone must emit `phpc_native_2 native` once per
+  ordinary order, or `phpc_native_2 fallback` then `phpc_native_1 native`
+  for orders with an extra field. The runner checks the exact sequence.
+  Untraced launches remove inherited tracing and require empty stderr. Every launch requires exit zero and
   exact stdout.
 - Check `failed` first. Build, probe, preflight or sample failures set it
   and return nonzero. A failed probe skips that mode. A failed first launch
@@ -64,14 +73,14 @@ timed rounds reuse that directory.
   Timed errors, including 60-second timeouts, appear in `failures` and
   `errors` by round. Failed launches contribute no timing.
 - Under `batches` → order count → `rows`, compare `plain_stock` with
-  `plain_native` and `jit_stock` with `jit_native`. The optional `standalone`
+  `plain_pricing` and `plain_native`, then repeat for `jit_*`. The optional `standalone`
   row appears once per size. `samples_ns` lists successful whole-process
   durations in launch order. `p50_ns`, `p95_ns` and `p100_ns` (maximum)
   use nearest rank. With 20 rounds p99 equals max. `iterations_per_second`
   divides successful orders by summed process time. `load_before` and
   `load_after` give host load averages over 1, 5 and 15 minutes.
 
-## Measured end-to-end results
+## Historical results with native pricing alone
 
 Release compiler and example `d9dad0b`, macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. The default run used the standalone option. A second run added `--sizes 50000`. Both ran 20 rounds per case. All 400 timed processes passed, as did their preflights. The one-minute load average went from 18.75 to 14.56 during the first run and from 12.38 to 9.87 during the second. Compare implementations within a batch size. The orders vary in size, and the batches ran under different load.
 
@@ -104,7 +113,7 @@ One process amortizes startup over the stream. The 50,000-order input contained 
 
 The executable was 49,469,920 bytes. First launches in separate empty temporary directories took 6.38, 5.19, 4.05 and 4.66 seconds for 1, 1,000, 10,000 and 50,000 orders respectively. Each includes extraction and the entire workload. One observation per size under varying load cannot establish a relationship between extraction cost and batch size.
 
-## Where the time goes
+## Historical stage timings before native JSON decoding
 
 ~~~sh
 python3 benchmarks/checkout/stages.py > /tmp/checkout-stages.json

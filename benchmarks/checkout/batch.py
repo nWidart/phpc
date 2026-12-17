@@ -16,19 +16,32 @@ from compare import EXAMPLE, SIZES, TRACE as PRICING_TRACE, carts, run, total
 FUSED_TRACE = b"phpc_native_2 native\n"
 
 
-def trace_for(name, count):
-    traces = {"stock": b"", "pricing": PRICING_TRACE.encode(), "native": FUSED_TRACE,
-              "standalone": FUSED_TRACE}
-    return traces[name.rsplit("_", 1)[-1]] * count
+def trace_for(name, count, extra_every=0):
+    variant = name.rsplit("_", 1)[-1]
+    if variant == "stock":
+        return b""
+    if variant == "pricing":
+        return PRICING_TRACE.encode() * count
+    if variant not in ("native", "standalone"):
+        raise ValueError(f"unknown benchmark variant {name}")
+    if not extra_every or extra_every > count:
+        return FUSED_TRACE * count
+    blocks, tail = divmod(count, extra_every)
+    replay = b"phpc_native_2 fallback\n" + PRICING_TRACE.encode()
+    return (FUSED_TRACE * (extra_every - 1) + replay) * blocks + FUSED_TRACE * tail
 
 
-def fixture(count):
+def fixture(count, extra_every=0):
     sample = json.loads(EXAMPLE.with_name("order.json").read_text())
     mixed = [order for group in zip(*(carts(lines) for lines in SIZES)) for order in group]
     orders = itertools.chain([sample], itertools.cycle(mixed))
     payload, expected = bytearray(), bytearray()
     lines = 0
-    for order in itertools.islice(orders, count):
+    for index, order in enumerate(itertools.islice(orders, count), 1):
+        # Put an ignored key last so replay happens after reading all items.
+        # The cycle reuses dictionaries, so never mutate the original.
+        if extra_every and index % extra_every == 0:
+            order = dict(order, note="gift")
         payload.extend((json.dumps(order, separators=(",", ":")) + "\n").encode())
         expected.extend(f'{{"total_cents":{total(order)}}}\n'.encode())
         lines += len(order["items"])
@@ -93,9 +106,11 @@ def prepare(tmp, report, source=EXAMPLE, fused=EXAMPLE):
 
 
 def measure_size(commands, count, rounds, cache, report):
-    payload, expected, lines = fixture(count)
+    extra_every = report["settings"]["extra_every"]
+    payload, expected, lines = fixture(count, extra_every)
     group = report["batches"][count] = dict(input_bytes=len(payload), output_bytes=len(expected),
-                                            item_lines=lines, preflight_errors={})
+                                            item_lines=lines, preflight_errors={},
+                                            extra_orders=count // extra_every if extra_every else 0)
     cases = {}
     for name, cmd in commands.items():
         env = os.environ.copy()
@@ -106,8 +121,8 @@ def measure_size(commands, count, rounds, cache, report):
                 group["first_standalone_ns"] = launch(cmd, env, payload, expected)[0]
             if count == 1:
                 # Older CLIs that ignore --batch would also pass a single order.
-                launch(cmd, env, *fixture(2)[:2])
-            launch(cmd, env, payload, expected, trace_for(name, count))
+                launch(cmd, env, *fixture(2, extra_every)[:2])
+            launch(cmd, env, payload, expected, trace_for(name, count, extra_every))
         except (ValueError, subprocess.TimeoutExpired) as error:
             group["preflight_errors"][name] = str(error)
             report["failed"] = True
@@ -127,7 +142,11 @@ def main():
     parser.add_argument("--sizes", type=int, nargs="+", default=[1, 1000, 10000],
                         help="orders per process (default 1 1000 10000)")
     parser.add_argument("--standalone", help="trusted standalone build of checkout.php")
+    parser.add_argument("--extra-every", type=int, default=0, metavar="N",
+                        help="append an ignored field to every Nth order to force replay (0 disables)")
     args = parser.parse_args()
+    if args.extra_every < 0:
+        parser.error("--extra-every must be nonnegative")
     if args.rounds < 1 or min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes):
         parser.error("rounds and sizes must be positive and sizes distinct")
 
