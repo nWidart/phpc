@@ -40,7 +40,7 @@ def total(order):
 
 def fixture(tmp):
     # Replace the CLI tail only. Decode once, before warm.php starts its clock.
-    prefix, marker, _ = EXAMPLE.read_text().partition("\ntry {\n")
+    prefix, marker, _ = EXAMPLE.read_text().partition("\nfunction priceOrder(")
     if not marker:
         raise ValueError("checkout CLI changed")
     orders = {lines: list(carts(lines)) for lines in SIZES}
