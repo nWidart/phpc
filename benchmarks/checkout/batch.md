@@ -18,7 +18,7 @@ target/release/phpc standalone examples/checkout/checkout.php target/my-batch
 python3 benchmarks/checkout/batch.py --standalone target/my-batch > /tmp/checkout-batch-mac.json
 ~~~
 
-See [response and output measurements](output.md) for current results. Earlier experiments covered [input and metadata](input.md) and [the original decoder](json.md).
+See [escaped keys and fallback](fallback.md) for the latest comparison. Earlier experiments covered [response and output](output.md), [input and metadata](input.md) and [the original decoder](json.md).
 
 ## Workload and timing
 
@@ -42,7 +42,7 @@ All invoke `--batch`. Launch order reverses each round. The default is 20 rounds
 
 The default writes immediately. Add `--buffered` to `batch.py` or `stages.py` for 64 KiB output blocks. To run both in alternating order use `batch.py --compare-output`. Buffered row names then start with `buffered_`. The standalone pair shares a runtime cache. An optional `--baseline DIR` loads a trusted reusable build from before native encoding as an immediate-only control called `previous_decoder`.
 
-Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. Zero disables it, 1 adds metadata to every order and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`. Add `--escaped-extra` to spell the same key with a Unicode escape, forcing a late replay after the items have been read.
+Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. Zero disables it, 1 adds metadata to every order and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`. Add `--escaped-extra` to spell the same key with a Unicode escape. For a late miss use the duplicate discount cases in [fallback.py](fallback.py).
 
 Both `batch.py` and `stages.py` accept three stdin modes. Each sends the same bytes and captures both output streams.
 
@@ -74,10 +74,9 @@ timed rounds reuse that directory.
   CLIs that ignore `--batch`. Stock must be
   silent on stderr. Pricing alone must emit `phpc_native_1 native` once per order.
   The decoder control must emit `phpc_native_2 native`, and the full build and standalone
-  must emit `phpc_native_3 native` once per order including ordinary metadata.
-  For escaped keys the full build and standalone emit `phpc_native_3 fallback`.
-  Both then follow the decoder control's path through `phpc_native_2 fallback`
-  and `phpc_native_1 native`. The runner checks the exact sequence.
+  must emit `phpc_native_3 native` once per order including escaped metadata.
+  Only the historical `previous_decoder` control expects `phpc_native_2 fallback`
+  and `phpc_native_1 native` for an escaped key. The runner checks the exact sequence.
   Untraced launches remove inherited tracing and require empty stderr. Every launch requires exit zero and
   exact stdout.
 - Check `failed` first. Build, probe, preflight or sample failures set it

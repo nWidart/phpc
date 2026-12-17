@@ -53,7 +53,7 @@ The [differential tests](../tests/json.rs) compare output, exceptions, line numb
 
 The CLI now requests 64 KiB reads while retaining a per-line byte cap and immediate responses. The [stdin comparisons](../benchmarks/checkout/input.md) isolate file input, small writes and large pipe writes. Much of the original time in `fgets` depended on the writer. Tests exercise a response before EOF, CRLF and UTF-8 spanning reads and recovery after an oversized record.
 
-The native reader skips unused order and item properties after checking the syntax of every value, including UTF-8, surrogate pairs, number grammar and container depth. Unknown keys can repeat. Escaped names and repeated schema fields still replay so PHP resolves aliases and duplicate keys. On 50,000 orders with an extra field, median time through the large-write pipe fell from 481 ms to 133 ms.
+The native reader skips unused order and item properties after checking the syntax of every value, including UTF-8, surrogate pairs, number grammar and container depth. Unknown keys can repeat. On 50,000 orders with an extra field, median time through the large-write pipe fell from 481 ms to 133 ms. That version still replayed escaped names.
 
 ### Encode JSON responses and group writes
 
@@ -61,7 +61,13 @@ The [response optimization](../examples/checkout/README.md#native-dispatch) shar
 
 The [output comparison](../benchmarks/checkout/output.md) separates PHP encoding from writing and compares a native decoder with a native response. Buffered mode is opt-in. Tests verify a complete block before EOF, partial blocks at EOF, exact line order across validation failures, positive short writes, zero progress and broken pipes.
 
-Next, examine repeated decoding on fallback and the cost of unrecognized escaped names. Preserve PHP's duplicate-key and error behavior. Consider extending the response grammar to multiple scalar fields while keeping writes outside speculative computation.
+### Match escaped keys and avoid repeated native parsing
+
+The reader checks literal keys first. On a miss it validates the string and compares decoded characters with the two possible schema names without allocating a new string. An escaped spelling can select a field or trigger the same duplicate check as its literal spelling. PHP handles repeated schema keys, invalid property names and malformed records so the original error order and last value are preserved.
+
+The compiler records which verified response functions call each decoder. If the response helper already attempted the computation, its PHP call to the decoder can go straight to the original body. The helper checks the active PHP frames and encoder availability. It retains no failed input or state across calls. [Differential tests](../tests/response.rs) check multiple wrappers sharing a decoder, a same-named method, direct calls, replacement encoders and exception frames. The [matched benchmark](../benchmarks/checkout/fallback.md) separates eliminating a miss on escaped names from reducing work on a real miss.
+
+Next, measure early validation failures separately from late duplicates. Consider extending the response grammar to multiple scalar fields while keeping writes outside speculative computation.
 
 ## 3. Persist the VM portion
 

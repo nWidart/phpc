@@ -33,7 +33,7 @@ The biggest difference came from the producer. With the current build, switching
 | Previous | 480.98 | 487.38 | 488.67 | 103,862 |
 | Current | 132.95 | 135.01 | 136.05 | 375,887 |
 
-The median fell 72.4%. This includes the read-size change. The same producer fed both builds. Escaping a property name still causes replay, even when it decodes to an unused name.
+The median fell 72.4%. This includes the read-size change. The same producer fed both builds. At this revision, escaping a property name caused replay, even when it decoded to an unused name. The [later reader](fallback.md) handles escaped names directly.
 
 ## Time inside the stream loop
 

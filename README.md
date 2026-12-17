@@ -57,6 +57,8 @@ A separate [JSON pattern](examples/checkout/README.md#native-dispatch) accepts o
 
 A string-returning wrapper can encode that integer as a single JSON property followed by LF. The `checked_json_response` operation reports the decoder index and literal key under `response`. It returns a complete string to PHP before any output is written.
 
+The reader matches escaped JSON names against the same fields as literal names. If a field appears twice, Zend resolves the duplicate. On a response miss the decoder can skip a second native parse and run its original PHP body. The [checkout traces](examples/checkout/README.md#native-dispatch) distinguish this case from a direct decoder call. See the [matched fallback measurements](benchmarks/checkout/fallback.md).
+
 Array writes, by-reference iteration, superglobals, early returns, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
 
 ~~~sh
