@@ -9,17 +9,23 @@ python3 benchmarks/dispatch/compare.py --mode opcache > /tmp/dispatch-opcache.js
 python3 benchmarks/dispatch/compare.py --mode jit > /tmp/dispatch-jit.json
 ```
 
-Each invocation builds [arithmetic.php](../arithmetic.php) once with release
-`phpc`. The four loops accumulate `($i & 255) * 3` using inline PHP, the
-original typed PHP functions, the generated PHP wrappers, or direct calls
-to the same extension. The runner reads the qualified names from the wrappers
-in `main.php` and writes literal calls into a temporary copy of the source.
-Only wrappers and direct calls load the extension.
+Each invocation builds [arithmetic.php](../arithmetic.php) with release
+`phpc` for the whole native loop (`batch`) and builds a temporary copy with a
+standalone `;` before `batch` to keep just the two arithmetic wrappers
+(`wrappers`). The `direct` case uses the wrapper build's extension and writes
+its qualified helper names as literal calls in a temporary PHP loop. This
+avoids variable function lookup inside the loop. The original typed PHP
+functions (`php`) and inline arithmetic (`inline`) run without an extension.
+All five cases accumulate `($i & 255) * 3`.
 
 The [baseline runner](../run.py) checks mode and checksums for every process.
-Preflight requires a one-iteration result of 3 with exactly two native trace
-lines (multiply then add) or silence for PHP and inline, followed by a full
-untraced batch. A failed preflight aborts timing. Check `failed` and exit status.
+Preflight traces two batches of 257 iterations, using the full requested
+iteration count for `batch` if larger. Wrappers and direct helpers
+must trace multiply then add on every iteration, the native loop must trace
+`phpc_native_2 native` once per batch, and PHP and inline must stay silent.
+The JSON `trace` field shows the pattern for `batch(1)`. Two untraced batches
+at the requested size follow. A failed preflight aborts timing. Check `failed`
+and exit status.
 Each failed measured process costs a round of samples in its row.
 
 Defaults are four rounds in alternating forward and reverse order, one process
@@ -29,7 +35,7 @@ JSON includes raw batch durations, nearest-rank percentiles and the median
 (average of the middle two for even counts) and p95 divided by iterations.
 These are batch averages per iteration, not individual call latencies.
 
-## Local result
+## Historical result before whole-loop compilation
 
 Release `e3085db`, macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. Median / p95
 in ns per iteration, 40 batches per cell. All 480 measured samples passed.

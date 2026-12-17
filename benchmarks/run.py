@@ -13,7 +13,8 @@ import time
 
 HERE = Path(__file__).resolve().parent
 PHP = ["php", "-n", "-d", "display_errors=stderr"]
-TRACE = "phpc_native_1 native\nphpc_native_0 native\n"
+WRAPPER_TRACE = "phpc_native_1 native\nphpc_native_0 native\n"
+BATCH_TRACE = "phpc_native_2 native\n"
 
 
 def invoke(cmd, trace=None):
@@ -25,8 +26,9 @@ def invoke(cmd, trace=None):
     proc = subprocess.run(cmd, capture_output=True, env=env, timeout=60)
     ns = time.perf_counter_ns() - start
     if proc.returncode or proc.stderr != (trace or "").encode():
-        raise ValueError(f"exit {proc.returncode}, stderr {proc.stderr[:500]!r}, "
-                         f"stdout {proc.stdout[:200]!r}, expected stderr {(trace or '')!r}")
+        raise ValueError(f"exit {proc.returncode}, stderr ({len(proc.stderr)} bytes) {proc.stderr[:500]!r}, "
+                         f"stdout {proc.stdout[:200]!r}, expected stderr ({len(trace or '')} bytes) "
+                         f"{(trace or '')[:500]!r}")
     return proc.stdout, ns
 
 
@@ -83,6 +85,19 @@ def warm(cmd, script, mode, iterations, warmups, samples, trace=None):
     return ns
 
 
+def trace_for(name, iterations):
+    if name in ("wrappers", "direct"):
+        return WRAPPER_TRACE * iterations
+    return BATCH_TRACE if name == "batch" else ""
+
+
+def preflight(name, cmd, script, mode, iterations):
+    # Check the whole loop at scale, but bound per-operation trace output.
+    count = max(257, iterations) if name == "batch" else 257
+    warm(cmd, script, mode, count, 1, 1, trace_for(name, count) * 2)
+    warm(cmd, script, mode, iterations, 1, 1)
+
+
 def measure(cases, rounds, run, batch_size, samples):
     rows = {name: {"samples_ns": [], "failures": 0, "errors": []} for name in cases}
     for i in range(rounds):
@@ -103,37 +118,57 @@ def measure(cases, rounds, run, batch_size, samples):
     return rows
 
 
-def benchmark(source, dest, phpc, available, args, result):
-    _, cost = invoke([phpc, "build", source, dest])
-    sizes = {f.name: f.stat().st_size for f in dest.iterdir() if f.is_file()}
+def prepare(source, tmp, phpc, result):
     native = source.stem == "arithmetic"
-    if "main.php" not in sizes or native != ("native.so" in sizes):
-        raise ValueError(f"unexpected artifacts: {sizes}")
-    extension = ["-d", f"extension={dest / 'native.so'}"] if native else []
-    result.update(build_ns=cost, source_bytes=source.stat().st_size, files_bytes=sizes,
-                  total_bytes=sum(sizes.values()), expected_build_trace=TRACE if native else "",
-                  runtime_bytes=sizes["main.php"] + sizes.get("native.so", 0), modes={})
+    sources = {"build": source}
+    if native:
+        # Stop prefix recognition just before batch, leaving the hot loop intact.
+        original = source.read_text()
+        marker = "function batch("
+        if original.count(marker) != 1:
+            raise ValueError("arithmetic batch declaration changed")
+        control = tmp / "wrappers.php"
+        control.write_text(original.replace(marker, ";\n\n" + marker))
+        sources = {"wrappers": control, "batch": source}
+
+    cases = {"stock": ([], source)}
+    builds = result["builds"] = {}
+    for name, script in sources.items():
+        dest = tmp / name
+        _, cost = invoke([phpc, "build", script, dest])
+        sizes = {f.name: f.stat().st_size for f in dest.iterdir() if f.is_file()}
+        if "main.php" not in sizes or native != ("native.so" in sizes):
+            raise ValueError(f"{name}: unexpected artifacts: {sizes}")
+        extension = ["-d", f"extension={dest / 'native.so'}"] if native else []
+        cases[name] = (extension, dest / "main.php")
+        builds[name] = dict(build_ns=cost, source_bytes=script.stat().st_size, files_bytes=sizes,
+                            total_bytes=sum(sizes.values()), expected_build_trace=trace_for(name, 1),
+                            runtime_bytes=sizes["main.php"] + sizes.get("native.so", 0))
+    return cases
+
+
+def benchmark(source, tmp, phpc, available, args, result):
+    prepared = prepare(source, tmp, phpc, result)
+    result["modes"] = {}
     failed = False
     for mode, cmd in available.items():
-        cases = {"stock": (cmd, source), "build": (cmd + extension, dest / "main.php")}
-        pair = result["modes"][mode] = {}
+        cases = {name: (cmd + flags, script) for name, (flags, script) in prepared.items()}
+        group = result["modes"][mode] = {}
         try:
             for name, (cli, script) in cases.items():
-                trace = TRACE if native and name == "build" else ""
-                cold(cli, script, trace)
-                warm(cli, script, mode, 1, 0, 1, trace)
-                warm(cli, script, mode, args.iterations, 1, 1)
+                cold(cli, script, trace_for(name, 1))
+                preflight(name, cli, script, mode, args.iterations)
         except (ValueError, subprocess.TimeoutExpired) as e:
-            pair["preflight_error"] = f"{name}: {e}"
+            group["preflight_error"] = f"{name}: {e}"
             failed = True
             continue
-        pair["cold"] = measure(cases, args.cold, cold, 1, 1)
+        group["cold"] = measure(cases, args.cold, cold, 1, 1)
 
         def run_warm(cli, script):
             return warm(cli, script, mode, args.iterations, args.warmups, args.samples)
 
-        pair["warm"] = measure(cases, args.rounds, run_warm, args.iterations, args.samples)
-        failed |= any(row["failures"] for phase in pair.values() for row in phase.values())
+        group["warm"] = measure(cases, args.rounds, run_warm, args.iterations, args.samples)
+        failed |= any(row["failures"] for phase in group.values() for row in phase.values())
     return failed
 
 
@@ -167,7 +202,7 @@ def main():
         for name in ("arithmetic", "dynamic"):
             result = report["fixtures"][name] = {}
             try:
-                failed |= benchmark(HERE / f"{name}.php", Path(tmp) / name, phpc, available, args, result)
+                failed |= benchmark(HERE / f"{name}.php", Path(tmp), phpc, available, args, result)
             except (ValueError, subprocess.TimeoutExpired) as e:
                 result["build_error"] = str(e)
                 failed = True

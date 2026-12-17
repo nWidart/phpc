@@ -1,6 +1,6 @@
 # Local release comparison
 
-See the [measured baseline](results.md) for a run on Apple silicon.
+The [historical baseline](results.md) measured wrappers before whole-loop compilation.
 
 From the repository root, use Python 3.9+ (standard library) and the project's
 usual Rust, C, PHP CLI and matching `php-config` toolchain on macOS or Linux.
@@ -14,19 +14,25 @@ python3 benchmarks/run.py --cold 2 --rounds 1 --warmups 1 --samples 2 --iteratio
 ```
 
 The runner invokes `cargo build --release --locked` once and uses the reported
-executable to build each fixture once into a temporary directory. It compares
-the source (`stock`) with that reusable `main.php` (`build`). Only the arithmetic
-build loads `native.so`. The dynamic control performs the same sum using array
-lookups and closures and must build without an extension. Both compute the sum
-of `3 * (i & 255)` for i from 1 through the iteration count.
+executable to build each variant once in a temporary directory. Both fixtures
+sum `3 * (i & 255)` for i from 1 through the iteration count.
+
+- Arithmetic compares the original PHP (`stock`), native multiply and add via
+  PHP wrappers (`wrappers`), and the whole native loop (`batch`). The wrapper
+  control inserts a standalone `;` between `multiply` and `batch` in a temporary
+  copy. This stops prefix recognition without changing the loop. Each build
+  loads its own `native.so`. The [dispatch comparison](dispatch/README.md)
+  also measures inline PHP and direct helper calls.
+- Dynamic compares the original PHP (`stock`) with its reusable `main.php`
+  (`build`). Both use array lookups and closures and run without an extension.
 
 ## What is timed
 
-- **Cold** runs 20 fresh processes per side (`--cold`), alternating launch
+- **Cold** runs 20 fresh processes per case (`--cold`), reversing launch
   order each round. Each runs the entry script directly for one iteration.
   Wall time includes process creation, PHP startup, script compilation,
   output capture and shutdown. OS file caches may already be warm.
-- **Warm** runs two separate processes per side (`--rounds`), reversing order
+- **Warm** runs two separate processes per case (`--rounds`), reversing order
   each round. Each loads its fixture once, discards three batches (`--warmups`)
   and measures ten batches (`--samples`) of 50,000 iterations (`--iterations`)
   using PHP's monotonic clock around each batch. This excludes startup, loading,
@@ -38,24 +44,29 @@ of `3 * (i & 255)` for i from 1 through the iteration count.
   uses the same validated flags. JIT being on does not establish that it
   compiled any particular function.
 
-Before timing each pair, the runner checks cold and warm one-iteration output
-and exact `PHPC_TRACE=1` stderr (native multiply then add for built arithmetic,
-silence otherwise), then checks a full untraced batch. It removes inherited
-`PHPC_TRACE` for untraced runs. Every sample and warmup must produce the
-expected result with a successful exit and empty stderr.
+Before timing, the runner traces the one-iteration cold script and two warm
+batches of 257 iterations each, crossing the byte mask boundary. For `batch`
+it traces the full requested iteration count if larger. Exact stderr
+must show native multiply then add per iteration for `wrappers`, one
+`phpc_native_2 native` line per batch for `batch`, and silence otherwise.
+It then checks two untraced batches at the requested size. All runs check the
+result, including every warmup. Untraced runs remove inherited `PHPC_TRACE`
+and require a successful exit and empty stderr.
 
 ## Reading the JSON
 
 - `modes` records commands and observed flags or an `unsupported` reason.
   Unsupported optional modes are skipped. A failed plain probe, fixture build,
-  preflight or sample gives a nonzero exit. Failed preflight skips both sides
-  of that pair. Check `failed` before using the results.
-- `cargo_build_ns` can include incremental reuse. Each fixture's `build_ns`
-  covers one fresh `phpc build`, including tokenization and any C compilation.
+  preflight or sample gives a nonzero exit. Failed preflight skips timing
+  for that fixture and mode. Check `failed` before using the results.
+- `cargo_build_ns` can include incremental reuse. Each fixture lists variants
+  under `builds`. Their `build_ns` covers one fresh `phpc build`, including
+  tokenization and any C compilation.
   `total_bytes` includes generated C, while `runtime_bytes` counts only
-  `main.php` and any `native.so`. PHP itself is excluded.
+  `main.php` and any `native.so`. PHP itself is excluded. `expected_build_trace`
+  describes a single call to `batch(1)`.
 - Under `fixtures → arithmetic|dynamic → modes → plain|opcache|jit → cold|warm
-  → stock|build`, compare matching rows. `samples_ns` contains successful
+  → case`, compare matching rows. `samples_ns` contains successful
   process or batch latencies in run order. Percentiles use nearest rank
   (p100 is maximum). With 20 samples p99 is also the maximum. Increase counts
   for tail estimates. `iterations_per_second` divides total successful iterations
