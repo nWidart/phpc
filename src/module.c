@@ -1,27 +1,7 @@
 #include <php.h>
 #include <stdlib.h>
 
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args, 0, 2, IS_LONG, 1)
-    ZEND_ARG_TYPE_INFO(0, left, IS_LONG, 0)
-    ZEND_ARG_TYPE_INFO(0, right, IS_LONG, 0)
-ZEND_END_ARG_INFO()
-
 static bool trace_enabled;
-
-#define PHPC_KERNEL(name, operation)                                      \
-    PHP_FUNCTION(name) {                                                 \
-        zend_long left, right, result;                                   \
-        ZEND_PARSE_PARAMETERS_START(2, 2)                                \
-            Z_PARAM_LONG(left)                                           \
-            Z_PARAM_LONG(right)                                          \
-        ZEND_PARSE_PARAMETERS_END();                                     \
-        bool overflow = operation(left, right, &result);                  \
-        if (trace_enabled) {                                             \
-            fprintf(stderr, #name " %s\n", overflow ? "fallback" : "native"); \
-        }                                                                \
-        if (overflow) { RETURN_NULL(); }                                 \
-        RETURN_LONG(result);                                             \
-    }
 
 /* kernels */
 /* vm loader */

@@ -4,21 +4,33 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
-use crate::ir::{CheckedOp, Program};
+use crate::ir::{Kernel, Op, Program, Step, Value};
 
 fn rewrite(program: &Program) -> String {
     let mut php = String::new();
     let mut cursor = 0;
+    let mut scratch = "$__phpc_result".to_owned();
+    while program.source.contains(&scratch) {
+        scratch.push('_');
+    }
     for (i, kernel) in program.native.iter().enumerate() {
-        let [lhs, rhs] = kernel.arguments();
         let fallback = &kernel.on_overflow;
         php.push_str(&program.source[cursor..fallback.start]);
-        // Separate the qualified call from a tightly spelled 'return$x'.
-        // ?? short-circuits the original expression on native success.
-        php.push_str(&format!(
-            " \\{}\\phpc_native_{i}({lhs}, {rhs}) ?? ",
-            program.helper_namespace
-        ));
+        let call = format!(
+            "\\{}\\phpc_native_{i}({})",
+            program.helper_namespace,
+            kernel.params.join(", ")
+        );
+        if kernel.leaf().is_some() {
+            // Separate the qualified call from a tightly spelled 'return$x'.
+            php.push_str(&format!(" {call} ?? "));
+        } else {
+            // No newlines. On NULL, Zend starts with the original parameters
+            // and none of the private, potentially partial native state.
+            php.push_str(&format!(
+                "if (({scratch} = {call}) !== null) return {scratch}; "
+            ));
+        }
         php.push_str(&program.source[fallback.clone()]);
         cursor = fallback.end;
     }
@@ -45,16 +57,12 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
     let mut kernels = String::new();
     let mut entries = String::new();
     for (i, kernel) in program.native.iter().enumerate() {
-        let intrinsic = match kernel.op {
-            CheckedOp::Add => "__builtin_add_overflow",
-            CheckedOp::Sub => "__builtin_sub_overflow",
-            CheckedOp::Mul => "__builtin_mul_overflow",
-        };
-        kernels.push_str(&format!("PHPC_KERNEL(phpc_native_{i}, {intrinsic})\n"));
-        entries.push_str(&format!(
-            "ZEND_NS_FE(\"{}\", phpc_native_{i}, phpc_args)\n",
+        emit_kernel(&mut kernels, i, kernel)?;
+        writeln!(
+            entries,
+            "ZEND_NS_FE(\"{}\", phpc_native_{i}, phpc_args_{i})",
             program.helper_namespace
-        ));
+        )?;
     }
     let mut template = include_str!("module.c").to_owned();
     if target == Target::Vm {
@@ -96,4 +104,95 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
         return Err("failed to compile PHP extension".into());
     }
     Ok(())
+}
+
+// C identifiers are entirely compiler-generated. Never interpolate PHP text.
+fn value(v: Value) -> String {
+    match v {
+        Value::Literal(n) => format!("((zend_long){n})"),
+        Value::Slot(i) => format!("v{i}"),
+    }
+}
+
+fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result {
+    for step in steps {
+        match *step {
+            Step::Set { dest, value: src } => writeln!(c, "{indent}v{dest} = {};", value(src))?,
+            Step::Binary { dest, op, args } => {
+                let [a, b] = args.map(value);
+                let builtin = match op {
+                    Op::Add => "__builtin_add_overflow",
+                    Op::Sub => "__builtin_sub_overflow",
+                    Op::Mul => "__builtin_mul_overflow",
+                    Op::And => {
+                        writeln!(c, "{indent}v{dest} = {a} & {b};")?;
+                        continue;
+                    }
+                };
+                writeln!(
+                    c,
+                    "{indent}if ({builtin}({a}, {b}, &v{dest})) goto fallback;"
+                )?;
+            }
+            Step::Loop {
+                index,
+                start,
+                limit,
+                inclusive,
+                ref body,
+            } => {
+                // A strict upper bound always leaves room for ++index.
+                // With <= MAX, let PHP handle the transition to float.
+                let cmp = if inclusive {
+                    writeln!(c, "{indent}if (v{limit} == ZEND_LONG_MAX) goto fallback;")?;
+                    "<="
+                } else {
+                    "<"
+                };
+                writeln!(
+                    c,
+                    "{indent}for (v{index} = {start}; v{index} {cmp} v{limit}; ++v{index}) {{"
+                )?;
+                // Never invoke a PHP callback with partial native state.
+                writeln!(
+                    c,
+                    "{indent}    if ((v{index} & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
+                )?;
+                emit_steps(c, body, "        ")?;
+                writeln!(c, "{indent}}}")?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn emit_kernel(c: &mut String, i: usize, kernel: &Kernel) -> std::fmt::Result {
+    let n = kernel.params.len();
+    writeln!(
+        c,
+        "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, IS_LONG, 1)"
+    )?;
+    for p in 0..n {
+        writeln!(c, "    ZEND_ARG_TYPE_INFO(0, arg{p}, IS_LONG, 0)")?;
+    }
+    writeln!(c, "ZEND_END_ARG_INFO()\nPHP_FUNCTION(phpc_native_{i}) {{")?;
+    for slot in 0..kernel.slots {
+        writeln!(c, "    zend_long v{slot};")?;
+    }
+    writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
+    for p in 0..n {
+        writeln!(c, "        Z_PARAM_LONG(v{p})")?;
+    }
+    writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
+    emit_steps(c, &kernel.steps, "    ")?;
+    writeln!(
+        c,
+        "    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} native\\n\");"
+    )?;
+    writeln!(c, "    RETURN_LONG({});", value(kernel.result))?;
+    writeln!(
+        c,
+        "fallback:\n    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} fallback\\n\");"
+    )?;
+    writeln!(c, "    RETURN_NULL();\n}}")
 }

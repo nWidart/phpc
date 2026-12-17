@@ -4,12 +4,13 @@ mod ir;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_runtime;
+mod parser;
 #[cfg(target_os = "macos")]
 mod standalone;
 mod vm;
 
 use backend::{Target, emit};
-use ir::CheckedOp;
+use ir::Op;
 use std::env;
 use std::fs;
 use std::path::Path;
@@ -28,16 +29,30 @@ fn inspect(program: &ir::Program) -> Result<()> {
         .iter()
         .enumerate()
         .map(|(i, kernel)| {
+            let (operation, operands) = if let Some((op, inputs)) = kernel.leaf() {
+                let name = match op {
+                    Op::Add => "checked_add",
+                    Op::Sub => "checked_sub",
+                    Op::Mul => "checked_mul",
+                    Op::And => "bitwise_and",
+                };
+                (name, inputs.map(|i| &kernel.params[i]).to_vec())
+            } else {
+                (
+                    if kernel.has_loop() {
+                        "checked_loop"
+                    } else {
+                        "checked_region"
+                    },
+                    kernel.params.iter().collect(),
+                )
+            };
             serde_json::json!({
                 "function": kernel.name,
                 "line": kernel.line,
                 "trace": format!("phpc_native_{i}"),
-                "operation": match kernel.op {
-                    CheckedOp::Add => "checked_add",
-                    CheckedOp::Sub => "checked_sub",
-                    CheckedOp::Mul => "checked_mul",
-                },
-                "operands": kernel.arguments(),
+                "operation": operation,
+                "operands": operands,
                 "on_overflow": {"zend_bytes": [kernel.on_overflow.start, kernel.on_overflow.end]},
             })
         })

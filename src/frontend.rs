@@ -2,7 +2,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use crate::Result;
-use crate::ir::{CheckedOp, Kernel, Param, Program};
+use crate::ir::Program;
+use crate::parser::{self, Token};
 
 // Have the target PHP validate and tokenize the exact bytes we will rewrite.
 const TOKENIZE: &str = r#"
@@ -20,12 +21,14 @@ foreach ($tokens as $i => $token) {
     if ($i === 0 && $token->id !== T_OPEN_TAG) $prefix = false;
     if (in_array($token->id, [T_CLOSE_TAG, T_INLINE_HTML], true)) $prefix = false;
     if (!$prefix || in_array($token->id, [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) continue;
-    $result[] = [$token->pos, $token->line, $token->id === T_OPEN_TAG ? '<?php' : $token->text];
+    $kind = match ($token->id) {
+        T_VARIABLE => 'Variable', T_LNUMBER => 'Integer', T_STRING => 'Name',
+        default => 'Other',
+    };
+    $result[] = [$token->pos, $token->line, $token->id === T_OPEN_TAG ? '<?php' : $token->text, $kind];
 }
 echo json_encode($result, JSON_THROW_ON_ERROR);
 "#;
-
-type Token = (usize, usize, String);
 
 fn tokenize(source: &str) -> Result<Option<Vec<Token>>> {
     let mut php = Command::new("php")
@@ -45,83 +48,32 @@ fn tokenize(source: &str) -> Result<Option<Vec<Token>>> {
 fn declarations(tokens: &[Token]) -> Option<(&str, &[Token])> {
     let header = ["<?php", "declare", "(", "strict_types", "=", "1", ")", ";"];
     let (start, rest) = tokens.split_at_checked(header.len())?;
-    if !start.iter().map(|t| t.2.as_str()).eq(header) {
+    if !start.iter().map(|t| t.text.as_str()).eq(header) {
         return None;
     }
     match rest {
-        [(_, _, keyword), (_, _, name), tail @ ..] if keyword == "namespace" => {
+        [
+            Token { text: keyword, .. },
+            Token { text: name, .. },
+            tail @ ..,
+        ] if keyword == "namespace" => {
             if name == "{" {
                 return Some(("", tail));
             }
             let (delimiter, body) = tail.split_first()?;
-            matches!(delimiter.2.as_str(), ";" | "{").then_some((name, body))
+            matches!(delimiter.text.as_str(), ";" | "{").then_some((name, body))
         }
         _ => Some(("", rest)),
     }
-}
-
-fn kernel(namespace: &str, chunk: &[Token; 18]) -> Option<Kernel> {
-    let t = chunk.each_ref().map(|token| token.2.as_str());
-    let [
-        "function",
-        name,
-        "(",
-        "int",
-        a,
-        ",",
-        "int",
-        b,
-        ")",
-        ":",
-        "int",
-        "{",
-        "return",
-        lhs,
-        operator,
-        rhs,
-        ";",
-        "}",
-    ] = t
-    else {
-        return None;
-    };
-    let param = |var| match var {
-        v if v == a => Some(Param::First),
-        v if v == b => Some(Param::Second),
-        _ => None,
-    };
-    Some(Kernel {
-        name: if namespace.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{namespace}\\{name}")
-        },
-        line: chunk[0].1,
-        params: [a.to_owned(), b.to_owned()],
-        op: match operator {
-            "+" => CheckedOp::Add,
-            "-" => CheckedOp::Sub,
-            "*" => CheckedOp::Mul,
-            _ => return None,
-        },
-        inputs: [param(lhs)?, param(rhs)?],
-        on_overflow: chunk[13].0..chunk[15].0 + rhs.len(),
-    })
 }
 
 pub fn compile(source: String) -> Result<Program> {
     let parsed = tokenize(&source)?;
     let tokens = parsed.as_deref().unwrap_or_default();
     let digest = crate::digest(source.as_bytes());
-    let mut native = Vec::new();
-    if let Some((namespace, body)) = declarations(tokens) {
-        for chunk in body.as_chunks::<18>().0 {
-            let Some(function) = kernel(namespace, chunk) else {
-                break;
-            };
-            native.push(function);
-        }
-    }
+    let native = declarations(tokens)
+        .map(|(namespace, body)| parser::functions(namespace, body))
+        .unwrap_or_default();
     Ok(Program {
         source,
         has_payload: parsed.is_none(),

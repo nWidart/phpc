@@ -1,34 +1,77 @@
 use std::ops::Range;
 
-// All values here are PHP ints, with the width of the target's zend_long.
-#[derive(Clone, Copy)]
-pub enum Param {
-    First,
-    Second,
+// Slots are zend_long values. Parameters occupy the first slots in declaration
+// order. Locals and intermediate results never alias variables outside the call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Value {
+    Slot(usize),
+    Literal(i64),
 }
 
-pub enum CheckedOp {
+#[derive(Clone, Copy)]
+pub enum Op {
     Add,
     Sub,
     Mul,
+    And,
+}
+
+pub enum Step {
+    Binary {
+        dest: usize,
+        op: Op,
+        args: [Value; 2],
+    },
+    Set {
+        dest: usize,
+        value: Value,
+    },
+    Loop {
+        index: usize,
+        start: i64,
+        limit: usize,
+        inclusive: bool,
+        body: Vec<Step>,
+    },
 }
 
 pub struct Kernel {
     pub name: String,
     pub line: usize,
-    pub params: [String; 2],
-    pub op: CheckedOp,
-    pub inputs: [Param; 2],
-    // On overflow Zend evaluates these original expression bytes exactly once.
+    pub params: Vec<String>,
+    pub slots: usize,
+    pub steps: Vec<Step>,
+    pub result: Value,
+    // Original expression for a leaf, or whole body for a larger region.
     pub on_overflow: Range<usize>,
 }
 
 impl Kernel {
-    pub fn arguments(&self) -> [&str; 2] {
-        self.inputs.map(|param| match param {
-            Param::First => self.params[0].as_str(),
-            Param::Second => self.params[1].as_str(),
-        })
+    pub fn has_loop(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| matches!(step, Step::Loop { .. }))
+    }
+
+    // Keep the compact expression wrapper and inspect format for simple leaves.
+    // The mapping matters for reverse($x,$y) and square($x,$unused).
+    pub fn leaf(&self) -> Option<(Op, [usize; 2])> {
+        match self.steps.as_slice() {
+            [
+                Step::Binary {
+                    dest,
+                    op,
+                    args: [Value::Slot(a), Value::Slot(b)],
+                },
+            ] if self.params.len() == 2
+                && *a < 2
+                && *b < 2
+                && self.result == Value::Slot(*dest) =>
+            {
+                Some((*op, [*a, *b]))
+            }
+            _ => None,
+        }
     }
 }
 

@@ -19,6 +19,11 @@ fn moved_executable_needs_only_system_libraries_and_handles_cache_damage() {
         r#"<?php
 declare(strict_types=1);
 function add(int $x, int $y): int {return $x+$y;}
+function series(int $n): int {
+    $sum = 0;
+    for ($i = 1; $i <= $n; ++$i) { $sum = add($sum, $i); }
+    return $sum;
+}
 require_once __DIR__ . '/math.php';
 echo __FILE__, ' ', $argv[1], ' ', $argv[2], ' ', total(), PHP_EOL;
 echo getcwd(), PHP_EOL;
@@ -29,7 +34,7 @@ exit(23);
     .unwrap();
     fs::write(
         src.join("math.php"),
-        "<?php function total() { return add(40,2); }",
+        "<?php function total() { return add(series(8),6); }",
     )
     .unwrap();
 
@@ -74,7 +79,7 @@ exit(23);
         );
         assert_eq!(
             result.stderr,
-            b"phpc_native_0 native\nphpc_native_0 fallback\n"
+            b"phpc_native_1 native\nphpc_native_0 native\nphpc_native_0 fallback\n"
         );
     };
     invoke();
