@@ -79,6 +79,7 @@ pub struct Kernel {
 pub enum Body {
     Integer(IntegerBody),
     Json(Box<JsonPlan>),
+    JsonResponse { decoder: usize, key: String },
 }
 
 #[derive(serde::Serialize)]
@@ -112,7 +113,7 @@ impl Kernel {
     pub fn integer(&self) -> Option<&IntegerBody> {
         match &self.body {
             Body::Integer(body) => Some(body),
-            Body::Json(_) => None,
+            Body::Json(_) | Body::JsonResponse { .. } => None,
         }
     }
 

@@ -3,9 +3,9 @@ use std::process::Command;
 
 const CHECKOUT: &str = "examples/checkout/checkout.php";
 const ORDER: &str = r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#;
-const NATIVE: &str = "phpc_native_2 native\n";
-const INVALID: &str = "phpc_native_2 fallback\n";
-const REPLAY: &str = "phpc_native_2 fallback\nphpc_native_1 native\n";
+const NATIVE: &str = "phpc_native_3 native\n";
+const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\n";
+const REPLAY: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\nphpc_native_1 native\n";
 
 fn build() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -472,7 +472,10 @@ foreach ([
         ORDER.as_bytes(),
         0,
         &[
-            NATIVE, INVALID, INVALID, INVALID, INVALID, INVALID, INVALID, NATIVE, NATIVE,
+            NATIVE,
+            // The probe then calls priceOrder directly, bypassing orderResponse.
+            &"phpc_native_2 fallback\n".repeat(6),
+            &"phpc_native_2 native\n".repeat(2),
         ],
     );
 }

@@ -28,8 +28,11 @@ class CheckoutDriver(unittest.TestCase):
                 self.assertEqual(b"\\u006eote" in record, escaped and i % 7 == 0)
                 traces.append(b"phpc_native_2 fallback\nphpc_native_1 native\n"
                               if escaped and i % 7 == 0 else b"phpc_native_2 native\n")
+            self.assertEqual(batch.trace_for("plain_decoder", count, 7, escaped), b"".join(traces))
+            responses = b"".join(b"phpc_native_3 native\n" if t == batch.DECODE_TRACE
+                                 else b"phpc_native_3 fallback\n" + t for t in traces)
             for variant in ("plain_native", "jit_native", "standalone"):
-                self.assertEqual(batch.trace_for(variant, count, 7, escaped), b"".join(traces))
+                self.assertEqual(batch.trace_for(variant, count, 7, escaped), responses)
 
     def test_each_transport_restarts_and_drains_output_concurrently(self):
         data = bytes(range(256)) * 4097

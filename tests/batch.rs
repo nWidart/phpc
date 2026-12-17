@@ -1,6 +1,9 @@
 use std::io::{self, Read, Seek, Write};
+#[cfg(unix)]
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::fd::OwnedFd;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -201,6 +204,7 @@ fn first_response_is_available_while_stdin_is_still_open() {
     });
 }
 
+#[cfg(unix)]
 fn send_pending(client: &mut UnixStream, input: &str) {
     client.write_all(input.as_bytes()).unwrap();
     client
@@ -216,6 +220,7 @@ fn send_pending(client: &mut UnixStream, input: &str) {
         .unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn buffered_flushes_complete_blocks_before_eof_and_only_the_tail_at_eof() {
     const LIMIT: usize = 65_536;
@@ -279,9 +284,12 @@ fn buffered_flushes_complete_blocks_before_eof_and_only_the_tail_at_eof() {
 #[test]
 fn broken_output_reports_failure_on_immediate_block_and_tail_writes() {
     let block = format!("{ORDER}\n").repeat(65_536_usize.div_ceil(TOTAL.len()));
-    for_each_runtime(&[BATCH, BUFFERED], |mut php, _| {
+    for_each_runtime(&[&[], BATCH, BUFFERED], |mut php, _| {
         // A failed write must also override an invalid record's status 1.
-        for input in ["{\n", block.as_str()] {
+        for input in [ORDER, "{\n", block.as_str()] {
+            if !php.get_args().any(|a| a == "--batch") && input != ORDER {
+                continue;
+            }
             // Close the reader before spawn so even the first write must fail.
             let (reader, writer) = io::pipe().unwrap();
             drop(reader);
@@ -326,5 +334,45 @@ fn packed_checkout_streams_without_source_and_preserves_partial_failure_status()
             format!("{TOTAL}{{\"line\":2,\"error\":\"Syntax error\"}}\n{TOTAL}").as_bytes()
         );
         assert_eq!(result.stderr, [NATIVE, INVALID, NATIVE].concat().as_bytes());
+    }
+}
+
+#[test]
+fn short_writes_resume_at_the_first_unwritten_byte_and_stop_on_zero() {
+    // Limit stdout to three bytes at a time to exercise partial writes
+    // deterministically. Keep stderr available for the zero-progress case.
+    let probe = r#"
+function fwrite($stream, $bytes) {
+    if ($stream === STDERR) {
+        return file_put_contents('php://stderr', $bytes);
+    }
+    static $calls = 0;
+    ++$calls;
+    if ($calls > 30) throw new Exception('no progress');
+    if ($calls == 3 && getenv('STALL')) return 0;
+    $written = substr($bytes, 0, 3);
+    echo $written;
+    return strlen($written);
+}
+$argc = 3;
+$argv = ['checkout', '--batch', '--buffered'];
+require 'examples/checkout/checkout.php';
+"#;
+    for stalled in [false, true] {
+        let out = Command::new("php")
+            .args(["-n", "-d", "disable_functions=fwrite", "-r", probe])
+            .env("STALL", if stalled { "1" } else { "0" })
+            .stdin(staged(&format!("{ORDER}\n{ORDER}\n")))
+            .output()
+            .unwrap();
+        if stalled {
+            assert_eq!(out.status.code(), Some(2), "{out:?}");
+            assert_eq!(out.stdout, &TOTAL.as_bytes()[..6]);
+            assert_eq!(out.stderr, b"Cannot write checkout result\n");
+        } else {
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(out.stdout, TOTAL.repeat(2).as_bytes());
+            assert!(out.stderr.is_empty());
+        }
     }
 }

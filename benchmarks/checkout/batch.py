@@ -16,7 +16,8 @@ import time
 sys.dont_write_bytecode = True
 from compare import EXAMPLE, SIZES, TRACE as PRICING_TRACE, carts, run, total
 
-FUSED_TRACE = b"phpc_native_2 native\n"
+DECODE_TRACE = b"phpc_native_2 native\n"
+FUSED_TRACE = b"phpc_native_3 native\n"
 
 
 def trace_for(name, count, extra_every=0, escaped_extra=False):
@@ -25,13 +26,16 @@ def trace_for(name, count, extra_every=0, escaped_extra=False):
         return b""
     if variant == "pricing":
         return PRICING_TRACE.encode() * count
-    if variant not in ("native", "standalone"):
+    if variant not in ("decoder", "native", "standalone"):
         raise ValueError(f"unknown benchmark variant {name}")
+    trace = DECODE_TRACE if variant == "decoder" else FUSED_TRACE
     if not escaped_extra or not extra_every or extra_every > count:
-        return FUSED_TRACE * count
+        return trace * count
     blocks, tail = divmod(count, extra_every)
     replay = b"phpc_native_2 fallback\n" + PRICING_TRACE.encode()
-    return (FUSED_TRACE * (extra_every - 1) + replay) * blocks + FUSED_TRACE * tail
+    if variant != "decoder":
+        replay = b"phpc_native_3 fallback\n" + replay
+    return (trace * (extra_every - 1) + replay) * blocks + trace * tail
 
 
 def fixture(count, extra_every=0, escaped_extra=False):
@@ -116,19 +120,22 @@ def launch(cmd, env, payload, expected, trace=None):
     return [elapsed]
 
 
-def prepare(tmp, report, source=EXAMPLE, fused=EXAMPLE):
-    # End the compiler's function prefix after checkout, leaving priceOrder in PHP.
-    original = source.read_text()
-    marker = "\nfunction priceOrder("
-    if original.count(marker) != 1:
-        raise ValueError("checkout priceOrder declaration changed")
-    pricing = tmp / "pricing.php"
-    pricing.write_text(original.replace(marker, "\n;" + marker))
-
+def prepare(tmp, report, source=EXAMPLE, decoder=EXAMPLE, fused=EXAMPLE):
     phpc, report["cargo_build_ns"] = run.release()
     cases = {"stock": ([], source)}
-    for name, script, key in (("pricing", pricing, "pricing_build_ns"), ("native", fused, "build_ns")):
+    # Empty statements end the compiler's eligible prefix between functions.
+    for name, script, stop in (("pricing", source, "priceOrder"),
+                               ("decoder", decoder, "orderResponse"),
+                               ("native", fused, None)):
+        if stop:
+            original = script.read_text()
+            marker = f"\nfunction {stop}("
+            if original.count(marker) != 1:
+                raise ValueError(f"checkout {stop} declaration changed")
+            script = tmp / f"stop-{name}.php"
+            script.write_text(original.replace(marker, "\n;" + marker))
         build = tmp / name
+        key = "build_ns" if name == "native" else f"{name}_build_ns"
         _, report[key] = run.invoke([phpc, "build", script, build])
         if not (build / "native.so").is_file():
             raise ValueError(f"{name}: checkout compiled as Zend only")
@@ -170,11 +177,13 @@ def measure_size(commands, count, rounds, tmp, report):
         env = os.environ.copy()
         env.pop("PHPC_TRACE", None)
         try:
-            if name == "standalone":
+            if name.endswith("standalone"):
                 cache = tmp / "cache"
-                cache.mkdir()
                 env["TMPDIR"] = str(cache)
-                group["first_standalone_ns"] = launch(cmd, env, payload, expected)[0]
+                # The two modes share one runtime cache for this size.
+                if not cache.exists():
+                    cache.mkdir()
+                    group["first_standalone_ns"] = launch(cmd, env, payload, expected)[0]
             if count == 1:
                 launch(cmd, env, probe, probe_expected)
             launch(cmd, env, payload, expected, trace_for(name, count, extra_every, escaped_extra))
@@ -204,11 +213,18 @@ def main():
                         help="orders per process (default 1 1000 10000)")
     parser.add_argument("--standalone", help="trusted standalone build of checkout.php")
     input_argument(parser)
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--buffered", action="store_true", help="request 64 KiB output blocks")
+    output.add_argument("--compare-output", action="store_true",
+                        help="alternate immediate and buffered runs in the same comparison")
+    parser.add_argument("--baseline", help="trusted pre-encoder reusable build (immediate only)")
     parser.add_argument("--extra-every", type=int, default=0, metavar="N",
                         help="append an ignored field to every Nth order (0 disables)")
     parser.add_argument("--escaped-extra", action="store_true",
                         help="escape the ignored key to force late replay")
     args = parser.parse_args()
+    if args.baseline and args.buffered:
+        parser.error("--baseline needs immediate output or --compare-output")
     if args.extra_every < 0:
         parser.error("--extra-every must be nonnegative")
     if args.escaped_extra and not args.extra_every:
@@ -226,6 +242,15 @@ def main():
                 executable = Path(args.standalone).resolve(strict=True)
                 report["standalone_bytes"] = executable.stat().st_size
                 commands["standalone"] = [executable, "--batch"]
+            if args.buffered:
+                commands = {name: cmd + ["--buffered"] for name, cmd in commands.items()}
+            elif args.compare_output:
+                commands = {prefix + name: cmd + flags for name, cmd in commands.items()
+                            for prefix, flags in (("", []), ("buffered_", ["--buffered"]))}
+            if args.baseline:
+                previous = Path(args.baseline).resolve(strict=True)
+                commands["previous_decoder"] = report["modes"]["plain"]["command"] + [
+                    "-d", f"extension={previous / 'native.so'}", previous / "main.php", "--batch"]
             for count in args.sizes:
                 with tempfile.TemporaryDirectory(dir=tmp) as work:
                     measure_size(commands, count, args.rounds, Path(work), report)

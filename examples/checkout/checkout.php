@@ -52,14 +52,39 @@ function priceOrder(string $json): int
     return checkout($order->items, $discount);
 }
 
-const MAX_RECORD_BYTES = 1048576;
+function orderResponse(string $json): string
+{
+    return json_encode(['total_cents' => priceOrder($json)], JSON_THROW_ON_ERROR) . "\n";
+}
 
-function runBatch(): int
+const MAX_RECORD_BYTES = 1048576;
+const OUTPUT_BLOCK_BYTES = 65536;
+
+function writeOutput(string $bytes): bool
+{
+    while ($bytes !== '') {
+        // PHP may send its warning back to the same broken stdout.
+        // Report the failure on stderr and retain our exit status instead.
+        $written = @fwrite(STDOUT, $bytes);
+        if ($written === false || $written === 0) {
+            fwrite(STDERR, "Cannot write checkout result\n");
+            return false;
+        }
+        if ($written === strlen($bytes)) {
+            return true;
+        }
+        $bytes = substr($bytes, $written);
+    }
+    return true;
+}
+
+function runBatch(bool $buffered): int
 {
     // Read ahead on files and busy pipes. fgets still returns at each LF.
     stream_set_chunk_size(STDIN, 65536);
     $line = 0;
     $status = 0;
+    $pending = '';
     // fgets reads at most length - 1 bytes. Allow a full record plus CRLF.
     while (($record = fgets(STDIN, MAX_RECORD_BYTES + 3)) !== false) {
         ++$line;
@@ -73,16 +98,25 @@ function runBatch(): int
                 }
                 throw new InvalidArgumentException('record exceeds ' . MAX_RECORD_BYTES . ' bytes');
             }
-            $response = ['total_cents' => priceOrder($record)];
+            $output = orderResponse($record);
         } catch (JsonException | InvalidArgumentException $error) {
-            $response = ['line' => $line, 'error' => $error->getMessage()];
+            $output = json_encode(['line' => $line, 'error' => $error->getMessage()], JSON_THROW_ON_ERROR) . "\n";
             $status = 1;
         }
-        $output = json_encode($response, JSON_THROW_ON_ERROR) . "\n";
-        if (fwrite(STDOUT, $output) !== strlen($output)) {
-            fwrite(STDERR, "Cannot write checkout result\n");
+        if ($buffered) {
+            $pending .= $output;
+            if (strlen($pending) < OUTPUT_BLOCK_BYTES) {
+                continue;
+            }
+            $output = $pending;
+            $pending = '';
+        }
+        if (!writeOutput($output)) {
             return 2;
         }
+    }
+    if (!writeOutput($pending)) {
+        return 2;
     }
     if (!feof(STDIN)) {
         fwrite(STDERR, "Cannot read orders\n");
@@ -92,16 +126,20 @@ function runBatch(): int
 }
 
 if ($argc === 2 && $argv[1] === '--batch') {
-    exit(runBatch());
+    exit(runBatch(false));
+}
+if ($argc === 3 && $argv[1] === '--batch' && $argv[2] === '--buffered') {
+    exit(runBatch(true));
 }
 if ($argc !== 1) {
-    fwrite(STDERR, "Usage: checkout [--batch]\n");
+    fwrite(STDERR, "Usage: checkout [--batch [--buffered]]\n");
     exit(2);
 }
 
 try {
-    $total = priceOrder(stream_get_contents(STDIN));
-    echo json_encode(['total_cents' => $total], JSON_THROW_ON_ERROR), "\n";
+    if (!writeOutput(orderResponse(stream_get_contents(STDIN)))) {
+        exit(2);
+    }
 } catch (JsonException | InvalidArgumentException $error) {
     fwrite(STDERR, 'Invalid order: ' . $error->getMessage() . "\n");
     exit(1);

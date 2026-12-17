@@ -75,10 +75,60 @@ impl<'a> Parser<'a, '_> {
         Some((var, key))
     }
 
+    // A nonnumeric identifier stays an object key in PHP and needs no JSON
+    // escaping. Only an already proven integer decoder may supply the value.
+    fn json_response(&mut self, name: String, line: usize, input: &str) -> Option<Kernel> {
+        self.sequence(&["string", "{"])?;
+        let start = self.tokens.first()?.pos;
+        self.sequence(&["return", "json_encode", "(", "["])?;
+        let key = self.take()?;
+        if key.kind != Kind::Quoted {
+            return None;
+        }
+        let key = key.text.strip_prefix('\'')?.strip_suffix('\'')?;
+        if key.as_bytes().first()?.is_ascii_digit()
+            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return None;
+        }
+        self.expect("=>")?;
+        let target = self.take()?;
+        let decoder = self.kernels.iter().position(|k| {
+            matches!(k.body, Body::Json(_)) && k.name.eq_ignore_ascii_case(&target.text)
+        })?;
+        self.sequence(&[
+            "(",
+            input,
+            ")",
+            "]",
+            ",",
+            "JSON_THROW_ON_ERROR",
+            ")",
+            ".",
+            "\"\\n\"",
+        ])?;
+        let end = self.tokens.first()?.pos + 1;
+        self.sequence(&[";", "}"])?;
+        Some(Kernel {
+            name,
+            line,
+            params: vec![input.to_owned()],
+            on_overflow: start..end,
+            body: Body::JsonResponse {
+                decoder,
+                key: key.to_owned(),
+            },
+        })
+    }
+
     pub(super) fn json_function(&mut self, name: String, line: usize) -> Option<Kernel> {
         self.expect("string")?;
         let input = self.fresh_variable()?;
-        self.sequence(&[")", ":", "int", "{"])?;
+        self.sequence(&[")", ":"])?;
+        if self.peek()? == "string" {
+            return self.json_response(name, line, input);
+        }
+        self.sequence(&["int", "{"])?;
         let start = self.tokens.first()?.pos;
         let root = self.fresh_variable()?;
         self.sequence(&[

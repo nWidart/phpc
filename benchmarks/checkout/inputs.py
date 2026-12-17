@@ -25,7 +25,7 @@ def compare(tmp, args):
                 path = getattr(args, name).resolve(strict=True)
                 cmd = ["php", "-n", "-d", f"extension={path / 'native.so'}",
                        path / "main.php", "--batch"]
-                trace = batch.FUSED_TRACE
+                trace = batch.DECODE_TRACE
                 if extra and name == "old":
                     trace = b"phpc_native_2 fallback\n" + batch.PRICING_TRACE.encode()
                 batch.launch(cmd, env, data, expected, trace * args.orders)

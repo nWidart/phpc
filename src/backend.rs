@@ -68,6 +68,10 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
                     .integer()
                     .expect("verified JSON consumer");
                 emit_json(&mut kernels, i, plan, consumer, &mut fields)?;
+                emit_json_entry(&mut kernels, i, i, None)?;
+            }
+            Body::JsonResponse { decoder, key } => {
+                emit_json_entry(&mut kernels, i, *decoder, Some(key))?;
             }
         }
         writeln!(
@@ -353,21 +357,14 @@ fn emit_json(
     let field = |f: &JsonField| format!("{{ {}, {}, {} }}", literal(&f.name), f.min, f.max);
     writeln!(
         c,
-        r#"ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, 1, IS_LONG, 1)
-    ZEND_ARG_TYPE_INFO(0, json, IS_STRING, 0)
-ZEND_END_ARG_INFO()
-PHP_FUNCTION(phpc_native_{i}) {{
+        r#"static bool phpc_compute_{i}(zend_string *json, zend_long *total) {{
     static const phpc_json_schema schema = {{
         {}, {}, {},
         {{ {}, {} }},
         {}, {}
     }};
-    zend_string *json;
     zend_long *values = NULL;
-    size_t count;
-    ZEND_PARSE_PARAMETERS_START(1, 1)
-        Z_PARAM_STR(json)
-    ZEND_PARSE_PARAMETERS_END();"#,
+    size_t count;"#,
         literal(&plan.list),
         plan.min_rows,
         plan.max_rows,
@@ -393,13 +390,57 @@ PHP_FUNCTION(phpc_native_{i}) {{
     writeln!(
         c,
         r#"    efree(values);
-    if (trace_enabled) fprintf(stderr, "phpc_native_{i} native\n");
-    RETURN_LONG({});
+    *total = {};
+    return true;
 fallback:
     if (values) efree(values);
-    if (trace_enabled) fprintf(stderr, "phpc_native_{i} fallback\n");
-    RETURN_NULL();
+    return false;
 }}"#,
         value(consumer.result)
+    )
+}
+
+// Both PHP entry points share one decoder and reduction. Keep side effects
+// such as writing to stdout outside the speculative computation.
+fn emit_json_entry(
+    c: &mut String,
+    i: usize,
+    decoder: usize,
+    key: Option<&str>,
+) -> std::fmt::Result {
+    let (result_type, guard) = if key.is_some() {
+        ("IS_STRING", "phpc_has_encoder && ")
+    } else {
+        ("IS_LONG", "")
+    };
+    writeln!(
+        c,
+        r#"ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, 1, {result_type}, 1)
+    ZEND_ARG_TYPE_INFO(0, json, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+PHP_FUNCTION(phpc_native_{i}) {{
+    zend_string *json;
+    zend_long total;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_STR(json)
+    ZEND_PARSE_PARAMETERS_END();
+    if ({guard}phpc_compute_{decoder}(json, &total)) {{
+        if (trace_enabled) fprintf(stderr, "phpc_native_{i} native\n");"#
+    )?;
+    if let Some(key) = key {
+        // The parser admits only ASCII identifiers in these literals.
+        writeln!(
+            c,
+            r#"        RETURN_STR(phpc_json_line(ZEND_STRL("{{\"{key}\":"), total));"#
+        )?;
+    } else {
+        writeln!(c, "        RETURN_LONG(total);")?;
+    }
+    writeln!(
+        c,
+        r#"    }}
+    if (trace_enabled) fprintf(stderr, "phpc_native_{i} fallback\n");
+    RETURN_NULL();
+}}"#
     )
 }

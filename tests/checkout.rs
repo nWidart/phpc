@@ -423,13 +423,15 @@ fn checkout_cli_validates_native_json_and_replays_invalid_carts() {
                 actual.stdout,
                 format!("{{\"total_cents\":{cents}}}\n").as_bytes()
             );
-            assert_eq!(actual.stderr, b"phpc_native_2 native\n");
+            assert_eq!(actual.stderr, b"phpc_native_3 native\n");
         } else {
             assert_eq!(actual.status.code(), Some(1));
             assert!(actual.stdout.is_empty());
             assert!(stock.stderr.starts_with(b"Invalid order: "));
             assert_eq!(
-                actual.stderr.strip_prefix(b"phpc_native_2 fallback\n"),
+                actual
+                    .stderr
+                    .strip_prefix(b"phpc_native_3 fallback\nphpc_native_2 fallback\n"),
                 Some(stock.stderr.as_slice())
             );
         }

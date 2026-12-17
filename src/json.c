@@ -234,13 +234,31 @@ static bool phpc_json_read(zend_string *json, const phpc_json_schema *schema,
     return true;
 }
 
+// The prefix includes the opening brace, quoted ASCII key and colon.
+// Zend's signed formatter also handles ZEND_LONG_MIN without negating it.
+static inline zend_string *phpc_json_line(const char *prefix, size_t len, zend_long total) {
+    char digits[MAX_LENGTH_OF_LONG + 1];
+    char *end = digits + sizeof(digits) - 1;
+    char *start = zend_print_long_to_buf(end, total);
+    size_t n = end - start;
+    zend_string *line = zend_string_alloc(len + n + 2, false);
+    char *out = ZSTR_VAL(line);
+    memcpy(out, prefix, len);
+    memcpy(out + len, start, n);
+    memcpy(out + len + n, "}\n", 3);
+    return line;
+}
+
 // A reusable build can run with functions disabled or replaced in userland.
 // In that case even a well-shaped record must execute the original body.
 static bool phpc_json_ready;
+static bool phpc_has_encoder;
 static void phpc_json_startup(void) {
     static const char *const names[] = {
         "json_decode", "property_exists", "is_int", "count", "is_array", NULL
     };
+    zend_function *encode = zend_hash_str_find_ptr(EG(function_table), ZEND_STRL("json_encode"));
+    phpc_has_encoder = encode && encode->type == ZEND_INTERNAL_FUNCTION;
     phpc_json_ready = false;
     for (size_t i = 0; names[i]; ++i) {
         zend_function *f = zend_hash_str_find_ptr(EG(function_table), names[i], strlen(names[i]));

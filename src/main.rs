@@ -40,7 +40,9 @@ fn inspect(program: &ir::Program) -> Result<()> {
                 (name, inputs.map(|i| &kernel.params[i]).to_vec())
             } else {
                 (
-                    if matches!(kernel.body, ir::Body::Json(_)) {
+                    if matches!(kernel.body, ir::Body::JsonResponse { .. }) {
+                        "checked_json_response"
+                    } else if matches!(kernel.body, ir::Body::Json(_)) {
                         "checked_json"
                     } else if kernel
                         .integer()
@@ -65,6 +67,9 @@ fn inspect(program: &ir::Program) -> Result<()> {
             });
             if let ir::Body::Json(plan) = &kernel.body {
                 record["schema"] = serde_json::json!(plan);
+            }
+            if let ir::Body::JsonResponse { decoder, key } = &kernel.body {
+                record["response"] = serde_json::json!({"decoder": decoder, "key": key});
             }
             record
         })
