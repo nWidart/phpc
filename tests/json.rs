@@ -4,8 +4,8 @@ use std::process::Command;
 const CHECKOUT: &str = "examples/checkout/checkout.php";
 const ORDER: &str = r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#;
 const NATIVE: &str = "phpc_native_3 native\n";
-const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\n";
-const REPLAY: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\nphpc_native_1 native\n";
+const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 replay\n";
+const REPLAY: &str = "phpc_native_3 fallback\nphpc_native_2 replay\nphpc_native_1 native\n";
 
 fn build() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -208,6 +208,12 @@ fn malformed_and_out_of_range_records_recover_on_the_next_order() {
         r#"{"meta":{"items":[{"unit_cents":1,"quantity":1}]}}"#,
         r#"{"items":[{"unit_cents":1,"meta":{"quantity":1}}]}"#,
         r#"{"items":[{"quantity":1,"unit_cents_extra":1}]}"#,
+        r#"{"items":[{"unit_cents":7,"quantity":3}],"m\u0065ta" 0}"#,
+        r#"{"items":[{"unit_cents":7,"quantity":3,"s\"ku":}]}"#,
+        // PHP objects reject a decoded leading NUL, even in an ignored subtree.
+        r#"{"\u0000":0,"items":[{"unit_cents":7,"quantity":3}]}"#,
+        r#"{"items":[{"unit_cents":7,"quantity":3,"\u0000sku":0}]}"#,
+        r#"{"items":[{"unit_cents":7,"quantity":3,"meta":[{"\u0000x":1}]}]}"#,
     ] {
         cases.push((record, INVALID));
         cases.push((ORDER, NATIVE));
@@ -354,7 +360,7 @@ fn malformed_metadata_replays_and_recovers_on_the_next_order() {
 }
 
 #[test]
-fn invalid_bytes_in_ignored_names_and_values_replay_and_recover() {
+fn invalid_bytes_and_escapes_in_ignored_names_and_values_replay_and_recover() {
     let mut cases = Vec::new();
     for bytes in [
         &b"\0"[..],
@@ -365,9 +371,17 @@ fn invalid_bytes_in_ignored_names_and_values_replay_and_recover() {
         b"\xf0\x90\x80",
         b"\xf4\x90\x80\x80",
         b"\xff",
+        br"\x41",
+        br"\u123",
+        br"\u12g4",
+        br"\uD800",
+        br"\uDC00",
+        br"\uD800\u0041",
+        br"\uD800\uD800",
     ] {
         for template in [
             r#"{"x@":0,"items":[{"unit_cents":7,"quantity":3}]}"#,
+            r#"{"items":[{"unit_cents":7,"quantity":3}],"m\u0065ta@":0}"#,
             r#"{"items":[{"unit_cents":7,"quantity":3,"x@":0}]}"#,
             r#"{"items":[{"unit_cents":7,"quantity":3,"meta":[{"x@":1}]}]}"#,
             r#"{"items":[{"unit_cents":7,"quantity":3,"meta":["@"]}]}"#,
@@ -384,26 +398,35 @@ fn invalid_bytes_in_ignored_names_and_values_replay_and_recover() {
 }
 
 #[test]
-fn php_resolves_escaped_names_and_duplicate_schema_keys() {
+fn escaped_schema_and_ignored_names_stay_native() {
     batch(&[
         (
-            r#"{"items":[{"unit_cents":7,"quantity":3}],"m\u0065ta":0}"#,
-            REPLAY,
+            r#"{"\u0069t\u0065\u006Ds":[{"quantit\u0079":3,"unit\u005fcents":7}],"discount_percen\u0074":30}"#,
+            NATIVE,
         ),
         (
-            r#"{"items":[{"unit_cents":7,"s\"ku":0,"quantity":3}]}"#,
-            REPLAY,
+            r#"{"items":[{"unit_cents":7,"s\"ku":0,"quantity":3}],"m\u0065ta":0,"meta":1}"#,
+            NATIVE,
         ),
         (
-            r#"{"items":[{"unit_cents":7,"quantity":3}],"meta":[{"x\\y":true}]}"#,
-            REPLAY,
+            r#"{"\uD83d\uDE80":0,"items":[{"unit_cents":7,"é\u20ac\/\b\f\n\r\t":0,"quantity":3}]}"#,
+            NATIVE,
         ),
-        (r#"{"\u0069tems":[{"unit_cents":7,"quantity":3}]}"#, REPLAY),
-        (r#"{"items":[{"unit_cents":7,"quantit\u0079":3}]}"#, REPLAY),
         (
-            r#"{"items":[{"unit_cents":7,"quantity":3}],"discount_percen\u0074":30}"#,
-            REPLAY,
+            r#"{"items":[{"unit_cents":7,"quantity":3}],"meta":[{"x\\y":{"\u0069tems":null}}]}"#,
+            NATIVE,
         ),
+        // A decoded NUL inside a name must not truncate it to a schema key.
+        (
+            r#"{"items\u0000x":[],"items":[{"unit_cents":7,"quantity":3,"quantity\u0000":0}],"meta":{"\u0061\u0000":true}}"#,
+            NATIVE,
+        ),
+    ]);
+}
+
+#[test]
+fn zend_resolves_duplicate_schema_names_after_decoding() {
+    batch(&[
         (
             r#"{"items":[{"unit_cents":7,"quantity":3}],"discount_percent":-0}"#,
             NATIVE,
@@ -436,6 +459,26 @@ fn php_resolves_escaped_names_and_duplicate_schema_keys() {
             r#"{"discount_percent":50,"items":[{"unit_cents":7,"quantity":3}],"discount_percent":0}"#,
             REPLAY,
         ),
+        (
+            r#"{"items":[{"unit_cents":1,"quantity":1}],"\u0069tems":[{"unit_cents":7,"quantity":3}]}"#,
+            REPLAY,
+        ),
+        (
+            r#"{"items":[{"unit\u005Fcents":7,"quantity":3,"unit_cents":9}]}"#,
+            REPLAY,
+        ),
+        (
+            r#"{"items":[{"unit_cents":7,"quantit\u0079":3,"\u0071uantity":4}]}"#,
+            REPLAY,
+        ),
+        (
+            r#"{"discount_percent":50,"items":[{"unit_cents":7,"quantity":3}],"discount\u005fpercent":0}"#,
+            REPLAY,
+        ),
+        (
+            r#"{"items":[{"unit_cents":7,"quantity":3,"quantit\u0079":0}]}"#,
+            INVALID,
+        ),
         (ORDER, NATIVE),
     ]);
 }
@@ -455,13 +498,17 @@ foreach ([
     '{"items":[{"quantity":0,"unit_cents":0}]}',
     '{"items":[{"unit_cents":1,"quantity":2},{"unit_cents":2},{}]}',
     '{"items":[],"discount_percent":99,"meta":[true,]}',
+    '{"items":[],"discount_percent":99,"meta":[{"\u0000x":0}]}',
+    '{"items":[{"quantity":0,"unit_cents":0}],"x\uD800":1}',
+    '{"items":[{"unit_cents":3,"quantity":2,"quantit\u0079":4}]}',
+    '{"\u0069tems":[{"unit_cents":3,"quantity":2}]}',
     '{"items":[{"unit_cents":3,"quantity":2}],"extra":true}',
     '{"items":[{"unit_cents":3,"quantity":2}]}',
 ] as $input) {
     try {
         var_dump(priceOrder($input));
     } catch (JsonException | InvalidArgumentException $e) {
-        var_dump($e::class, $e->getMessage(), $e->getLine());
+        var_dump($e::class, $e->getCode(), $e->getMessage(), $e->getLine());
     }
     var_dump(json_last_error());
 }
@@ -474,8 +521,9 @@ foreach ([
         &[
             NATIVE,
             // The probe then calls priceOrder directly, bypassing orderResponse.
-            &"phpc_native_2 fallback\n".repeat(6),
-            &"phpc_native_2 native\n".repeat(2),
+            &"phpc_native_2 fallback\n".repeat(8),
+            "phpc_native_2 fallback\nphpc_native_1 native\n",
+            &"phpc_native_2 native\n".repeat(3),
         ],
     );
 }
@@ -508,7 +556,7 @@ function measure(string $bytes): int {
 }
 foreach ([
     '{"samples":[{"right":3,"left":11}]}',
-    '{"start":2,"samples":[{"left":4,"right":1}]}',
+    '{"st\u0061rt":2,"s\u0061mples":[{"\u006ceft":4,"righ\u0074":1}]}',
     '{"samples":[{"left":1,"right":6}]}',
     '{"samples":[{"left":9223372036854775807,"right":2}]}',
 ] as $input) {
