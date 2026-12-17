@@ -38,6 +38,30 @@ The caller supplies prices and any approved discount. Zend checks that
 products in range. Invalid input produces an error on stderr, no stdout
 and exit code 1.
 
+## Batch mode
+
+Use `--batch` to process newline-delimited JSON on stdin. The [example stream](orders.ndjson) has three independent orders. Omit the flag for a single JSON document that can span multiple lines.
+
+~~~sh
+php -n examples/checkout/checkout.php --batch < examples/checkout/orders.ndjson
+target/release/phpc run examples/checkout/checkout.php --batch < examples/checkout/orders.ndjson
+~~~
+
+Both print the same three totals.
+
+~~~jsonl
+{"total_cents":5359}
+{"total_cents":5000}
+{"total_cents":5598}
+~~~
+
+- Each LF or CRLF ends a record. The final record can end at EOF. Empty input is valid and produces no output. Blank lines count as invalid records.
+- Send one compact order per line, up to 1,048,576 bytes excluding the line ending. The reader drains the rest of an oversized record in bounded chunks and resumes at the next line.
+- Each physical line gets one JSON response on stdout, in input order, as soon as the record is processed. For example, a malformed second record yields `{"line":2,"error":"Syntax error"}`. Later records are still processed. A missing discount uses zero for that order.
+- Exit status is 0 for an entirely valid stream, 1 if any order failed and 2 for usage or detected stream errors. On status 1 keep the successful results. Traces and stream diagnostics go to stderr.
+
+The CLI decodes a single record, validates it and prices its decoded objects directly. It does not collect the batch or build a second array of line items. The same validation and pricing functions serve both modes. JSON parsing and validation stay in Zend. The compiler reads ordinary integer properties of `stdClass` rows only after checking their runtime representation. The [batch benchmark](../../benchmarks/checkout/batch.md) includes input, validation, pricing, output and startup.
+
 ## Native dispatch
 
 ~~~sh
@@ -58,6 +82,7 @@ Build with a fresh output filename on a supported Mac.
 ~~~sh
 target/release/phpc standalone examples/checkout/checkout.php target/my-checkout
 PHPC_TRACE=1 ./target/my-checkout < examples/checkout/order.json
+./target/my-checkout --batch < examples/checkout/orders.ndjson
 ~~~
 
-The executable reads JSON on stdin and includes the runtime, compiled PHP code and native extension. See [standalone requirements and first-run extraction](../../docs/standalone.md). The sample, malformed JSON, an empty object and a maximum-size order were verified against PHP 8.4.29 with an empty PATH and sandbox rules blocking Homebrew directories. A separate clean Mac remains untested.
+The executable reads JSON on stdin and includes the runtime, compiled PHP code and native extension. See [standalone requirements and first-run extraction](../../docs/standalone.md). Single orders, empty batches and mixed streams with malformed and oversized records were verified against PHP 8.4.29 with an empty PATH and sandbox rules blocking Homebrew directories. A separate clean Mac remains untested.

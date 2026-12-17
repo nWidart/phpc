@@ -1,5 +1,7 @@
 # Warm checkout calls
 
+For full-process measurements with fresh JSON orders, see [end-to-end batches](batch.md).
+
 From the repository root, use the [benchmark toolchain](../README.md)
 with 64-bit PHP. Run on an idle machine and record the commit with the JSON.
 
@@ -20,7 +22,7 @@ size (1, 4, 16 or 64 lines). Unit prices, quantities and order discounts vary
 deterministically. The timer includes PHP iteration, argument lookup,
 10,000 calls to `checkout` and checksum addition. It excludes compilation,
 startup, extension loading, fixture preparation, JSON, validation and I/O.
-This measures repeated pricing of in-memory arrays. It cannot predict CLI
+This measures repeated pricing of decoded carts in memory. It cannot predict CLI
 latency or the cost of processing a stream of fresh orders.
 
 For each mode and size, a separate traced batch must produce exactly one
@@ -41,9 +43,9 @@ A preflight error skips that pair. A timed process failure or timeout
 (60 seconds) loses all its measured samples, counted in `failures` with
 details in `errors`.
 
-## Warm results
+## Historical warm results with array rows
 
-Release compiler `b67a962`, macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. All 480 measured samples passed, along with the trace and checksum preflights. One-minute load averages at the start and end were 13.06 and 14.18. Each cell shows p50 / p95 in nanoseconds per checkout, computed from 20 batch averages.
+The original checkout copied fields into array rows. The current CLI and runner use decoded `stdClass` rows directly. For the original measurements use release compiler and fixture `b67a962`, macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. All 480 measured samples passed, along with the trace and checksum preflights. One-minute load averages at the start and end were 13.06 and 14.18. Each cell shows p50 / p95 in nanoseconds per checkout, computed from 20 batch averages.
 
 | Lines | Runtime | Stock PHP | Compiled pricing | p50 speedup |
 |---:|---|---:|---:|---:|

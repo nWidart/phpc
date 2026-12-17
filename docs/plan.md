@@ -35,9 +35,15 @@ In the [order-size experiment](../benchmarks/loops.md), plain PHP and JIT both w
 
 The [checkout example](../examples/checkout/README.md) exercises the split between ordinary application PHP and a native calculation. JSON parsing, input validation, error reporting and output stay in Zend. The compiler inlines conditional pricing into a read-only loop over the cart. It checks integer division before executing C division and tracks which locals are initialized along both paths through a branch. No user code runs while native results are speculative.
 
-The array path uses Zend hash-table iteration and exact string lookups. The extension stores hashes of literal field names once per module. It makes no assumptions about field order, the outer keys or array packing. Missing fields, references, non-integer values and objects return control to PHP. Differential fixtures cover sparse arrays, skipped reads, user-defined offset access, warnings and exceptions after successful iterations. The [measurements](../benchmarks/checkout/README.md) separate computation from full CLI execution.
+The compiler reads either array offsets or literal properties of plain `stdClass` rows, using Zend hash-table iteration and exact string lookups. The extension stores hashes of literal field names once per module. It makes no assumptions about field order, outer keys or array packing. Missing fields, references, non-integer values, custom handlers and lazy objects return control to PHP. Differential fixtures cover sparse arrays, skipped reads, user-defined offset access, property callbacks, warnings and exceptions after successful iterations.
 
-Next, measure a batch of independent orders with JSON decoding and validation inside the timed workload. Profile fallback frequency on varied input before widening the supported row types. Mutable data or callbacks would require tracking effects to avoid duplicating writes during replay.
+### Stream independent orders
+
+The [batch CLI](../examples/checkout/README.md#batch-mode) reads one bounded record at a time and emits each response before accepting the next order. The single-document and streaming modes share validation and pricing. Decoded objects now feed the native loop directly, eliminating a second array of line items. The tests include a live pipe with stdin still open, invalid records between valid ones, oversized records and recovery after removing the source of a compiled module.
+
+The [end-to-end comparison](../benchmarks/checkout/batch.md) includes process startup, input, decoding, validation, pricing, encoding, output capture and shutdown. It separates first extraction of each standalone from reuse of its runtime cache. A separate instrumented copy times the work inside the stream loop.
+
+Next, target the largest measured costs while preserving PHP's JSON and validation semantics. A fused validation and pricing loop would need to preserve the first failing item, exact error messages and the guarantee that invalid records cannot affect later orders. Keep mutable rows and effectful callbacks in Zend.
 
 ## 3. Persist the VM portion
 

@@ -31,7 +31,13 @@ target/release/phpc inspect examples/checkout/checkout.php
 PHPC_TRACE=1 target/release/phpc run examples/checkout/checkout.php < examples/checkout/order.json
 ~~~
 
-The sample prints `{"total_cents":5359}` and traces `phpc_native_1 native` once. The [checkout benchmarks](benchmarks/checkout/README.md) separate repeated pricing from launching the complete CLI.
+The sample prints `{"total_cents":5359}` and traces `phpc_native_1 native` once. For a stream of orders, use one process and supply one JSON object per line.
+
+~~~sh
+target/release/phpc run examples/checkout/checkout.php --batch < examples/checkout/orders.ndjson
+~~~
+
+Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. See the [batch protocol](examples/checkout/README.md#batch-mode) and [full process measurements](benchmarks/checkout/batch.md).
 
 ## What gets compiled
 
@@ -44,7 +50,7 @@ Eligible functions take one to four parameters, return `int` and finish with one
 - Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
 - Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Both arms must initialize a new local before it can be read after the branch. Only the chosen arm executes.
 - At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
-- Alternatively, `foreach ($items as $item)` reads array rows by value in PHP iteration order. Field reads such as `$item['quantity']` require literal single-quoted ASCII identifier keys. Missing fields, non-integers, reference values or non-array rows cause replay from the beginning in PHP. Only fields reached on the chosen path are checked.
+- Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use either array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
 - Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
 
 Array writes, by-reference iteration, superglobals, early returns, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.

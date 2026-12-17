@@ -47,10 +47,10 @@ def launch(cmd, env, payload, expected, trace=None):
     return [elapsed]
 
 
-def prepare(tmp, report):
+def prepare(tmp, report, source=EXAMPLE):
     phpc, report["cargo_build_ns"] = run.release()
     build = tmp / "build"
-    _, report["build_ns"] = run.invoke([phpc, "build", EXAMPLE, build])
+    _, report["build_ns"] = run.invoke([phpc, "build", source, build])
     if not (build / "native.so").is_file():
         raise ValueError("checkout compiled as Zend only")
 
@@ -68,7 +68,7 @@ def prepare(tmp, report):
             group["probe_error"] = f"{name}: {error}"
             report["failed"] = True
             continue
-        commands[mode + "_stock"] = cmd + [EXAMPLE, "--batch"]
+        commands[mode + "_stock"] = cmd + [source, "--batch"]
         commands[mode + "_native"] = native + [build / "main.php", "--batch"]
     return commands
 

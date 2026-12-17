@@ -70,3 +70,68 @@ timed rounds reuse that directory.
   use nearest rank. With 20 rounds p99 equals max. `iterations_per_second`
   divides successful orders by summed process time. `load_before` and
   `load_after` give host load averages over 1, 5 and 15 minutes.
+
+## Measured end-to-end results
+
+Release compiler and example `d9dad0b`, macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. The default run used the standalone option. A second run added `--sizes 50000`. Both ran 20 rounds per case. All 400 timed processes passed, as did their preflights. The one-minute load average went from 18.75 to 14.56 during the first run and from 12.38 to 9.87 during the second. Compare implementations within a batch size. The orders vary in size, and the batches ran under different load.
+
+Each time is in milliseconds for the whole process. Orders per second uses all successful samples. Native means the reusable build loaded by the same PHP CLI as its stock counterpart. The standalone embeds its own PHP and OPcache runtime and uses its verified cache for this table.
+
+| Orders | Implementation | p50 ms | p95 ms | Max ms | Orders/s |
+|---:|---|---:|---:|---:|---:|
+| 1 | Plain PHP | 57.06 | 63.15 | 63.43 | 17 |
+| 1 | Plain + native | 58.02 | 65.26 | 73.88 | 17 |
+| 1 | Tracing JIT | 60.59 | 66.62 | 67.81 | 16 |
+| 1 | JIT + native | 62.41 | 70.30 | 72.50 | 16 |
+| 1 | Standalone | 56.81 | 64.37 | 65.18 | 17 |
+| 1,000 | Plain PHP | 63.53 | 67.68 | 73.98 | 15,512 |
+| 1,000 | Plain + native | 65.21 | 69.15 | 84.51 | 15,025 |
+| 1,000 | Tracing JIT | 67.19 | 68.20 | 69.89 | 14,939 |
+| 1,000 | JIT + native | 68.15 | 72.71 | 75.95 | 14,446 |
+| 1,000 | Standalone | 62.42 | 66.11 | 68.88 | 15,965 |
+| 10,000 | Plain PHP | 136.23 | 142.95 | 150.85 | 72,978 |
+| 10,000 | Plain + native | 130.39 | 134.75 | 144.66 | 76,337 |
+| 10,000 | Tracing JIT | 126.91 | 134.38 | 136.38 | 78,085 |
+| 10,000 | JIT + native | 126.66 | 131.31 | 141.26 | 78,043 |
+| 10,000 | Standalone | 121.83 | 127.50 | 130.54 | 81,578 |
+| 50,000 | Plain PHP | 454.56 | 500.49 | 514.22 | 108,394 |
+| 50,000 | Plain + native | 419.21 | 450.23 | 451.92 | 118,148 |
+| 50,000 | Tracing JIT | 396.47 | 434.73 | 453.61 | 124,334 |
+| 50,000 | JIT + native | 393.28 | 422.76 | 428.49 | 125,411 |
+| 50,000 | Standalone | 389.96 | 428.62 | 433.82 | 125,876 |
+
+One process amortizes startup over the stream. The 50,000-order input contained 1,062,438 item lines and 36.7 MB of JSON. The reusable build reduced plain PHP median time by 7.8% at this size. With tracing JIT enabled the difference was under 1%. Treat small differences as inconclusive. The standalone handled 125,876 orders per second, including all validation and I/O.
+
+The executable was 49,469,920 bytes. First launches in separate empty temporary directories took 6.38, 5.19, 4.05 and 4.66 seconds for 1, 1,000, 10,000 and 50,000 orders respectively. Each includes extraction and the entire workload. One observation per size under varying load cannot establish a relationship between extraction cost and batch size.
+
+## Where the time goes
+
+~~~sh
+python3 benchmarks/checkout/stages.py > /tmp/checkout-stages.json
+~~~
+
+[stages.py](stages.py) adds monotonic clock reads to a temporary copy of the real CLI. It uses the same 10,000-order input, trace preflight, mode probes and output checks as the main benchmark. Both stock and native launch six fresh processes per mode, reversing launch order each round. The timer spans the stream loop only. Output includes JSON encoding and writing to the pipe. Other time includes reading, framing, object destruction, loop overhead and instrumentation. Clock calls perturb the measurement, especially for small stages. Use the uninstrumented process table above for wall time.
+
+All 24 diagnostic runs passed. One-minute load went from 9.70 to 10.13. Cells are independent medians in milliseconds and may not add up exactly.
+
+| Implementation | Decode | Validate | Price | Output | Other | Loop total |
+|---|---:|---:|---:|---:|---:|---:|
+| Plain PHP | 44.85 | 11.26 | 11.07 | 10.76 | 8.04 | 85.99 |
+| Plain + native | 44.33 | 11.17 | 3.31 | 10.00 | 8.04 | 77.19 |
+| Tracing JIT | 45.31 | 5.82 | 5.64 | 10.01 | 7.17 | 74.62 |
+| JIT + native | 43.60 | 5.61 | 2.94 | 10.10 | 8.05 | 69.89 |
+
+Decoding consumed about 57% of the plain native loop and 62% of the JIT native loop. Pricing used about 4% in each. For a separate [pricing-only comparison](README.md), the 64-item decoded cart took 2,744 ns plain versus 819 ns with native pricing, and 1,256 ns with tracing JIT versus 781 ns with native pricing. That warm test reuses carts and excludes decoding and validation.
+
+## Avoiding the intermediate array
+
+The initial streaming implementation (`a8817e0`) copied each decoded object's quantity and unit price into a new array before calling the pricing function. The compiler now reads checked integer properties from the existing objects. To isolate that change, a separate local experiment used plain PHP with each version's reusable extension. Each input repeated the 16 carts from `carts(64)` 625 times in order, compactly encoded as 21,425,000 bytes for 10,000 orders. Each variant passed a trace preflight and 12 alternating timed launches. One-minute load went from 20.46 to 19.38.
+
+| Reusable build | p50 ms | p95 / max ms | Orders/s |
+|---|---:|---:|---:|
+| Copy into arrays | 259.14 | 276.79 | 38,074 |
+| Read decoded objects | 245.08 | 255.04 | 40,446 |
+
+The observed median fell 5.4%. This experiment uses only large carts. Its times are separate from the mixed-size comparison.
+
+As a streaming check, stock PHP and the reusable build each handled 250,000 copies of the 5,000-cent single-item order with `php -n -d memory_limit=8M`. All 11,250,000 input bytes and 5,250,000 output bytes were processed correctly. The PHP memory limit excludes the driver. Memory for one decoded record still depends on its structure.
