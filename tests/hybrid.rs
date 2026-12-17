@@ -149,7 +149,6 @@ fn unsupported_functions_and_non_strict_files_stay_in_zend() {
     for source in [
         "<?php function f(int $a, int $b): int {return $a+$b;} echo f('2', 4);",
         "<?php declare(strict_types=1); function f(int $a,int $b): int { return $a / $b; } echo f(8,2);",
-        "<?php declare(strict_types=1); function PHPC_NATIVE_0(int $a,int $b): int {return $a+$b;} echo phpc_native_0(4,5);",
         "<?php declare(strict_types=1); class C { function f(int $a,int $b): int {return $a+$b;} } echo (new C)->f(6,7);",
     ] {
         compare(source, "");
@@ -207,4 +206,112 @@ fn syntax_error_rejected_before_output() {
         .unwrap();
     assert!(!result.status.success());
     assert!(!out.exists());
+}
+
+#[test]
+fn application_owns_global_helper_names_even_in_includes() {
+    compare(
+        "<?php declare(strict_types=1); function PHPC_NATIVE_0(int $a,int $b): int {return$a+$b;} echo phpc_native_0(4,5);",
+        "phpc_native_0 native\n",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("entry.php"),
+        r#"<?php
+declare(strict_types=1);
+function add(int $x, int $y): int { return $x + $y; }
+$name = 'phpc_' . 'native_0';
+var_dump(function_exists($name), is_callable($name));
+require __DIR__ . '/legacy.php';
+var_dump(add(40,2), $name(40,2));
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("legacy.php"),
+        "<?php function PHPC_NATIVE_0($x,$y) { return $x-$y; }",
+    )
+    .unwrap();
+    compare_run(dir.path(), &["entry.php"], 0, "phpc_native_0 native\n");
+}
+
+#[test]
+fn namespaced_functions_keep_dynamic_binding_and_boundaries() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+namespace Acme\Math;
+function diff(int $x, int $y): int {return$y-$x;}
+function times(int $x, int $y): int {return $x*$y;}
+function add(int $x, int $y): int {return $x+$y;}
+$f = __NAMESPACE__ . '\\diff';
+var_dump($f(x: 0, y: PHP_INT_MIN), times(PHP_INT_MIN,1), add(PHP_INT_MAX,0));
+foreach (['diff', 'times', 'add'] as $name) {
+    $r = new \ReflectionFunction(__NAMESPACE__ . '\\' . $name);
+    try {
+        $r->invokeArgs(match ($name) {
+            'diff' => [1,PHP_INT_MIN], 'times' => [PHP_INT_MIN,-1], 'add' => [PHP_INT_MIN,-1],
+        });
+    } catch (\TypeError $e) {
+        var_dump($r->getName(), $e->getMessage(), $e->getLine(), $e->getTraceAsString());
+    }
+}
+"#,
+        "phpc_native_0 native\nphpc_native_1 native\nphpc_native_2 native\nphpc_native_0 fallback\nphpc_native_1 fallback\nphpc_native_2 fallback\n",
+    );
+    compare(
+        r#"<?php
+declare(strict_types=1);
+namespace Math {
+    function square(int $x, int $y): int {return $y*$y;}
+}
+namespace Other {
+    function square(int $x, int $y): int {return $x*$x;}
+    var_dump(square(4, 5), \Math\square(4, 5));
+}
+"#,
+        "phpc_native_0 native\n",
+    );
+    compare(
+        r#"<?php
+declare(strict_types=1);
+namespace {
+    function sum(int $a, int $b): int {return $a+$b;}
+    echo sum(1,2);
+}
+"#,
+        "phpc_native_0 native\n",
+    );
+}
+
+#[test]
+fn inspect_reports_original_bytes_without_executing_or_skipping_statements() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"<?php
+declare(strict_types=1);
+namespace Démo;
+// naïve
+function rev(int $a, int $b): int {return$b /* order */
+    - $a;}
+throw new \Exception('never run');
+function later(int $a, int $b): int {return $a+$b;}
+"#;
+    let script = dir.path().join("inspect.php");
+    fs::write(&script, source).unwrap();
+    let result = Command::new(PHPC)
+        .arg("inspect")
+        .arg(&script)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let start = source.find("$b /*").unwrap();
+    let end = source.find(";}").unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap(),
+        serde_json::json!([{
+            "function": "Démo\\rev", "line": 5, "operation": "checked_sub",
+            "operands": ["$b","$a"], "trace": "phpc_native_0",
+            "on_overflow": {"zend_bytes": [start,end]},
+        }])
+    );
 }

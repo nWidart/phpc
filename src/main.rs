@@ -1,75 +1,49 @@
+mod backend;
 mod frontend;
+mod ir;
 
-use frontend::{Op, Program};
+use backend::{Target, emit};
+use ir::CheckedOp;
 use std::env;
-use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[derive(PartialEq)]
-enum Target {
-    Run,
-    Reusable,
-}
-
-fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
-    if !program.native.is_empty() {
-        build_module(&program.native, out, target)?;
-    }
-    fs::write(out.join("main.php"), program.php)?;
-    Ok(())
-}
-
-fn build_module(ops: &[Op], out: &Path, target: Target) -> Result<()> {
-    let mut kernels = String::new();
-    let mut entries = String::new();
-    for (i, op) in ops.iter().enumerate() {
-        kernels.push_str(&format!(
-            "PHPC_KERNEL(phpc_native_{i}, {})\n",
-            op.intrinsic()
-        ));
-        entries.push_str(&format!("PHP_FE(phpc_native_{i}, phpc_args)\n"));
-    }
-    let c = include_str!("module.c")
-        .replace("/* kernels */", &kernels)
-        .replace("/* entries */", &entries);
-    fs::write(out.join("native.c"), c)?;
-    let includes = Command::new("php-config").arg("--includes").output()?;
-    if !includes.status.success() {
-        return Err("php-config --includes failed".into());
-    }
-    let mut cc = Command::new("cc");
-    cc.current_dir(out).args(["-O2", "-fPIC"]);
-    if target == Target::Run {
-        // Only the ephemeral extension knows about the private snapshot.
-        // Encode path bytes so quotes and backslashes cannot change the C literal.
-        let mut path = String::new();
-        let main = out.canonicalize()?.join("main.php");
-        for byte in main.as_os_str().as_encoded_bytes() {
-            write!(path, "\\x{byte:02x}")?;
-        }
-        cc.arg(format!(r#"-DPHPC_RUN_SOURCE="{path}""#));
-    }
-    if cfg!(target_os = "macos") {
-        cc.args(["-bundle", "-undefined", "dynamic_lookup"]);
-    } else {
-        cc.arg("-shared");
-    }
-    cc.args(std::str::from_utf8(&includes.stdout)?.split_whitespace());
-    if !cc.args(["native.c", "-o", "native.so"]).status()?.success() {
-        return Err("failed to compile PHP extension".into());
-    }
+fn inspect(program: &ir::Program) -> Result<()> {
+    let functions: Vec<_> = program
+        .native
+        .iter()
+        .enumerate()
+        .map(|(i, kernel)| {
+            serde_json::json!({
+                "function": kernel.name,
+                "line": kernel.line,
+                "trace": format!("phpc_native_{i}"),
+                "operation": match kernel.op {
+                    CheckedOp::Add => "checked_add",
+                    CheckedOp::Sub => "checked_sub",
+                    CheckedOp::Mul => "checked_mul",
+                },
+                "operands": kernel.arguments(),
+                "on_overflow": {"zend_bytes": [kernel.on_overflow.start, kernel.on_overflow.end]},
+            })
+        })
+        .collect();
+    println!("{}", serde_json::to_string_pretty(&functions)?);
     Ok(())
 }
 
 fn cli() -> Result<ExitCode> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, input] if cmd == "inspect" => {
+            inspect(&frontend::compile(fs::read_to_string(input)?)?)?;
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd, input, out] if cmd == "build" => {
-            let program = frontend::compile(&fs::read_to_string(input)?)?;
+            let program = frontend::compile(fs::read_to_string(input)?)?;
             let hybrid = !program.native.is_empty();
             fs::create_dir(out)?;
             emit(program, out.as_ref(), Target::Reusable)?;
@@ -81,7 +55,7 @@ fn cli() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input, rest @ ..] if cmd == "run" => {
-            let program = frontend::compile(&fs::read_to_string(input)?)?;
+            let program = frontend::compile(fs::read_to_string(input)?)?;
             let mut php = Command::new("php");
             php.arg("-n");
             let temp;
@@ -96,7 +70,7 @@ fn cli() -> Result<ExitCode> {
             Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
         }
         _ => Err(
-            "usage: phpc build <script.php> <new-directory> | phpc run <script.php> [args...]"
+            "usage: phpc inspect <script.php> | phpc build <script.php> <new-directory> | phpc run <script.php> [args...]"
                 .into(),
         ),
     }
