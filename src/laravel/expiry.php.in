@@ -1,0 +1,21 @@
+<?php
+// Evaluate the clock first, then the live delay, as in Carbon::now()->addSeconds(...).
+// The cold call still autoloads CarbonInterval. No timestamps or lifetimes are cached.
+$phpcNow = Carbon::now();
+$phpcDelay = PHPC_DELAY;
+if ($phpcNow::class === Carbon::class && \is_int($phpcDelay) && $phpcDelay > 0
+    && $phpcDelay <= 31536000 && $phpcNow->rawFormat('e') === 'UTC'
+    // Carbon parses intervals using PCRE. Preserve its error behavior
+    // under custom limits and if a previous regex left an error.
+    && \preg_last_error() === PREG_NO_ERROR
+    && \ini_get('pcre.backtrack_limit') === '1000000' && \ini_get('pcre.recursion_limit') === '100000'
+    && \class_exists(\Carbon\CarbonInterval::class, false)) {
+    static $phpcTrace;
+    if ($phpcTrace ??= \getenv('PHPC_SESSION_TRACE') === '1') {
+        \fwrite(\STDERR, "phpc_session PHPC_LABEL\n");
+    }
+    $phpcDate = $phpcNow->rawAdd(new \DateInterval('PT'.$phpcDelay.'S'));
+} else {
+    $phpcDate = $phpcNow->addSeconds($phpcDelay);
+}
+return PHPC_RESULT;

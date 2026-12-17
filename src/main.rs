@@ -82,17 +82,20 @@ fn inspect(program: &ir::Program) -> Result<()> {
 
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    let mut laravel = laravel::Mode::Off;
-    if matches!(args.as_slice(), [cmd, flag, option, _, _]
-        if (option == "--laravel-di" || option == "--laravel-http") && ((cmd == "build" && flag == "--composer")
-            || (cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm"))))
-    {
-        laravel = if args.remove(2) == "--laravel-di" {
-            laravel::Mode::Di
-        } else {
-            laravel::Mode::Http
-        };
-    }
+    let laravel = match args.as_slice() {
+        [cmd, flag, option, _, _]
+            if (cmd == "build" && flag == "--composer")
+                || (cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm")) =>
+        {
+            let mode = option
+                .to_str()
+                .and_then(laravel::Mode::parse)
+                .ok_or("unknown Composer option")?;
+            args.remove(2);
+            mode
+        }
+        _ => laravel::Mode::Off,
+    };
     match args.as_slice() {
         [cmd, input] if cmd == "discover" => {
             println!(
@@ -171,10 +174,10 @@ fn cli() -> Result<ExitCode> {
         _ => Err("usage: phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
-             phpc build [--composer [--laravel-di|--laravel-http]] <script.php> <new-directory>\n\
+             phpc build [--composer [--laravel-di|--laravel-http[=actions,session]]] <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone [--composer|--composer-vm] [--laravel-di|--laravel-http] <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone [--composer|--composer-vm] [--laravel-di|--laravel-http[=actions,session]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }

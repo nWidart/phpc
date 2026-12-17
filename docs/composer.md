@@ -54,11 +54,29 @@ This is a version-specific PHP specialization running under Zend. The generated 
 
 ## Experimental Laravel HTTP
 
-Use `phpc build --composer --laravel-http entry output` or `phpc standalone --composer-vm --laravel-http entry output`. This includes the DI changes. The source standalone accepts the same option after `--composer`. The compiler also checks the original Laravel 13.46.0 Router, MiddlewareNameResolver, SortedMiddleware, both Pipeline files and the HTTP Kernel before writing any specialized framework source.
+Use `phpc build --composer --laravel-http entry output` or `phpc standalone --composer-vm --laravel-http entry output`. This includes the DI changes. The source standalone accepts the same option after `--composer`. The compiler also checks the original Laravel 13.46.0 Router, MiddlewareNameResolver, SortedMiddleware, both Pipeline files and the HTTP Kernel before rewriting those files.
 
 For the exact Router, the generated C extension expands plain string aliases and one level of groups from live arrays. It returns a fresh list when names are unique and already in priority order. It reads no more than 64 inputs, 64 priorities and 64 expanded names. The original resolver loads Laravel's sorting classes first. The helper does no autoloading. When a priority lookup would need a missing class, an inherited priority or a reorder, PHP resolves the original inputs. Exclusions, closures, parameters, references in inspected values, nested groups and duplicate names also take the regular path. There is no cross-request list cache.
 
 The staged HTTP pipeline and kernel skip parameter splitting for ordinary class names. Laravel still resolves the middleware instances separately during handling and termination and retains the original calls, callbacks and exception handling. `PHPC_HTTP_TRACE=1` writes `phpc_http native N` for each successful native resolution of N names. It is separate from application kernel and VM tracing. For the fixture, the first dispatch runs in PHP, followed by one native resolution at termination and two per warm request. This mode does not turn a Laravel application into a persistent server. See the [request checks](../benchmarks/laravel/README.md).
+
+### Controller injection and sessions
+
+The plain `--laravel-http` option keeps the middleware and DI baseline. Add `=actions`, `=session` or `=actions,session` to opt into the additional PHP specializations. For example, to build the [fixture](../examples/frameworks/README.md) with both options, use the following commands after setup.
+
+~~~sh
+target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
+target/release/phpc standalone --composer-vm --laravel-http=actions,session "$out/laravel/request.php" "$out/site-specialized"
+PHPC_ACTION_TRACE=1 PHPC_SESSION_TRACE=1 "$out/site-specialized" json 3
+~~~
+
+**Controller injection.** At build time the compiler reads PHP tokens without loading the application. The initial subset requires a strict namespaced file, simple class imports and a final class whose first member is a public `__invoke` with two distinct, directly imported class types. The generated plan stores names. The staged dispatcher checks the exact application and dispatcher types, controller name, action and an empty list of non-null route parameters. It waits until both argument classes have loaded and verifies the live method signature once. Optional, attributed, by-reference, variadic, nullable, union, intersection and non-instantiable dependencies stay with Laravel.
+
+Each hit calls the live container in order and skips the second lookup if the first object already satisfies the second type. It keeps transient lifetimes, rebinding, callbacks, `callAction` and the original invocation. Once resolution starts there is no replay. A thrown exception can show fewer framework frames. `PHPC_ACTION_TRACE=1` prints one `phpc_action` line per attempted plan, including attempts that throw.
+
+**Sessions.** This mode pins additional Laravel 13.46.0 and Carbon 3.15.2 sources. It specializes positive integer cookie delays up to 31,536,000 seconds on the exact Laravel Carbon class in UTC. Each calculation reads the clock and current lifetime and uses a PHP `DateInterval` with Carbon's `rawAdd`. The session date factory, expiry on close, XSRF handling, random generation and encryption stay in place. Other time zones, missing interval classes, custom PCRE limits and pending regex errors use the original Carbon math. No timestamp or session data is cached by the compiler.
+
+When the exact session store has no flash metadata, or exactly the empty old/new lists, a guarded update avoids generic collection and dotted-key operations. Active flash messages, dotted-key collisions and custom stores use Laravel's implementation. `PHPC_SESSION_TRACE=1` reports `cookie`, `xsrf` and `flash` hits separately. The [matched benchmark](../benchmarks/laravel/specializations.md) checks both returning and fresh sessions. As with the other staged PHP paths, profiler calls, local variables and stack traces can differ. These tests cover the fixture and the pinned classes, with no assurance for replacement autoloaders or arbitrary long-running state.
 
 ## State and limits
 

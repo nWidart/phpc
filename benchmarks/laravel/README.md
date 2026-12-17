@@ -2,6 +2,8 @@
 
 On the full web route the standalone VM with `--laravel-http` reached 4,419 warm requests/s. This was 7.6% above DI alone and 15.9% above the ordinary VM build in the same run. The native helper resolves middleware names. Laravel still executes the middleware and kernel termination.
 
+The [controller injection and session comparison](specializations.md) tests two further options against this HTTP baseline, including individual request timings with returning clients.
+
 ## Reproduce
 
 Use the [framework prerequisites](../../examples/frameworks/README.md), macOS standalone tools and Python 3.9+. The optional Go and Rust harnesses came from the earlier Laravel comparison. Their dependency locks select framework versions 0.4.0. Use Go 1.27 and Rust 1.99 to reproduce these builds. For PHP-only runs omit the peer builds and both peer flags.

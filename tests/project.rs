@@ -526,7 +526,13 @@ fn laravel_modes_reject_an_unrecognized_framework_without_touching_the_installat
     let file = "vendor/laravel/framework/src/Illuminate/Foundation/Application.php";
     let source = "<?php throw new Exception('must not execute');";
     write(root, file, source);
-    for (flag, dir) in [("--laravel-di", "di"), ("--laravel-http", "http")] {
+    for (flag, dir) in [
+        ("--laravel-di", "di"),
+        ("--laravel-http", "http"),
+        ("--laravel-http=actions", "actions"),
+        ("--laravel-http=session", "session"),
+        ("--laravel-http=actions,session", "both"),
+    ] {
         let result = phpc()
             .current_dir(root)
             .args(["build", "--composer", flag, "bin/tool", dir])

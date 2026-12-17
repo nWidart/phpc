@@ -79,6 +79,7 @@ impl Project {
         let app = out.join("app");
         fs::create_dir(&app)?;
         let mut sources = Vec::new();
+        let mut actions = crate::laravel::Actions::default();
         let mut digest = Sha256::new();
         for file in &self.files {
             let from = self.root.join(file);
@@ -90,7 +91,12 @@ impl Project {
             {
                 let bytes = fs::read(&from)?;
                 if bytes.starts_with(b"<?php") && bytes.windows(12).any(|s| s == b"strict_types") {
-                    let program = frontend::compile(String::from_utf8(bytes)?)?;
+                    let program =
+                        frontend::compile_with(String::from_utf8(bytes)?, |namespace, tokens| {
+                            if matches!(laravel, crate::laravel::Mode::Http { actions: true, .. }) {
+                                actions.collect(namespace, tokens);
+                            }
+                        })?;
                     digest.update(program.helper_namespace.as_bytes());
                     if !program.native.is_empty() {
                         sources.push((file, dest, program));
@@ -132,8 +138,13 @@ impl Project {
                 merged.native.push(kernel);
             }
         }
-        laravel.specialize(&app, &merged.helper_namespace)?;
-        backend::build_module(&merged, out, target, laravel == crate::laravel::Mode::Http)?;
+        laravel.specialize(&app, &merged.helper_namespace, &actions)?;
+        backend::build_module(
+            &merged,
+            out,
+            target,
+            matches!(laravel, crate::laravel::Mode::Http { .. }),
+        )?;
         println!(
             "{} packages, {} files, {} native functions",
             self.packages.len(),

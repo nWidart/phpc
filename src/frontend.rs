@@ -74,11 +74,18 @@ fn declarations(tokens: &[Token]) -> Option<(&str, &[Token])> {
 }
 
 pub fn compile(source: String) -> Result<Program> {
+    compile_with(source, |_, _| {})
+}
+
+pub fn compile_with(source: String, inspect: impl FnOnce(&str, &[Token])) -> Result<Program> {
     let parsed = tokenize(&source)?;
     let tokens = parsed.as_deref().unwrap_or_default();
     let digest = crate::digest(source.as_bytes());
     let native = declarations(tokens)
-        .map(|(namespace, body)| parser::functions(namespace, body))
+        .map(|(namespace, body)| {
+            inspect(namespace, body);
+            parser::functions(namespace, body)
+        })
         .unwrap_or_default();
     Ok(Program {
         source,

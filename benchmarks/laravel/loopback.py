@@ -14,6 +14,7 @@ import time
 
 sys.dont_write_bytecode = True
 from compare import HERE, NATIVE, summary
+from paired import ACTION, SESSION
 
 
 def connected():
@@ -80,15 +81,20 @@ def sample(cmd, env, n, expected=b""):
 
 def bench(args, tmp, result):
     commands = {"stock": ["php", "-n", HERE / "worker.php", args.stock]}
-    for mode in ("di", "http"):
+    for mode in ("di", "http", "both"):
         root = getattr(args, mode)
+        if not root:
+            continue
         commands[mode] = ["php", "-n", "-d", f"extension={root}/native.so", HERE / "worker.php", root / "app"]
     env = dict(PATH=os.environ["PATH"], APP_ENV="testing", APP_DEBUG="false", LOG_CHANNEL="stderr",
                APP_KEY="base64:" + base64.b64encode(os.urandom(32)).decode(), TMPDIR=str(tmp))
     for mode, cmd in commands.items():
         state = dict(env, PHPC_STATE_DIR=str(tmp / mode))
         sample(cmd, dict(state, PHPC_TRACE="1"), 2, b"" if mode == "stock" else NATIVE * 6)
-        sample(cmd, dict(state, PHPC_HTTP_TRACE="1"), 2, b"phpc_http native 7\n" * 11 if mode == "http" else b"")
+        sample(cmd, dict(state, PHPC_HTTP_TRACE="1"), 2, b"phpc_http native 7\n" * 11 if mode in ("http", "both") else b"")
+        if args.both:
+            sample(cmd, dict(state, PHPC_ACTION_TRACE="1"), 2, ACTION * 6 if mode == "both" else b"")
+            sample(cmd, dict(state, PHPC_SESSION_TRACE="1"), 2, SESSION * 6 if mode == "both" else b"")
         result["samples"][mode] = []
 
     result["load_start"] = os.getloadavg()
@@ -113,6 +119,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("stock", "di", "http"):
         parser.add_argument("--"+name, type=lambda s: Path(s).resolve(), required=True)
+    parser.add_argument("--both", type=lambda s: Path(s).resolve(), help="reusable HTTP with actions and session")
     parser.add_argument("--rounds", default=12, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     args = parser.parse_args()

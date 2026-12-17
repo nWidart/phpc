@@ -1,6 +1,9 @@
 // Opt-in specialization of audited Laravel 13.46.0 framework paths.
 // Only the staged copies change. Preserve source line numbers for exceptions.
+mod actions;
+mod session;
 use crate::{Result, digest};
+pub use actions::Actions;
 use std::fs;
 use std::path::Path;
 
@@ -13,8 +16,13 @@ fn checked(root: &Path, file: &str, hash: &str) -> Result<String> {
     let source = fs::read_to_string(root.join(file))
         .map_err(|e| format!("Laravel specialization requires {file}: {e}"))?;
     if digest(source.as_bytes()) != hash {
+        let package = if file.starts_with("vendor/nesbot/carbon/") {
+            "Carbon 3.15.2"
+        } else {
+            "Laravel 13.46.0"
+        };
         return Err(
-            format!("Laravel specialization requires the original Laravel 13.46.0 {file}").into(),
+            format!("Laravel specialization requires the original {package} {file}").into(),
         );
     }
     Ok(source)
@@ -40,11 +48,23 @@ fn insert(source: &mut String, marker: &str, template: &str) -> Result<()> {
 pub enum Mode {
     Off,
     Di,
-    Http,
+    Http { actions: bool, session: bool },
 }
 
 impl Mode {
-    pub fn specialize(self, root: &Path, namespace: &str) -> Result<()> {
+    pub fn parse(flag: &str) -> Option<Self> {
+        let (actions, session) = match flag {
+            "--laravel-di" => return Some(Self::Di),
+            "--laravel-http" => (false, false),
+            "--laravel-http=actions" => (true, false),
+            "--laravel-http=session" => (false, true),
+            "--laravel-http=actions,session" | "--laravel-http=session,actions" => (true, true),
+            _ => return None,
+        };
+        Some(Self::Http { actions, session })
+    }
+
+    pub fn specialize(self, root: &Path, namespace: &str, actions: &Actions) -> Result<()> {
         if self == Mode::Off {
             return Ok(());
         }
@@ -91,8 +111,11 @@ impl Mode {
             "$reflector?->getAttributes() ?? [], $instance = new $concrete(...$instances)",
         );
         container.insert_str(call, "phpcConstruct: ");
-        if self == Mode::Http {
-            specialize_http(root, namespace)?;
+        if let Mode::Http { session, .. } = self {
+            if session {
+                session::specialize(root)?;
+            }
+            specialize_http(root, namespace, actions)?;
         }
         fs::write(root.join(APP), app)?;
         fs::write(root.join(CONTAINER), container)?;
@@ -101,7 +124,7 @@ impl Mode {
     }
 }
 
-fn specialize_http(root: &Path, namespace: &str) -> Result<()> {
+fn specialize_http(root: &Path, namespace: &str, actions: &Actions) -> Result<()> {
     const ROUTER: &str = "vendor/laravel/framework/src/Illuminate/Routing/Router.php";
     const PIPELINE: &str = "vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php";
     const KERNEL: &str = "vendor/laravel/framework/src/Illuminate/Foundation/Http/Kernel.php";
@@ -149,6 +172,28 @@ fn specialize_http(root: &Path, namespace: &str) -> Result<()> {
         "= $parameters === [] ? [$passable, $stack] : array_merge([$passable, $stack], $parameters);");
     kernel = kernel.replace("[$name] = $this->parseMiddleware($middleware);",
         r"if ($this::class === self::class && !\str_contains($middleware, ':')) { $name = $middleware; } else { [$name] = $this->parseMiddleware($middleware); }");
+    if let Some(plan) = actions.template() {
+        const DISPATCHER: &str =
+            "vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php";
+        let mut dispatcher = checked(
+            root,
+            DISPATCHER,
+            "9ebc0849a1bce4fee0dcbaeb2fc6157ade907a9ec8a04ad1322f32becbf7faf2",
+        )?;
+        checked(
+            root,
+            "vendor/laravel/framework/src/Illuminate/Routing/ResolvesRouteDependencies.php",
+            "28c0aaebb8256b96c4c91fde380781f451c2dadc50076623ad1035acbab81717",
+        )?;
+        dispatcher = dispatcher.replace("$route->parametersWithoutNulls()", "$phpcParams");
+        insert(
+            &mut dispatcher,
+            "protected function resolveParameters(Route $route, $controller, $method)\n    {",
+            &plan,
+        )?;
+        fs::write(root.join(DISPATCHER), dispatcher)?;
+        println!("Laravel controller argument plans enabled");
+    }
     fs::write(root.join(ROUTER), router)?;
     fs::write(root.join(PIPELINE), pipeline)?;
     fs::write(root.join(KERNEL), kernel)?;

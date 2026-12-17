@@ -1,0 +1,41 @@
+<?php
+$phpcParams = $route->parametersWithoutNulls();
+if ($phpcParams === [] && $method === '__invoke' && $this::class === self::class
+    && $this->container::class === \Illuminate\Foundation\Application::class && \is_object($controller)) {
+    static $phpcPlans = [/* plans */], $phpcChecked = [], $phpcTrace;
+    $phpcClass = $controller::class;
+    if (isset($phpcPlans[$phpcClass])) {
+        [$phpcFirst, $phpcSecond] = $phpcPlans[$phpcClass];
+        // Never trigger an autoloader early. Validate the loaded signature
+        // once, including applications with replacement class loaders.
+        if (!isset($phpcChecked[$phpcClass]) && \class_exists($phpcFirst, false)
+            && \class_exists($phpcSecond, false) && \method_exists($controller, $method)) {
+            $phpcAction = new \ReflectionMethod($controller, $method);
+            $phpcValid = $phpcAction->isPublic() && !$phpcAction->isStatic()
+                && $phpcAction->getDeclaringClass()->isFinal() && $phpcAction->getNumberOfParameters() === 2;
+            foreach ($phpcAction->getParameters() as $phpcIndex => $phpcArg) {
+                $phpcType = $phpcArg->getType();
+                if (!$phpcValid || !$phpcType instanceof \ReflectionNamedType
+                    || $phpcType->getName() !== $phpcPlans[$phpcClass][$phpcIndex]
+                    || $phpcType->allowsNull() || $phpcArg->isOptional() || $phpcArg->isPassedByReference()
+                    || $phpcArg->isVariadic() || $phpcArg->getAttributes() !== []
+                    || !(new \ReflectionClass($phpcType->getName()))->isInstantiable()) {
+                    $phpcValid = false;
+                    break;
+                }
+            }
+            $phpcChecked[$phpcClass] = $phpcValid;
+        }
+        if ($phpcChecked[$phpcClass] ?? false) {
+            if ($phpcTrace ??= \getenv('PHPC_ACTION_TRACE') === '1') {
+                \fprintf(\STDERR, "phpc_action %s::__invoke\n", $phpcClass);
+            }
+            // After make() the container may have changed. Never replay.
+            // Laravel skips a dependency already present in the arguments.
+            $phpcValue = $this->container->make($phpcFirst);
+            return $phpcValue instanceof $phpcSecond
+                ? [$phpcValue]
+                : [$phpcValue, $this->container->make($phpcSecond)];
+        }
+    }
+}
