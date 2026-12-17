@@ -25,11 +25,19 @@ The original runner launched a temporary `main.php`. A native call succeeded, bu
 
 ### Whole functions and counted loops
 
-The [release comparison](../benchmarks/results.md) showed that dispatching each tiny arithmetic operation to the extension costs more than stock PHP in the measured workload. Moving the trace flag lookup out of each call helped. The [direct helper control](../benchmarks/dispatch/README.md) was faster on in-range inputs but omitted overflow fallback. The compiler now lowers [pure integer functions](../README.md#what-gets-compiled) to numbered slots, checked operations, assignments and a counted loop. Earlier straight-line callees can be inlined. The PHP wrapper retains argument binding and enters C once for the whole calculation. Overflow or a pending interrupt discards native state and lets Zend execute the original body. An inclusive upper bound of `PHP_INT_MAX` goes directly to Zend to avoid overflowing the loop counter.
+The [release comparison](../benchmarks/results.md) showed that dispatching each tiny arithmetic operation to the extension costs more than stock PHP in the measured workload. Moving the trace flag lookup out of each call helped. The [direct helper control](../benchmarks/dispatch/README.md) was faster on in-range inputs but omitted overflow fallback. The compiler now lowers [pure integer functions](../README.md#what-gets-compiled) to numbered slots, checked operations, assignments and a counted loop. Earlier loop-free callees can be inlined. The PHP wrapper retains argument binding and enters C once for the whole calculation. Overflow or a pending interrupt discards native state and lets Zend execute the original body. An inclusive upper bound of `PHP_INT_MAX` goes directly to Zend to avoid overflowing the loop counter.
 
 Differential tests cover zero trips, both bound operators, both increment forms, multiple accumulators, local temporaries, nested calls, named and weak arguments, ignored arguments that overflow and error lines during replay. Separate tests check code growth limits and reject uninitialized reads, references, parameter or counter mutation and visible effects. Compiled loops also run in relocated builds, VM bundles and standalone executables.
 
-In the [order-size experiment](../benchmarks/loops.md), plain PHP and JIT both won for empty orders. Whole-loop compilation reduced p50 and p95 for orders of two lines or more in every tested mode. Next, measure late overflow and evaluate when to skip a native call. Test a real workload before adding more syntax. Branches require control-flow and definite-assignment checks on both paths. Arrays and objects introduce aliasing and visible effects, which require a separate fallback design.
+In the [order-size experiment](../benchmarks/loops.md), plain PHP and JIT both won for empty orders. Whole-loop compilation reduced p50 and p95 for orders of two lines or more in every tested mode.
+
+### Price validated JSON orders
+
+The [checkout example](../examples/checkout/README.md) exercises the split between ordinary application PHP and a native calculation. JSON parsing, input validation, error reporting and output stay in Zend. The compiler inlines conditional pricing into a read-only loop over the cart. It checks integer division before executing C division and tracks which locals are initialized along both paths through a branch. No user code runs while native results are speculative.
+
+The array path uses Zend hash-table iteration and exact string lookups. The extension stores hashes of literal field names once per module. It makes no assumptions about field order, the outer keys or array packing. Missing fields, references, non-integer values and objects return control to PHP. Differential fixtures cover sparse arrays, skipped reads, user-defined offset access, warnings and exceptions after successful iterations. The [measurements](../benchmarks/checkout/README.md) separate computation from full CLI execution.
+
+Next, measure a batch of independent orders with JSON decoding and validation inside the timed workload. Profile fallback frequency on varied input before widening the supported row types. Mutable data or callbacks would require tracking effects to avoid duplicating writes during replay.
 
 ## 3. Persist the VM portion
 

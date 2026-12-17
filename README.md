@@ -1,6 +1,6 @@
 # php-hybrid
 
-A Rust prototype that compiles integer functions and entire counted loops to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS CLI.
+A Rust prototype that compiles integer functions and loops over counters or PHP arrays to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS CLI.
 
 ## Try it
 
@@ -22,18 +22,32 @@ phpc_native_1 native
 phpc_native_0 fallback
 ~~~
 
+## Try a JSON checkout
+
+The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. Zend decodes and validates the input. One native call prices the entire cart in integer cents, including the conditional per-line calculation.
+
+~~~sh
+target/release/phpc inspect examples/checkout/checkout.php
+PHPC_TRACE=1 target/release/phpc run examples/checkout/checkout.php < examples/checkout/order.json
+~~~
+
+The sample prints `{"total_cents":5359}` and traces `phpc_native_1 native` once. The [checkout benchmarks](benchmarks/checkout/README.md) separate repeated pricing from launching the complete CLI.
+
 ## What gets compiled
 
 PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. Recognition stops at the first unsupported declaration or statement.
 
-Eligible functions take one to four plain `int` parameters, return `int` and finish with one `return`. The compiler handles the following constructs.
+Eligible functions take one to four parameters, return `int` and finish with one `return`. Parameters are plain `int` except for an optional read-only `array` used by `foreach`. The compiler handles the following constructs.
 
 - Decimal integer literals, parentheses, unary minus, `+`, `-`, `*` and bitwise `&`, with PHP precedence.
 - Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
-- One braced loop such as `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
+- Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
+- Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Both arms must initialize a new local before it can be read after the branch. Only the chosen arm executes.
+- At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
+- Alternatively, `foreach ($items as $item)` reads array rows by value in PHP iteration order. Field reads such as `$item['quantity']` require literal single-quoted ASCII identifier keys. Missing fields, non-integers, reference values or non-array rows cause replay from the beginning in PHP. Only fields reached on the chosen path are checked.
 - Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
 
-References, superglobals, branches, arrays, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. Zend can still invoke a compiled function dynamically.
+Array writes, by-reference iteration, superglobals, early returns, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
 
 ~~~sh
 target/release/phpc inspect examples/loops.php
@@ -42,9 +56,9 @@ PHPC_TRACE=1 target/release/phpc run examples/loops.php 50000
 
 The [order example](examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Only private integer state can be discarded this way. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
 
-The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region` and `checked_loop`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
+The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop` and `checked_foreach`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
 
-The generated extension returns null on overflow. The PHP wrapper calls a fully qualified helper in a namespace derived from the entry's SHA-256 digest. This example shortens the generated namespace for display.
+The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the entry's SHA-256 digest. This example shortens the generated namespace for display.
 
 ~~~php
 return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;

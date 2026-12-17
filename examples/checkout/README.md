@@ -50,3 +50,14 @@ Expect `inspect` to list `lineTotal` then `checkout`. The traced run should
 print just `phpc_native_1 native` on stderr. The compiler inlines `lineTotal`
 inside the cart loop. Zend handles stdin, JSON, validation and output.
 See the [warm checkout benchmark](../../benchmarks/checkout/README.md).
+
+## Run as one macOS executable
+
+Build with a fresh output filename on a supported Mac.
+
+~~~sh
+target/release/phpc standalone examples/checkout/checkout.php target/my-checkout
+PHPC_TRACE=1 ./target/my-checkout < examples/checkout/order.json
+~~~
+
+The executable reads JSON on stdin and includes the runtime, compiled PHP code and native extension. See [standalone requirements and first-run extraction](../../docs/standalone.md). The sample, malformed JSON, an empty object and a maximum-size order were verified against PHP 8.4.29 with an empty PATH and sandbox rules blocking Homebrew directories. A separate clean Mac remains untested.
