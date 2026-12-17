@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
-use crate::ir::{Comparison, Kernel, Op, Program, Step, Value};
+use crate::ir::{Comparison, Kernel, Op, Program, RowKind, Step, Value};
 
 fn rewrite(program: &Program) -> String {
     let mut php = String::new();
@@ -183,15 +183,21 @@ fn emit_steps(
                 }
                 writeln!(c, "{indent}}}")?;
             }
-            Step::Each { array, ref body } => {
+            Step::Each {
+                array,
+                kind,
+                ref body,
+            } => {
                 // Raw, read-only zvals. Never dereference references, invoke
                 // handlers, or convert data before deciding to replay.
                 writeln!(c, "{indent}zval *row;\n{indent}uint32_t visited = 0;")?;
                 writeln!(c, "{indent}ZEND_HASH_FOREACH_VAL(v{array}, row) {{")?;
-                writeln!(
-                    c,
-                    "{indent}    if (Z_TYPE_P(row) != IS_ARRAY) goto fallback;"
-                )?;
+                let table = match kind {
+                    RowKind::Array => "Z_TYPE_P(row) == IS_ARRAY ? Z_ARRVAL_P(row) : NULL",
+                    RowKind::StdClass => "phpc_properties(row)",
+                };
+                writeln!(c, "{indent}    const HashTable *fields = {table};")?;
+                writeln!(c, "{indent}    if (!fields) goto fallback;")?;
                 writeln!(
                     c,
                     "{indent}    if ((visited++ & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
@@ -204,7 +210,7 @@ fn emit_steps(
                 let id = fields.entry(key.clone()).or_insert(next);
                 writeln!(
                     c,
-                    "{indent}zval *field{dest} = zend_hash_find_known_hash(Z_ARRVAL_P(row), phpc_keys[{id}]);"
+                    "{indent}zval *field{dest} = zend_hash_find_known_hash(fields, phpc_keys[{id}]);"
                 )?;
                 writeln!(
                     c,

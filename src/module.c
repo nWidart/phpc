@@ -1,5 +1,8 @@
 #include <php.h>
 #include <stdlib.h>
+#if PHP_VERSION_ID >= 80400
+#include <Zend/zend_lazy_objects.h>
+#endif
 
 static bool trace_enabled;
 static bool has_intdiv;
@@ -12,6 +15,22 @@ static inline bool phpc_divide(zend_long a, zend_long b, zend_long *out) {
     }
     *out = a / b;
     return true;
+}
+
+// Read only the existing dynamic properties of an ordinary stdClass. No
+// property handlers, initialization, or conversion may run before replay.
+static inline const HashTable *phpc_properties(zval *row) {
+    if (Z_TYPE_P(row) != IS_OBJECT ||
+        Z_OBJCE_P(row) != zend_standard_class_def ||
+        Z_OBJ_HT_P(row) != zend_get_std_object_handlers()) {
+        return NULL;
+    }
+#if PHP_VERSION_ID >= 80400
+    if (zend_object_is_lazy(Z_OBJ_P(row))) {
+        return NULL;
+    }
+#endif
+    return Z_OBJ_P(row)->properties;
 }
 
 // Keep immutable key strings for the module lifetime. Zend still does the

@@ -153,3 +153,39 @@ fn first_response_is_available_while_stdin_is_still_open() {
         assert_eq!(out.stderr, trace.as_bytes());
     });
 }
+
+#[test]
+fn packed_checkout_streams_without_source_and_preserves_partial_failure_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("checkout.php");
+    std::fs::copy(CHECKOUT, &source).unwrap();
+    let phpc = env!("CARGO_BIN_EXE_phpc");
+    let packed = Command::new(phpc)
+        .current_dir(dir.path())
+        .args(["pack", "checkout.php", "bundle"])
+        .output()
+        .unwrap();
+    assert!(packed.status.success(), "{packed:?}");
+    std::fs::remove_file(source).unwrap();
+
+    let mut child = Command::new(phpc)
+        .current_dir(dir.path())
+        .args(["exec", "bundle", "--batch"])
+        .env("PHPC_TRACE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    write!(child.stdin.take().unwrap(), "{ORDER}\n{{\n{ORDER}").unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert_eq!(
+        result.stdout,
+        format!("{TOTAL}{{\"line\":2,\"error\":\"Syntax error\"}}\n{TOTAL}").as_bytes()
+    );
+    assert_eq!(
+        result.stderr,
+        b"phpc_native_1 native\nphpc_native_1 native\n"
+    );
+}

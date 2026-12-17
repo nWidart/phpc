@@ -46,7 +46,7 @@ def fixture(tmp):
     orders = {lines: list(carts(lines)) for lines in SIZES}
     source = tmp / "checkout.php"
     source.write_text(prefix + f"""
-$orders = json_decode('{json.dumps(orders)}', true, 16, JSON_THROW_ON_ERROR);
+$orders = (array) json_decode('{json.dumps(orders)}', false, 16, JSON_THROW_ON_ERROR);
 
 function batch(int $lines): int {{
     global $orders;
@@ -54,7 +54,7 @@ function batch(int $lines): int {{
     $checksum = 0;
     for ($pass = 0; $pass < {PASSES}; ++$pass) {{
         foreach ($carts as $cart) {{
-            $checksum += checkout($cart['items'], $cart['discount_percent']);
+            $checksum += checkout($cart->items, $cart->discount_percent);
         }}
     }}
     return $checksum;

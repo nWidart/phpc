@@ -1,6 +1,6 @@
 // PHP already validated the grammar. Admit only complete, pure integer
 // functions. Failure at any point discards this candidate and ends the prefix.
-use crate::ir::{Comparison, Kernel, Op, Step, Value};
+use crate::ir::{Comparison, Kernel, Op, RowKind, Step, Value};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -36,6 +36,7 @@ pub fn functions(namespace: &str, mut tokens: &[Token]) -> Vec<Kernel> {
             global: namespace.is_empty(),
             array_param: None,
             row: None,
+            row_kind: None,
         };
         let Some(mut kernel) = parser.function() else {
             break;
@@ -65,6 +66,7 @@ struct Parser<'a, 'scope> {
     global: bool,
     array_param: Option<usize>,
     row: Option<&'a str>,
+    row_kind: Option<RowKind>,
 }
 
 impl<'a> Parser<'a, '_> {
@@ -264,7 +266,11 @@ impl<'a> Parser<'a, '_> {
         if body.is_empty() {
             return None;
         }
-        Some(Step::Each { array, body })
+        Some(Step::Each {
+            array,
+            kind: self.row_kind.unwrap_or(RowKind::Array),
+            body,
+        })
     }
 
     fn block(&mut self, index: Option<usize>, depth: u8) -> Option<Vec<Step>> {
@@ -341,9 +347,30 @@ impl<'a> Parser<'a, '_> {
             let slot = *self.locals.get(name)?;
             return (Some(slot) != self.array_param).then_some(Value::Slot(slot));
         }
-        self.expect("[")?;
-        let literal = &self.take()?.text;
-        let key = literal.strip_prefix('\'')?.strip_suffix('\'')?;
+        let (kind, key) = match self.take()?.text.as_str() {
+            "[" => {
+                let literal = &self.take()?.text;
+                self.expect("]")?;
+                (
+                    RowKind::Array,
+                    literal.strip_prefix('\'')?.strip_suffix('\'')?,
+                )
+            }
+            "->" => {
+                let property = self.take()?;
+                if property.kind != Kind::Name {
+                    return None;
+                }
+                (RowKind::StdClass, property.text.as_str())
+            }
+            _ => return None,
+        };
+        // One representation per loop. An array offset and an object property
+        // with the same spelling need not read the same value.
+        if self.row_kind.is_some_and(|previous| previous != kind) {
+            return None;
+        }
+        self.row_kind = Some(kind);
         // Never reinterpret PHP string escapes or numeric string keys.
         if key.is_empty()
             || key.as_bytes()[0].is_ascii_digit()
@@ -351,7 +378,6 @@ impl<'a> Parser<'a, '_> {
         {
             return None;
         }
-        self.expect("]")?;
         self.remaining = self.remaining.checked_sub(1)?;
         let dest = self.slot();
         steps.push(Step::Field {

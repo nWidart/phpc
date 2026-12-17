@@ -17,7 +17,7 @@ function checkout(array $items, int $discountPercent): int
 {
     $subtotal = 0;
     foreach ($items as $item) {
-        $subtotal += lineTotal($item['unit_cents'], $item['quantity']);
+        $subtotal += lineTotal($item->unit_cents, $item->quantity);
     }
     $discount = $subtotal * $discountPercent;
     $subtotal -= intdiv($discount, 100);
@@ -38,7 +38,6 @@ function priceOrder(string $json): int
         throw new InvalidArgumentException('discount_percent must be an integer from 0 to 50');
     }
 
-    $items = [];
     foreach ($order->items as $index => $line) {
         $unit = $line->unit_cents ?? null;
         $quantity = $line->quantity ?? null;
@@ -48,10 +47,9 @@ function priceOrder(string $json): int
         if (!is_int($quantity) || $quantity < 1 || $quantity > 1000) {
             throw new InvalidArgumentException("items[$index].quantity must be an integer from 1 to 1000");
         }
-        $items[] = ['unit_cents' => $unit, 'quantity' => $quantity];
     }
 
-    return checkout($items, $discount);
+    return checkout($order->items, $discount);
 }
 
 const MAX_RECORD_BYTES = 1048576;

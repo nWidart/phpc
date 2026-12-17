@@ -432,3 +432,69 @@ fn checkout_cli_validates_json_in_zend_and_prices_only_valid_carts() {
         }
     }
 }
+
+#[test]
+fn json_property_reads_guard_runtime_shape_and_replay_callbacks_once() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function invoice(array $lines): int {
+    $due = 0;
+    foreach ($lines as $line) {
+        if ($line->qty > 0) { $due += $line->price * $line->qty; }
+    }
+    return $due;
+}
+$lines = json_decode('[{"qty":0},{"price":120,"qty":2},{"qty":1,"price":300}]');
+var_dump(invoice($lines), invoice([]));
+$qty = 3;
+$ref = (object) ['price'=>7];
+$ref->qty =& $qty;
+var_dump(invoice([$ref]), $qty);
+$object = new class extends stdClass {
+    public function __get($key) { echo "$key called\n"; return 3; }
+};
+var_dump(invoice([$lines[1], $object]));
+set_error_handler(function ($severity, $message, $file, $line) { var_dump($message, $line); });
+var_dump(invoice([(object) ['qty'=>1]]));
+var_dump(invoice([(object) ['qty'=>1,'price'=>'17']]));
+var_dump(invoice([['qty'=>1,'price'=>12]]));
+$plain = $lines[1];
+var_dump(invoice([&$plain]));
+"#,
+        &format!(
+            "{}{}",
+            "phpc_native_0 native\n".repeat(2),
+            "phpc_native_0 fallback\n".repeat(6)
+        ),
+    );
+}
+
+#[test]
+fn dynamic_mixed_and_writable_properties_stay_in_zend() {
+    for statement in [
+        "$sum += $line->$key;",
+        "$sum += $line->qty + $line['qty'];",
+        "$line->qty += 1; $sum += $line->qty;",
+        "$sum += $line?->qty;",
+    ] {
+        compare(
+            &format!(
+                r#"<?php
+declare(strict_types=1);
+function invoice(array $rows): int {{
+    $key = 1;
+    $sum = 0;
+    foreach ($rows as $line) {{ {statement} }}
+    return $sum;
+}}
+$row = new ArrayObject(['qty' => 3]);
+$row->qty = 2;
+$row->{{1}} = 8;
+var_dump(invoice([$row]), $row->qty);
+"#
+            ),
+            "",
+        );
+    }
+}

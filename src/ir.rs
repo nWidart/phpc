@@ -27,6 +27,12 @@ pub enum Comparison {
     NotEqual,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RowKind {
+    Array,
+    StdClass,
+}
+
 pub enum Step {
     Binary {
         dest: usize,
@@ -45,6 +51,7 @@ pub enum Step {
     },
     Each {
         array: usize,
+        kind: RowKind,
         body: Vec<Step>,
     },
     Field {
