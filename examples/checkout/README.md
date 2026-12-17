@@ -103,17 +103,22 @@ The helper accepts JSON whitespace, any property order and up to 1,048,578 bytes
 
 The reader validates ignored values without creating PHP objects. Keys and values may contain UTF-8 and JSON escapes. Nested arrays and objects count toward the decoder's depth limit of 16, which permits 15 open containers. Repeated unused names are harmless because nothing reads their values.
 
-The keys `"items"` and `"\u0069tems"` identify the same field. Either spelling alone can run natively. If both appear, PHP decides which value wins. The same rule applies to the discount and both item fields. Invalid bytes, malformed metadata and a leading `\u0000` in any property name also return control to PHP. A NUL later in a name is legal and does not shorten it.
+The last occurrence of a decoded name wins. This applies to the complete item list, the discount and each field within a row. The following order returns 5,000 cents with one `phpc_native_3 native` trace. The second list replaces the first and the final quantity replaces the string.
 
-With `PHPC_TRACE=1`, a duplicate discount on a valid order produces these lines in order.
+~~~json
+{"items":[{}],"\u0069tems":[{"unit_cents":5000,"quantity":"old","quantity":1}]}
+~~~
+
+Each value must still be valid JSON at its original depth. A bad escape, invalid UTF-8 or a leading `\u0000` in a property name makes even an overwritten value fail. A NUL later in a name is legal and does not shorten it.
+
+If the final quantity is a string instead, the original PHP code reports a validation error. With `PHPC_TRACE=1` the trace is
 
 ~~~text
 phpc_native_3 fallback
 phpc_native_2 replay
-phpc_native_1 native
 ~~~
 
-The response helper declined the order. The decoder recognized its caller and skipped the repeated native attempt. PHP ran the original decoder and guards, then called native pricing. If PHP throws before pricing, the third line is absent. A direct call to `priceOrder` still tries native decoding and reports `phpc_native_2 native` or `phpc_native_2 fallback`. The same applies if a replacement encoder caused the response helper to decline before decoding.
+The response helper declined the order. The decoder recognized its caller and skipped the repeated native attempt. PHP ran the original decoder and guards. If those succeed, PHP can still call native pricing. A direct call to `priceOrder` still tries native decoding and reports `phpc_native_2 native` or `phpc_native_2 fallback`. The same applies if a replacement encoder caused the response helper to decline before decoding.
 
 Longer single documents, disabled built-ins, pending interrupts and arithmetic failures also cause fallback. An oversized batch line is rejected by the CLI before dispatch.
 

@@ -18,7 +18,7 @@ target/release/phpc standalone examples/checkout/checkout.php target/my-batch
 python3 benchmarks/checkout/batch.py --standalone target/my-batch > /tmp/checkout-batch-mac.json
 ~~~
 
-See [escaped keys and fallback](fallback.md) for the latest comparison. Earlier experiments covered [response and output](output.md), [input and metadata](input.md) and [the original decoder](json.md).
+See [duplicate keys and validation errors](duplicates.md) for the latest comparison. Earlier experiments covered [escaped keys and fallback](fallback.md), [response and output](output.md), [input and metadata](input.md) and [the original decoder](json.md).
 
 ## Workload and timing
 
@@ -42,7 +42,7 @@ All invoke `--batch`. Launch order reverses each round. The default is 20 rounds
 
 The default writes immediately. Add `--buffered` to `batch.py` or `stages.py` for 64 KiB output blocks. To run both in alternating order use `batch.py --compare-output`. Buffered row names then start with `buffered_`. The standalone pair shares a runtime cache. An optional `--baseline DIR` loads a trusted reusable build from before native encoding as an immediate-only control called `previous_decoder`.
 
-Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. Zero disables it, 1 adds metadata to every order and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`. Add `--escaped-extra` to spell the same key with a Unicode escape. For a late miss use the duplicate discount cases in [fallback.py](fallback.py).
+Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. Zero disables it, 1 adds metadata to every order and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`. Add `--escaped-extra` to spell the same key with a Unicode escape. For a late miss use the invalid final discount case in [fallback.py](fallback.py) with `--duplicates`.
 
 Both `batch.py` and `stages.py` accept three stdin modes. Each sends the same bytes and captures both output streams.
 

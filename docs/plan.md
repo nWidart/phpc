@@ -63,11 +63,17 @@ The [output comparison](../benchmarks/checkout/output.md) separates PHP encoding
 
 ### Match escaped keys and avoid repeated native parsing
 
-The reader checks literal keys first. On a miss it validates the string and compares decoded characters with the two possible schema names without allocating a new string. An escaped spelling can select a field or trigger the same duplicate check as its literal spelling. PHP handles repeated schema keys, invalid property names and malformed records so the original error order and last value are preserved.
+The reader checks literal keys first. On a miss it validates the string and compares decoded characters with the two possible schema names without allocating a new string. An escaped spelling selects the same field as its literal spelling. PHP handles invalid property names and malformed records so the original error order is preserved.
 
 The compiler records which verified response functions call each decoder. If the response helper already attempted the computation, its PHP call to the decoder can go straight to the original body. The helper checks the active PHP frames and encoder availability. It retains no failed input or state across calls. [Differential tests](../tests/response.rs) check multiple wrappers sharing a decoder, a same-named method, direct calls, replacement encoders and exception frames. The [matched benchmark](../benchmarks/checkout/fallback.md) separates eliminating a miss on escaped names from reducing work on a real miss.
 
-Next, measure early validation failures separately from late duplicates. Consider extending the response grammar to multiple scalar fields while keeping writes outside speculative computation.
+### Resolve duplicate fields before pricing
+
+The [native reader](../src/json.c) now keeps the last value of each decoded key. It checks JSON syntax even for discarded values but defers schema decisions until the containing object is complete. A replacement list reuses the bounded row buffer. Only the final list reaches checked arithmetic. If a row is invalid and no opening array bracket remains, the reader returns to PHP immediately because a valid replacement list is impossible.
+
+[Differential tests](../tests/json.rs) cover escaped aliases, overwritten type and range failures, oversized lists, malformed discarded values, error precedence and arithmetic overflow. The [paired benchmark](../benchmarks/checkout/duplicates.md) separates valid duplicates from early and late validation errors that still run in Zend.
+
+Next, profile allocations and validation on genuine errors. Consider extending the response grammar to multiple scalar fields while keeping writes outside speculative computation.
 
 ## 3. Persist the VM portion
 
@@ -84,6 +90,12 @@ The [Composer CLI](../examples/composer/README.md) runs from compiled modules af
 The [standalone macOS CLI](standalone.md) embeds the relocated PHP runtime, linked libraries, OPcache, extension and compiled modules in one executable. The demo and Composer example ran locally with an empty PATH and Homebrew access denied. [Measurements](../benchmarks/results.md#standalone-startup) show that reusing verified native code improves repeat startup. First launch still extracts a full PHP distribution.
 
 Next, test on a separate clean Mac without PHP or Composer, reduce runtime size and first-launch cost, and address distribution signing and third-party notices. Add explicit read-only assets before trying a small Laravel route with container resolution, reflection and a Blade view. Keep secrets and writable state outside the bundle.
+
+### Symfony and Laravel acceptance criteria
+
+- Discover the full required dependency tree automatically from the application entry and Composer metadata. Package application code, transitive packages, generated Composer autoload files and required bootstrap files without a hand-written list of PHP modules.
+- Identify unresolved dependencies and report where discovery stopped. Include a test with an unresolved reference so a partial package cannot silently pass.
+- Capture stock PHP output, diagnostics and exit status for each framework fixture. Move the standalone executable, make the original project and vendor tree unavailable, and verify the same behavior from an unrelated working directory.
 
 ## Decisions to revisit
 

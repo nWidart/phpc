@@ -1,5 +1,7 @@
 # Escaped JSON keys and fallback costs
 
+This comparison predates native duplicate handling. See [duplicate keys and validation errors](duplicates.md) for results with the newer reader.
+
 For 50,000 checkout orders, the biggest gain came from keeping valid escaped keys on the native path. An escaped metadata key at the end of each order took 91 ms at p50, down from 396 ms. Escaping the list name and a field on every item took 116 ms, down from 379 ms. Literal fields were effectively unchanged.
 
 The [reader](../../src/json.c) compares decoded characters with the schema as it validates the key. Literal keys still have an inlined byte comparison. Neither path allocates a decoded name. See [native dispatch](../../examples/checkout/README.md#native-dispatch) for examples and limits.
