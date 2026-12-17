@@ -81,6 +81,33 @@ fn matches_cache(dir: &Path, owner: u32, files: &[FileData]) -> io::Result<bool>
             return Ok(false);
         }
     }
+    // Keep small caches serial. Large Composer trees benefit from concurrent
+    // reads, but more than four workers added contention on macOS.
+    let workers = (files.len() / 512).min(4);
+    if workers < 2 {
+        return matches_files(dir, owner, files);
+    }
+    let batch_size = files.len().div_ceil(workers);
+    let (first, rest) = files.split_at(batch_size);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        let mut valid = true;
+        for batch in rest.chunks(batch_size) {
+            let check = move || matches_files(dir, owner, batch);
+            match std::thread::Builder::new().spawn_scoped(scope, check) {
+                Ok(handle) => handles.push(handle),
+                Err(_) => valid &= check()?,
+            }
+        }
+        valid &= matches_files(dir, owner, first)?;
+        for handle in handles {
+            valid &= handle.join().unwrap()?;
+        }
+        Ok(valid)
+    })
+}
+
+fn matches_files(dir: &Path, owner: u32, files: &[FileData]) -> io::Result<bool> {
     let mut buffer = vec![0; 128 * 1024];
     for &(name, bytes) in files {
         let path = dir.join(name);
