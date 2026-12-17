@@ -1,6 +1,6 @@
 # Local release comparison
 
-The [historical baseline](results.md) measured wrappers before whole-loop compilation.
+See the [whole-loop results and order-size experiment](loops.md) for measured speedups, short-loop costs and startup. The [historical baseline](results.md) measured wrappers before whole-loop compilation.
 
 From the repository root, use Python 3.9+ (standard library) and the project's
 usual Rust, C, PHP CLI and matching `php-config` toolchain on macOS or Linux.

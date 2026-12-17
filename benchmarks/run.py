@@ -71,12 +71,13 @@ def cold(cmd, script, trace=None):
     return [ns]
 
 
-def warm(cmd, script, mode, iterations, warmups, samples, trace=None):
+def warm(cmd, script, mode, iterations, warmups, samples, trace=None, *, expected=None):
     args = [HERE / "warm.php", script, str(iterations), str(warmups), str(samples)]
     data = json.loads(invoke(cmd + args, trace)[0])
     check_mode(mode, data)
-    cycles, tail = divmod(iterations, 256)
-    expected = 3 * (cycles * 255 * 128 + tail * (tail + 1) // 2)
+    if expected is None:
+        cycles, tail = divmod(iterations, 256)
+        expected = 3 * (cycles * 255 * 128 + tail * (tail + 1) // 2)
     if data.get("checksums") != [expected] * (warmups + samples):
         raise ValueError(f"expected checksums of {expected}, got {str(data.get('checksums'))[:100]}")
     ns = data.get("elapsed_ns")

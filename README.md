@@ -1,6 +1,6 @@
 # php-hybrid
 
-A Rust prototype that compiles small PHP functions to checked native arithmetic and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS CLI.
+A Rust prototype that compiles integer functions and entire counted loops to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS CLI.
 
 ## Try it
 
@@ -24,9 +24,25 @@ phpc_native_0 fallback
 
 ## What gets compiled
 
-PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. Each function takes two plain integer parameters and returns one addition, subtraction or multiplication of those parameters. Recognition stops at the first other declaration or statement.
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. Recognition stops at the first unsupported declaration or statement.
 
-The `inspect` command prints the selected functions as JSON. Each record maps a trace label to a qualified name, one-based declaration line, checked operation, operands and the half-open byte range Zend evaluates on overflow. An empty array means Zend handles everything.
+Eligible functions take one to four plain `int` parameters, return `int` and finish with one `return`. The compiler handles the following constructs.
+
+- Decimal integer literals, parentheses, unary minus, `+`, `-`, `*` and bitwise `&`, with PHP precedence.
+- Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
+- One braced loop such as `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
+- Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
+
+References, superglobals, branches, arrays, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. Zend can still invoke a compiled function dynamically.
+
+~~~sh
+target/release/phpc inspect examples/loops.php
+PHPC_TRACE=1 target/release/phpc run examples/loops.php 50000
+~~~
+
+The [order example](examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Only private integer state can be discarded this way. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
+
+The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region` and `checked_loop`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
 
 The generated extension returns null on overflow. The PHP wrapper calls a fully qualified helper in a namespace derived from the entry's SHA-256 digest. This example shortens the generated namespace for display.
 
@@ -34,7 +50,7 @@ The generated extension returns null on overflow. The PHP wrapper calls a fully 
 return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;
 ~~~
 
-Application code can still declare a global function named `phpc_native_0`. The extension and its actual functions remain visible to reflection. Zend handles binding, argument checks, dynamic calls, includes and return checks.
+For larger bodies, the wrapper returns early on native success. A null result falls through to the original statements on their original source lines. Application code can still declare a global function named `phpc_native_0`. The extension and its actual functions remain visible to reflection. Zend handles binding, argument checks, dynamic calls, includes and return checks.
 
 ## Choose a launch mode
 
@@ -67,4 +83,4 @@ This creates a directory containing a manifest, native extension and compiled Ze
 
 ## Performance and roadmap
 
-Only the entry script receives native kernels. On the [local release benchmark](benchmarks/results.md), calling the extension for each tiny operation cost more than stock PHP. The [dispatch experiment](benchmarks/dispatch/README.md) isolates the added calls. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.
+Only the entry script receives native kernels. The [whole-loop measurements](benchmarks/loops.md) show where compiling a larger function pays off. The arithmetic loop entered C once per batch and nearly matched hand-inlined PHP with tracing JIT. The [earlier wrappers](benchmarks/dispatch/README.md) crossed the PHP boundary twice per iteration and were slower than stock PHP. Empty orders and fresh CLI launches still cost more in the measured builds. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.

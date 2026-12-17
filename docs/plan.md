@@ -6,7 +6,7 @@ Keep a normal PHP development loop. At build time, compile functions whose behav
 
 Start with one CLI script. Use PHP's own parser to validate it. A Rust compiler recognizes a small grammar for pure functions in a strict file, emits a PHP extension in C, and builds it with the host compiler. PHP still owns the public function, including parameter names, coercion at call sites, and the declared return type. This lets indirect calls enter the same function as direct calls.
 
-Use checked integer operations. On overflow, resume the original expression in Zend so PHP decides whether the result becomes a float and whether the caller sees a TypeError. Only replay expressions known to have no side effects. Leave unrecognized code in the VM. Never lower arbitrary source text into C.
+Use checked integer operations. On overflow, resume the original expression in Zend so PHP decides whether the result becomes a float and whether the caller sees a TypeError. Only replay expressions or function bodies known to have no side effects. Leave unrecognized code in the VM. Never lower arbitrary source text into C.
 
 The initial prototype compares stdout and exit status with the same PHP CLI configuration. Its tests cover operand order, overflow, dynamic dispatch, Zend-only scripts and reuse of compiled output. A separate trace confirms which calls ran natively.
 
@@ -23,9 +23,13 @@ The original runner launched a temporary `main.php`. A native call succeeded, bu
 - A typed arithmetic representation records operand order, declaration location and the original expression for overflow. The inspect command exposes those decisions. Differential tests cover namespaces, returns with no space after the keyword, 64-bit limits, named arguments, dynamic names and collisions with global functions declared in includes.
 - A Composer PSR-4 fixture exercises weak coercion from an autoloaded class, strict call errors, reflection and overflow traces. Tests use stock PHP as the reference and check native traces separately.
 
-### Measured cost and next work
+### Whole functions and counted loops
 
-The [release comparison](../benchmarks/results.md) showed that dispatching each tiny arithmetic operation to the extension costs more than stock PHP in the measured workload. Moving the trace flag lookup out of each call helped. The [direct helper control](../benchmarks/dispatch/README.md) was faster on in-range inputs but omitted overflow fallback. Compare a larger checked region against the current wrappers while retaining PHP semantics, then evaluate Zend-level dispatch. Require differential fixtures for each new rule. In source runs the compile hook changes the source buffer only. Zend still dispatches public functions.
+The [release comparison](../benchmarks/results.md) showed that dispatching each tiny arithmetic operation to the extension costs more than stock PHP in the measured workload. Moving the trace flag lookup out of each call helped. The [direct helper control](../benchmarks/dispatch/README.md) was faster on in-range inputs but omitted overflow fallback. The compiler now lowers [pure integer functions](../README.md#what-gets-compiled) to numbered slots, checked operations, assignments and a counted loop. Earlier straight-line callees can be inlined. The PHP wrapper retains argument binding and enters C once for the whole calculation. Overflow or a pending interrupt discards native state and lets Zend execute the original body. An inclusive upper bound of `PHP_INT_MAX` goes directly to Zend to avoid overflowing the loop counter.
+
+Differential tests cover zero trips, both bound operators, both increment forms, multiple accumulators, local temporaries, nested calls, named and weak arguments, ignored arguments that overflow and error lines during replay. Separate tests check code growth limits and reject uninitialized reads, references, parameter or counter mutation and visible effects. Compiled loops also run in relocated builds, VM bundles and standalone executables.
+
+In the [order-size experiment](../benchmarks/loops.md), plain PHP and JIT both won for empty orders. Whole-loop compilation reduced p50 and p95 for orders of two lines or more in every tested mode. Next, measure late overflow and evaluate when to skip a native call. Test a real workload before adding more syntax. Branches require control-flow and definite-assignment checks on both paths. Arrays and objects introduce aliasing and visible effects, which require a separate fallback design.
 
 ## 3. Persist the VM portion
 
