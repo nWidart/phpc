@@ -88,7 +88,7 @@ def stage_input(mode, path, payload):
     return path
 
 
-def launch(cmd, env, payload, expected, trace=None):
+def launch(cmd, env, payload, expected, trace=None, status=0):
     if trace is not None:
         env = dict(env, PHPC_TRACE="1")
     try:
@@ -106,7 +106,7 @@ def launch(cmd, env, payload, expected, trace=None):
         elapsed = time.perf_counter_ns() - start
     except OSError as error:
         raise ValueError(str(error)) from error
-    if proc.returncode or proc.stderr != (trace or b""):
+    if proc.returncode != status or proc.stderr != (trace or b""):
         raise ValueError(f"exit {proc.returncode}, expected {len(trace or b'')} stderr bytes "
                          f"{(trace or b'')[:100]!r}, "
                          f"got {len(proc.stderr)}: {proc.stderr[:200]!r}")

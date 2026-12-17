@@ -9,7 +9,6 @@ function orderResponse(string $json): string {
 const ORDER: &str = r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#;
 const NATIVE: &str = "phpc_native_3 native\n";
 const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 replay\n";
-const REPLAY: &str = "phpc_native_3 fallback\nphpc_native_2 replay\nphpc_native_1 native\n";
 
 fn fixture(response: &str) -> String {
     // Keep only the three pricing functions, regardless of the example's CLI.
@@ -144,7 +143,7 @@ fn misses_replay_validation_and_preserve_json_state_across_calls() {
             (r#"{"items":[{"unit_cents":1,"quantity":0}]}"#, INVALID),
             (
                 r#"{"items":[{"unit_cents":7,"quantity":3,"quantity":4}]}"#,
-                REPLAY,
+                NATIVE,
             ),
             (r#"{"\u0069tems":[{"unit_cents":7,"quantity":3}]}"#, NATIVE),
             (include_str!("../examples/checkout/order.json"), NATIVE),

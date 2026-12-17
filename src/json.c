@@ -48,7 +48,6 @@ static inline bool phpc_json_key(phpc_json_cursor *c, const char *name, size_t l
 
 static inline bool phpc_json_integer(phpc_json_cursor *c, const phpc_json_field *field,
                                      zend_long *out) {
-    if (!phpc_json_take(c, ':')) return false;
     phpc_json_space(c);
     const char *p = c->p;
     if (p == c->end) return false;
@@ -67,6 +66,8 @@ static inline bool phpc_json_integer(phpc_json_cursor *c, const phpc_json_field 
             n = n * 10 + digit;
         }
     }
+    // A fractional or exponential token is a float even if its value is integral.
+    if (p < c->end && (*p == '.' || (*p | 0x20) == 'e')) return false;
     if (n < field->min || n > field->max) return false;
     c->p = p;
     *out = n;
@@ -209,24 +210,65 @@ static bool phpc_json_skip(phpc_json_cursor *c, unsigned depth) {
     return true;
 }
 
+// A later member can replace a schema mismatch, never a JSON syntax error.
+// All supported ranges are nonnegative, so -1 means the latest value failed
+// validation. The integer probe leaves the token untouched on a miss.
+static inline bool phpc_json_field_value(phpc_json_cursor *c, const phpc_json_field *field,
+                                         zend_long *out, unsigned depth) {
+    if (phpc_json_integer(c, field, out)) return true;
+    *out = -1;
+    return phpc_json_skip(c, depth);
+}
+
 static inline bool phpc_json_row(phpc_json_cursor *c, const phpc_json_field *fields,
-                                 zend_long *values) {
-    if (!phpc_json_take(c, '{')) return false;
-    unsigned seen = 0;
+                                 zend_long *values, bool *valid) {
+    values[0] = values[1] = -1;
+    if (!phpc_json_take(c, '}')) {
+        do {
+            phpc_json_match key = phpc_json_member(c, fields[0].name, fields[0].len,
+                                                   fields[1].name, fields[1].len);
+            if (key == PHPC_INVALID || !phpc_json_take(c, ':')) return false;
+            if (key == PHPC_OTHER) {
+                if (!phpc_json_skip(c, 3)) return false;
+                continue;
+            }
+            unsigned index = key == PHPC_SECOND;
+            if (!phpc_json_field_value(c, &fields[index], &values[index], 3)) return false;
+        } while (phpc_json_take(c, ','));
+        if (!phpc_json_take(c, '}')) return false;
+    }
+    *valid = values[0] >= 0 && values[1] >= 0;
+    return true;
+}
+
+// Reuse the same bounded storage for every occurrence. Once a row makes
+// this list unusable, check only JSON syntax until the next list property.
+static inline bool phpc_json_list(phpc_json_cursor *c, const phpc_json_schema *schema,
+                                  zend_long *values, size_t *rows) {
+    *rows = 0;
+    if (!phpc_json_take(c, '[')) return phpc_json_skip(c, 1);
+    if (phpc_json_take(c, ']')) return true;
+    size_t n = 0;
     do {
-        phpc_json_match key = phpc_json_member(c, fields[0].name, fields[0].len,
-                                               fields[1].name, fields[1].len);
-        if (key == PHPC_INVALID) return false;
-        if (key == PHPC_OTHER) {
-            if (!phpc_json_take(c, ':') || !phpc_json_skip(c, 3)) return false;
-            continue;
+        bool valid = false;
+        if (n < schema->max_rows && phpc_json_take(c, '{')) {
+            if (!phpc_json_row(c, schema->fields, values + 2 * n, &valid)) return false;
+        } else if (!phpc_json_skip(c, 2)) {
+            return false;
         }
-        unsigned index = key == PHPC_SECOND;
-        unsigned bit = 1u << index;
-        if ((seen & bit) || !phpc_json_integer(c, &fields[index], &values[index])) return false;
-        seen |= bit;
+        if (!valid) {
+            // Only a later array can replace this invalid list. If none can
+            // follow, let PHP diagnose it without walking all remaining rows.
+            if (!memchr(c->p, '[', (size_t)(c->end - c->p))) return false;
+            while (phpc_json_take(c, ',')) {
+                if (!phpc_json_skip(c, 2)) return false;
+            }
+            return phpc_json_take(c, ']');
+        }
+        ++n;
     } while (phpc_json_take(c, ','));
-    return seen == 3 && phpc_json_take(c, '}');
+    if (n >= schema->min_rows) *rows = n;
+    return phpc_json_take(c, ']');
 }
 
 // Only consume the caller's scratch values on success. Any miss replays in PHP.
@@ -235,29 +277,21 @@ static bool phpc_json_read(zend_string *json, const phpc_json_schema *schema,
     phpc_json_cursor c = {ZSTR_VAL(json), ZSTR_VAL(json) + ZSTR_LEN(json)};
     const phpc_json_field *opt = &schema->option;
     zend_long result = schema->default_option;
-    bool has_option = false;
     size_t rows = 0;
     if (!phpc_json_take(&c, '{')) return false;
     do {
         phpc_json_match key = phpc_json_member(&c, schema->list, schema->list_len,
                                                opt->name, opt->len);
-        if (key == PHPC_INVALID) return false;
+        if (key == PHPC_INVALID || !phpc_json_take(&c, ':')) return false;
         if (key == PHPC_FIRST) {
-            if (rows || !phpc_json_take(&c, ':') || !phpc_json_take(&c, '[')) return false;
-            do {
-                if (rows == schema->max_rows ||
-                    !phpc_json_row(&c, schema->fields, values + 2 * rows)) return false;
-                ++rows;
-            } while (phpc_json_take(&c, ','));
-            if (rows < schema->min_rows || !phpc_json_take(&c, ']')) return false;
+            if (!phpc_json_list(&c, schema, values, &rows)) return false;
         } else if (key == PHPC_SECOND) {
-            if (has_option || !phpc_json_integer(&c, opt, &result)) return false;
-            has_option = true;
-        } else if (!phpc_json_take(&c, ':') || !phpc_json_skip(&c, 1)) {
+            if (!phpc_json_field_value(&c, opt, &result, 1)) return false;
+        } else if (!phpc_json_skip(&c, 1)) {
             return false;
         }
     } while (phpc_json_take(&c, ','));
-    if (!rows || !phpc_json_take(&c, '}')) return false;
+    if (!rows || result < 0 || !phpc_json_take(&c, '}')) return false;
     phpc_json_space(&c);
     if (c.p != c.end) return false;
     *count = rows;

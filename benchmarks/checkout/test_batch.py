@@ -53,6 +53,38 @@ class CheckoutDriver(unittest.TestCase):
                       b"\nphpc_native_1 native\n")
             self.assertEqual(trace, (batch.FUSED_TRACE * 6 + replay) * 2 + batch.FUSED_TRACE)
 
+    def test_duplicate_controls_check_final_values_errors_and_exit_codes(self):
+        count = 15
+        cases = list(fallback.duplicate_fixtures(count))
+        self.assertEqual(len(cases), 7)
+        for name, data, output, old, new, duplicates, status in cases:
+            with self.subTest(case=name):
+                self.assertEqual(len(output.splitlines()), count)
+                self.assertEqual(len(data.splitlines()), count)
+                if name in ("early_invalid", "duplicate_invalid"):
+                    self.assertEqual(status, 1)
+                    self.assertEqual(old, new)
+                    self.assertEqual(new, b"phpc_native_3 fallback\nphpc_native_2 replay\n" * count)
+                else:
+                    self.assertEqual(status, 0)
+                    self.assertEqual(old.count(fallback.REPLAY), duplicates)
+                    self.assertEqual(new, batch.FUSED_TRACE * count)
+                for i, (src, result) in enumerate(zip(data.splitlines(), output.splitlines()), 1):
+                    order = json.loads(src)
+                    if status:
+                        self.assertEqual(json.loads(result)["line"], i)
+                        if name == "early_invalid":
+                            self.assertEqual(order["items"][0]["quantity"], 0)
+                        else:
+                            self.assertEqual(order["discount_percent"], -1)
+                    else:
+                        self.assertEqual(json.loads(result), {"total_cents": batch.total(order)})
+
+        fail = [sys.executable, "-c", "raise SystemExit(1)"]
+        batch.launch(fail, os.environ, b"", b"", status=1)
+        with self.assertRaises(ValueError):
+            batch.launch(fail, os.environ, b"", b"")
+
     def test_each_transport_restarts_and_drains_output_concurrently(self):
         data = bytes(range(256)) * 4097
         echo = [sys.executable, "-c", "import shutil,sys; "
