@@ -1,6 +1,6 @@
 // Experimental trusted, local bundles. Hashes detect damage, not authorship.
 use crate::backend::{self, Target};
-use crate::{Result, digest, frontend};
+use crate::{Result, digest, frontend, launch};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -17,6 +17,13 @@ struct Manifest {
     extension: String,
     entry: String,
     modules: BTreeMap<String, String>,
+}
+
+// Only directory bundles need a fingerprint of a separate host installation.
+pub struct Compiled {
+    pub system_id: String,
+    pub entry: String,
+    pub modules: BTreeMap<String, String>,
 }
 
 fn module_name(name: &str) -> Result<&str> {
@@ -68,25 +75,13 @@ echo PHP_VERSION, ':', hash_file('sha256', PHP_BINARY), ':',
     ]))
 }
 
-fn loader(root: &Path) -> Command {
-    let mut cmd = php();
-    cmd.args([
-        "-d",
-        "opcache.enable_cli=1",
-        "-d",
-        "opcache.file_cache_only=1",
-        "-d",
-        "opcache.validate_timestamps=0",
-        "-d",
-        "opcache.file_update_protection=0",
-        "-d",
-        "opcache.file_cache_consistency_checks=1",
-    ])
-    .arg("-d")
-    .arg(format!("opcache.file_cache={}", root.display()))
-    .arg("-d")
-    .arg(format!("extension={}/native.so", root.display()));
-    cmd
+fn host_loader(root: &Path) -> Command {
+    launch::loader(
+        Path::new("php"),
+        Path::new("opcache"),
+        root,
+        &root.join("native.so"),
+    )
 }
 
 fn check_id(id: &str) -> Result<()> {
@@ -96,7 +91,12 @@ fn check_id(id: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn pack(entry: &Path, out: &Path, modules: &[OsString]) -> Result<()> {
+pub fn compile(
+    entry: &Path,
+    modules: &[OsString],
+    root: &Path,
+    loader: impl Fn() -> Command,
+) -> Result<Compiled> {
     let base = entry.parent().ok_or("missing entry directory")?;
     let name = module_name(
         entry
@@ -105,8 +105,6 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString]) -> Result<()> {
             .ok_or("invalid entry")?,
     )?;
     let mut sources = BTreeMap::new();
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path().canonicalize()?;
     sources.insert(name, root.join("main.php"));
     for file in modules {
         let module = module_name(file.to_str().ok_or("invalid module")?)?;
@@ -122,13 +120,12 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString]) -> Result<()> {
     if program.has_payload {
         return Err("cannot pack __halt_compiler() payloads".into());
     }
-    let runtime = runtime()?;
     let compile = format!(
         "exit(\\{}\\phpc_compile_module($argv[1], $argv[2]) ? 0 : 1);",
         program.helper_namespace
     );
-    backend::emit(program, &root, Target::Vm)?;
-    let system_id = capture(loader(&root).args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
+    backend::emit(program, root, Target::Vm)?;
+    let system_id = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system_id)?;
     let cache = root.join(&system_id).join("__phpc__");
     let mut hashes = BTreeMap::new();
@@ -141,7 +138,7 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString]) -> Result<()> {
             return Err(format!("module path collision: {module}").into());
         }
         capture(
-            loader(&root)
+            loader()
                 .args(["-r", &compile, "--"])
                 .arg(source)
                 .arg(format!("/__phpc__/{module}")),
@@ -151,15 +148,27 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString]) -> Result<()> {
         hashes.insert(module.to_owned(), digest(&bytes));
     }
 
+    Ok(Compiled {
+        system_id,
+        entry: name.to_owned(),
+        modules: hashes,
+    })
+}
+
+pub fn pack(entry: &Path, out: &Path, modules: &[OsString]) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let app = compile(entry, modules, &root, || host_loader(&root))?;
     let extension = root.join("native.so");
     let manifest = Manifest {
         format: 1,
-        runtime,
-        system_id,
+        runtime: runtime()?,
+        system_id: app.system_id,
         extension: digest(&fs::read(&extension)?),
-        entry: name.to_owned(),
-        modules: hashes,
+        entry: app.entry,
+        modules: app.modules,
     };
+    let cache = root.join(&manifest.system_id).join("__phpc__");
     fs::create_dir(out)?;
     fs::copy(extension, out.join("native.so"))?;
     for module in manifest.modules.keys() {
@@ -209,17 +218,13 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
         let file = format!("{}.bin", module_name(module)?);
         stage(&bundle.join("modules").join(&file), &cache.join(file), hash)?;
     }
-    let stub = root.join("entry");
-    fs::write(&stub, "<?php throw new Error('VM loader unavailable');")?;
-    let status = loader(&root)
-        .arg("-d")
-        .arg(format!("phpc.system_id={}", manifest.system_id))
-        .arg("-d")
-        .arg(format!("phpc.entry=/__phpc__/{}", manifest.entry))
-        .arg("-f")
-        .arg(stub)
-        .arg("--")
-        .args(args)
-        .status()?;
+    let status = launch::application(
+        host_loader(&root),
+        &root,
+        &manifest.system_id,
+        &manifest.entry,
+    )?
+    .args(args)
+    .status()?;
     Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
 }

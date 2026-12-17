@@ -1,0 +1,45 @@
+// Shared by phpc and the generated launcher. Keep this module std-only.
+use std::path::Path;
+use std::process::Command;
+
+pub fn loader(php: &Path, opcache: &Path, root: &Path, native: &Path) -> Command {
+    let mut cmd = Command::new(php);
+    cmd.args(["-n", "-d", "display_errors=stderr"])
+        .arg("-d")
+        .arg(format!("zend_extension={}", opcache.display()))
+        .args([
+            "-d",
+            "opcache.enable_cli=1",
+            "-d",
+            "opcache.file_cache_only=1",
+            "-d",
+            "opcache.validate_timestamps=0",
+            "-d",
+            "opcache.file_update_protection=0",
+            "-d",
+            "opcache.file_cache_consistency_checks=1",
+        ])
+        .arg("-d")
+        .arg(format!("opcache.file_cache={}", root.display()))
+        .arg("-d")
+        .arg(format!("extension={}", native.display()));
+    cmd
+}
+
+pub fn application(
+    mut cmd: Command,
+    root: &Path,
+    id: &str,
+    entry: &str,
+) -> std::io::Result<Command> {
+    let stub = root.join("entry");
+    std::fs::write(&stub, "<?php throw new Error('VM loader unavailable');")?;
+    cmd.arg("-d")
+        .arg(format!("phpc.system_id={id}"))
+        .arg("-d")
+        .arg(format!("phpc.entry=/__phpc__/{entry}"))
+        .arg("-f")
+        .arg(stub)
+        .arg("--");
+    Ok(cmd)
+}

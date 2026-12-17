@@ -1,0 +1,114 @@
+#![cfg(target_os = "macos")]
+
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::Command;
+
+#[test]
+fn moved_executable_needs_only_system_libraries_and_handles_cache_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let src = root.join("source");
+    let scratch = root.join("temp files");
+    let dest = root.join("moved");
+    for path in [&src, &scratch, &dest] {
+        fs::create_dir(path).unwrap();
+    }
+    fs::write(
+        src.join("main.php"),
+        r#"<?php
+declare(strict_types=1);
+function add(int $x, int $y): int {return $x+$y;}
+require_once __DIR__ . '/math.php';
+echo __FILE__, ' ', $argv[1], ' ', $argv[2], ' ', total(), PHP_EOL;
+echo getcwd(), PHP_EOL;
+try { add(PHP_INT_MAX, 1); } catch (TypeError $e) { echo $e->getMessage(), PHP_EOL; }
+exit(23);
+"#,
+    )
+    .unwrap();
+    fs::write(
+        src.join("math.php"),
+        "<?php function total() { return add(40,2); }",
+    )
+    .unwrap();
+
+    let mut build = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    build
+        .current_dir(&root)
+        .args(["standalone", "source/main.php", "tool", "math.php"]);
+    let result = build.output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(!build.output().unwrap().status.success());
+    fs::remove_dir_all(&src).unwrap();
+    let binary = dest.join("a renamed tool");
+    fs::rename(root.join("tool"), &binary).unwrap();
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
+    let verify = Command::new("/usr/bin/codesign")
+        .arg("--verify")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(verify.status.success(), "{verify:?}");
+
+    let invoke = || {
+        let mut cmd = Command::new("/usr/bin/sandbox-exec");
+        cmd.args(["-p", r#"(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew") (subpath "/usr/local"))"#]);
+        let result = cmd
+            .arg(&binary)
+            .current_dir(&dest)
+            .env_clear()
+            .env("TMPDIR", &scratch)
+            .env("PATH", "")
+            .env("PHPC_TRACE", "1")
+            .args(["--flag", "two words"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(23), "{result:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&result.stdout),
+            format!(
+                "/__phpc__/main.php --flag two words 42\n{}\nadd(): Return value must be of type int, float returned\n",
+                dest.display()
+            )
+        );
+        assert_eq!(
+            result.stderr,
+            b"phpc_native_0 native\nphpc_native_0 fallback\n"
+        );
+    };
+    invoke();
+    invoke();
+    let caches: Vec<_> = fs::read_dir(&scratch)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    assert_eq!(caches.len(), 2);
+    let cache = caches.iter().find(|p| p.join("php").is_file()).unwrap();
+    assert!(cache.join("opcache.so").is_file());
+    let native = caches
+        .iter()
+        .find(|p| p.join("native.so").is_file())
+        .unwrap()
+        .join("native.so");
+    fs::write(&native, b"damaged").unwrap();
+    invoke();
+    assert_eq!(fs::read(native).unwrap(), b"damaged");
+
+    // Never launch a modified interpreter or follow a replaced cache file.
+    let php = cache.join("php");
+    let len = fs::metadata(&php).unwrap().len();
+    fs::remove_file(&php).unwrap();
+    let damaged = fs::File::create_new(&php).unwrap();
+    damaged.set_len(len).unwrap();
+    damaged
+        .set_permissions(fs::Permissions::from_mode(0o700))
+        .unwrap();
+    drop(damaged);
+    invoke();
+    fs::remove_file(&php).unwrap();
+    symlink("/nonexistent", &php).unwrap();
+    invoke();
+    assert!(php.is_symlink());
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 2);
+}

@@ -1,6 +1,11 @@
 mod backend;
 mod frontend;
 mod ir;
+mod launch;
+#[cfg(target_os = "macos")]
+mod macos_runtime;
+#[cfg(target_os = "macos")]
+mod standalone;
 mod vm;
 
 use backend::{Target, emit};
@@ -44,6 +49,19 @@ fn inspect(program: &ir::Program) -> Result<()> {
 fn cli() -> Result<ExitCode> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, input, out, modules @ ..] if cmd == "standalone" => {
+            #[cfg(target_os = "macos")]
+            {
+                standalone::build(input.as_ref(), out.as_ref(), modules)?;
+                println!("Built standalone executable {}", Path::new(out).display());
+                Ok(ExitCode::SUCCESS)
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (input, out, modules);
+                Err("standalone currently requires a macOS build host".into())
+            }
+        }
         [cmd, input, out, modules @ ..] if cmd == "pack" => {
             vm::pack(input.as_ref(), out.as_ref(), modules)?;
             println!("Packed {}", Path::new(out).display());
@@ -85,7 +103,8 @@ fn cli() -> Result<ExitCode> {
              phpc run <script.php> [args...]\n\
              phpc build <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
-             phpc exec <directory> [args...]"
+             phpc exec <directory> [args...]\n\
+             phpc standalone <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }
