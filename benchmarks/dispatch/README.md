@@ -31,24 +31,24 @@ These are batch averages per iteration, not individual call latencies.
 
 ## Local result
 
-Base `8c5e005`, macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. Median / p95
-in ns per iteration, 40 batches per cell. All checks passed with zero failures.
+Release `e3085db`, macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. Median / p95
+in ns per iteration, 40 batches per cell. All 480 measured samples passed.
 One-minute load before and after each run is shown at right.
 
 | Mode | Inline | PHP functions | Wrappers | Direct helpers | Load |
 |---|---:|---:|---:|---:|---:|
-| Plain | 4.38 / 4.67 | 20.38 / 22.96 | 39.96 / 42.42 | 14.61 / 15.42 | 11.23 → 11.13 |
-| OPcache | 3.18 / 6.51 | 18.36 / 27.14 | 41.26 / 48.69 | 14.04 / 19.09 | 11.13 → 10.64 |
-| Tracing JIT | 0.55 / 0.85 | 7.40 / 8.16 | 14.87 / 16.01 | 7.14 / 8.09 | 10.64 → 10.64 |
+| Plain | 4.44 / 5.05 | 20.50 / 21.73 | 38.84 / 40.26 | 14.91 / 15.59 | 19.74 → 19.74 |
+| OPcache | 3.10 / 3.36 | 18.22 / 20.00 | 38.44 / 39.90 | 13.79 / 14.52 | 19.74 → 19.20 |
+| Tracing JIT | 0.55 / 0.95 | 7.23 / 8.42 | 14.63 / 15.40 | 7.29 / 7.94 | 19.20 → 19.20 |
 
-Plain PHP took 1.96× as long through wrappers as through the original functions.
+Plain PHP took 1.89× as long through wrappers as through the original functions.
 The wrappers retain both typed PHP calls and add two internal calls with
 argument parsing, checked arithmetic and a null check for fallback. Bypassing
-the wrappers saved about 25 ns per iteration while running the same helpers.
+the wrappers saved about 24 ns per iteration while running the same helpers.
 This points to the cost of stacking calls around two tiny operations. The
 comparison cannot price each check separately. Direct calls omit PHP fallback
 on overflow, so this control applies only to these in-range inputs.
 
 Host contention can affect tails. The slowest OPcache wrapper batch took
-10.88 ms versus an 8.25 ms median. JIT status confirms enablement only.
+8.67 ms versus a 7.69 ms median. JIT status confirms enablement only.
 Repeat before interpreting small differences or extrapolating to larger kernels.

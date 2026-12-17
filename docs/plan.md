@@ -25,7 +25,7 @@ The original runner launched a temporary `main.php`. A native call succeeded, bu
 
 ### Measured cost and next work
 
-The [release comparison](../benchmarks/results.md) showed that dispatching each tiny arithmetic operation to the extension costs more than stock PHP in the measured workload. Moving the trace flag lookup out of each call helped. Compare generated wrappers with a Zend-level dispatch hook and larger pure regions before expanding the grammar. Require differential fixtures for each new rule. In source runs the compile hook changes the source buffer only. Zend still dispatches public functions.
+The [release comparison](../benchmarks/results.md) showed that dispatching each tiny arithmetic operation to the extension costs more than stock PHP in the measured workload. Moving the trace flag lookup out of each call helped. The [direct helper control](../benchmarks/dispatch/README.md) was faster on in-range inputs but omitted overflow fallback. Compare a larger checked region against the current wrappers while retaining PHP semantics, then evaluate Zend-level dispatch. Require differential fixtures for each new rule. In source runs the compile hook changes the source buffer only. Zend still dispatches public functions.
 
 ## 3. Persist the VM portion
 
@@ -39,7 +39,9 @@ Next, test larger dependency graphs and generated PHP. Evaluate alternatives to 
 
 The [Composer CLI](../examples/composer/README.md) runs from compiled modules after removal of its sources and generated autoloader files. It uses an authoritative class map. Tests compare output and full exception traces with the virtual root substituted for the source directory.
 
-Next, bundle the runtime, native modules, extensions, VM payload and assets for one OS and architecture. Keep secrets and writable state outside the bundle. Verify on a clean host without PHP or Composer installed. Then try a small Laravel route using container resolution, reflection and a Blade view. Compare with the original application before expanding support.
+The [standalone macOS CLI](standalone.md) embeds the relocated PHP runtime, linked libraries, OPcache, extension and compiled modules in one executable. The demo and Composer example ran locally with an empty PATH and Homebrew access denied. [Measurements](../benchmarks/results.md#standalone-startup) show that reusing verified native code improves repeat startup. First launch still extracts a full PHP distribution.
+
+Next, test on a separate clean Mac without PHP or Composer, reduce runtime size and first-launch cost, and address distribution signing and third-party notices. Add explicit read-only assets before trying a small Laravel route with container resolution, reflection and a Blade view. Keep secrets and writable state outside the bundle.
 
 ## Decisions to revisit
 

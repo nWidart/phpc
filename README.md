@@ -1,6 +1,6 @@
 # php-hybrid
 
-A Rust prototype that compiles small PHP functions to checked native arithmetic and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, or experiment with a bundle of compiled Zend modules.
+A Rust prototype that compiles small PHP functions to checked native arithmetic and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS CLI.
 
 ## Try it
 
@@ -38,6 +38,13 @@ Application code can still declare a global function named `phpc_native_0`. The 
 
 ## Choose a launch mode
 
+**Build a standalone macOS executable (experimental).** The single file includes PHP, OPcache, the linked non-system libraries, native extension and compiled Zend modules. Copy the executable by itself to a compatible host. First launch extracts the runtime to a private cache. See [standalone usage and limits](docs/standalone.md).
+
+~~~sh
+target/release/phpc standalone examples/demo.php target/my-demo
+PHPC_TRACE=1 ./target/my-demo add
+~~~
+
 **Run from the source tree.** `phpc run script.php [args...]` preserves the supplied path, working directory and CLI arguments. A one-shot hook supplies the rewritten buffer on the original entry handle without inserting newlines. Ordinary includes use PHP's loader. Keep the entry stable while the compiler builds its snapshot. Zend-only scripts run directly. Scripts with embedded payloads using `__halt_compiler()` stay in Zend to preserve offsets.
 
 **Reuse generated PHP.** Choose a new output directory.
@@ -60,4 +67,4 @@ This creates a directory containing a manifest, native extension and compiled Ze
 
 ## Performance and roadmap
 
-Only the entry script receives native kernels. On the [local release benchmark](benchmarks/results.md), calling the extension for each tiny operation cost more than stock PHP. The next performance question is whether larger regions can amortize dispatch. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.
+Only the entry script receives native kernels. On the [local release benchmark](benchmarks/results.md), calling the extension for each tiny operation cost more than stock PHP. The [dispatch experiment](benchmarks/dispatch/README.md) isolates the added calls. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.

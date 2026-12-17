@@ -47,3 +47,16 @@ PHPC_TRACE=1 target/release/phpc exec calculator.vm
 ```
 
 The test repeats this in a private directory, deletes the entire source tree and checks the compiled run against stock PHP. Paths in reflection and exceptions start with `/__phpc__/`. The specific generated modules above were tested with Composer 2.10.3. The [bundle limits](../../docs/bundles.md) apply.
+
+## Build a standalone CLI on macOS
+
+After the authoritative class map command above, run the following from the repository root with a new output filename.
+
+```sh
+target/release/phpc standalone examples/composer/main.php target/calculator \
+    src/Calculator.php vendor/autoload.php vendor/composer/ClassLoader.php \
+    vendor/composer/autoload_real.php vendor/composer/autoload_static.php
+PHPC_TRACE=1 ./target/calculator
+```
+
+The [standalone executable](../../docs/standalone.md) embeds the runtime and all six PHP modules. The example runs without the original Composer tree.
