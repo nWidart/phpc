@@ -1,0 +1,138 @@
+"""Measure full checkout --batch processes on deterministic NDJSON streams."""
+import argparse
+import itertools
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+from compare import EXAMPLE, SIZES, TRACE, carts, run, total
+
+
+def fixture(count):
+    sample = json.loads(EXAMPLE.with_name("order.json").read_text())
+    mixed = [order for group in zip(*(carts(lines) for lines in SIZES)) for order in group]
+    orders = itertools.chain([sample], itertools.cycle(mixed))
+    payload, expected = bytearray(), bytearray()
+    lines = 0
+    for order in itertools.islice(orders, count):
+        payload.extend((json.dumps(order, separators=(",", ":")) + "\n").encode())
+        expected.extend(f'{{"total_cents":{total(order)}}}\n'.encode())
+        lines += len(order["items"])
+    return bytes(payload), bytes(expected), lines
+
+
+def launch(cmd, env, payload, expected, trace=None):
+    if trace is not None:
+        env = dict(env, PHPC_TRACE="1")
+    start = time.perf_counter_ns()
+    try:
+        proc = subprocess.run(cmd, input=payload, capture_output=True, timeout=60, env=env)
+    except OSError as error:
+        raise ValueError(str(error)) from error
+    elapsed = time.perf_counter_ns() - start
+    if proc.returncode or proc.stderr != (trace or b""):
+        raise ValueError(f"exit {proc.returncode}, expected {len(trace or b'')} stderr bytes, "
+                         f"got {len(proc.stderr)}: {proc.stderr[:200]!r}")
+    if proc.stdout != expected:
+        pairs = itertools.zip_longest(expected.splitlines(True), proc.stdout.splitlines(True))
+        for index, (want, got) in enumerate(pairs, 1):
+            if want != got:
+                raise ValueError(f"order {index}: expected {want!r}, got {str(got)[:200]}")
+    return [elapsed]
+
+
+def prepare(tmp, report):
+    phpc, report["cargo_build_ns"] = run.release()
+    build = tmp / "build"
+    _, report["build_ns"] = run.invoke([phpc, "build", EXAMPLE, build])
+    if not (build / "native.so").is_file():
+        raise ValueError("checkout compiled as Zend only")
+
+    commands = {}
+    available = run.modes()
+    for mode in ("plain", "jit"):
+        cmd = available[mode]
+        group = report["modes"][mode] = dict(command=cmd, observed={})
+        native = cmd + ["-d", f"extension={build / 'native.so'}"]
+        try:
+            for name, cli in (("stock", cmd), ("native", native)):
+                probe = run.invoke(cli + [run.HERE / "warm.php"])[0]
+                group["observed"][name] = run.check_mode(mode, json.loads(probe))
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            group["probe_error"] = f"{name}: {error}"
+            report["failed"] = True
+            continue
+        commands[mode + "_stock"] = cmd + [EXAMPLE, "--batch"]
+        commands[mode + "_native"] = native + [build / "main.php", "--batch"]
+    return commands
+
+
+def measure_size(commands, count, rounds, cache, report):
+    payload, expected, lines = fixture(count)
+    group = report["batches"][count] = dict(input_bytes=len(payload), output_bytes=len(expected),
+                                            item_lines=lines, preflight_errors={})
+    traces = TRACE.encode() * count
+    cases = {}
+    for name, cmd in commands.items():
+        env = os.environ.copy()
+        env.pop("PHPC_TRACE", None)
+        try:
+            if name == "standalone":
+                env["TMPDIR"] = str(cache)
+                group["first_standalone_ns"] = launch(cmd, env, payload, expected)[0]
+            if count == 1:
+                # Older CLIs that ignore --batch would also pass a single order.
+                launch(cmd, env, *fixture(2)[:2])
+            trace = b"" if name.endswith("_stock") else traces
+            launch(cmd, env, payload, expected, trace)
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            group["preflight_errors"][name] = str(error)
+            report["failed"] = True
+            continue
+        cases[name] = (cmd, env)
+
+    def sample(cmd, env):
+        return launch(cmd, env, payload, expected)
+
+    rows = group["rows"] = run.measure(cases, rounds, sample, count, 1)
+    report["failed"] |= any(row["failures"] for row in rows.values())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rounds", type=int, default=20, help="launches per case (default 20)")
+    parser.add_argument("--sizes", type=int, nargs="+", default=[1, 1000, 10000],
+                        help="orders per process (default 1 1000 10000)")
+    parser.add_argument("--standalone", help="trusted standalone build of checkout.php")
+    args = parser.parse_args()
+    if args.rounds < 1 or min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes):
+        parser.error("rounds and sizes must be positive and sizes distinct")
+
+    report = dict(settings=vars(args), platform=platform.platform(), cpus=os.cpu_count(),
+                  load_before=os.getloadavg(), modes={}, batches={}, failed=False)
+    try:
+        report["php"] = run.invoke(run.PHP + ["-v"])[0].decode().strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            commands = prepare(Path(tmp), report)
+            if args.standalone:
+                executable = Path(args.standalone).resolve(strict=True)
+                report["standalone_bytes"] = executable.stat().st_size
+                commands["standalone"] = [executable, "--batch"]
+            for count in args.sizes:
+                with tempfile.TemporaryDirectory(dir=tmp) as cache:
+                    measure_size(commands, count, args.rounds, cache, report)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        report.update(failed=True, error=str(error))
+    report["load_after"] = os.getloadavg()
+    print(json.dumps(report, indent=2))
+    return int(report["failed"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
