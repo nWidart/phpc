@@ -19,7 +19,12 @@ $app = require __DIR__.'/bootstrap/app.php';
 $kernel = $app->make(Kernel::class);
 $accept = $format === 'json' ? 'application/json' : 'text/html';
 
+// The first request boots the application and primes framework caches.
+$measure = getenv('PHPC_BENCH') === '1' && $count > 1;
 for ($i = 0; $i < $count; ++$i) {
+    if ($measure && $i === 1) {
+        $started = hrtime(true);
+    }
     $request = Request::create('/quote', 'GET', server: ['HTTP_ACCEPT' => $accept]);
     $response = $kernel->handle($request);
     $kernel->terminate($request, $response);
@@ -29,4 +34,7 @@ for ($i = 0; $i < $count; ++$i) {
     }
 }
 
+if ($measure) {
+    fwrite(STDERR, (hrtime(true) - $started)."\n");
+}
 echo rtrim($response->getContent()), "\n";

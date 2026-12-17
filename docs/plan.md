@@ -89,13 +89,21 @@ The [Composer CLI](../examples/composer/README.md) runs from compiled modules af
 
 The [standalone macOS CLI](standalone.md) embeds the relocated PHP runtime, linked libraries, OPcache, extension and compiled modules in one executable. The demo and Composer example ran locally with an empty PATH and Homebrew access denied. [Measurements](../benchmarks/results.md#standalone-startup) show that reusing verified native code improves repeat startup. First launch still extracts a full PHP distribution.
 
-Next, test on a separate clean Mac without PHP or Composer, reduce runtime size and first-launch cost, and address distribution signing and third-party notices. Add explicit read-only assets before trying a small Laravel route with container resolution, reflection and a Blade view. Keep secrets and writable state outside the bundle.
+Next, test on a separate clean Mac without PHP or Composer, reduce runtime size and first-launch cost, and address distribution signing and third-party notices. Keep secrets and writable state outside the bundle.
 
-### Symfony and Laravel acceptance criteria
+### Symfony and Laravel acceptance criteria and evidence
 
 - Discover the full required dependency tree automatically from the application entry and Composer metadata. Package application code, transitive packages, generated Composer autoload files and required bootstrap files without a hand-written list of PHP modules.
 - Identify unresolved dependencies and report where discovery stopped. Include a test with an unresolved reference so a partial package cannot silently pass.
 - Capture stock PHP output, diagnostics and exit status for each framework fixture. Move the standalone executable, make the original project and vendor tree unavailable, and verify the same behavior from an unrelated working directory.
+
+The [Composer mode](composer.md) meets these checks for the [framework fixtures](../examples/frameworks/README.md). Symfony Console resolves an injected service through its container. A fresh Laravel 13 application lists Artisan commands. The HTTP fixture handles a request through middleware, a controller and an injected service, then returns JSON or renders a Blade view. Discovery found 12 installed Symfony project packages and 77 Laravel project packages. The [project tests](../tests/project.rs) cover missing dependencies, unresolved includes, stale maps, relocation, native dispatch across files and modified caches.
+
+The standalone uses physical PHP files for these applications. Moving large dependency trees to compiled VM modules while supporting filesystem checks and resource reads remains open. Composer discovery covers installed packages and conventional paths. Dynamic application dependencies still require diagnostics and relocation tests.
+
+### Choose the next optimization from measurements
+
+The [framework measurements](../benchmarks/frameworks.md) show that the small arithmetic methods in the controller and service are slower in isolation and contribute little to the total HTTP cost. Keep framework dispatch in Zend. Profile project verification, runtime extraction and framework boot independently, then evaluate a more compact verified project representation. For throughput, measure larger application calculations and a realistic request mix before deciding which methods to lower.
 
 ## Decisions to revisit
 

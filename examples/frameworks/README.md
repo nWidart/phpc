@@ -59,3 +59,36 @@ populate on-disk caches. Each timed process includes one application boot,
 creates a new request per iteration, calls the kernel's `handle` and
 `terminate`, fails on any non-200 response and prints only the last body.
 The count defaults to one and includes the first request.
+
+## Build and relocate
+
+With the projects and environment above, use a fresh output name for each build.
+
+~~~sh
+target/release/phpc discover "$out/laravel/request.php" > "$out/manifest.json"
+target/release/phpc build --composer "$out/laravel/request.php" "$out/web"
+PHPC_TRACE=1 php -n -d "extension=$out/web/native.so" "$out/web/app/request.php" json
+
+target/release/phpc standalone --composer "$out/symfony/console.php" "$out/console"
+target/release/phpc standalone --composer "$out/laravel/artisan" "$out/artisan"
+target/release/phpc standalone --composer "$out/laravel/request.php" "$out/http"
+"$out/console" quote
+"$out/artisan" list
+PHPC_TRACE=1 "$out/http" json
+"$out/http" blade
+~~~
+
+The JSON and Blade paths each emit `phpc_native_1 native` for the injected service
+then `phpc_native_0 native` for the controller adjustment when tracing is enabled.
+Symfony emits `phpc_native_0 native`. Artisan listing exercises the framework
+without calling either method. See [discovery and packaging limits](../../docs/composer.md).
+
+The HTTP fixture is an in-process request driver. It does not listen on a port.
+When running just the copied Laravel executables, set `PHPC_STATE_DIR` to a
+private absolute path and supply an external `APP_KEY`. If PHP is unavailable
+on the target, provision the key before moving the executable.
+
+The [benchmark](../../benchmarks/frameworks.md) creates its own installations,
+compares stock PHP with both build modes, removes the installations and checks
+the relocated executables. It also measures warm requests with a timer starting
+after the first complete request.

@@ -1,5 +1,7 @@
 # Experimental compiled bundles
 
+For automatic dependency discovery, filesystem reads and Blade views, see [Composer builds](composer.md). Those builds use physical files and readable PHP. This page covers the separate compiled VM format.
+
 A bundle holds native kernels and Zend opcodes for a specific local PHP build. Use the same CLI toolchain that built it. The current loader targets a Unix PHP CLI with OPcache available through `-n -d zend_extension=opcache` and an `opcache.so` file in the extension directory.
 
 ~~~sh

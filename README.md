@@ -39,9 +39,28 @@ target/release/phpc run examples/checkout/checkout.php --batch < examples/checko
 
 Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. For large batches, redirect a file to stdin or send multiple records per write. Add `--buffered` after `--batch` to group output into 64 KiB blocks. Keep the default for clients that wait for each response. See the [batch protocol](examples/checkout/README.md#batch-mode) and [output measurements](benchmarks/checkout/output.md).
 
+## Try Symfony and Laravel
+
+The [framework fixtures](examples/frameworks/README.md) install Symfony Console with dependency injection and a Laravel application with an Artisan command list, a JSON route and a Blade view. The [Composer build](docs/composer.md) discovers the installed dependency tree from the entry and Composer metadata, then compiles eligible application methods across files. The framework and vendor code run in Zend.
+
+~~~sh
+out=$(mktemp -d)
+examples/frameworks/setup.sh "$out"
+target/release/phpc discover "$out/laravel/request.php" > "$out/manifest.json"
+target/release/phpc standalone --composer "$out/laravel/request.php" "$out/http"
+export PHPC_STATE_DIR="$out/state"
+export APP_KEY="$(php -n -r 'echo "base64:",base64_encode(random_bytes(32));')"
+PHPC_TRACE=1 "$out/http" json
+"$out/http" blade
+~~~
+
+Composer mode embeds readable PHP and templates to preserve filesystem behavior. Keep writable state and secrets outside the project. The [measurements](benchmarks/frameworks.md) separate startup, warm requests and dispatch.
+
 ## What gets compiled
 
-PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. Recognition stops at the first unsupported declaration or statement.
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. The free function prefix stops at the first unsupported declaration or statement.
+
+After that prefix and optional imports, the compiler also considers simple `final class` declarations without inheritance or interfaces. Eligible public instance methods accept integers and return an integer. The compiler skips other members independently. Methods using calls, `$this`, arrays, magic names or side effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
 Eligible arithmetic functions take one to four parameters, return `int` and finish with one `return`. Parameters are plain `int` except for an optional read-only `array` used by `foreach`. The compiler handles the following constructs.
 
@@ -109,4 +128,4 @@ This creates a directory containing a manifest, native extension and compiled Ze
 
 ## Performance and roadmap
 
-Only the entry script receives native kernels. The [whole-loop measurements](benchmarks/loops.md) show where compiling a larger function pays off. The arithmetic loop entered C once per batch and nearly matched hand-inlined PHP with tracing JIT. The [earlier wrappers](benchmarks/dispatch/README.md) crossed the PHP boundary twice per iteration and were slower than stock PHP. Empty orders and fresh CLI launches still cost more in the measured builds. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.
+Outside Composer mode, only the entry script receives native kernels. The [whole-loop measurements](benchmarks/loops.md) show where compiling a larger function pays off. The arithmetic loop entered C once per batch and nearly matched hand-inlined PHP with tracing JIT. The [earlier wrappers](benchmarks/dispatch/README.md) crossed the PHP boundary twice per iteration and were slower than stock PHP. Empty orders and fresh CLI launches still cost more in the measured builds. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.

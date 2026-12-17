@@ -12,7 +12,9 @@ target/release/phpc standalone examples/demo.php target/my-demo
 PHPC_TRACE=1 ./target/my-demo add
 ```
 
-For multiple modules, list each dependency relative to the entry script's directory.
+For Composer applications, `phpc standalone --composer path/to/entry output` discovers dependencies and packages a physical tree of PHP sources and assets. See [Composer mode](composer.md) for native method selection, credential exclusions and its extra project cache. The remaining instructions describe explicit compiled VM modules.
+
+For multiple VM modules, list each dependency relative to the entry script's directory.
 
 ```sh
 target/release/phpc standalone path/to/main.php target/my-cli lib/math.php

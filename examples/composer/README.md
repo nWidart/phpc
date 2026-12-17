@@ -1,5 +1,7 @@
 # Offline Composer example
 
+With the autoloader generated, `phpc discover main.php` lists the automatically selected files. Use `phpc standalone --composer main.php output` for a physical project tree. The explicit VM commands below demonstrate a different format with compiled modules. See [Composer mode](../../docs/composer.md).
+
 From the repository root, run `cargo test --test composer`. The test copies
 the example into a temporary directory, generates a PSR-4 loader with Composer 2
 and runs both PHP and `phpc` from a sibling directory. No packages are required.
