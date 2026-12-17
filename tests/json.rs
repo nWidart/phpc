@@ -74,16 +74,16 @@ fn compare(dir: &tempfile::TempDir, mode: Mode, input: &[u8], code: i32, traces:
     assert_eq!(stderr, stock.stderr);
 }
 
-fn batch<S: AsRef<str>>(cases: &[(S, &str)]) {
-    let mut input = String::new();
+fn batch<S: AsRef<[u8]>>(cases: &[(S, &str)]) {
+    let mut input = Vec::new();
     let mut traces = Vec::new();
     for (record, trace) in cases {
-        input.push_str(record.as_ref());
-        input.push_str("\r\n");
+        input.extend_from_slice(record.as_ref());
+        input.extend_from_slice(b"\r\n");
         traces.push(*trace);
     }
     let code = i32::from(traces.contains(&INVALID));
-    compare(&build(), Mode::Batch, input.as_bytes(), code, &traces);
+    compare(&build(), Mode::Batch, &input, code, &traces);
 }
 
 #[test]
@@ -205,8 +205,9 @@ fn malformed_and_out_of_range_records_recover_on_the_next_order() {
         r#"{"items":[{"unit_cents":1,"quantity":1,}]}"#,
         r#"{"items":[{"unit_cents":1,"quantity":1}],}"#,
         r#"{"items":[{"unit_cents":1,"quantity":1}]}x"#,
-        r#"{"items":[{"unit_cents":1,"quantity":1}],"extra":"\ud800"}"#,
-        r#"{"items":[{"unit_cents":1,"quantity":1}],"extra":[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]}"#,
+        r#"{"meta":{"items":[{"unit_cents":1,"quantity":1}]}}"#,
+        r#"{"items":[{"unit_cents":1,"meta":{"quantity":1}}]}"#,
+        r#"{"items":[{"quantity":1,"unit_cents_extra":1}]}"#,
     ] {
         cases.push((record, INVALID));
         cases.push((ORDER, NATIVE));
@@ -220,14 +221,181 @@ fn malformed_and_out_of_range_records_recover_on_the_next_order() {
 }
 
 #[test]
-fn php_resolves_extra_escaped_and_duplicate_keys() {
+fn extra_properties_in_any_position_stay_native() {
     batch(&[
         (
             r#"{"items":[{"unit_cents":7,"quantity":3}],"meta":{"items":[null]}}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":7,"sku":"x","quantity":3}]}"#,
+            NATIVE,
+        ),
+        (
+            r#"{"":true,"discount_percent":17,"注文":null,"items":[{"🏷":"café","quantity":10,"unit_cents":700,"sku":false},{"unit_cents":5,"quantity":2,"0":{}}],"items2":[]}"#,
+            NATIVE,
+        ),
+        (
+            r#"{"meta":1,"items":[{"sku":1,"unit_cents":100,"sku":2,"quantity":4}],"meta":{"x":1,"x":2},"discount_percent":25}"#,
+            NATIVE,
+        ),
+        (
+            r#"{"quantity":0,"items":[{"items":[],"quantity":1,"discount_percent":99,"unit_cents":7}],"unit_cents":-2}"#,
+            NATIVE,
+        ),
+    ]);
+}
+
+fn with_metadata(value: &str) -> [String; 2] {
+    [
+        format!(r#"{{"meta" : {value} , "items":[{{"unit_cents":7,"quantity":3}}]}}"#),
+        format!(r#"{{"items":[{{"unit_cents":7,"quantity":3,"meta":{value}}}]}}"#),
+    ]
+}
+
+#[test]
+fn ignored_values_accept_json_strings_numbers_literals_and_containers() {
+    let mut cases = Vec::new();
+    for value in [
+        r#""""#,
+        r#""],{\"quantity\":0} \\ \/ \b\f\n\r\t \u0000 \u20ac \uD83d\uDE80 é雪🚀""#,
+        "0",
+        "-0",
+        "-123",
+        "0.001",
+        "-0.25e+2",
+        "1E-9",
+        "2e0",
+        "18446744073709551617",
+        "1e400",
+        "true",
+        "false",
+        "null",
+        "[]",
+        "{}",
+        r#"[ null, {"属性" : [true, false, {}, []], "items":0}, 3 ]"#,
+    ] {
+        for record in with_metadata(value) {
+            cases.push((record, NATIVE));
+        }
+    }
+    batch(&cases);
+}
+
+#[test]
+fn metadata_depth_counts_the_enclosing_order_array_and_item() {
+    // json_decode(..., 16) allows 15 open containers, including the root.
+    let mut cases = Vec::new();
+    for (open, close) in [("[", "]"), (r#"{"x":"#, "}")] {
+        for depth in 12..=15 {
+            let value = format!("{}0{}", open.repeat(depth), close.repeat(depth));
+            let [root, item] = with_metadata(&value);
+            cases.push((root, if depth <= 14 { NATIVE } else { INVALID }));
+            cases.push((ORDER.into(), NATIVE));
+            cases.push((item, if depth <= 12 { NATIVE } else { INVALID }));
+            cases.push((ORDER.into(), NATIVE));
+        }
+    }
+    batch(&cases);
+}
+
+#[test]
+fn malformed_metadata_replays_and_recovers_on_the_next_order() {
+    let mut cases = Vec::new();
+    for value in [
+        "",
+        "nul",
+        "truex",
+        "False",
+        "NaN",
+        "+1",
+        "-",
+        "01",
+        "-01",
+        ".5",
+        "1.",
+        "1e",
+        "1E-",
+        r#""unterminated"#,
+        r#""\x41""#,
+        r#""\u123""#,
+        r#""\u12g4""#,
+        r#""\ud800""#,
+        r#""\udc00""#,
+        r#""\ud800\u0041""#,
+        r#""\ud800\ud800""#,
+        "\"raw\tcontrol\"",
+        "\"raw\0nul\"",
+        r#"{"\u0000key":0}"#,
+        "[1,]",
+        "[,1]",
+        "[1 2]",
+        "[1}",
+        r#"{x:1}"#,
+        r#"{"x" 1}"#,
+        r#"{"x":}"#,
+        r#"{"x":1,}"#,
+        r#"{"x":1 "y":2}"#,
+        r#"[{"x":[null,]}]"#,
+    ] {
+        for record in with_metadata(value) {
+            cases.push((record, INVALID));
+            cases.push((ORDER.into(), NATIVE));
+        }
+    }
+    // Truncate after valid pricing fields, including inside escapes and delimiters.
+    let order =
+        r#"{"items":[{"unit_cents":7,"quantity":3}],"meta":[true,{"x":"\ud83d\ude80"},-2.5e+3]}"#;
+    for end in order.find("meta").unwrap()..order.len() {
+        cases.push((order[..end].into(), INVALID));
+        cases.push((ORDER.into(), NATIVE));
+    }
+    batch(&cases);
+}
+
+#[test]
+fn invalid_bytes_in_ignored_names_and_values_replay_and_recover() {
+    let mut cases = Vec::new();
+    for bytes in [
+        &b"\0"[..],
+        b"\x80",
+        b"\xc0\xaf",
+        b"\xe0\x80\x80",
+        b"\xed\xa0\x80",
+        b"\xf0\x90\x80",
+        b"\xf4\x90\x80\x80",
+        b"\xff",
+    ] {
+        for template in [
+            r#"{"x@":0,"items":[{"unit_cents":7,"quantity":3}]}"#,
+            r#"{"items":[{"unit_cents":7,"quantity":3,"x@":0}]}"#,
+            r#"{"items":[{"unit_cents":7,"quantity":3,"meta":[{"x@":1}]}]}"#,
+            r#"{"items":[{"unit_cents":7,"quantity":3,"meta":["@"]}]}"#,
+        ] {
+            let (before, after) = template.split_once('@').unwrap();
+            cases.push((
+                [before.as_bytes(), bytes, after.as_bytes()].concat(),
+                INVALID,
+            ));
+            cases.push((ORDER.as_bytes().to_vec(), NATIVE));
+        }
+    }
+    batch(&cases);
+}
+
+#[test]
+fn php_resolves_escaped_names_and_duplicate_schema_keys() {
+    batch(&[
+        (
+            r#"{"items":[{"unit_cents":7,"quantity":3}],"m\u0065ta":0}"#,
+            REPLAY,
+        ),
+        (
+            r#"{"items":[{"unit_cents":7,"s\"ku":0,"quantity":3}]}"#,
+            REPLAY,
+        ),
+        (
+            r#"{"items":[{"unit_cents":7,"quantity":3}],"meta":[{"x\\y":true}]}"#,
             REPLAY,
         ),
         (r#"{"\u0069tems":[{"unit_cents":7,"quantity":3}]}"#, REPLAY),
@@ -245,11 +413,19 @@ fn php_resolves_extra_escaped_and_duplicate_keys() {
             REPLAY,
         ),
         (
+            r#"{"items":[{"unit_cents":1,"quantity":1}],"items":[{"unit_cents":7,"quantity":3}]}"#,
+            REPLAY,
+        ),
+        (
             r#"{"items":[{"unit_cents":7,"quantity":3}],"items":[]}"#,
             INVALID,
         ),
         (
             r#"{"items":[{"unit_cents":7,"quantity":3,"quantity":4}]}"#,
+            REPLAY,
+        ),
+        (
+            r#"{"items":[{"unit_cents":7,"quantity":3,"sku":"x","unit_cents":9}]}"#,
             REPLAY,
         ),
         (
@@ -278,6 +454,7 @@ foreach ([
     '{"items":[{}],"discount_percent":99}',
     '{"items":[{"quantity":0,"unit_cents":0}]}',
     '{"items":[{"unit_cents":1,"quantity":2},{"unit_cents":2},{}]}',
+    '{"items":[],"discount_percent":99,"meta":[true,]}',
     '{"items":[{"unit_cents":3,"quantity":2}],"extra":true}',
     '{"items":[{"unit_cents":3,"quantity":2}]}',
 ] as $input) {
@@ -295,7 +472,7 @@ foreach ([
         ORDER.as_bytes(),
         0,
         &[
-            NATIVE, INVALID, INVALID, INVALID, INVALID, INVALID, REPLAY, NATIVE,
+            NATIVE, INVALID, INVALID, INVALID, INVALID, INVALID, INVALID, NATIVE, NATIVE,
         ],
     );
 }
