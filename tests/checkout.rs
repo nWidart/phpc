@@ -358,7 +358,7 @@ var_dump(masked(2));
 }
 
 #[test]
-fn checkout_cli_validates_json_in_zend_and_prices_only_valid_carts() {
+fn checkout_cli_validates_native_json_and_replays_invalid_carts() {
     use std::io::Write;
     use std::process::Stdio;
 
@@ -423,12 +423,15 @@ fn checkout_cli_validates_json_in_zend_and_prices_only_valid_carts() {
                 actual.stdout,
                 format!("{{\"total_cents\":{cents}}}\n").as_bytes()
             );
-            assert_eq!(actual.stderr, b"phpc_native_1 native\n");
+            assert_eq!(actual.stderr, b"phpc_native_2 native\n");
         } else {
             assert_eq!(actual.status.code(), Some(1));
             assert!(actual.stdout.is_empty());
-            assert!(actual.stderr.starts_with(b"Invalid order: "));
-            assert_eq!(actual.stderr, stock.stderr);
+            assert!(stock.stderr.starts_with(b"Invalid order: "));
+            assert_eq!(
+                actual.stderr.strip_prefix(b"phpc_native_2 fallback\n"),
+                Some(stock.stderr.as_slice())
+            );
         }
     }
 }

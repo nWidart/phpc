@@ -71,26 +71,64 @@ pub struct Kernel {
     pub name: String,
     pub line: usize,
     pub params: Vec<String>,
+    pub body: Body,
+    // Original expression for a leaf, or whole body for a larger region.
+    pub on_overflow: Range<usize>,
+}
+
+pub enum Body {
+    Integer(IntegerBody),
+    Json(Box<JsonPlan>),
+}
+
+#[derive(serde::Serialize)]
+pub struct JsonField {
+    pub name: String,
+    pub min: i64,
+    pub max: i64,
+}
+
+#[derive(serde::Serialize)]
+pub struct JsonPlan {
+    pub list: String,
+    pub min_rows: usize,
+    pub max_rows: usize,
+    pub fields: [JsonField; 2],
+    pub option: JsonField,
+    pub default_option: i64,
+    // Index of the already verified foreach function consuming the rows.
+    pub consumer: usize,
+}
+
+pub struct IntegerBody {
     // Only the foreach source is a HashTable. All other slots are integers.
     pub array_param: Option<usize>,
     pub slots: usize,
     pub steps: Vec<Step>,
     pub result: Value,
-    // Original expression for a leaf, or whole body for a larger region.
-    pub on_overflow: Range<usize>,
 }
 
 impl Kernel {
+    pub fn integer(&self) -> Option<&IntegerBody> {
+        match &self.body {
+            Body::Integer(body) => Some(body),
+            Body::Json(_) => None,
+        }
+    }
+
     pub fn has_loop(&self) -> bool {
-        self.steps
-            .iter()
-            .any(|step| matches!(step, Step::Loop { .. } | Step::Each { .. }))
+        self.integer().is_none_or(|body| {
+            body.steps
+                .iter()
+                .any(|step| matches!(step, Step::Loop { .. } | Step::Each { .. }))
+        })
     }
 
     // Keep the compact expression wrapper and inspect format for simple leaves.
     // The mapping matters for reverse($x,$y) and square($x,$unused).
     pub fn leaf(&self) -> Option<(Op, [usize; 2])> {
-        match self.steps.as_slice() {
+        let body = self.integer()?;
+        match body.steps.as_slice() {
             [
                 Step::Binary {
                     dest,
@@ -100,7 +138,7 @@ impl Kernel {
             ] if self.params.len() == 2
                 && *a < 2
                 && *b < 2
-                && self.result == Value::Slot(*dest) =>
+                && body.result == Value::Slot(*dest) =>
             {
                 Some((*op, [*a, *b]))
             }

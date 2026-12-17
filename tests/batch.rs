@@ -28,7 +28,7 @@ fn for_each_runtime(check: impl Fn(&mut Command, &str)) {
         .arg("-f")
         .arg(build.join("main.php"));
 
-    for (php, trace) in [(&mut stock, ""), (&mut compiled, "phpc_native_1 native\n")] {
+    for (php, trace) in [(&mut stock, ""), (&mut compiled, "phpc_native_2 native\n")] {
         php.args(["--", "--batch"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -37,7 +37,7 @@ fn for_each_runtime(check: impl Fn(&mut Command, &str)) {
     }
 }
 
-fn compare(input: &str, expected: &str, code: i32, valid: usize) {
+fn compare(input: &str, expected: &str, code: i32, dispatches: &[&str]) {
     for_each_runtime(|php, trace| {
         let mut child = php.spawn().unwrap();
         child
@@ -51,7 +51,14 @@ fn compare(input: &str, expected: &str, code: i32, valid: usize) {
         assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{php:?}");
         assert_eq!(
             String::from_utf8(out.stderr).unwrap(),
-            trace.repeat(valid),
+            if trace.is_empty() {
+                String::new()
+            } else {
+                dispatches
+                    .iter()
+                    .map(|event| format!("phpc_native_2 {event}\n"))
+                    .collect()
+            },
             "{php:?}"
         );
     });
@@ -59,7 +66,7 @@ fn compare(input: &str, expected: &str, code: i32, valid: usize) {
 
 #[test]
 fn empty_stream_has_no_records() {
-    compare("", "", 0, 0);
+    compare("", "", 0, &[]);
 }
 
 #[test]
@@ -71,7 +78,7 @@ fn orders_reset_items_and_discount_and_accept_a_final_record_without_lf() {
         &format!("{sample}\r\n{ORDER}\n{sample}"),
         "{\"total_cents\":5359}\n{\"total_cents\":5000}\n{\"total_cents\":5359}\n",
         0,
-        3,
+        &["native"; 3],
     );
 }
 
@@ -99,7 +106,9 @@ fn invalid_records_report_physical_lines_and_never_reach_checkout() {
             "{\"total_cents\":5000}\n",
         ),
         1,
-        2,
+        &[
+            "native", "fallback", "fallback", "fallback", "fallback", "fallback", "native",
+        ],
     );
 }
 
@@ -122,7 +131,7 @@ fn byte_limit_excludes_terminators_and_oversized_records_are_drained_once() {
             "{\"line\":6,\"error\":\"record exceeds 1048576 bytes\"}\n",
         ),
         1,
-        3,
+        &["native"; 3],
     );
 }
 
@@ -186,6 +195,6 @@ fn packed_checkout_streams_without_source_and_preserves_partial_failure_status()
     );
     assert_eq!(
         result.stderr,
-        b"phpc_native_1 native\nphpc_native_1 native\n"
+        b"phpc_native_2 native\nphpc_native_2 fallback\nphpc_native_2 native\n"
     );
 }

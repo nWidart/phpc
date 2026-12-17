@@ -124,3 +124,18 @@ static bool phpc_json_read(zend_string *json, const phpc_json_schema *schema,
     *option = result;
     return true;
 }
+
+// A reusable build can run with functions disabled or replaced in userland.
+// In that case even a well-shaped record must execute the original body.
+static bool phpc_json_ready;
+static void phpc_json_startup(void) {
+    static const char *const names[] = {
+        "json_decode", "property_exists", "is_int", "count", "is_array", NULL
+    };
+    phpc_json_ready = false;
+    for (size_t i = 0; names[i]; ++i) {
+        zend_function *f = zend_hash_str_find_ptr(EG(function_table), names[i], strlen(names[i]));
+        if (!f || f->type != ZEND_INTERNAL_FUNCTION) return;
+    }
+    phpc_json_ready = true;
+}

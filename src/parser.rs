@@ -1,6 +1,8 @@
 // PHP already validated the grammar. Admit only complete, pure integer
 // functions. Failure at any point discards this candidate and ends the prefix.
-use crate::ir::{Comparison, Kernel, Op, RowKind, Step, Value};
+mod json;
+
+use crate::ir::{Body, Comparison, IntegerBody, Kernel, Op, RowKind, Step, Value};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -9,6 +11,8 @@ enum Kind {
     Variable,
     Integer,
     Name,
+    Quoted,
+    Text,
     Other,
 }
 
@@ -125,6 +129,9 @@ impl<'a> Parser<'a, '_> {
             return None;
         }
         self.expect("(")?;
+        if self.global && self.peek()? == "string" {
+            return self.json_function(name.text.clone(), line);
+        }
         let mut params = Vec::new();
         loop {
             match self.take()?.text.as_str() {
@@ -182,10 +189,12 @@ impl<'a> Parser<'a, '_> {
             name: name.text.clone(),
             line,
             params,
-            array_param: self.array_param,
-            slots: self.slots,
-            steps,
-            result,
+            body: Body::Integer(IntegerBody {
+                array_param: self.array_param,
+                slots: self.slots,
+                steps,
+                result,
+            }),
             on_overflow: start..end.pos + 1,
         };
         if kernel.leaf().is_some() {
@@ -446,6 +455,7 @@ impl<'a> Parser<'a, '_> {
 
         // Parameters are read-only. Substitute the already evaluated values
         // and give all callee locals and intermediate results fresh slots.
+        let callee = callee.integer()?;
         let mut inline = Inline {
             args: &args,
             offset: self.slots,

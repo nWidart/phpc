@@ -23,6 +23,7 @@ foreach ($tokens as $i => $token) {
     if (!$prefix || in_array($token->id, [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) continue;
     $kind = match ($token->id) {
         T_VARIABLE => 'Variable', T_LNUMBER => 'Integer', T_STRING => 'Name',
+        T_CONSTANT_ENCAPSED_STRING => 'Quoted', T_ENCAPSED_AND_WHITESPACE => 'Text',
         default => 'Other',
     };
     $result[] = [$token->pos, $token->line, $token->id === T_OPEN_TAG ? '<?php' : $token->text, $kind];

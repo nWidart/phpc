@@ -58,6 +58,7 @@ PHP_MSHUTDOWN_FUNCTION(phpc)
     return SUCCESS;
 }
 
+/* json reader */
 /* kernels */
 /* vm loader */
 
@@ -103,6 +104,7 @@ static zend_op_array *phpc_compile_file(zend_file_handle *file, int type)
 PHP_RINIT_FUNCTION(phpc)
 {
     /* vm startup */
+    /* json startup */
     trace_enabled = getenv("PHPC_TRACE") != NULL;
     zend_function *divide = zend_hash_str_find_ptr(EG(function_table), ZEND_STRL("intdiv"));
     has_intdiv = divide && divide->type == ZEND_INTERNAL_FUNCTION;

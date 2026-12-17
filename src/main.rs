@@ -40,7 +40,12 @@ fn inspect(program: &ir::Program) -> Result<()> {
                 (name, inputs.map(|i| &kernel.params[i]).to_vec())
             } else {
                 (
-                    if kernel.array_param.is_some() {
+                    if matches!(kernel.body, ir::Body::Json(_)) {
+                        "checked_json"
+                    } else if kernel
+                        .integer()
+                        .is_some_and(|body| body.array_param.is_some())
+                    {
                         "checked_foreach"
                     } else if kernel.has_loop() {
                         "checked_loop"
@@ -50,14 +55,18 @@ fn inspect(program: &ir::Program) -> Result<()> {
                     kernel.params.iter().collect(),
                 )
             };
-            serde_json::json!({
+            let mut record = serde_json::json!({
                 "function": kernel.name,
                 "line": kernel.line,
                 "trace": format!("phpc_native_{i}"),
                 "operation": operation,
                 "operands": operands,
                 "on_overflow": {"zend_bytes": [kernel.on_overflow.start, kernel.on_overflow.end]},
-            })
+            });
+            if let ir::Body::Json(plan) = &kernel.body {
+                record["schema"] = serde_json::json!(plan);
+            }
+            record
         })
         .collect();
     println!("{}", serde_json::to_string_pretty(&functions)?);

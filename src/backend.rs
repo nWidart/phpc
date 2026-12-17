@@ -5,7 +5,9 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
-use crate::ir::{Comparison, Kernel, Op, Program, RowKind, Step, Value};
+use crate::ir::{
+    Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program, RowKind, Step, Value,
+};
 
 fn rewrite(program: &Program) -> String {
     let mut php = String::new();
@@ -59,7 +61,15 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
     let mut kernels = String::new();
     let mut entries = String::new();
     for (i, kernel) in program.native.iter().enumerate() {
-        emit_kernel(&mut kernels, i, kernel, &mut fields)?;
+        match &kernel.body {
+            Body::Integer(body) => emit_kernel(&mut kernels, i, kernel, body, &mut fields)?,
+            Body::Json(plan) => {
+                let consumer = program.native[plan.consumer]
+                    .integer()
+                    .expect("verified JSON consumer");
+                emit_json(&mut kernels, i, plan, consumer, &mut fields)?;
+            }
+        }
         writeln!(
             entries,
             "ZEND_NS_FE(\"{}\", phpc_native_{i}, phpc_args_{i})",
@@ -67,6 +77,15 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
         )?;
     }
     let mut template = include_str!("module.c").to_owned();
+    if program
+        .native
+        .iter()
+        .any(|k| matches!(k.body, Body::Json(_)))
+    {
+        template = template
+            .replace("/* json reader */", include_str!("json.c"))
+            .replace("/* json startup */", "phpc_json_startup();");
+    }
     if target == Target::Vm {
         template = template
             .replace("/* vm loader */", include_str!("vm.c"))
@@ -131,6 +150,7 @@ fn emit_steps(
     c: &mut String,
     steps: &[Step],
     indent: &str,
+    json: Option<&JsonPlan>,
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
     for step in steps {
@@ -176,10 +196,10 @@ fn emit_steps(
                 };
                 let inner = format!("{indent}    ");
                 writeln!(c, "{indent}if ({a} {cmp} {b}) {{")?;
-                emit_steps(c, yes, &inner, fields)?;
+                emit_steps(c, yes, &inner, json, fields)?;
                 if !no.is_empty() {
                     writeln!(c, "{indent}}} else {{")?;
-                    emit_steps(c, no, &inner, fields)?;
+                    emit_steps(c, no, &inner, json, fields)?;
                 }
                 writeln!(c, "{indent}}}")?;
             }
@@ -188,6 +208,12 @@ fn emit_steps(
                 kind,
                 ref body,
             } => {
+                if json.is_some() {
+                    writeln!(c, "{indent}for (size_t row = 0; row < count; ++row) {{")?;
+                    emit_steps(c, body, &format!("{indent}    "), json, fields)?;
+                    writeln!(c, "{indent}}}")?;
+                    continue;
+                }
                 // Raw, read-only zvals. Never dereference references, invoke
                 // handlers, or convert data before deciding to replay.
                 writeln!(c, "{indent}zval *row;\n{indent}uint32_t visited = 0;")?;
@@ -202,10 +228,19 @@ fn emit_steps(
                     c,
                     "{indent}    if ((visited++ & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
                 )?;
-                emit_steps(c, body, &format!("{indent}    "), fields)?;
+                emit_steps(c, body, &format!("{indent}    "), json, fields)?;
                 writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
             }
             Step::Field { dest, ref key } => {
+                if let Some(plan) = json {
+                    let offset = plan
+                        .fields
+                        .iter()
+                        .position(|f| f.name == *key)
+                        .expect("validated field");
+                    writeln!(c, "{indent}v{dest} = values[2 * row + {offset}];")?;
+                    continue;
+                }
                 let next = fields.len();
                 let id = fields.entry(key.clone()).or_insert(next);
                 writeln!(
@@ -242,7 +277,7 @@ fn emit_steps(
                     c,
                     "{indent}    if ((v{index} & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
                 )?;
-                emit_steps(c, body, &format!("{indent}    "), fields)?;
+                emit_steps(c, body, &format!("{indent}    "), json, fields)?;
                 writeln!(c, "{indent}}}")?;
             }
         }
@@ -254,6 +289,7 @@ fn emit_kernel(
     c: &mut String,
     i: usize,
     kernel: &Kernel,
+    body: &IntegerBody,
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
     let n = kernel.params.len();
@@ -262,7 +298,7 @@ fn emit_kernel(
         "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, IS_LONG, 1)"
     )?;
     for p in 0..n {
-        let kind = if kernel.array_param == Some(p) {
+        let kind = if body.array_param == Some(p) {
             "IS_ARRAY"
         } else {
             "IS_LONG"
@@ -270,8 +306,8 @@ fn emit_kernel(
         writeln!(c, "    ZEND_ARG_TYPE_INFO(0, arg{p}, {kind}, 0)")?;
     }
     writeln!(c, "ZEND_END_ARG_INFO()\nPHP_FUNCTION(phpc_native_{i}) {{")?;
-    for slot in 0..kernel.slots {
-        let ty = if kernel.array_param == Some(slot) {
+    for slot in 0..body.slots {
+        let ty = if body.array_param == Some(slot) {
             "HashTable *"
         } else {
             "zend_long "
@@ -280,7 +316,7 @@ fn emit_kernel(
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
     for p in 0..n {
-        let parse = if kernel.array_param == Some(p) {
+        let parse = if body.array_param == Some(p) {
             "Z_PARAM_ARRAY_HT"
         } else {
             "Z_PARAM_LONG"
@@ -288,15 +324,82 @@ fn emit_kernel(
         writeln!(c, "        {parse}(v{p})")?;
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
-    emit_steps(c, &kernel.steps, "    ", fields)?;
+    emit_steps(c, &body.steps, "    ", None, fields)?;
     writeln!(
         c,
         "    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} native\\n\");"
     )?;
-    writeln!(c, "    RETURN_LONG({});", value(kernel.result))?;
+    writeln!(c, "    RETURN_LONG({});", value(body.result))?;
     writeln!(
         c,
         "fallback:\n    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} fallback\\n\");"
     )?;
     writeln!(c, "    RETURN_NULL();\n}}")
+}
+
+// Emit the same checked arithmetic as the object loop. Only the source of
+// each field changes. No PHP-visible values are created until all checks pass.
+fn emit_json(
+    c: &mut String,
+    i: usize,
+    plan: &JsonPlan,
+    consumer: &IntegerBody,
+    fields: &mut BTreeMap<String, usize>,
+) -> std::fmt::Result {
+    let literal = |name: &str| {
+        let bytes: String = name.bytes().map(|b| format!("\\x{b:02x}")).collect();
+        format!("ZEND_STRL(\"{bytes}\")")
+    };
+    let field = |f: &JsonField| format!("{{ {}, {}, {} }}", literal(&f.name), f.min, f.max);
+    writeln!(
+        c,
+        r#"ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, 1, IS_LONG, 1)
+    ZEND_ARG_TYPE_INFO(0, json, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+PHP_FUNCTION(phpc_native_{i}) {{
+    static const phpc_json_schema schema = {{
+        {}, {}, {},
+        {{ {}, {} }},
+        {}, {}
+    }};
+    zend_string *json;
+    zend_long *values = NULL;
+    size_t count;
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_STR(json)
+    ZEND_PARSE_PARAMETERS_END();"#,
+        literal(&plan.list),
+        plan.min_rows,
+        plan.max_rows,
+        field(&plan.fields[0]),
+        field(&plan.fields[1]),
+        field(&plan.option),
+        plan.default_option
+    )?;
+
+    // Slot 0 was the array. Slot 1 is the checked optional integer.
+    for slot in 1..consumer.slots {
+        writeln!(c, "    zend_long v{slot};")?;
+    }
+    c.push_str(
+        r#"    if (!phpc_json_ready || ZSTR_LEN(json) > 1048578 ||
+        zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;
+    values = safe_emalloc(schema.max_rows, 2 * sizeof(zend_long), 0);
+    if (!phpc_json_read(json, &schema, values, &count, &v1) ||
+        zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;
+"#,
+    );
+    emit_steps(c, &consumer.steps, "    ", Some(plan), fields)?;
+    writeln!(
+        c,
+        r#"    efree(values);
+    if (trace_enabled) fprintf(stderr, "phpc_native_{i} native\n");
+    RETURN_LONG({});
+fallback:
+    if (values) efree(values);
+    if (trace_enabled) fprintf(stderr, "phpc_native_{i} fallback\n");
+    RETURN_NULL();
+}}"#,
+        value(consumer.result)
+    )
 }
