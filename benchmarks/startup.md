@@ -1,5 +1,7 @@
 # Standalone startup with Symfony and Laravel
 
+These results predate compression. See the [follow-up comparison](compact.md) for executable size, verification time and startup with compressed modules.
+
 ## Reproduce
 
 Use the [macOS prerequisites](../docs/standalone.md) and [fixture setup](../examples/frameworks/README.md). Provide a directory of trusted baseline executables named `console`, `artisan` and `http` from the [previous benchmark](frameworks.md) at `cba4697`. Keep the PHP toolchain and Composer locks identical. Set `COMPOSER_DISABLE_NETWORK=1` for cached installs.

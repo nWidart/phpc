@@ -16,7 +16,7 @@ from frameworks import CASES, ENTRIES, TRACES, run
 from startup import SANDBOX, environment, prove_vm, stock_outputs
 
 VARIANTS = ("before", "after")
-PHASES = ("runtime", "application", "child")
+PHASES = ("runtime", "application", "child", "pre_child")
 ERRORS = (ValueError, OSError, subprocess.SubprocessError)
 
 
@@ -46,7 +46,11 @@ def phases(cmd, cwd, env, expected):
                          proc.stderr)
     if proc.returncode or proc.stdout != expected or not match:
         raise ValueError(f"exit {proc.returncode}: {proc.stdout[:200]!r} {proc.stderr[:300]!r}")
-    return dict(zip(PHASES, map(int, match.groups())))
+    fields = dict(zip(PHASES[:3], map(int, match.groups())))
+    # Runtime verification now overlaps project and module checks. Sum the
+    # contiguous intervals per sample before computing the percentiles.
+    fields["pre_child"] = fields["runtime"] + fields["application"]
+    return fields
 
 
 def stats(samples):

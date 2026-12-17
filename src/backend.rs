@@ -146,6 +146,9 @@ pub fn build_module(program: &Program, out: &Path, target: Target) -> Result<()>
     }
     if cfg!(target_os = "macos") {
         cc.args(["-bundle", "-undefined", "dynamic_lookup"]);
+        if target == Target::Vm {
+            cc.arg("-lz");
+        }
     } else {
         cc.arg("-shared");
     }

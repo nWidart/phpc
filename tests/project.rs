@@ -344,11 +344,16 @@ return [
 ];
 "#,
     );
+    // Cross the 256 KiB verification boundary in a VM module and in a
+    // physical asset. A change in the final partial block must be detected.
+    let large = "abcd".repeat(70_000);
     write(
         &app,
         "vendor/demo/b/Factor.php",
-        "<?php final class Factor { const VALUE = 2; }",
+        &format!("<?php final class Factor {{ const VALUE = 2; const TEXT = '{large}'; }}"),
     );
+    write(&app, "vendor/demo/b/data.txt", &large);
+    write(&app, "vendor/demo/b/empty", "");
     write(
         &app,
         "vendor/demo/b/Unused.php",
@@ -375,6 +380,8 @@ require $map['Location'];
 require dirname(__DIR__).'/src/DoubleIt.php';
 echo (new App\DoubleIt)->times(Factor::VALUE, 21), ' ', basename(Location::PATH), PHP_EOL;
 echo (new ReflectionClass(Factor::class))->getFileName(), PHP_EOL;
+if (file_get_contents(Location::PATH.'/data.txt') !== Factor::TEXT ||
+    file_get_contents(Location::PATH.'/empty') !== '') exit(10);
 echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), PHP_EOL;
 "#,
     );
@@ -426,6 +433,14 @@ echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), P
     assert!(vendor.join("Location.php").is_file());
     assert!(vendor.join("Nested.php").is_file());
     check();
+    let data = vendor.join("data.txt");
+    let mut changed = large.into_bytes();
+    *changed.last_mut().unwrap() ^= 1;
+    fs::write(&data, &changed).unwrap();
+    check();
+    assert_eq!(fs::read(&data).unwrap(), changed);
+    *changed.last_mut().unwrap() ^= 1;
+    fs::write(data, changed).unwrap();
     // A repeat launch reuses only the requested module. Contention or
     // invalid bytes force private extraction and leave the cache untouched.
     let cache = fs::read_dir(&scratch)
@@ -458,7 +473,9 @@ echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), P
     drop(lock);
     check();
     assert_eq!(fs::read(&module).unwrap(), original);
-    let corrupt = vec![0; original.len()];
+    assert!(original.len() > 256 * 1024);
+    let mut corrupt = original.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
     fs::write(&module, &corrupt).unwrap();
     check();
     assert_eq!(fs::read(&module).unwrap(), corrupt);
@@ -477,6 +494,14 @@ echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), P
     fs::rename(&elsewhere, &system).unwrap();
     let archive = project.join("modules.bin");
     let bytes = fs::read(&archive).unwrap();
+    assert!(bytes.len() < original.len() / 4);
+    // Referencing the payload from both verification paths once emitted
+    // two full copies of the archive into the same executable.
+    let binary = fs::read(&moved).unwrap();
+    assert_eq!(
+        binary.windows(bytes.len()).filter(|w| *w == bytes).count(),
+        1
+    );
     fs::write(&archive, vec![0; bytes.len()]).unwrap();
     check();
     fs::remove_file(&module).unwrap();

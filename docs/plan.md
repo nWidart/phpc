@@ -103,7 +103,7 @@ The default Composer standalone keeps physical sources. The opt-in [Composer VM 
 
 ### Choose the next optimization from measurements
 
-The [framework measurements](../benchmarks/frameworks.md) show that the small arithmetic methods in the controller and service are slower in isolation and contribute little to the total HTTP cost. Keep framework dispatch in Zend. The [startup comparison](../benchmarks/startup.md) measures four-worker verification and a separate verified cache of requested modules. Next, reduce first extraction and binary size, profile the remaining project checks and measure cold and repeated boot separately on a clean host. For throughput, measure larger application calculations and a realistic request mix before deciding which methods to lower.
+The [framework measurements](../benchmarks/frameworks.md) show that the small arithmetic methods in the controller and service are slower in isolation and contribute little to the total HTTP cost. Keep framework dispatch in Zend. The [startup comparison](../benchmarks/startup.md) measures four-worker verification and a separate verified cache of requested modules. The [compact archive comparison](../benchmarks/compact.md) covers per-module compression, full block verification and overlapping cache checks. Next, measure cold extraction separately from signature checks on a clean Mac and evaluate a smaller PHP distribution. Keep module verification and physical resource compatibility in those comparisons. For throughput, measure larger application calculations and a realistic request mix before deciding which methods to lower.
 
 ## Decisions to revisit
 

@@ -297,14 +297,24 @@ foreach (array_slice($argv, 1) as $path) {{
     let cache = root.join(&system).join("__phpc__");
     let mut data = fs::File::create(root.join("modules.bin"))?;
     let mut index = fs::File::create(root.join("modules.idx"))?;
+    // Keep the digests in the launcher only, in the same order as the index.
+    let mut hashes = fs::File::create(root.join("modules.sha256"))?;
     let mut offset = 0;
+    let mut total = 0;
     for name in &modules {
         let bytes = fs::read(cache.join(format!("{name}.bin")))
             .map_err(|e| format!("missing compiled module {name}: {e}"))?;
-        writeln!(index, "{offset} {} {name}", bytes.len())?;
-        data.write_all(&bytes)?;
-        offset += bytes.len();
+        let compressed = crate::standalone::compress(&bytes)?;
+        let stored = compressed.as_deref().unwrap_or(&bytes);
+        hashes.write_all(&crate::standalone::block_hashes(&bytes))?;
+        writeln!(index, "{offset} {} {} {name}", stored.len(), bytes.len())?;
+        data.write_all(stored)?;
+        offset += stored.len();
+        total += bytes.len();
     }
-    println!("{} vendor VM modules ({offset} bytes)", modules.len());
+    println!(
+        "{} vendor VM modules ({total} bytes, {offset} stored)",
+        modules.len()
+    );
     Ok((system, modules))
 }

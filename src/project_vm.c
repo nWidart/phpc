@@ -1,5 +1,9 @@
 // Composer mode keeps resources and path-sensitive code on the filesystem.
 // The launcher checks both archive files before starting the private CLI.
+#ifdef __APPLE__
+#include <zlib.h>
+#endif
+
 static char *project_root;
 static HashTable project_index;
 
@@ -10,7 +14,7 @@ static void project_free_range(zval *value)
 
 static bool project_trace;
 static FILE *project_archive;
-typedef struct { size_t offset, size; } project_range;
+typedef struct { size_t offset, stored, size; } project_range;
 
 static void project_init(void)
 {
@@ -24,7 +28,8 @@ static void project_init(void)
     FILE *index = fopen(path, "rb");
     if (!index) zend_error(E_ERROR, "phpc: missing VM module index");
     project_range range;
-    while (fscanf(index, "%zu %zu %1023s", &range.offset, &range.size, name) == 3) {
+    while (fscanf(index, "%zu %zu %zu %1023s", &range.offset, &range.stored, &range.size, name) == 4) {
+        if (!range.stored || range.stored > range.size) zend_error(E_ERROR, "phpc: invalid VM record");
         zend_hash_str_add_mem(&project_index, name, strlen(name), &range, sizeof(range));
     }
     if (!feof(index) || !zend_hash_num_elements(&project_index)) zend_error(E_ERROR, "phpc: invalid VM index");
@@ -81,7 +86,20 @@ static void project_stage(const char *name, project_range *range)
     *slash = '/';
     if (fseek(project_archive, range->offset, SEEK_SET)) zend_error(E_ERROR, "phpc: cannot seek VM archive");
     char *bytes = emalloc(range->size);
-    if (fread(bytes, 1, range->size, project_archive) != range->size) zend_error(E_ERROR, "phpc: truncated VM module");
+    char *input = range->stored == range->size ? bytes : emalloc(range->stored);
+    if (fread(input, 1, range->stored, project_archive) != range->stored) {
+        zend_error(E_ERROR, "phpc: truncated VM module");
+    }
+    if (input != bytes) {
+#ifdef __APPLE__
+        uLongf length = range->size;
+        if (uncompress((Bytef *)bytes, &length, (const Bytef *)input, range->stored) != Z_OK ||
+            length != range->size) zend_error(E_ERROR, "phpc: invalid compressed VM module");
+#else
+        zend_error(E_ERROR, "phpc: unsupported compressed VM module");
+#endif
+        efree(input);
+    }
     FILE *output = fopen(path, "wbx");
     if (!output || fwrite(bytes, 1, range->size, output) != range->size || fclose(output)) {
         zend_error(E_ERROR, "phpc: cannot stage VM module");
