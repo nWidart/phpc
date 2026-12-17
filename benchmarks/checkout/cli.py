@@ -6,10 +6,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 
 sys.dont_write_bytecode = True
-from compare import EXAMPLE, TRACE, carts, run, total
+import batch
+from compare import EXAMPLE, carts, run, total
 
 
 def benchmark(executable, tmp):
@@ -20,22 +20,19 @@ def benchmark(executable, tmp):
     env.pop("PHPC_TRACE", None)
     cases = {"stock": (["php", "-n", EXAMPLE],), "standalone": ([executable],)}
 
-    def launch(cmd, trace=False):
-        settings = dict(env, PHPC_TRACE="1") if trace else env
-        start = time.perf_counter_ns()
-        proc = subprocess.run(cmd, input=payload, capture_output=True, timeout=60, env=settings)
-        elapsed = time.perf_counter_ns() - start
-        if proc.returncode or proc.stdout != expected or proc.stderr != (TRACE.encode() if trace else b""):
-            raise ValueError(f"{cmd}: {proc.returncode}, {proc.stdout[:200]!r}, {proc.stderr[:200]!r}")
-        return [elapsed]
+    def launch(cmd, trace=None):
+        return batch.launch(cmd, env, payload, expected, trace)
 
     report = dict(load_before=os.getloadavg(), input_bytes=len(payload), expected_cents=total(order),
                   php=run.invoke(run.PHP + ["-v"])[0].decode().strip(),
                   executable_bytes=executable.stat().st_size)
     # Empty private cache for the first launch, then a preflight per variant.
-    report["first_standalone_ns"] = launch([executable])[0]
-    launch(*cases["stock"])
-    launch([executable], trace=True)
+    try:
+        report["first_standalone_ns"] = launch([executable])[0]
+        launch(*cases["stock"], trace=b"")
+        launch([executable], trace=batch.FUSED_TRACE)
+    except (ValueError, subprocess.TimeoutExpired) as error:
+        return dict(report, failed=True, preflight_error=str(error))
     rows = run.measure(cases, 20, launch, 1, 1)
     report.update(rows=rows, load_after=os.getloadavg(),
                   failed=any(row["failures"] for row in rows.values()))

@@ -1,8 +1,9 @@
-"""Diagnostic stage timings from a temporary copy of the streaming checkout."""
+"""Diagnostic stage timings from temporary copies of the streaming checkout."""
 import json
 import os
 from pathlib import Path
 import statistics
+import subprocess
 import sys
 import tempfile
 
@@ -13,7 +14,7 @@ COUNT = 10_000
 ROUNDS = 6
 
 
-def instrument(source):
+def instrument(source, *, fused=False):
     # Keep timers out of the production CLI and the end-to-end benchmark.
     def replace(marker, code):
         nonlocal source
@@ -21,21 +22,33 @@ def instrument(source):
             raise ValueError(f"checkout source changed near {marker!r}")
         source = source.replace(marker, code)
 
-    replace("    $order = json_decode", """
-    global $decode, $validate, $price;
+    if fused:
+        # Keep the entire function prefix intact for native compilation.
+        init = "$priceOrder = 0;"
+        stages = "compact('priceOrder')"
+        call = "            $response = ['total_cents' => priceOrder($record)];"
+        replace(call, """            $beforeOrder = hrtime(true);
+            $total = priceOrder($record);
+            $priceOrder += hrtime(true) - $beforeOrder;
+            $response = ['total_cents' => $total];""")
+    else:
+        init = """global $decode, $validate, $price;
+    $decode = $validate = $price = 0;"""
+        stages = "compact('decode', 'validate', 'price')"
+        replace("    $order = json_decode", """    global $decode, $validate, $price;
     $start = hrtime(true);
     $order = json_decode""")
-    replace("    if (!is_array($order", """    $decoded = hrtime(true);
+        replace("    if (!is_array($order", """    $decoded = hrtime(true);
     if (!is_array($order""")
-    replace("    return checkout($order->items, $discount);", """    $validated = hrtime(true);
+        replace("    return checkout($order->items, $discount);", """    $validated = hrtime(true);
     $total = checkout($order->items, $discount);
     $priced = hrtime(true);
     $decode += $decoded - $start;
     $validate += $validated - $decoded;
     $price += $priced - $validated;
     return $total;""")
-    replace("    $line = 0;", """    global $decode, $validate, $price;
-    $decode = $validate = $price = $outputNs = 0;
+    replace("    $line = 0;", f"""    {init}
+    $outputNs = 0;
     $start = hrtime(true);
     $line = 0;""")
     replace("    $output = json_encode", """    $beforeOutput = hrtime(true);
@@ -44,10 +57,10 @@ def instrument(source):
     }
     $elapsed = hrtime(true) - $start;
     if (!feof(STDIN))""")
-    replace("    return $status;", """    $other = $elapsed - $decode - $validate - $price - $outputNs;
-    file_put_contents(getenv('CHECKOUT_STATS'), json_encode([
-        'orders' => $line, 'elapsed' => $elapsed, 'decode' => $decode,
-        'validate' => $validate, 'price' => $price, 'output' => $outputNs, 'other' => $other
+    replace("    return $status;", f"""    $stages = {stages};
+    $other = $elapsed - array_sum($stages) - $outputNs;
+    file_put_contents(getenv('CHECKOUT_STATS'), json_encode($stages + [
+        'orders' => $line, 'elapsed' => $elapsed, 'output' => $outputNs, 'other' => $other
     ], JSON_THROW_ON_ERROR));
     return $status;""")
     return source
@@ -55,25 +68,41 @@ def instrument(source):
 
 def profile(tmp):
     source = tmp / "instrumented.php"
-    source.write_text(instrument(batch.EXAMPLE.read_text()))
+    fused = tmp / "fused.php"
+    original = batch.EXAMPLE.read_text()
+    source.write_text(instrument(original))
+    fused.write_text(instrument(original, fused=True))
     payload, expected, _ = batch.fixture(COUNT)
-    report = dict(orders=COUNT, rounds=ROUNDS, load_before=os.getloadavg(), modes={}, failed=False)
-    commands = batch.prepare(tmp, report, source)
+    report = dict(orders=COUNT, rounds=ROUNDS, load_before=os.getloadavg(), modes={}, failed=False,
+                  preflight_errors={})
+    commands = batch.prepare(tmp, report, source, fused)
     stats = tmp / "stats.json"
     env = dict(os.environ, CHECKOUT_STATS=str(stats))
     env.pop("PHPC_TRACE", None)
-    rows = report["samples_ns"] = {name: [] for name in commands}
-    for name, cmd in commands.items():
-        trace = b"" if name.endswith("_stock") else batch.TRACE.encode() * COUNT
-        batch.launch(cmd, env, payload, expected, trace)
+
+    def sample(name, trace=None):
+        stats.unlink(missing_ok=True)
+        batch.launch(commands[name], env, payload, expected, trace)
+        values = json.loads(stats.read_text())
+        stages = {"priceOrder"} if name.endswith("_native") else {"decode", "validate", "price"}
+        if (not isinstance(values, dict) or values.pop("orders", None) != COUNT
+                or values.keys() != stages | {"elapsed", "output", "other"}
+                or any(type(t) is not int or t < 0 for t in values.values())):
+            raise ValueError(f"invalid timings for {name}")
+        return values
+
+    rows = report["samples_ns"] = {}
+    for name in commands:
+        try:
+            sample(name, batch.trace_for(name, COUNT))
+        except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+            report["preflight_errors"][name] = str(error)
+            report["failed"] = True
+            continue
+        rows[name] = []
     for i in range(ROUNDS):
-        for name in (commands if i % 2 == 0 else reversed(commands)):
-            stats.unlink(missing_ok=True)
-            batch.launch(commands[name], env, payload, expected)
-            values = json.loads(stats.read_text())
-            if values.pop("orders") != COUNT or min(values.values()) < 0:
-                raise ValueError(f"invalid timings for {name}")
-            rows[name].append(values)
+        for name in (rows if i % 2 == 0 else reversed(rows)):
+            rows[name].append(sample(name))
     report["median_ms"] = {
         name: {key: statistics.median(row[key] for row in samples) / 1e6 for key in samples[0]}
         for name, samples in rows.items()

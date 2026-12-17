@@ -11,7 +11,15 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True
-from compare import EXAMPLE, SIZES, TRACE, carts, run, total
+from compare import EXAMPLE, SIZES, TRACE as PRICING_TRACE, carts, run, total
+
+FUSED_TRACE = b"phpc_native_2 native\n"
+
+
+def trace_for(name, count):
+    traces = {"stock": b"", "pricing": PRICING_TRACE.encode(), "native": FUSED_TRACE,
+              "standalone": FUSED_TRACE}
+    return traces[name.rsplit("_", 1)[-1]] * count
 
 
 def fixture(count):
@@ -37,7 +45,8 @@ def launch(cmd, env, payload, expected, trace=None):
         raise ValueError(str(error)) from error
     elapsed = time.perf_counter_ns() - start
     if proc.returncode or proc.stderr != (trace or b""):
-        raise ValueError(f"exit {proc.returncode}, expected {len(trace or b'')} stderr bytes, "
+        raise ValueError(f"exit {proc.returncode}, expected {len(trace or b'')} stderr bytes "
+                         f"{(trace or b'')[:100]!r}, "
                          f"got {len(proc.stderr)}: {proc.stderr[:200]!r}")
     if proc.stdout != expected:
         pairs = itertools.zip_longest(expected.splitlines(True), proc.stdout.splitlines(True))
@@ -47,29 +56,39 @@ def launch(cmd, env, payload, expected, trace=None):
     return [elapsed]
 
 
-def prepare(tmp, report, source=EXAMPLE):
+def prepare(tmp, report, source=EXAMPLE, fused=EXAMPLE):
+    # End the compiler's function prefix after checkout, leaving priceOrder in PHP.
+    original = source.read_text()
+    marker = "\nfunction priceOrder("
+    if original.count(marker) != 1:
+        raise ValueError("checkout priceOrder declaration changed")
+    pricing = tmp / "pricing.php"
+    pricing.write_text(original.replace(marker, "\n;" + marker))
+
     phpc, report["cargo_build_ns"] = run.release()
-    build = tmp / "build"
-    _, report["build_ns"] = run.invoke([phpc, "build", source, build])
-    if not (build / "native.so").is_file():
-        raise ValueError("checkout compiled as Zend only")
+    cases = {"stock": ([], source)}
+    for name, script, key in (("pricing", pricing, "pricing_build_ns"), ("native", fused, "build_ns")):
+        build = tmp / name
+        _, report[key] = run.invoke([phpc, "build", script, build])
+        if not (build / "native.so").is_file():
+            raise ValueError(f"{name}: checkout compiled as Zend only")
+        cases[name] = (["-d", f"extension={build / 'native.so'}"], build / "main.php")
 
     commands = {}
     available = run.modes()
     for mode in ("plain", "jit"):
         cmd = available[mode]
         group = report["modes"][mode] = dict(command=cmd, observed={})
-        native = cmd + ["-d", f"extension={build / 'native.so'}"]
         try:
-            for name, cli in (("stock", cmd), ("native", native)):
-                probe = run.invoke(cli + [run.HERE / "warm.php"])[0]
+            for name, (flags, _) in cases.items():
+                probe = run.invoke(cmd + flags + [run.HERE / "warm.php"])[0]
                 group["observed"][name] = run.check_mode(mode, json.loads(probe))
         except (ValueError, subprocess.TimeoutExpired) as error:
             group["probe_error"] = f"{name}: {error}"
             report["failed"] = True
             continue
-        commands[mode + "_stock"] = cmd + [source, "--batch"]
-        commands[mode + "_native"] = native + [build / "main.php", "--batch"]
+        for name, (flags, script) in cases.items():
+            commands[f"{mode}_{name}"] = cmd + flags + [script, "--batch"]
     return commands
 
 
@@ -77,7 +96,6 @@ def measure_size(commands, count, rounds, cache, report):
     payload, expected, lines = fixture(count)
     group = report["batches"][count] = dict(input_bytes=len(payload), output_bytes=len(expected),
                                             item_lines=lines, preflight_errors={})
-    traces = TRACE.encode() * count
     cases = {}
     for name, cmd in commands.items():
         env = os.environ.copy()
@@ -89,8 +107,7 @@ def measure_size(commands, count, rounds, cache, report):
             if count == 1:
                 # Older CLIs that ignore --batch would also pass a single order.
                 launch(cmd, env, *fixture(2)[:2])
-            trace = b"" if name.endswith("_stock") else traces
-            launch(cmd, env, payload, expected, trace)
+            launch(cmd, env, payload, expected, trace_for(name, count))
         except (ValueError, subprocess.TimeoutExpired) as error:
             group["preflight_errors"][name] = str(error)
             report["failed"] = True
