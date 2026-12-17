@@ -360,7 +360,7 @@ fn malformed_metadata_replays_and_recovers_on_the_next_order() {
 }
 
 #[test]
-fn invalid_bytes_and_escapes_in_ignored_names_and_values_replay_and_recover() {
+fn invalid_bytes_and_escapes_in_ignored_or_overwritten_values_replay_and_recover() {
     let mut cases = Vec::new();
     for bytes in [
         &b"\0"[..],
@@ -385,6 +385,8 @@ fn invalid_bytes_and_escapes_in_ignored_names_and_values_replay_and_recover() {
             r#"{"items":[{"unit_cents":7,"quantity":3,"x@":0}]}"#,
             r#"{"items":[{"unit_cents":7,"quantity":3,"meta":[{"x@":1}]}]}"#,
             r#"{"items":[{"unit_cents":7,"quantity":3,"meta":["@"]}]}"#,
+            r#"{"items":[{"unit_cents":"@","unit_cents":7,"quantity":3}]}"#,
+            r#"{"items":[null,{"@":0}],"items":[{"unit_cents":7,"quantity":3}]}"#,
         ] {
             let (before, after) = template.split_once('@').unwrap();
             cases.push((
@@ -425,7 +427,7 @@ fn escaped_schema_and_ignored_names_stay_native() {
 }
 
 #[test]
-fn zend_resolves_duplicate_schema_names_after_decoding() {
+fn last_decoded_schema_name_wins_natively() {
     batch(&[
         (
             r#"{"items":[{"unit_cents":7,"quantity":3}],"discount_percent":-0}"#,
@@ -433,11 +435,11 @@ fn zend_resolves_duplicate_schema_names_after_decoding() {
         ),
         (
             r#"{"items":[],"items":[{"unit_cents":7,"quantity":3}]}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":1,"quantity":1}],"items":[{"unit_cents":7,"quantity":3}]}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":7,"quantity":3}],"items":[]}"#,
@@ -445,11 +447,11 @@ fn zend_resolves_duplicate_schema_names_after_decoding() {
         ),
         (
             r#"{"items":[{"unit_cents":7,"quantity":3,"quantity":4}]}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":7,"quantity":3,"sku":"x","unit_cents":9}]}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":7,"quantity":3,"unit_cents":0}]}"#,
@@ -457,23 +459,23 @@ fn zend_resolves_duplicate_schema_names_after_decoding() {
         ),
         (
             r#"{"discount_percent":50,"items":[{"unit_cents":7,"quantity":3}],"discount_percent":0}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":1,"quantity":1}],"\u0069tems":[{"unit_cents":7,"quantity":3}]}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit\u005Fcents":7,"quantity":3,"unit_cents":9}]}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":7,"quantit\u0079":3,"\u0071uantity":4}]}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"discount_percent":50,"items":[{"unit_cents":7,"quantity":3}],"discount\u005fpercent":0}"#,
-            REPLAY,
+            NATIVE,
         ),
         (
             r#"{"items":[{"unit_cents":7,"quantity":3,"quantit\u0079":0}]}"#,
@@ -481,6 +483,133 @@ fn zend_resolves_duplicate_schema_names_after_decoding() {
         ),
         (ORDER, NATIVE),
     ]);
+}
+
+#[test]
+fn only_the_last_scalar_must_be_an_in_range_integer() {
+    let mut cases = Vec::new();
+    for bad in [
+        "null",
+        "false",
+        r#""3""#,
+        "[]",
+        r#"{"x":[1]}"#,
+        "-1",
+        "1000001",
+        "1.0",
+        "1e0",
+        "-0.25E+2",
+        "1e400",
+        "9223372036854775808",
+    ] {
+        for (first, last, trace) in [(bad, "17", NATIVE), ("17", bad, INVALID)] {
+            cases.push((
+                format!(r#"{{"discount_percent":{first},"items":[{{"unit_cents":700,"quantity":3}}],"discount\u005fpercent":{last}}}"#),
+                trace,
+            ));
+            cases.push((
+                format!(r#"{{"items":[{{"unit\u005fcents":{first},"quantity":3,"unit_cents":{last}}}]}}"#),
+                trace,
+            ));
+            cases.push((
+                format!(r#"{{"items":[{{"quantity":{first},"unit_cents":700,"quantit\u0079":{last}}}]}}"#),
+                trace,
+            ));
+        }
+    }
+    cases.push((
+        r#"{"discount_percent":51,"items":[{"quantity":1001,"unit_cents":0,"quantity":1,"unit_cents":7,"quantity":null,"quantity":10}],"discount_percent":-0}"#.into(),
+        NATIVE,
+    ));
+    batch(&cases);
+}
+
+#[test]
+fn replacing_items_discards_all_previous_rows_and_validation_errors() {
+    let row = r#"{"unit_cents":700,"quantity":3}"#;
+    let good = format!("[{row}]");
+    let full = vec![row; 1000].join(",");
+    let oversized = format!("[{full},{row}]");
+    let mut cases = Vec::new();
+    for bad in [
+        "null",
+        "true",
+        "1",
+        r#""items""#,
+        r#"{"0":{}}"#,
+        "[]",
+        "[null]",
+        "[1]",
+        "[[]]",
+        "[{}]",
+        r#"[{"quantity":1}]"#,
+        r#"[{"unit_cents":1}]"#,
+        r#"[{"unit_cents":1,"quantity":0},{"unit_cents":7,"quantity":3}]"#,
+        r#"[{"unit_cents":7,"quantity":3},{"unit_cents":null,"quantity":1}]"#,
+        &oversized,
+    ] {
+        cases.push((format!(r#"{{"items":{bad},"\u0069tems":{good}}}"#), NATIVE));
+        cases.push((format!(r#"{{"items":{good},"\u0069tems":{bad}}}"#), INVALID));
+    }
+    cases.push((
+        format!(r#"{{"items":[{full}],"discount_percent":25,"items":[null],"items":{good}}}"#),
+        NATIVE,
+    ));
+    cases.push((format!(r#"{{"items":{good},"items":[{full}]}}"#), NATIVE));
+    // Even beyond the row limit the whole discarded array must parse.
+    cases.push((
+        format!(r#"{{"items":[{full},{row},],"items":{good}}}"#),
+        INVALID,
+    ));
+    cases.push((ORDER.into(), NATIVE));
+    batch(&cases);
+}
+
+#[test]
+fn overwritten_values_still_require_valid_json_at_their_original_depth() {
+    let mut cases = Vec::new();
+    for value in [
+        "",
+        "01",
+        "-01",
+        "1.",
+        "1e+",
+        "truex",
+        "[1,]",
+        r#"{"x":}"#,
+        r#""\ud800""#,
+        r#"{"\u0000key":0}"#,
+    ] {
+        cases.push((
+            format!(r#"{{"discount_percent":{value},"discount_percent":3,"items":[{{"unit_cents":7,"quantity":3}}]}}"#),
+            INVALID,
+        ));
+        cases.push((
+            format!(r#"{{"items":[{{"quantity":{value},"quantity":3,"unit_cents":7}}]}}"#),
+            INVALID,
+        ));
+        cases.push((
+            format!(r#"{{"items":{value},"items":[{{"unit_cents":7,"quantity":3}}]}}"#),
+            INVALID,
+        ));
+        cases.push((
+            format!(r#"{{"items":[null,{{"unit_cents":{value}}}],"items":[{{"unit_cents":7,"quantity":3}}]}}"#),
+            INVALID,
+        ));
+        cases.push((ORDER.into(), NATIVE));
+    }
+    for depth in [12, 13, 14, 15] {
+        let value = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        cases.push((
+            format!(r#"{{"items":{value},"items":[{{"unit_cents":7,"quantity":3}}]}}"#),
+            if depth <= 14 { NATIVE } else { INVALID },
+        ));
+        cases.push((
+            format!(r#"{{"items":[{{"quantity":{value},"quantity":3,"unit_cents":7}}]}}"#),
+            if depth <= 12 { NATIVE } else { INVALID },
+        ));
+    }
+    batch(&cases);
 }
 
 #[test]
@@ -522,8 +651,7 @@ foreach ([
             NATIVE,
             // The probe then calls priceOrder directly, bypassing orderResponse.
             &"phpc_native_2 fallback\n".repeat(8),
-            "phpc_native_2 fallback\nphpc_native_1 native\n",
-            &"phpc_native_2 native\n".repeat(3),
+            &"phpc_native_2 native\n".repeat(4),
         ],
     );
 }
@@ -557,6 +685,7 @@ function measure(string $bytes): int {
 foreach ([
     '{"samples":[{"right":3,"left":11}]}',
     '{"st\u0061rt":2,"s\u0061mples":[{"\u006ceft":4,"righ\u0074":1}]}',
+    '{"samples":[{"right":2,"left":9223372036854775807}],"start":null,"samples":[{"left":11,"right":6,"righ\u0074":4}],"start":3}',
     '{"samples":[{"left":1,"right":6}]}',
     '{"samples":[{"left":9223372036854775807,"right":2}]}',
 ] as $input) {
@@ -619,9 +748,10 @@ fn derives_schema_and_reuses_consumer_checks_including_overflow() {
         assert_eq!(actual.status, stock.status);
         assert_eq!(actual.stdout, stock.stdout, "{disabled}");
         let expected = if disabled.is_empty() {
-            "phpc_native_1 native\nphpc_native_1 native\nphpc_native_1 fallback\nphpc_native_1 fallback\nphpc_native_0 fallback\n".to_owned()
+            "phpc_native_1 native\n".repeat(3)
+                + "phpc_native_1 fallback\nphpc_native_1 fallback\nphpc_native_0 fallback\n"
         } else {
-            "phpc_native_1 fallback\n".repeat(4)
+            "phpc_native_1 fallback\n".repeat(5)
         };
         assert_eq!(actual.stderr, expected.as_bytes(), "{disabled}");
     }
