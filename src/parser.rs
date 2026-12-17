@@ -1,8 +1,8 @@
 // PHP already validated the grammar. Admit only complete, pure integer
 // functions. Failure at any point discards this candidate and ends the prefix.
-use crate::ir::{Kernel, Op, Step, Value};
+use crate::ir::{Comparison, Kernel, Op, Step, Value};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Deserialize, PartialEq)]
 enum Kind {
@@ -30,9 +30,12 @@ pub fn functions(namespace: &str, mut tokens: &[Token]) -> Vec<Kernel> {
             kernels: &kernels,
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
-            locals: HashMap::new(),
+            locals: BTreeMap::new(),
             slots: 0,
             arity: 0,
+            global: namespace.is_empty(),
+            array_param: None,
+            row: None,
         };
         let Some(mut kernel) = parser.function() else {
             break;
@@ -56,9 +59,12 @@ struct Parser<'a, 'scope> {
     callees: &'scope HashMap<String, usize>,
     kernels: &'scope [Kernel],
     remaining: usize,
-    locals: HashMap<&'a str, usize>,
+    locals: BTreeMap<&'a str, usize>,
     slots: usize,
     arity: usize,
+    global: bool,
+    array_param: Option<usize>,
+    row: Option<&'a str>,
 }
 
 impl<'a> Parser<'a, '_> {
@@ -119,7 +125,11 @@ impl<'a> Parser<'a, '_> {
         self.expect("(")?;
         let mut params = Vec::new();
         loop {
-            self.expect("int")?;
+            match self.take()?.text.as_str() {
+                "int" => (),
+                "array" if self.array_param.is_none() => self.array_param = Some(params.len()),
+                _ => return None,
+            }
             let param = self.variable()?;
             self.define(param)?;
             params.push(param.to_owned());
@@ -140,13 +150,22 @@ impl<'a> Parser<'a, '_> {
         let mut steps = Vec::new();
         let mut loop_seen = false;
         while self.peek()? != "return" {
-            if self.peek()? == "for" && !loop_seen {
-                self.remaining = self.remaining.checked_sub(1)?;
-                steps.push(self.counted_loop()?);
-                loop_seen = true;
-            } else {
-                self.assignment(&mut steps, None)?;
+            match self.peek()? {
+                "for" if !loop_seen && self.array_param.is_none() => {
+                    self.remaining = self.remaining.checked_sub(1)?;
+                    steps.push(self.counted_loop()?);
+                    loop_seen = true;
+                }
+                "foreach" if !loop_seen => {
+                    self.remaining = self.remaining.checked_sub(1)?;
+                    steps.push(self.foreach()?);
+                    loop_seen = true;
+                }
+                _ => self.statement(&mut steps, None, 0)?,
             }
+        }
+        if self.array_param.is_some() && !loop_seen {
+            return None;
         }
         self.expect("return")?;
         let expression = self.tokens;
@@ -161,6 +180,7 @@ impl<'a> Parser<'a, '_> {
             name: name.text.clone(),
             line,
             params,
+            array_param: self.array_param,
             slots: self.slots,
             steps,
             result,
@@ -206,12 +226,7 @@ impl<'a> Parser<'a, '_> {
             self.expect("++")?;
         }
         self.expect(")")?;
-        self.expect("{")?;
-        let mut body = Vec::new();
-        while self.peek()? != "}" {
-            self.assignment(&mut body, Some(index))?;
-        }
-        self.expect("}")?;
+        let body = self.block(Some(index), 0)?;
         if body.is_empty() {
             return None;
         }
@@ -227,8 +242,130 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
+    fn foreach(&mut self) -> Option<Step> {
+        self.expect("foreach")?;
+        self.expect("(")?;
+        let name = self.variable()?;
+        let array = *self.locals.get(name)?;
+        if Some(array) != self.array_param {
+            return None;
+        }
+        self.expect("as")?;
+        let row = self.variable()?;
+        if self.locals.contains_key(row) {
+            return None;
+        }
+        self.expect(")")?;
+        self.row = Some(row);
+        let before = self.slots;
+        let body = self.block(None, 0)?;
+        self.row = None;
+        self.locals.retain(|_, slot| *slot < before);
+        if body.is_empty() {
+            return None;
+        }
+        Some(Step::Each { array, body })
+    }
+
+    fn block(&mut self, index: Option<usize>, depth: u8) -> Option<Vec<Step>> {
+        self.expect("{")?;
+        let mut steps = Vec::new();
+        while self.peek()? != "}" {
+            self.statement(&mut steps, index, depth)?;
+        }
+        self.expect("}")?;
+        Some(steps)
+    }
+
+    fn statement(&mut self, steps: &mut Vec<Step>, index: Option<usize>, depth: u8) -> Option<()> {
+        if self.peek()? != "if" {
+            return self.assignment(steps, index);
+        }
+        if depth >= 32 {
+            return None;
+        }
+        self.remaining = self.remaining.checked_sub(1)?;
+        self.expect("if")?;
+        self.expect("(")?;
+        // PHP comparisons bind more tightly than bitwise &. Parenthesized
+        // masks are fine, but an ungrouped mask is not an integer comparison.
+        let left = self.expression(steps, 2, 0)?;
+        let comparison = match self.take()?.text.as_str() {
+            "<" => Comparison::Less,
+            "<=" => Comparison::LessEqual,
+            ">" => Comparison::Greater,
+            ">=" => Comparison::GreaterEqual,
+            "===" => Comparison::Equal,
+            "!==" => Comparison::NotEqual,
+            _ => return None,
+        };
+        let right = self.expression(steps, 2, 0)?;
+        self.expect(")")?;
+
+        // Analyze both arms from the same incoming locals. Existing locals
+        // share slots. New ones are readable after the join only if both
+        // paths define them. Copy their else values into the then slots.
+        let incoming = self.locals.clone();
+        let yes = self.block(index, depth + 1)?;
+        let yes_locals = std::mem::replace(&mut self.locals, incoming);
+        let mut no = if self.peek()? == "else" {
+            self.expect("else")?;
+            self.block(index, depth + 1)?
+        } else {
+            Vec::new()
+        };
+        self.locals.retain(|name, _| yes_locals.contains_key(name));
+        for (name, slot) in &mut self.locals {
+            let dest = yes_locals[name];
+            if dest != *slot {
+                self.remaining = self.remaining.checked_sub(1)?;
+                no.push(Step::Set {
+                    dest,
+                    value: Value::Slot(*slot),
+                });
+                *slot = dest;
+            }
+        }
+        steps.push(Step::Branch {
+            comparison,
+            args: [left, right],
+            yes,
+            no,
+        });
+        Some(())
+    }
+
+    fn read_variable(&mut self, steps: &mut Vec<Step>) -> Option<Value> {
+        let name = self.variable()?;
+        if Some(name) != self.row {
+            let slot = *self.locals.get(name)?;
+            return (Some(slot) != self.array_param).then_some(Value::Slot(slot));
+        }
+        self.expect("[")?;
+        let literal = &self.take()?.text;
+        let key = literal.strip_prefix('\'')?.strip_suffix('\'')?;
+        // Never reinterpret PHP string escapes or numeric string keys.
+        if key.is_empty()
+            || key.as_bytes()[0].is_ascii_digit()
+            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return None;
+        }
+        self.expect("]")?;
+        self.remaining = self.remaining.checked_sub(1)?;
+        let dest = self.slot();
+        steps.push(Step::Field {
+            dest,
+            key: key.to_owned(),
+        });
+        Some(Value::Slot(dest))
+    }
+
     fn assignment(&mut self, steps: &mut Vec<Step>, index: Option<usize>) -> Option<()> {
         let name = self.variable()?;
+        if self.row == Some(name) {
+            return None;
+        }
         let existing = self.locals.get(name).copied();
         let op = match self.take()?.text.as_str() {
             "=" => None,
@@ -262,6 +399,14 @@ impl<'a> Parser<'a, '_> {
 
     fn call(&mut self, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
         let name = self.take()?.text.to_ascii_lowercase();
+        if name == "\\intdiv" || (self.global && name == "intdiv") {
+            self.expect("(")?;
+            let dividend = self.expression(steps, 0, depth + 1)?;
+            self.expect(",")?;
+            let divisor = self.expression(steps, 0, depth + 1)?;
+            self.expect(")")?;
+            return self.binary(steps, Op::IntDiv, [dividend, divisor]);
+        }
         let callee = &self.kernels[*self.callees.get(&name)?];
         self.expect("(")?;
         let mut args = Vec::new();
@@ -275,30 +420,14 @@ impl<'a> Parser<'a, '_> {
 
         // Parameters are read-only. Substitute the already evaluated values
         // and give all callee locals and intermediate results fresh slots.
-        self.remaining = self.remaining.checked_sub(callee.steps.len())?;
-        let offset = self.slots;
-        self.slots += callee.slots - args.len();
-        let local = |slot: usize| offset + (slot - args.len());
-        let remap = |v| match v {
-            Value::Slot(i) if i < args.len() => args[i],
-            Value::Slot(i) => Value::Slot(local(i)),
-            literal => literal,
+        let mut inline = Inline {
+            args: &args,
+            offset: self.slots,
+            remaining: &mut self.remaining,
         };
-        for step in &callee.steps {
-            steps.push(match *step {
-                Step::Binary { dest, op, args } => Step::Binary {
-                    dest: local(dest),
-                    op,
-                    args: args.map(remap),
-                },
-                Step::Set { dest, value } => Step::Set {
-                    dest: local(dest),
-                    value: remap(value),
-                },
-                Step::Loop { .. } => return None,
-            });
-        }
-        Some(remap(callee.result))
+        self.slots += callee.slots - args.len();
+        inline.copy(&callee.steps, steps, 0)?;
+        Some(inline.remap(callee.result))
     }
 
     // Precedence climbing, with left-associative PHP operators. Flat steps
@@ -309,10 +438,7 @@ impl<'a> Parser<'a, '_> {
         }
         let token = self.tokens.first()?;
         let mut lhs = match token.kind {
-            Kind::Variable => {
-                let name = self.variable()?;
-                Value::Slot(*self.locals.get(name)?)
-            }
+            Kind::Variable => self.read_variable(steps)?,
             Kind::Integer => {
                 let digits = &self.take()?.text;
                 if digits.len() > 1 && digits.starts_with('0') {
@@ -321,6 +447,9 @@ impl<'a> Parser<'a, '_> {
                 Value::Literal(digits.parse().ok()?)
             }
             Kind::Name => self.call(steps, depth)?,
+            Kind::Other if token.text.eq_ignore_ascii_case("\\intdiv") => {
+                self.call(steps, depth)?
+            }
             Kind::Other if token.text == "-" => {
                 self.expect("-")?;
                 let operand = self.expression(steps, 4, depth + 1)?;
@@ -350,5 +479,66 @@ impl<'a> Parser<'a, '_> {
             lhs = self.binary(steps, op, [lhs, rhs])?;
         }
         Some(lhs)
+    }
+}
+
+// Map the entire control-flow tree. Counting nested instructions prevents
+// chains of calls from escaping the expansion budget.
+struct Inline<'a> {
+    args: &'a [Value],
+    offset: usize,
+    remaining: &'a mut usize,
+}
+
+impl Inline<'_> {
+    fn local(&self, slot: usize) -> usize {
+        self.offset + (slot - self.args.len())
+    }
+
+    fn remap(&self, value: Value) -> Value {
+        match value {
+            Value::Slot(i) if i < self.args.len() => self.args[i],
+            Value::Slot(i) => Value::Slot(self.local(i)),
+            literal => literal,
+        }
+    }
+
+    fn copy(&mut self, source: &[Step], out: &mut Vec<Step>, depth: u8) -> Option<()> {
+        if depth > 32 {
+            return None;
+        }
+        *self.remaining = self.remaining.checked_sub(source.len())?;
+        for step in source {
+            out.push(match *step {
+                Step::Binary { dest, op, args } => Step::Binary {
+                    dest: self.local(dest),
+                    op,
+                    args: args.map(|v| self.remap(v)),
+                },
+                Step::Set { dest, value } => Step::Set {
+                    dest: self.local(dest),
+                    value: self.remap(value),
+                },
+                Step::Branch {
+                    comparison,
+                    args,
+                    ref yes,
+                    ref no,
+                } => {
+                    let mut a = Vec::new();
+                    let mut b = Vec::new();
+                    self.copy(yes, &mut a, depth + 1)?;
+                    self.copy(no, &mut b, depth + 1)?;
+                    Step::Branch {
+                        comparison,
+                        args: args.map(|v| self.remap(v)),
+                        yes: a,
+                        no: b,
+                    }
+                }
+                Step::Loop { .. } | Step::Each { .. } | Step::Field { .. } => return None,
+            });
+        }
+        Some(())
     }
 }

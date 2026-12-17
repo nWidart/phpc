@@ -2,6 +2,17 @@
 #include <stdlib.h>
 
 static bool trace_enabled;
+static bool has_intdiv;
+
+// C integer division truncates toward zero. Leave both exceptional cases
+// and installations with the builtin disabled to PHP.
+static inline bool phpc_divide(zend_long a, zend_long b, zend_long *out) {
+    if (!has_intdiv || b == 0 || (a == ZEND_LONG_MIN && b == -1)) {
+        return false;
+    }
+    *out = a / b;
+    return true;
+}
 
 /* kernels */
 /* vm loader */
@@ -49,6 +60,8 @@ PHP_RINIT_FUNCTION(phpc)
 {
     /* vm startup */
     trace_enabled = getenv("PHPC_TRACE") != NULL;
+    zend_function *divide = zend_hash_str_find_ptr(EG(function_table), ZEND_STRL("intdiv"));
+    has_intdiv = divide && divide->type == ZEND_INTERNAL_FUNCTION;
 #ifdef PHPC_RUN_SOURCE
     previous_compile_file = zend_compile_file;
     zend_compile_file = phpc_compile_file;

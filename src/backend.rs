@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
-use crate::ir::{Kernel, Op, Program, Step, Value};
+use crate::ir::{Comparison, Kernel, Op, Program, Step, Value};
 
 fn rewrite(program: &Program) -> String {
     let mut php = String::new();
@@ -124,6 +124,13 @@ fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result 
                     Op::Add => "__builtin_add_overflow",
                     Op::Sub => "__builtin_sub_overflow",
                     Op::Mul => "__builtin_mul_overflow",
+                    Op::IntDiv => {
+                        writeln!(
+                            c,
+                            "{indent}if (!phpc_divide({a}, {b}, &v{dest})) goto fallback;"
+                        )?;
+                        continue;
+                    }
                     Op::And => {
                         writeln!(c, "{indent}v{dest} = {a} & {b};")?;
                         continue;
@@ -133,6 +140,58 @@ fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result 
                     c,
                     "{indent}if ({builtin}({a}, {b}, &v{dest})) goto fallback;"
                 )?;
+            }
+            Step::Branch {
+                comparison,
+                args,
+                ref yes,
+                ref no,
+            } => {
+                let [a, b] = args.map(value);
+                let cmp = match comparison {
+                    Comparison::Less => "<",
+                    Comparison::LessEqual => "<=",
+                    Comparison::Greater => ">",
+                    Comparison::GreaterEqual => ">=",
+                    Comparison::Equal => "==",
+                    Comparison::NotEqual => "!=",
+                };
+                let inner = format!("{indent}    ");
+                writeln!(c, "{indent}if ({a} {cmp} {b}) {{")?;
+                emit_steps(c, yes, &inner)?;
+                if !no.is_empty() {
+                    writeln!(c, "{indent}}} else {{")?;
+                    emit_steps(c, no, &inner)?;
+                }
+                writeln!(c, "{indent}}}")?;
+            }
+            Step::Each { array, ref body } => {
+                // Raw, read-only zvals. Never dereference references, invoke
+                // handlers, or convert data before deciding to replay.
+                writeln!(c, "{indent}zval *row;\n{indent}uint32_t visited = 0;")?;
+                writeln!(c, "{indent}ZEND_HASH_FOREACH_VAL(v{array}, row) {{")?;
+                writeln!(
+                    c,
+                    "{indent}    if (Z_TYPE_P(row) != IS_ARRAY) goto fallback;"
+                )?;
+                writeln!(
+                    c,
+                    "{indent}    if ((visited++ & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
+                )?;
+                emit_steps(c, body, &format!("{indent}    "))?;
+                writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
+            }
+            Step::Field { dest, ref key } => {
+                let encoded: String = key.bytes().map(|b| format!("\\x{b:02x}")).collect();
+                writeln!(
+                    c,
+                    "{indent}zval *field{dest} = zend_hash_str_find(Z_ARRVAL_P(row), ZEND_STRL(\"{encoded}\"));"
+                )?;
+                writeln!(
+                    c,
+                    "{indent}if (!field{dest} || Z_TYPE_P(field{dest}) != IS_LONG) goto fallback;"
+                )?;
+                writeln!(c, "{indent}v{dest} = Z_LVAL_P(field{dest});")?;
             }
             Step::Loop {
                 index,
@@ -158,7 +217,7 @@ fn emit_steps(c: &mut String, steps: &[Step], indent: &str) -> std::fmt::Result 
                     c,
                     "{indent}    if ((v{index} & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
                 )?;
-                emit_steps(c, body, "        ")?;
+                emit_steps(c, body, &format!("{indent}    "))?;
                 writeln!(c, "{indent}}}")?;
             }
         }
@@ -173,15 +232,30 @@ fn emit_kernel(c: &mut String, i: usize, kernel: &Kernel) -> std::fmt::Result {
         "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, IS_LONG, 1)"
     )?;
     for p in 0..n {
-        writeln!(c, "    ZEND_ARG_TYPE_INFO(0, arg{p}, IS_LONG, 0)")?;
+        let kind = if kernel.array_param == Some(p) {
+            "IS_ARRAY"
+        } else {
+            "IS_LONG"
+        };
+        writeln!(c, "    ZEND_ARG_TYPE_INFO(0, arg{p}, {kind}, 0)")?;
     }
     writeln!(c, "ZEND_END_ARG_INFO()\nPHP_FUNCTION(phpc_native_{i}) {{")?;
     for slot in 0..kernel.slots {
-        writeln!(c, "    zend_long v{slot};")?;
+        let ty = if kernel.array_param == Some(slot) {
+            "HashTable *"
+        } else {
+            "zend_long "
+        };
+        writeln!(c, "    {ty}v{slot};")?;
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
     for p in 0..n {
-        writeln!(c, "        Z_PARAM_LONG(v{p})")?;
+        let parse = if kernel.array_param == Some(p) {
+            "Z_PARAM_ARRAY_HT"
+        } else {
+            "Z_PARAM_LONG"
+        };
+        writeln!(c, "        {parse}(v{p})")?;
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
     emit_steps(c, &kernel.steps, "    ")?;

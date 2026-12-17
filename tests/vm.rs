@@ -38,6 +38,13 @@ function series(int $n): int {
     for ($i = 1; $i <= $n; ++$i) { $sum = add($sum, $i); }
     return $sum;
 }
+function fees(array $items): int {
+    $due = 0;
+    foreach ($items as $item) {
+        if ($item['cost'] >= 50) { $due += intdiv($item['cost'], 10); }
+    }
+    return $due;
+}
 file_put_contents("executed", "yes");
 echo __FILE__, " ", $argv[0], " ", $argv[1], " ", $argc, PHP_EOL;
 if ($_SERVER['argv'] !== $argv || $_SERVER['SCRIPT_FILENAME'] !== __FILE__) exit(1);
@@ -53,7 +60,7 @@ exit(23);
     .unwrap();
     fs::write(
         src.join("lib/helper.php"),
-        "<?php function value() { return add(series(8),6); }",
+        "<?php function value() { return add(series(8),fees([['cost'=>49],['cost'=>65]])); }",
     )
     .unwrap();
     let source_root = src.canonicalize().unwrap();
@@ -88,7 +95,7 @@ exit(23);
     );
     assert_eq!(
         result.stderr,
-        b"phpc_native_1 native\nphpc_native_0 native\nphpc_native_0 fallback\n"
+        b"phpc_native_1 native\nphpc_native_2 native\nphpc_native_0 native\nphpc_native_0 fallback\n"
     );
     fs::remove_file(cwd.join("executed")).unwrap();
 

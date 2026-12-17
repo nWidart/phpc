@@ -35,11 +35,14 @@ fn inspect(program: &ir::Program) -> Result<()> {
                     Op::Sub => "checked_sub",
                     Op::Mul => "checked_mul",
                     Op::And => "bitwise_and",
+                    Op::IntDiv => "checked_intdiv",
                 };
                 (name, inputs.map(|i| &kernel.params[i]).to_vec())
             } else {
                 (
-                    if kernel.has_loop() {
+                    if kernel.array_param.is_some() {
+                        "checked_foreach"
+                    } else if kernel.has_loop() {
                         "checked_loop"
                     } else {
                         "checked_region"

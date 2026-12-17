@@ -24,6 +24,13 @@ function series(int $n): int {
     for ($i = 1; $i <= $n; ++$i) { $sum = add($sum, $i); }
     return $sum;
 }
+function fees(array $items): int {
+    $due = 0;
+    foreach ($items as $item) {
+        if ($item['cost'] >= 50) { $due += intdiv($item['cost'], 10); }
+    }
+    return $due;
+}
 require_once __DIR__ . '/math.php';
 echo __FILE__, ' ', $argv[1], ' ', $argv[2], ' ', total(), PHP_EOL;
 echo getcwd(), PHP_EOL;
@@ -34,7 +41,7 @@ exit(23);
     .unwrap();
     fs::write(
         src.join("math.php"),
-        "<?php function total() { return add(series(8),6); }",
+        "<?php function total() { return add(series(8),fees([['cost'=>49],['cost'=>65]])); }",
     )
     .unwrap();
 
@@ -79,7 +86,7 @@ exit(23);
         );
         assert_eq!(
             result.stderr,
-            b"phpc_native_1 native\nphpc_native_0 native\nphpc_native_0 fallback\n"
+            b"phpc_native_1 native\nphpc_native_2 native\nphpc_native_0 native\nphpc_native_0 fallback\n"
         );
     };
     invoke();

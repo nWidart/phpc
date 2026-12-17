@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-// Slots are zend_long values. Parameters occupy the first slots in declaration
+// Parameters occupy the first slots in declaration
 // order. Locals and intermediate results never alias variables outside the call.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Value {
@@ -14,6 +14,17 @@ pub enum Op {
     Sub,
     Mul,
     And,
+    IntDiv,
+}
+
+#[derive(Clone, Copy)]
+pub enum Comparison {
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Equal,
+    NotEqual,
 }
 
 pub enum Step {
@@ -25,6 +36,20 @@ pub enum Step {
     Set {
         dest: usize,
         value: Value,
+    },
+    Branch {
+        comparison: Comparison,
+        args: [Value; 2],
+        yes: Vec<Step>,
+        no: Vec<Step>,
+    },
+    Each {
+        array: usize,
+        body: Vec<Step>,
+    },
+    Field {
+        dest: usize,
+        key: String,
     },
     Loop {
         index: usize,
@@ -39,6 +64,8 @@ pub struct Kernel {
     pub name: String,
     pub line: usize,
     pub params: Vec<String>,
+    // Only the foreach source is a HashTable. All other slots are integers.
+    pub array_param: Option<usize>,
     pub slots: usize,
     pub steps: Vec<Step>,
     pub result: Value,
@@ -50,7 +77,7 @@ impl Kernel {
     pub fn has_loop(&self) -> bool {
         self.steps
             .iter()
-            .any(|step| matches!(step, Step::Loop { .. }))
+            .any(|step| matches!(step, Step::Loop { .. } | Step::Each { .. }))
     }
 
     // Keep the compact expression wrapper and inspect format for simple leaves.

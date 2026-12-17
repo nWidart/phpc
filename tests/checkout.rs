@@ -270,3 +270,165 @@ foreach ([[], [['qty' => 3, 'not-an-id' => 7]]] as $items) {{
         );
     }
 }
+
+#[test]
+fn fully_qualified_division_honors_disabled_builtins_in_reusable_builds() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"<?php
+declare(strict_types=1);
+namespace Shop;
+function splitCost(int $cents, int $parts): int {return \intdiv($cents, $parts);}
+try { var_dump(splitCost(-13, 3)); } catch (\Error $e) { echo $e->getMessage(); }
+"#;
+    let entry = dir.path().join("entry.php");
+    let build = dir.path().join("build");
+    fs::write(&entry, source).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .arg("build")
+        .arg(&entry)
+        .arg(&build)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    for (disabled, trace) in [("", "native"), ("intdiv", "fallback")] {
+        let mut php = Command::new("php");
+        php.args(["-n", "-d", &format!("disable_functions={disabled}")]);
+        let stock = php.arg(&entry).output().unwrap();
+        assert!(
+            stock.status.success() && stock.stderr.is_empty(),
+            "{stock:?}"
+        );
+        let result = Command::new("php")
+            .args([
+                "-n",
+                "-d",
+                &format!("disable_functions={disabled}"),
+                "-d",
+                &format!("extension={}", build.join("native.so").display()),
+            ])
+            .env("PHPC_TRACE", "1")
+            .arg(build.join("main.php"))
+            .output()
+            .unwrap();
+        assert_eq!(result.status, stock.status, "{result:?}");
+        assert_eq!(result.stdout, stock.stdout);
+        assert_eq!(result.stderr, format!("phpc_native_0 {trace}\n").as_bytes());
+    }
+}
+
+#[test]
+fn branch_joins_and_mask_precedence_survive_inlining() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function charge(int $flags, int $price): int {
+    if (($flags & 1) === 1) {
+        $base = $price;
+        $extra = 10;
+    } else {
+        $extra = $price;
+        $base = 0;
+    }
+    return $base * 2 + $extra;
+}
+function quote(int $n, int $base): int {
+    $bill = 0;
+    for ($i = 1; $i <= $n; ++$i) {
+        if ($i !== 2) { $bill += charge($i, $base); }
+    }
+    return $bill;
+}
+var_dump(quote(4, 17));
+"#,
+        "phpc_native_1 native\n",
+    );
+    // In PHP the strict comparison binds more tightly than bitwise &.
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function masked(int $flags): int {
+    $fee = 0;
+    if ($flags & 2 === 2) { $fee = 7; }
+    return $fee;
+}
+var_dump(masked(2));
+"#,
+        "",
+    );
+}
+
+#[test]
+fn checkout_cli_validates_json_in_zend_and_prices_only_valid_carts() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("checkout.php");
+    fs::write(&entry, include_bytes!("../examples/checkout/checkout.php")).unwrap();
+    let build = dir.path().join("build");
+    let result = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .arg("build")
+        .arg(&entry)
+        .arg(&build)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+
+    let invoke = |native: bool, input: &str| {
+        let mut php = Command::new("php");
+        php.arg("-n");
+        if native {
+            php.arg("-d")
+                .arg(format!("extension={}", build.join("native.so").display()))
+                .env("PHPC_TRACE", "1")
+                .arg(build.join("main.php"));
+        } else {
+            php.arg(&entry);
+        }
+        let mut child = php
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    for (input, total) in [
+        (include_str!("../examples/checkout/order.json"), Some(5359)),
+        (
+            r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#,
+            Some(5000),
+        ),
+        (
+            r#"{"items":[{"unit_cents":4999,"quantity":1}]}"#,
+            Some(5598),
+        ),
+        (r#"{"items":[{"unit_cents":10,"quantity":"2"}]}"#, None),
+        (r#"{"items":[]}"#, None),
+        ("{", None),
+    ] {
+        let stock = invoke(false, input);
+        let actual = invoke(true, input);
+        assert_eq!(actual.status, stock.status, "{input}");
+        assert_eq!(actual.stdout, stock.stdout, "{input}");
+        if let Some(cents) = total {
+            assert!(actual.status.success());
+            assert_eq!(
+                actual.stdout,
+                format!("{{\"total_cents\":{cents}}}\n").as_bytes()
+            );
+            assert_eq!(actual.stderr, b"phpc_native_1 native\n");
+        } else {
+            assert_eq!(actual.status.code(), Some(1));
+            assert!(actual.stdout.is_empty());
+            assert!(actual.stderr.starts_with(b"Invalid order: "));
+            assert_eq!(actual.stderr, stock.stderr);
+        }
+    }
+}
