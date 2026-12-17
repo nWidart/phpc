@@ -9,7 +9,7 @@ use crate::ir::{
     Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program, RowKind, Step, Value,
 };
 
-fn rewrite(program: &Program) -> String {
+pub fn rewrite(program: &Program, offset: usize) -> String {
     let mut php = String::new();
     let mut cursor = 0;
     let mut scratch = "$__phpc_result".to_owned();
@@ -17,6 +17,7 @@ fn rewrite(program: &Program) -> String {
         scratch.push('_');
     }
     for (i, kernel) in program.native.iter().enumerate() {
+        let i = offset + i;
         let fallback = &kernel.on_overflow;
         php.push_str(&program.source[cursor..fallback.start]);
         let call = format!(
@@ -52,11 +53,11 @@ pub fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
     if !program.native.is_empty() || target == Target::Vm {
         build_module(&program, out, target)?;
     }
-    fs::write(out.join("main.php"), rewrite(&program))?;
+    fs::write(out.join("main.php"), rewrite(&program, 0))?;
     Ok(())
 }
 
-fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
+pub fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
     let mut fields = BTreeMap::new();
     let mut kernels = String::new();
     let mut entries = String::new();

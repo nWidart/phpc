@@ -5,6 +5,7 @@ mod launch;
 #[cfg(target_os = "macos")]
 mod macos_runtime;
 mod parser;
+mod project;
 #[cfg(target_os = "macos")]
 mod standalone;
 mod vm;
@@ -81,6 +82,30 @@ fn inspect(program: &ir::Program) -> Result<()> {
 fn cli() -> Result<ExitCode> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, input] if cmd == "discover" => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&project::discover(input.as_ref())?)?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, flag, input, out] if cmd == "build" && flag == "--composer" => {
+            project::build(input.as_ref(), out.as_ref())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, flag, input, out] if cmd == "standalone" && flag == "--composer" => {
+            #[cfg(target_os = "macos")]
+            {
+                standalone::composer(input.as_ref(), out.as_ref())?;
+                println!("Built standalone executable {}", Path::new(out).display());
+                Ok(ExitCode::SUCCESS)
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (input, out);
+                Err("standalone currently requires a macOS build host".into())
+            }
+        }
         [cmd, input, out, modules @ ..] if cmd == "standalone" => {
             #[cfg(target_os = "macos")]
             {
@@ -133,10 +158,11 @@ fn cli() -> Result<ExitCode> {
         }
         _ => Err("usage: phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
-             phpc build <script.php> <new-directory>\n\
+             phpc discover <entry>\n\
+             phpc build [--composer] <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone [--composer] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }

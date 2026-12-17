@@ -1,0 +1,212 @@
+<?php
+// Run with php -n. Inspect data and tokens only, never load the project's PHP.
+declare(strict_types=1);
+
+function metadata(string $path): array {
+    if (!is_file($path) || is_link($path)) {
+        throw new RuntimeException("missing or linked metadata: $path");
+    }
+    return json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+}
+
+function relative(string $path): string {
+    if (str_starts_with($path, '/') || str_contains($path, '\\') || str_contains($path, ':')) {
+        throw new RuntimeException("expected a relative project path: $path");
+    }
+    $parts = [];
+    foreach (explode('/', $path) as $part) {
+        if ($part === '' || $part === '.') continue;
+        if ($part === '..') {
+            if (!$parts) throw new RuntimeException("path escapes project: $path");
+            array_pop($parts);
+        } else {
+            $parts[] = $part;
+        }
+    }
+    return implode('/', $parts);
+}
+
+function excluded(string $path): bool {
+    return preg_match('~(^|/)(\.env[^/]*|\.git|\.svn|\.hg|auth\.json|\.npmrc|\.DS_Store|[^/]*\.(pem|key|p12|pfx|sqlite|log))(/|$)~i', $path)
+        || preg_match('~^(storage|bootstrap/cache|node_modules|\.phpunit\.cache)(/|$)~i', $path);
+}
+
+function checkPath(string $file): void {
+    if ($file === '' || excluded($file)) throw new RuntimeException("excluded path: $file");
+    $path = '';
+    foreach (explode('/', $file) as $part) {
+        $path = ltrim("$path/$part", '/');
+        if (is_link($path)) throw new RuntimeException("symlink not supported: $path");
+    }
+    if (!file_exists($file)) throw new RuntimeException("unresolved file: $file");
+}
+
+function addFile(string $file): void {
+    global $entry, $files, $queue;
+    $file = relative($file);
+    if (isset($files[$file])) return;
+    checkPath($file);
+    if (!is_file($file)) throw new RuntimeException("expected regular file: $file");
+    $files[$file] = true;
+    if (!str_starts_with($file, 'vendor/') && !str_ends_with($file, '.blade.php') &&
+        (str_ends_with($file, '.php') || $file === $entry)) {
+        $queue[] = $file;
+    }
+}
+
+function tree(string $dir, bool $assets): void {
+    $dir = relative($dir);
+    checkPath($dir);
+    if (is_file($dir)) {
+        addFile($dir);
+        return;
+    }
+    foreach (new DirectoryIterator($dir) as $child) {
+        $file = $child->getPathname();
+        if ($child->isDot() || excluded($file)) continue;
+        if ($child->isLink()) throw new RuntimeException("symlink not supported: $file");
+        if ($child->isDir()) tree($file, $assets);
+        elseif ($assets || preg_match('/\.(php|inc)$/i', $file)) addFile($file);
+    }
+}
+
+// Recognize the common rooted include idioms without evaluating expressions.
+function includes(string $path): void {
+    global $warnings;
+    $tokens = array_values(array_filter(PhpToken::tokenize(file_get_contents($path)),
+        static fn($t) => !$t->isIgnorable()));
+    foreach ($tokens as $i => $token) {
+        if (!$token->is([T_REQUIRE, T_REQUIRE_ONCE, T_INCLUDE, T_INCLUDE_ONCE])) continue;
+        $line = "$path:$token->line";
+        $j = $i + 1;
+        $text = static fn($k) => $tokens[$k]->text ?? '';
+        if ($text($j) === '(') ++$j;
+        $base = dirname($path);
+        if (($tokens[$j]->id ?? 0) === T_DIR) {
+            ++$j;
+        } elseif (in_array($text($j), ['dirname', '\dirname'], true) &&
+                  $text($j+1) === '(' && ($tokens[$j+2]->id ?? 0) === T_DIR && $text($j+3) === ')') {
+            $base .= '/..';
+            $j += 4;
+        } else {
+            $warnings[] = "$line unresolved include expression";
+            continue;
+        }
+        $literal = $text($j+1);
+        if ($text($j) !== '.' || ($tokens[$j+1]->id ?? 0) !== T_CONSTANT_ENCAPSED_STRING ||
+            !in_array($text($j+2), [';', ')', ','], true) ||
+            !preg_match('~^([\'"])(/[-a-zA-Z0-9_./ ]+)\1$~D', $literal, $match)) {
+            $warnings[] = "$line unresolved include expression";
+            continue;
+        }
+        try {
+            addFile($base . $match[2]);
+        } catch (Throwable $e) {
+            throw new RuntimeException("$line " . $e->getMessage());
+        }
+    }
+}
+
+try {
+    $entry = $argv[1];
+    $files = $queue = $warnings = $packages = $providers = [];
+    addFile($entry);
+    addFile('composer.json');
+    $root = metadata('composer.json');
+    foreach (['http-basic','bearer','github-oauth','gitlab-oauth','gitlab-token','bitbucket-oauth'] as $auth) {
+        if (isset($root['config'][$auth])) {
+            throw new RuntimeException("move Composer $auth credentials outside the project before packaging");
+        }
+    }
+    if (($root['config']['vendor-dir'] ?? 'vendor') !== 'vendor') {
+        throw new RuntimeException('only the default vendor directory is supported');
+    }
+    addFile('vendor/autoload.php');
+    foreach (['ClassLoader.php', 'autoload_real.php', 'autoload_static.php'] as $name) {
+        addFile("vendor/composer/$name");
+    }
+    foreach (new DirectoryIterator('vendor/composer') as $file) {
+        if ($file->isFile() && in_array($file->getExtension(), ['json','php'], true)) {
+            addFile($file->getPathname());
+        }
+    }
+    // Include the complete installation, including providers, replacements,
+    // transitive packages and their resources. Never execute Composer plugins.
+    $installed = 'vendor/composer/installed.json';
+    $records = is_file($installed) ? metadata($installed)['packages'] : [];
+    foreach (array_merge([$root], $records) as $package) {
+        $providers[$package['name'] ?? '__root__'] = true;
+        foreach (['provide','replace'] as $field) {
+            foreach ($package[$field] ?? [] as $name => $_) $providers[$name] = true;
+        }
+    }
+    foreach (array_merge([$root], $records) as $index => $package) {
+        $name = $package['name'] ?? '__root__';
+        foreach ($package['require'] ?? [] as $required => $_) {
+            if (str_contains($required, '/') && !isset($providers[$required])) {
+                throw new RuntimeException("unresolved dependency: $name requires $required");
+            }
+            if (str_starts_with($required, 'ext-') && !extension_loaded(substr($required, 4))
+                && !isset($providers[$required])) {
+                $warnings[] = "$name requires unavailable $required under php -n";
+            }
+        }
+        $base = '';
+        if ($index !== 0) {
+            $packages[] = $name;
+            if (($package['type'] ?? '') === 'metapackage') continue;
+            $base = relative('vendor/composer/' . ($package['install-path'] ?? "../$name"));
+            if ($base !== "vendor/$name" || !preg_match('~^[-a-zA-Z0-9_.]+/[-a-zA-Z0-9_.]+$~D', $name)) {
+                throw new RuntimeException("unsupported installation path for $name");
+            }
+            tree($base, true);
+            $base .= '/';
+        }
+        $autoload = $package['autoload'] ?? [];
+        foreach ($autoload['files'] ?? [] as $file) addFile($base . $file);
+        if ($index !== 0) continue;
+        foreach (['psr-4', 'psr-0'] as $type) {
+            foreach ($autoload[$type] ?? [] as $paths) {
+                foreach ((array)$paths as $path) tree($path, false);
+            }
+        }
+        foreach ($autoload['classmap'] ?? [] as $path) tree($path, false);
+    }
+    // Validate Composer 2's generated maps as data. This also catches
+    // missing class files when the enclosing package directory still exists.
+    foreach (['autoload_files.php','autoload_classmap.php'] as $map) {
+        $path = "vendor/composer/$map";
+        if (!isset($files[$path])) continue;
+        foreach (file($path) as $i => $line) {
+            if (!str_contains($line, '=>')) continue;
+            if (preg_match('~=> \$(vendorDir|baseDir) \. \'/([^\'\\\\]+)\',\s*$~D', $line, $match)) {
+                $mapped = ($match[1] === 'vendorDir' ? 'vendor/' : '') . $match[2];
+                // A bare dump-autoload can advertise this class before the
+                // first install has created Composer's own package metadata.
+                if (!$records && $mapped === 'vendor/composer/InstalledVersions.php'
+                    && !is_file($mapped)) {
+                    $warnings[] = "unresolved optional $mapped (run composer install)";
+                    continue;
+                }
+                addFile($mapped);
+            } else {
+                $warnings[] = $path . ':' . ($i+1) . ' unresolved autoload mapping';
+            }
+        }
+    }
+    if (str_contains(file_get_contents('vendor/composer/autoload_real.php'), '/platform_check.php')) {
+        addFile('vendor/composer/platform_check.php');
+    }
+    foreach (['bootstrap','app','routes','config','resources/views','lang','resources/lang'] as $dir) {
+        if (is_dir($dir)) tree($dir, in_array($dir, ['lang','resources/lang'], true));
+    }
+    while ($queue) includes(array_pop($queue));
+    ksort($files);
+    sort($packages);
+    sort($warnings);
+    echo json_encode(['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
+                      'warnings'=>$warnings], JSON_THROW_ON_ERROR);
+} catch (Throwable $error) {
+    fwrite(STDERR, $error->getMessage() . PHP_EOL);
+    exit(1);
+}

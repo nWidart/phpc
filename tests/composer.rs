@@ -77,6 +77,25 @@ fn composer_psr4_weak_calls_into_strict_entry() {
         "phpc_native_0 native\nphpc_native_0 fallback\n"
     );
 
+    // A bare dump-autoload can map Composer's own InstalledVersions class
+    // without generating the corresponding file. Report it without blocking
+    // dependency-free projects.
+    let discovery = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .current_dir(&cwd)
+        .args(["discover", entry])
+        .output()
+        .unwrap();
+    assert!(discovery.status.success(), "{discovery:?}");
+    let manifest: serde_json::Value = serde_json::from_slice(&discovery.stdout).unwrap();
+    assert!(
+        manifest["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f == "src/Calculator.php")
+    );
+    assert!(manifest["packages"].as_array().unwrap().is_empty());
+
     // Class maps resolve without stat() on the virtual files.
     let generated = composer.arg("--classmap-authoritative").output().unwrap();
     assert!(generated.status.success(), "{generated:?}");

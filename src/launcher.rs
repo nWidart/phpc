@@ -1,5 +1,6 @@
 // Compiled separately with the application's generated payload.rs.
 mod launch;
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
@@ -45,13 +46,40 @@ fn unpack(root: &Path, files: &[FileData]) -> io::Result<()> {
 // The runtime is large and identical across applications. Trust only a private
 // cache with exactly the files and bytes embedded in this executable.
 fn matches_cache(dir: &Path, owner: u32, files: &[FileData]) -> io::Result<bool> {
-    let meta = fs::symlink_metadata(dir)?;
-    if !meta.is_dir()
-        || meta.uid() != owner
-        || meta.mode() & 0o077 != 0
-        || fs::read_dir(dir)?.count() != files.len()
-    {
-        return Ok(false);
+    // Check parents before opening any children. Directory counts catch
+    // injected files that discovery-based autoloaders might otherwise run.
+    let mut directories = BTreeMap::new();
+    directories.insert(Path::new(""), 0usize);
+    for &(name, _) in files {
+        let mut path = Path::new(name);
+        while let Some(parent) = path.parent() {
+            if let Some(count) = directories.get_mut(parent) {
+                *count += 1;
+                break;
+            }
+            directories.insert(parent, 1);
+            path = parent;
+        }
+    }
+    for (relative, count) in directories {
+        let path = if relative.as_os_str().is_empty() {
+            dir.to_owned()
+        } else {
+            dir.join(relative)
+        };
+        let meta = fs::symlink_metadata(&path)?;
+        let mask = if relative.as_os_str().is_empty() {
+            0o077
+        } else {
+            0o022
+        };
+        if !meta.is_dir()
+            || meta.uid() != owner
+            || meta.mode() & mask != 0
+            || fs::read_dir(path)?.count() != count
+        {
+            return Ok(false);
+        }
     }
     let mut buffer = vec![0; 128 * 1024];
     for &(name, bytes) in files {
@@ -97,23 +125,36 @@ fn run() -> io::Result<ExitCode> {
     let work = scratch(&parent)?;
     let dir = cached(&parent, &work.0, RUNTIME_CACHE, RUNTIME)?;
     let native = cached(&parent, &work.0, NATIVE_CACHE, NATIVE)?;
-    unpack(&work.0, APP)?;
-    let mut php = launch::loader(
-        &dir.join("php"),
-        &dir.join("opcache.so"),
-        &work.0,
-        &native.join("native.so"),
-    );
-    php.arg("-d")
-        .arg(format!("extension_dir={}", dir.display()));
+    let mut php = if let Some(id) = ID {
+        unpack(&work.0, APP)?;
+        let mut cmd = launch::loader(
+            &dir.join("php"),
+            &dir.join("opcache.so"),
+            &work.0,
+            &native.join("native.so"),
+        );
+        cmd.arg("-d")
+            .arg(format!("extension_dir={}", dir.display()));
+        launch::application(cmd, &work.0, id, ENTRY)?
+    } else {
+        // Composer and framework code use real stat, glob and file reads.
+        let project = cached(&parent, &work.0, PROJECT_CACHE, APP)?;
+        let mut cmd = std::process::Command::new(dir.join("php"));
+        cmd.args(["-n", "-d"])
+            .arg(format!("extension_dir={}", dir.display()))
+            .arg("-d")
+            .arg(format!("extension={}", native.join("native.so").display()))
+            .arg("-f")
+            .arg(project.join("app").join(ENTRY))
+            .arg("--");
+        cmd
+    };
     // Homebrew PHP includes Net-SNMP, whose default MIB directory is on
     // the build machine. Keep explicitly configured MIBs available.
     if env::var_os("MIBS").is_none() {
         php.env("MIBS", "");
     }
-    let status = launch::application(php, &work.0, ID, ENTRY)?
-        .args(env::args_os().skip(1))
-        .status()?;
+    let status = php.args(env::args_os().skip(1)).status()?;
     Ok(ExitCode::from(
         status
             .code()
