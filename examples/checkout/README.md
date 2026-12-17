@@ -60,6 +60,8 @@ Both print the same three totals.
 - Each physical line gets one JSON response on stdout, in input order, as soon as the record is processed. For example, a malformed second record yields `{"line":2,"error":"Syntax error"}`. Later records are still processed. A missing discount uses zero for that order.
 - Exit status is 0 for an entirely valid stream, 1 if any order failed and 2 for usage or detected stream errors. On status 1 keep the successful results. Traces and stream diagnostics go to stderr.
 
+Batch mode requests 64 KiB reads from the PHP stream. A complete line is processed immediately, even when the writer keeps stdin open. Records can span reads. When sending many orders together, use file redirection or write several orders at once to reduce pipe overhead. Flush after a line when the sender needs its response before sending more.
+
 Both modes call the same PHP function for each record. The CLI never collects the batch. The [batch benchmark](../../benchmarks/checkout/batch.md) includes input, validation, pricing, output and startup.
 
 ## Native dispatch
@@ -79,7 +81,15 @@ The compiler currently recognizes the exact sequence in [checkout.php](checkout.
 3. For each indexed row, read two distinct properties with `?? null`, then check each integer and its bounds. The guards throw `InvalidArgumentException`. All limits and the default must be nonnegative decimal integers.
 4. Return a call to a previously compiled function taking the array and option. Its loop may only read validated properties. Changing a guard, adding side effects or calling a different kind of consumer can leave the entire decoder in PHP. Eligible pricing functions still compile independently.
 
-JSON whitespace and either key order are supported. The helper accepts at most 1,048,578 bytes including any line ending. Longer single documents, extra or duplicate keys, escaped names, invalid input, disabled built-ins, pending interrupts and arithmetic failures cause `phpc_native_2 fallback`. PHP then runs the original decoder and guards in order. A valid order with extra fields can still emit `phpc_native_1 native` for pricing. An oversized batch line is rejected by the CLI before dispatch.
+The helper accepts JSON whitespace, any property order and up to 1,048,578 bytes including line endings. Unused properties are allowed on orders and items. For example, this order still takes one native call and returns 5,000 cents.
+
+~~~json
+{"items":[{"sku":"A1","quantity":1,"unit_cents":5000}],"delivery":{"gift":true,"tags":["fragile"]}}
+~~~
+
+The reader validates ignored values without creating PHP objects. Strings may contain UTF-8 and JSON escapes. Nested arrays and objects count toward the decoder's depth limit of 16, which permits 15 open containers. Repeated unused names are harmless because nothing reads their values. Invalid bytes, malformed metadata, escaped property names at any depth and duplicate schema properties cause `phpc_native_2 fallback`. PHP runs the original decoder and guards in order. Valid orders that fall back may still emit `phpc_native_1 native` for pricing.
+
+Longer single documents, disabled built-ins, pending interrupts and arithmetic failures also cause fallback. An oversized batch line is rejected by the CLI before dispatch.
 
 See the [warm checkout benchmark](../../benchmarks/checkout/README.md) for pricing on already decoded carts.
 

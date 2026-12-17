@@ -18,7 +18,7 @@ target/release/phpc standalone examples/checkout/checkout.php target/my-batch
 python3 benchmarks/checkout/batch.py --standalone target/my-batch > /tmp/checkout-batch-mac.json
 ~~~
 
-See [current JSON results](json.md) for the comparison with pricing alone and the cost of replay.
+See [input and metadata measurements](input.md) for current results and [the original decoder comparison](json.md) for the earlier pricing-only baseline.
 
 ## Workload and timing
 
@@ -39,7 +39,15 @@ All invoke `--batch`. Launch order reverses each round. The default is 20 rounds
 - `pricing` inserts an empty statement immediately before `priceOrder` in a temporary copy. This ends the compiler's eligible prefix after `checkout`. PHP decodes and validates the input.
 - `native` compiles the original script, including the decoder, guards and pricing. The standalone uses the same optimization with its own packaged runtime.
 
-Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. This forces replay after all items have been read. Zero disables it, 1 forces every order to replay, and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`.
+Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. Zero disables it, 1 adds metadata to every order and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`. Add `--escaped-extra` to spell the same key with a Unicode escape, forcing a late replay after the items have been read.
+
+Both `batch.py` and `stages.py` accept three stdin modes. Each sends the same bytes and captures both output streams.
+
+- `--input pipe` is the historical default. Python's `subprocess.run(input=...)` controls write sizes.
+- `--input bulk` starts a writer thread that sends up to 64 KiB at a time, handling short writes. Wall time includes thread startup and shutdown. The child still receives a pipe.
+- `--input file` writes a temporary file before timing and opens it afresh for each launch. OS caches may be warm. This measures redirected stdin without a concurrent writer.
+
+Run `python3 -B benchmarks/checkout/test_batch.py` to check trace expectations, repeated reads, output draining and early writer shutdown.
 
 Each wall time spans a fresh process, startup and extension loading, stdin
 transfer, JSON decoding, order validation, pricing, JSON encoding, output
@@ -63,8 +71,8 @@ timed rounds reuse that directory.
   CLIs that ignore `--batch`. Stock must be
   silent on stderr. Pricing alone must emit `phpc_native_1 native` once per order.
   The full build and standalone must emit `phpc_native_2 native` once per
-  ordinary order, or `phpc_native_2 fallback` then `phpc_native_1 native`
-  for orders with an extra field. The runner checks the exact sequence.
+  order including ordinary extra fields, or `phpc_native_2 fallback` then
+  `phpc_native_1 native` for orders with an escaped extra key. The runner checks the exact sequence.
   Untraced launches remove inherited tracing and require empty stderr. Every launch requires exit zero and
   exact stdout.
 - Check `failed` first. Build, probe, preflight or sample failures set it
@@ -119,7 +127,7 @@ The executable was 49,469,920 bytes. First launches in separate empty temporary 
 python3 benchmarks/checkout/stages.py > /tmp/checkout-stages.json
 ~~~
 
-[stages.py](stages.py) adds monotonic clock reads to a temporary copy of the real CLI. It uses the same 10,000-order input, trace preflight, mode probes and output checks as the main benchmark. Both stock and native launch six fresh processes per mode, reversing launch order each round. The timer spans the stream loop only. Output includes JSON encoding and writing to the pipe. Other time includes reading, framing, object destruction, loop overhead and instrumentation. Clock calls perturb the measurement, especially for small stages. Use the uninstrumented process table above for wall time.
+In the original run, [stages.py](stages.py) added monotonic clock reads to a temporary copy of the real CLI. It uses the same 10,000-order input, trace preflight, mode probes and output checks as the main benchmark. Both stock and native launch six fresh processes per mode, reversing launch order each round. The timer spans the stream loop only. Output includes JSON encoding and writing to the pipe. Other time includes reading, framing, object destruction, loop overhead and instrumentation. Clock calls perturb the measurement, especially for small stages. Use the uninstrumented process table above for wall time.
 
 All 24 diagnostic runs passed. One-minute load went from 9.70 to 10.13. Cells are independent medians in milliseconds and may not add up exactly.
 

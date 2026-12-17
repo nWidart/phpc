@@ -47,9 +47,15 @@ The [end-to-end comparison](../benchmarks/checkout/batch.md) includes process st
 
 The compiler now recognizes the [complete decoder and guards](../examples/checkout/README.md#native-dispatch) and emits one helper for a valid order. It reads a restricted JSON object into a flat integer buffer, then runs the existing checked loop over the buffer. This avoids creating PHP objects or crossing the PHP boundary for each item. It does two passes over the data and uses up to 16,000 bytes of scratch storage per call on 64-bit PHP.
 
-The [differential tests](../tests/json.rs) compare output, exceptions, line numbers and JSON error state against PHP. They exercise an unrelated schema, disabled functions, overflow, the input cap, unusual key spellings and recovery between records. Unexpected shapes and malformed bytes cause a full replay. The original code determines which validation error wins. The [measurements](../benchmarks/checkout/json.md) separate this change from pricing alone and from PHP's tracing JIT. For 50,000 matching orders the reusable build took 240 ms at p50 versus 416 ms with native pricing alone. When all 10,000 orders in a separate run included an ignored trailing key, replay made the full build 6.3% slower than pricing alone in plain mode.
+The [differential tests](../tests/json.rs) compare output, exceptions, line numbers and JSON error state against PHP. They exercise an unrelated schema, disabled functions, overflow, the input cap, unusual key spellings and recovery between records. Unexpected shapes and malformed bytes cause a full replay. The original code determines which validation error wins. The [original measurements](../benchmarks/checkout/json.md) separate this change from pricing alone and from PHP's tracing JIT. For 50,000 matching orders the reusable build took 240 ms at p50 versus 416 ms with native pricing alone. That version replayed any order with unused properties.
 
-Next, compare the input pipe with file-backed stdin to separate producer waits from PHP stream costs. Investigate handling ignored fields without changing error precedence, UTF-8 validation or duplicate-key behavior. Extend recognition only where equivalent validation order and replay can be demonstrated. Keep mutable rows and effectful callbacks in Zend.
+### Read streams and validate extra properties
+
+The CLI now requests 64 KiB reads while retaining a per-line byte cap and immediate responses. The [stdin comparisons](../benchmarks/checkout/input.md) isolate file input, small writes and large pipe writes. Much of the original time in `fgets` depended on the writer. Tests exercise a response before EOF, CRLF and UTF-8 spanning reads and recovery after an oversized record.
+
+The native reader skips unused order and item properties after checking the syntax of every value, including UTF-8, surrogate pairs, number grammar and container depth. Unknown keys can repeat. Escaped names and repeated schema fields still replay so PHP resolves aliases and duplicate keys. On 50,000 orders with an extra field, median time through the large-write pipe fell from 481 ms to 133 ms.
+
+Next, measure the cost of response encoding separately from writing to the pipe. Preserve immediate responses for interactive producers. Investigate resolving escaped property names while preserving PHP's duplicate-key and error behavior. Keep mutable rows and effectful callbacks in Zend.
 
 ## 3. Persist the VM portion
 

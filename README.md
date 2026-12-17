@@ -24,7 +24,7 @@ phpc_native_0 fallback
 
 ## Try a JSON checkout
 
-The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. For orders matching the inferred schema, one native call reads JSON, checks the order and prices the cart in integer cents. Other inputs run the original PHP body, including its validation and error handling.
+The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. For orders matching the inferred schema, one native call reads JSON, checks the order and prices the cart in integer cents. The reader validates and skips unused properties, including nested metadata. Other inputs run the original PHP body, including its validation and error handling.
 
 ~~~sh
 target/release/phpc inspect examples/checkout/checkout.php
@@ -37,7 +37,7 @@ The sample prints `{"total_cents":5359}` and traces `phpc_native_2 native` once.
 target/release/phpc run examples/checkout/checkout.php --batch < examples/checkout/orders.ndjson
 ~~~
 
-Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. See the [batch protocol](examples/checkout/README.md#batch-mode) and [full process measurements](benchmarks/checkout/json.md).
+Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. For large batches, redirect a file to stdin or send multiple records per write. See the [batch protocol](examples/checkout/README.md#batch-mode) and [input measurements](benchmarks/checkout/input.md).
 
 ## What gets compiled
 

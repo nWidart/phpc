@@ -78,7 +78,7 @@ python3 benchmarks/checkout/cli.py target/my-checkout > /tmp/checkout-cli.json
 
 The [CLI runner](cli.py) sends a 64-line, 2,400-byte order through stdin, expects 440,051 cents, and checks stderr and exit status. It times a first standalone launch in an empty private temporary directory. It then verifies native dispatch and times 20 fresh processes per case with alternating launch order. These wall times include startup, runtime verification where applicable, JSON decoding, validation, pricing, output capture and shutdown. OS file caches may be warm.
 
-For the latest standalone with native JSON decoding, see the [new process measurements](json.md).
+See the [original native JSON measurements](json.md) and [input and metadata results](input.md) for more recent comparisons.
 
 In the earlier pricing-only run, the 49,453,408-byte executable took 2.67 seconds to extract and run on its first launch. With that cache available, 40 measured launches completed without failure. One-minute load went from 12.53 to 11.85.
 

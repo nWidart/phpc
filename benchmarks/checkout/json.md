@@ -2,6 +2,8 @@
 
 The checkout PHP source is unchanged. For 50,000 matching orders the reusable build took 240 ms at the median, down from 416 ms with only pricing compiled and 446 ms in plain PHP. Moving the decoder and validation into the same native call accounted for most of the gain. At one order per process startup dominated.
 
+These results predate native support for extra fields. See [the updated comparison](input.md) for current measurements. The original commands below assume the driver at commit `0bc7adf`.
+
 ## Reproduce
 
 Run from the repository root with the [batch toolchain and methodology](batch.md). Use a new executable path. The tracing JIT in these measurements is PHP's own OPcache JIT. The compiler emits ahead-of-time native code in both modes.
