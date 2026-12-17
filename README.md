@@ -38,10 +38,20 @@ php -n -d "extension=$PWD/dist/native.so" dist/main.php add
 return \phpc_native_0($a, $b) ?? $a + $b;
 ```
 
-4. Zend runs the generated `main.php`, including function binding, argument checks, dynamic calls and return checks. If no function qualifies, the build emits only `main.php`. Run it with `php -n dist/main.php`.
+4. Zend owns function binding, argument checks, dynamic calls, includes and return checks. The two commands differ in which file PHP sees as the entry point.
+
+## File identity and includes
+
+**`run` uses the original script path.** PHP starts in the caller's working directory with the supplied script name and arguments. For a hybrid script, a one-shot extension hook gives Zend the rewritten source buffer on the original entry file handle. The wrapper inserts no newlines. The hook restores the previous compiler before compiling the entry, so includes use PHP's normal loader. The source tree stays untouched. If no function qualifies, PHP runs the original file directly after tokenization.
+
+Tests compare `run` with `php -n` for `__FILE__`, `__DIR__`, `__LINE__`, CLI arguments, included files, function reflection and an overflow exception trace. From a different working directory they exercise a sibling require, a nested require, `require_once __FILE__`, competing filenames, `./` and `__DIR__` paths. Scripts with `__halt_compiler()` stay entirely in Zend because inserting bytes would shift the embedded payload offset.
+
+**`build` uses the generated `main.php` as its entry point.** A self-contained script like the demo can run after moving the output directory and deleting the input. Load `native.so` from its new location with the matching PHP runtime. A Zend-only build emits just `main.php`, runnable with `php -n dist/main.php`. File constants, reflection and script-relative lookups now refer to the output location. The build does not copy included files, Composer dependencies or assets. Supply them in the expected layout or use `run` against the source tree.
 
 ## Current limits
 
-This is a single-script experiment. The build still contains PHP source and needs a matching PHP installation. The VM portion is compiled by PHP at launch. File paths, relative includes, reflection, dynamically constructed helper names and loaded extensions can differ from a normal run. The prefix `phpc_native_` is reserved. The native call adds overhead and no speedup has been measured.
+Only the entry script is optimized. Keep it stable during `run` because hybrid execution uses a snapshot taken before C compilation while file reads and includes see live disk contents. The hook depends on Zend internals and has been tested with the PHP CLI configuration above. The extension and its helpers are visible to PHP. The prefix `phpc_native_` is reserved across the application, including dynamically constructed names and included code.
+
+The build still contains PHP source and needs a matching PHP installation. PHP compiles the VM portion at launch. The native call adds overhead and no speedup has been measured.
 
 See the [implementation plan](docs/plan.md) for compatibility tests, persisted bytecode and standalone packaging.

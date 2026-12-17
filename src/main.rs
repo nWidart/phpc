@@ -1,14 +1,29 @@
 mod frontend;
 
-use frontend::Op;
+use frontend::{Op, Program};
 use std::env;
+use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn build_module(ops: &[Op], out: &Path) -> Result<()> {
+#[derive(PartialEq)]
+enum Target {
+    Run,
+    Reusable,
+}
+
+fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
+    if !program.native.is_empty() {
+        build_module(&program.native, out, target)?;
+    }
+    fs::write(out.join("main.php"), program.php)?;
+    Ok(())
+}
+
+fn build_module(ops: &[Op], out: &Path, target: Target) -> Result<()> {
     let mut kernels = String::new();
     let mut entries = String::new();
     for (i, op) in ops.iter().enumerate() {
@@ -28,6 +43,16 @@ fn build_module(ops: &[Op], out: &Path) -> Result<()> {
     }
     let mut cc = Command::new("cc");
     cc.current_dir(out).args(["-O2", "-fPIC"]);
+    if target == Target::Run {
+        // Only the ephemeral extension knows about the private snapshot.
+        // Encode path bytes so quotes and backslashes cannot change the C literal.
+        let mut path = String::new();
+        let main = out.canonicalize()?.join("main.php");
+        for byte in main.as_os_str().as_encoded_bytes() {
+            write!(path, "\\x{byte:02x}")?;
+        }
+        cc.arg(format!(r#"-DPHPC_RUN_SOURCE="{path}""#));
+    }
     if cfg!(target_os = "macos") {
         cc.args(["-bundle", "-undefined", "dynamic_lookup"]);
     } else {
@@ -40,22 +65,14 @@ fn build_module(ops: &[Op], out: &Path) -> Result<()> {
     Ok(())
 }
 
-fn build(input: &Path, out: &Path) -> Result<bool> {
-    let program = frontend::compile(&fs::read_to_string(input)?)?;
-    fs::create_dir(out)?;
-    let hybrid = !program.native.is_empty();
-    if hybrid {
-        build_module(&program.native, out)?;
-    }
-    fs::write(out.join("main.php"), program.php)?;
-    Ok(hybrid)
-}
-
 fn cli() -> Result<ExitCode> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [cmd, input, out] if cmd == "build" => {
-            let hybrid = build(input.as_ref(), out.as_ref())?;
+            let program = frontend::compile(&fs::read_to_string(input)?)?;
+            let hybrid = !program.native.is_empty();
+            fs::create_dir(out)?;
+            emit(program, out.as_ref(), Target::Reusable)?;
             println!(
                 "Built {} ({})",
                 Path::new(out).display(),
@@ -64,15 +81,18 @@ fn cli() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input, rest @ ..] if cmd == "run" => {
-            let temp = tempfile::tempdir()?;
-            let out = temp.path().join("app");
+            let program = frontend::compile(&fs::read_to_string(input)?)?;
             let mut php = Command::new("php");
             php.arg("-n");
-            if build(input.as_ref(), &out)? {
+            let temp;
+            if !program.native.is_empty() {
+                temp = tempfile::tempdir()?;
+                let out = temp.path();
+                emit(program, out, Target::Run)?;
                 php.arg("-d")
                     .arg(format!("extension={}", out.join("native.so").display()));
             }
-            let status = php.arg(out.join("main.php")).args(rest).status()?;
+            let status = php.arg("-f").arg(input).arg("--").args(rest).status()?;
             Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
         }
         _ => Err(

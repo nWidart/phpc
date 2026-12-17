@@ -7,6 +7,13 @@ use crate::Result;
 // The only possible candidates form a prefix of plain top-level declarations.
 const TOKENIZE: &str = r#"
 $tokens = PhpToken::tokenize(stream_get_contents(STDIN), TOKEN_PARSE);
+// Inserted bytes would move __COMPILER_HALT_OFFSET__ relative to the file on disk.
+foreach ($tokens as $token) {
+    if ($token->id === T_HALT_COMPILER) {
+        echo '[]';
+        return;
+    }
+}
 $result = [];
 foreach ($tokens as $i => $token) {
     if ($i === 0 && $token->id !== T_OPEN_TAG) break;

@@ -28,10 +28,56 @@ static const zend_function_entry functions[] = {
     PHP_FE_END
 };
 
+#ifdef PHPC_RUN_SOURCE
+static zend_op_array *(*previous_compile_file)(zend_file_handle *, int);
+
+static zend_op_array *phpc_compile_file(zend_file_handle *file, int type)
+{
+    if (!file->primary_script) {
+        return previous_compile_file(file, type);
+    }
+    zend_compile_file = previous_compile_file;
+    if (file->buf != NULL) {
+        // Leave an already buffered entry to its original compiler.
+        return previous_compile_file(file, type);
+    }
+
+    // Keep the CLI handle's filename, opened_path and include-once identity.
+    // Transfer only the scanner buffer, including Zend's required read-ahead.
+    zend_file_handle snapshot;
+    zend_stream_init_filename(&snapshot, PHPC_RUN_SOURCE);
+    char *buf;
+    size_t len;
+    if (zend_stream_fixup(&snapshot, &buf, &len) == FAILURE) {
+        zend_destroy_file_handle(&snapshot);
+        zend_error(E_ERROR, "phpc: failed to load rewritten entry script");
+        return NULL;
+    }
+    file->buf = buf;
+    file->len = len;
+    snapshot.buf = NULL;
+    zend_destroy_file_handle(&snapshot);
+    return previous_compile_file(file, type);
+}
+
+PHP_RINIT_FUNCTION(phpc)
+{
+    previous_compile_file = zend_compile_file;
+    zend_compile_file = phpc_compile_file;
+    return SUCCESS;
+}
+#endif
+
 zend_module_entry phpc_module_entry = {
     STANDARD_MODULE_HEADER,
     "phpc", functions,
-    NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL,
+#ifdef PHPC_RUN_SOURCE
+    PHP_RINIT(phpc),
+#else
+    NULL,
+#endif
+    NULL, NULL,
     "0.1.0", STANDARD_MODULE_PROPERTIES
 };
 
