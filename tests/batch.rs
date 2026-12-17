@@ -136,6 +136,17 @@ fn byte_limit_excludes_terminators_and_oversized_records_are_drained_once() {
 }
 
 #[test]
+fn metadata_and_crlf_can_cross_read_boundaries() {
+    // Split a multibyte character, then CRLF, across 64 KiB boundaries.
+    let prefix = r#"{"note":""#;
+    let padding = "a".repeat(65535 - prefix.len());
+    let first = format!("{prefix}{padding}🚀\",{}\n", &ORDER[1..]);
+    let second_pad = " ".repeat(2 * 65536 - first.len() - ORDER.len() - 1);
+    let stream = format!("{first}{ORDER}{second_pad}\r\n{ORDER}");
+    compare(&stream, &TOTAL.repeat(3), 0, &["native"; 3]);
+}
+
+#[test]
 fn first_response_is_available_while_stdin_is_still_open() {
     for_each_runtime(|php, trace| {
         let mut child = php.spawn().unwrap();

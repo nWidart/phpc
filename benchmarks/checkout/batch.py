@@ -1,6 +1,8 @@
 """Measure full checkout --batch processes on deterministic NDJSON streams."""
 import argparse
-from contextlib import nullcontext
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 import itertools
 import json
 import os
@@ -50,7 +52,34 @@ def fixture(count, extra_every=0, escaped_extra=False):
     return bytes(payload), bytes(expected), lines
 
 
+@dataclass
+class BulkPipe:
+    """Feed large writes while subprocess.run drains both output pipes."""
+    payload: bytes
+
+    def send(self, fd):
+        with os.fdopen(fd, "wb", buffering=0) as writer:
+            view = memoryview(self.payload)
+            while view:
+                written = writer.write(view[:65536])
+                if not written:
+                    raise OSError("pipe writer made no progress")
+                view = view[written:]
+
+    @contextmanager
+    def open(self):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reader, writer = os.pipe()
+            # Close our read end before joining, even if the child exits early.
+            with os.fdopen(reader, "rb") as stream:
+                sent = pool.submit(self.send, writer)
+                yield stream
+            sent.result()
+
+
 def stage_input(mode, path, payload):
+    if mode == "bulk":
+        return BulkPipe(payload)
     if mode == "pipe":
         return payload
     path.write_bytes(payload)
@@ -62,12 +91,17 @@ def launch(cmd, env, payload, expected, trace=None):
         env = dict(env, PHPC_TRACE="1")
     try:
         # Every launch starts at byte zero, with file setup outside the timer.
-        stream = payload.open("rb") if isinstance(payload, Path) else nullcontext()
+        stream = nullcontext()
+        if isinstance(payload, Path):
+            stream = payload.open("rb")
+        elif isinstance(payload, BulkPipe):
+            stream = payload.open()
+        # Include the producer thread and pipe setup in bulk mode.
+        start = time.perf_counter_ns()
         with stream as stdin:
-            start = time.perf_counter_ns()
             proc = subprocess.run(cmd, stdin=stdin, input=payload if stdin is None else None,
                                   capture_output=True, timeout=60, env=env)
-            elapsed = time.perf_counter_ns() - start
+        elapsed = time.perf_counter_ns() - start
     except OSError as error:
         raise ValueError(str(error)) from error
     if proc.returncode or proc.stderr != (trace or b""):
@@ -157,14 +191,19 @@ def measure_size(commands, count, rounds, tmp, report):
     report["failed"] |= any(row["failures"] for row in rows.values())
 
 
+def input_argument(parser):
+    parser.add_argument("--input", choices=["pipe", "bulk", "file"], default="pipe",
+                        help="feed stdin via subprocess.run (default), a 64 KiB pipe writer "
+                             "or a prewritten file")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=20, help="launches per case (default 20)")
     parser.add_argument("--sizes", type=int, nargs="+", default=[1, 1000, 10000],
                         help="orders per process (default 1 1000 10000)")
     parser.add_argument("--standalone", help="trusted standalone build of checkout.php")
-    parser.add_argument("--input", choices=["pipe", "file"], default="pipe",
-                        help="feed stdin via pipe (default) or a prewritten file")
+    input_argument(parser)
     parser.add_argument("--extra-every", type=int, default=0, metavar="N",
                         help="append an ignored field to every Nth order (0 disables)")
     parser.add_argument("--escaped-extra", action="store_true",

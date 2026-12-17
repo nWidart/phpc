@@ -73,20 +73,132 @@ static inline bool phpc_json_integer(phpc_json_cursor *c, const phpc_json_field 
     return true;
 }
 
+// Skip ignored values only after validating their entire JSON grammar.
+// Keys cannot contain escapes: an escaped name could alias a schema field,
+// or decode to a property starting with NUL (illegal for PHP objects).
+static bool phpc_json_hex4(phpc_json_cursor *c, unsigned *out) {
+    if (c->end - c->p < 4) return false;
+    unsigned n = 0;
+    for (int i = 0; i < 4; ++i) {
+        unsigned char ch = *c->p++;
+        n <<= 4;
+        if (ch >= '0' && ch <= '9') n += ch - '0';
+        else if (ch >= 'a' && ch <= 'f') n += ch - 'a' + 10;
+        else if (ch >= 'A' && ch <= 'F') n += ch - 'A' + 10;
+        else return false;
+    }
+    *out = n;
+    return true;
+}
+
+static bool phpc_json_escape(phpc_json_cursor *c) {
+    if (c->p == c->end) return false;
+    char ch = *c->p++;
+    if (ch != 'u') return ch != 0 && strchr("\"\\/bfnrt", ch) != NULL;
+    unsigned code;
+    if (!phpc_json_hex4(c, &code)) return false;
+    if (code < 0xd800 || code > 0xdfff) return true;
+    return code < 0xdc00 && c->end - c->p >= 2 &&
+           *c->p++ == '\\' && *c->p++ == 'u' &&
+           phpc_json_hex4(c, &code) && code >= 0xdc00 && code <= 0xdfff;
+}
+
+static bool phpc_json_utf8(phpc_json_cursor *c, unsigned char lead) {
+    if (lead < 0xc2 || lead > 0xf4) return false;
+    int trailing = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+    if (c->end - c->p < trailing) return false;
+    // Exclude overlong sequences, surrogates and values above U+10FFFF.
+    unsigned char second = *c->p;
+    if ((lead == 0xe0 && second < 0xa0) || (lead == 0xed && second > 0x9f) ||
+        (lead == 0xf0 && second < 0x90) || (lead == 0xf4 && second > 0x8f)) return false;
+    while (trailing--) {
+        if ((*c->p++ & 0xc0) != 0x80) return false;
+    }
+    return true;
+}
+
+static bool phpc_json_string(phpc_json_cursor *c, bool key) {
+    if (!phpc_json_take(c, '"')) return false;
+    while (c->p < c->end) {
+        unsigned char ch = *c->p++;
+        if (ch == '"') return true;
+        if (ch < 0x20) return false;
+        if (ch == '\\' && (key || !phpc_json_escape(c))) return false;
+        if (ch >= 0x80 && !phpc_json_utf8(c, ch)) return false;
+    }
+    return false;
+}
+
+static bool phpc_json_digits(phpc_json_cursor *c) {
+    const char *start = c->p;
+    while (c->p < c->end && *c->p >= '0' && *c->p <= '9') ++c->p;
+    return c->p != start;
+}
+
+// A discarded number needs valid syntax, but no conversion or range limit.
+static bool phpc_json_number(phpc_json_cursor *c) {
+    if (*c->p == '-') ++c->p;
+    if (c->p < c->end && *c->p == '0') ++c->p;
+    else if (!phpc_json_digits(c)) return false;
+    if (c->p < c->end && *c->p == '.') {
+        ++c->p;
+        if (!phpc_json_digits(c)) return false;
+    }
+    if (c->p < c->end && (*c->p == 'e' || *c->p == 'E')) {
+        ++c->p;
+        if (c->p < c->end && (*c->p == '+' || *c->p == '-')) ++c->p;
+        if (!phpc_json_digits(c)) return false;
+    }
+    return true;
+}
+
+static bool phpc_json_skip(phpc_json_cursor *c, unsigned depth) {
+    phpc_json_space(c);
+    if (c->p == c->end) return false;
+    char ch = *c->p;
+    if (ch == '"') return phpc_json_string(c, false);
+    if (ch == '{' || ch == '[') {
+        // json_decode(..., 16, ...) permits at most 15 open containers.
+        if (depth >= 15) return false;
+        ++c->p;
+        char close = ch == '{' ? '}' : ']';
+        if (phpc_json_take(c, close)) return true;
+        do {
+            if (ch == '{' && (!phpc_json_string(c, true) || !phpc_json_take(c, ':'))) return false;
+            if (!phpc_json_skip(c, depth + 1)) return false;
+        } while (phpc_json_take(c, ','));
+        return phpc_json_take(c, close);
+    }
+    if (ch == '-' || (ch >= '0' && ch <= '9')) return phpc_json_number(c);
+    const char *literal = ch == 'n' ? "null" : ch == 't' ? "true" : "false";
+    size_t len = strlen(literal);
+    if ((size_t)(c->end - c->p) < len || memcmp(c->p, literal, len)) return false;
+    c->p += len;
+    return true;
+}
+
+// Call only after testing every known name, including those already seen.
+static bool phpc_json_extra(phpc_json_cursor *c, unsigned depth) {
+    return phpc_json_string(c, true) && phpc_json_take(c, ':') && phpc_json_skip(c, depth);
+}
+
 static inline bool phpc_json_row(phpc_json_cursor *c, const phpc_json_field *fields,
                                  zend_long *values) {
     if (!phpc_json_take(c, '{')) return false;
-    size_t first = 0;
-    if (!phpc_json_key(c, fields[0].name, fields[0].len)) {
-        if (!phpc_json_key(c, fields[1].name, fields[1].len)) return false;
-        first = 1;
-    }
-    size_t second = 1 - first;
-    return phpc_json_integer(c, &fields[first], &values[first]) &&
-           phpc_json_take(c, ',') &&
-           phpc_json_key(c, fields[second].name, fields[second].len) &&
-           phpc_json_integer(c, &fields[second], &values[second]) &&
-           phpc_json_take(c, '}');
+    unsigned seen = 0;
+    do {
+        unsigned index;
+        if (phpc_json_key(c, fields[0].name, fields[0].len)) index = 0;
+        else if (phpc_json_key(c, fields[1].name, fields[1].len)) index = 1;
+        else {
+            if (!phpc_json_extra(c, 3)) return false;
+            continue;
+        }
+        unsigned bit = 1u << index;
+        if ((seen & bit) || !phpc_json_integer(c, &fields[index], &values[index])) return false;
+        seen |= bit;
+    } while (phpc_json_take(c, ','));
+    return seen == 3 && phpc_json_take(c, '}');
 }
 
 // Only consume the caller's scratch values on success. Any miss replays in PHP.
@@ -95,29 +207,26 @@ static bool phpc_json_read(zend_string *json, const phpc_json_schema *schema,
     phpc_json_cursor c = {ZSTR_VAL(json), ZSTR_VAL(json) + ZSTR_LEN(json)};
     const phpc_json_field *opt = &schema->option;
     zend_long result = schema->default_option;
-    if (!phpc_json_take(&c, '{')) return false;
-    bool option_first = phpc_json_key(&c, opt->name, opt->len);
-    if (option_first && (!phpc_json_integer(&c, opt, &result) || !phpc_json_take(&c, ','))) {
-        return false;
-    }
-    if (!phpc_json_key(&c, schema->list, schema->list_len) ||
-        !phpc_json_take(&c, ':') || !phpc_json_take(&c, '[')) {
-        return false;
-    }
+    bool has_option = false;
     size_t rows = 0;
+    if (!phpc_json_take(&c, '{')) return false;
     do {
-        if (rows == schema->max_rows || !phpc_json_row(&c, schema->fields, values + 2 * rows)) {
+        if (phpc_json_key(&c, schema->list, schema->list_len)) {
+            if (rows || !phpc_json_take(&c, ':') || !phpc_json_take(&c, '[')) return false;
+            do {
+                if (rows == schema->max_rows ||
+                    !phpc_json_row(&c, schema->fields, values + 2 * rows)) return false;
+                ++rows;
+            } while (phpc_json_take(&c, ','));
+            if (rows < schema->min_rows || !phpc_json_take(&c, ']')) return false;
+        } else if (phpc_json_key(&c, opt->name, opt->len)) {
+            if (has_option || !phpc_json_integer(&c, opt, &result)) return false;
+            has_option = true;
+        } else if (!phpc_json_extra(&c, 1)) {
             return false;
         }
-        ++rows;
     } while (phpc_json_take(&c, ','));
-    if (rows < schema->min_rows || !phpc_json_take(&c, ']')) return false;
-    if (!option_first && phpc_json_take(&c, ',')) {
-        if (!phpc_json_key(&c, opt->name, opt->len) || !phpc_json_integer(&c, opt, &result)) {
-            return false;
-        }
-    }
-    if (!phpc_json_take(&c, '}')) return false;
+    if (!rows || !phpc_json_take(&c, '}')) return false;
     phpc_json_space(&c);
     if (c.p != c.end) return false;
     *count = rows;

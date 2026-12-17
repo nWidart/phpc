@@ -121,8 +121,7 @@ def profile(tmp, input_mode="pipe"):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", choices=["pipe", "file"], default="pipe",
-                        help="feed stdin via pipe (default) or a prewritten file")
+    batch.input_argument(parser)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         result = profile(Path(tmp), args.input)

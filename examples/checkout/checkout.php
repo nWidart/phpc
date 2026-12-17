@@ -56,6 +56,8 @@ const MAX_RECORD_BYTES = 1048576;
 
 function runBatch(): int
 {
+    // Read ahead on files and busy pipes. fgets still returns at each LF.
+    stream_set_chunk_size(STDIN, 65536);
     $line = 0;
     $status = 0;
     // fgets reads at most length - 1 bytes. Allow a full record plus CRLF.
