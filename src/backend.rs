@@ -51,13 +51,13 @@ pub enum Target {
 
 pub fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
     if !program.native.is_empty() || target == Target::Vm {
-        build_module(&program, out, target)?;
+        build_module(&program, out, target, false)?;
     }
     fs::write(out.join("main.php"), rewrite(&program, 0))?;
     Ok(())
 }
 
-pub fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
+pub fn build_module(program: &Program, out: &Path, target: Target, http: bool) -> Result<()> {
     let mut fields = BTreeMap::new();
     let mut kernels = String::new();
     let mut entries = String::new();
@@ -94,6 +94,15 @@ pub fn build_module(program: &Program, out: &Path, target: Target) -> Result<()>
         )?;
     }
     let mut template = include_str!("module.c").to_owned();
+    if http {
+        kernels.push_str(include_str!("laravel/middleware.c"));
+        writeln!(
+            entries,
+            "ZEND_NS_FE(\"{}\", phpc_middleware, phpc_middleware_args)",
+            program.helper_namespace
+        )?;
+        template = template.replace("/* http startup */", "const char *trace = getenv(\"PHPC_HTTP_TRACE\"); phpc_http_trace = trace && strcmp(trace, \"1\") == 0;");
+    }
     if program
         .native
         .iter()

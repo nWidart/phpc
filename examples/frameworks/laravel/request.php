@@ -28,6 +28,11 @@ for ($i = 0; $i < $count; ++$i) {
     $request = Request::create('/quote', 'GET', server: ['HTTP_ACCEPT' => $accept]);
     $response = $kernel->handle($request);
     $kernel->terminate($request, $response);
+    // This fixture reuses the array store. Drop in-memory attributes after
+    // save so a new client cannot inherit the last request's CSRF token.
+    if ($request->hasSession()) {
+        $request->session()->flush();
+    }
     if (!$response->isOk()) {
         fwrite(STDERR, "GET /quote failed with HTTP ".$response->getStatusCode()."\n");
         exit(1);

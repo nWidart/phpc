@@ -83,6 +83,9 @@ if ($session && $mode !== 'session-core') {
 $times = ['create' => 0, 'handle' => 0, 'terminate' => 0];
 for ($i = 0; $i <= $count; ++$i) {
     $start = hrtime(true);
+    if ($i > 0 && $session) {
+        $request->session()->flush();
+    }
     $request = Request::create('/quote', 'GET', server: ['HTTP_ACCEPT' => 'application/json']);
     $created = hrtime(true);
     $response = $kernel->handle($request);

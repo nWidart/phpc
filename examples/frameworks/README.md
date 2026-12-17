@@ -94,6 +94,11 @@ PHPC_STARTUP_TRACE=1 "$out/http-vm" json
 ~~~
 
 The HTTP fixture is an in-process request driver. It does not listen on a port.
+It clears the in-memory session attributes after Laravel saves each request.
+Without that reset, the reused array store can give different sessions the
+same CSRF token. The [loopback benchmark](../../benchmarks/laravel/README.md)
+checks two alternating cookie jars. This is a fixture-specific reset and
+does not establish general request isolation for a persistent worker.
 When running just the copied Laravel executables, set `PHPC_STATE_DIR` to a
 private absolute path and supply an external `APP_KEY`. If PHP is unavailable
 on the target, provision the key before moving the executable.

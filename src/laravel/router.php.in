@@ -1,0 +1,12 @@
+<?php
+// The original first pass must still load Laravel's resolution and sorting classes.
+if ($this::class === self::class && $excluded === []
+    && \class_exists(SortedMiddleware::class, false)
+    && \class_exists(MiddlewareNameResolver::class, false)) {
+    $phpcStack = \PHPC_NAMESPACE\phpc_middleware(
+        $middleware, $this->middleware, $this->middlewareGroups, $this->middlewarePriority
+    );
+    if ($phpcStack !== null) {
+        return $phpcStack;
+    }
+}

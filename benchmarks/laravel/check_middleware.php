@@ -6,7 +6,7 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Pipeline\Pipeline;
+use Illuminate\Routing\Pipeline;
 
 function check(string $case, mixed $actual, mixed $expected): void {
     if ($actual !== $expected) {
@@ -45,6 +45,23 @@ function checkRouter($router): void {
     for ($i = 0; $i < 2; ++$i) {
         check('nested', $resolve(), ['FirstStep:a,b', 'LastStep']);
     }
+    // These are also positive native controls. A reorder or an inherited
+    // priority must still reach Laravel's sorter.
+    $router->middlewareGroup('flat', ['pick', 'LastStep']);
+    for ($i = 0; $i < 2; ++$i) {
+        check('flat', $router->resolveMiddleware(['flat']), ['FirstStep', 'LastStep']);
+    }
+    $router->aliasMiddleware('pick', Step::class);
+    check('flat changed alias', $router->resolveMiddleware(['flat']), ['Step', 'LastStep']);
+    $router->aliasMiddleware('pick', FirstStep::class);
+    $router->middlewareGroup('flat', ['LastStep', 'pick']);
+    check('flat reordered', $router->resolveMiddleware(['flat']), ['FirstStep', 'LastStep']);
+    check('inherited', $router->resolveMiddleware(['LastStep', 'ReboundStep']), ['ReboundStep', 'LastStep']);
+    $router->middlewarePriority = ['LastStep', 'FirstStep'];
+    check('flat changed priority', $router->resolveMiddleware(['flat']), ['LastStep', 'FirstStep']);
+    $router->middlewarePriority = ['FirstStep', 'LastStep'];
+    check('flat excluded', $router->resolveMiddleware(['flat'], ['LastStep']), ['FirstStep']);
+
     // Inside a group Laravel drops the parameter "0", but direct aliases keep it.
     $router->middlewareGroup('inner', ['pick:0', 'Step']);
     check('group', $resolve(), ['FirstStep', 'LastStep', 'Step']);

@@ -38,12 +38,16 @@ def bench(args, tmp, result):
     php = {"stock": (["php", "-n"], args.stock)}
     for label, root in (("control", args.control), ("di", args.di)):
         php[label] = (["php", "-n", "-d", f"extension={root}/native.so"], root / "app")
+    if args.http:
+        php["http"] = (["php", "-n", "-d", f"extension={args.http}/native.so"], args.http / "app")
     cases = {k: cmd + [app / "request.php", "json"] for k, (cmd, app) in php.items()}
     cases.update(vm=[args.vm, "json"], vm_di=[args.vm_di, "json"])
+    if args.vm_http:
+        cases["vm_http"] = [args.vm_http, "json"]
     peers = {k: [getattr(args, k)] for k in ("go", "rust") if getattr(args, k)}
     cases.update(peers)
     envs = {k: dict(env, PHPC_STATE_DIR=str(tmp / ("state-" + k))) for k in cases}
-    for k in ("vm", "vm_di"):
+    for k in cases.keys() - php.keys() - peers.keys():
         envs[k]["PATH"] = ""
 
     def quote(k, n, **flags):
@@ -65,7 +69,13 @@ def bench(args, tmp, result):
             if b"phpc_vm vendor/laravel/framework/src/Illuminate/Foundation/Application.php\n" not in trace:
                 raise ValueError(f"{k} missing framework VM proof")
             result["vm_loads"][k] = trace.count(b"phpc_vm ")
-        if k in ("di", "vm_di"):
+        if k in ("http", "vm_http"):
+            trace, _ = quote(k, 3, PHPC_HTTP_TRACE="1")
+            # Cold dispatch loads the sorter. First termination and both
+            # halves of each subsequent request must use the native path.
+            if trace != b"phpc_http native 7\n" * 5:
+                raise ValueError(f"{k} middleware proof {trace[:200]!r}")
+        if k in ("di", "vm_di", "http", "vm_http"):
             trace, _ = quote(k, 3, PHPC_DI_TRACE="1")
             if (b"phpc_di instance request\n" not in trace
                     or b"phpc_di construct App\\Services\\Pricing\n" not in trace):
@@ -74,13 +84,20 @@ def bench(args, tmp, result):
 
     for k in peers:
         result["samples"][k] = []
+    probes = {"check_middleware.php": (2, 4), "check_cookies.php": (7, 7)}
+    expected_probes = {}
     for k, (prefix, app) in php.items():
+        for probe, (size, count) in probes.items():
+            out, trace, _ = launch(prefix + [HERE / probe, app], tmp, envs[k], PHPC_HTTP_TRACE="1")
+            proof = f"phpc_http native {size}\n".encode() * count if k == "http" else b""
+            if trace != proof or not out or expected_probes.setdefault(probe, out) != out:
+                raise ValueError(f"{k} {probe} mismatch, trace {trace[:200]!r}")
         out, trace, _ = launch(prefix + [HERE / "check.php", app], tmp, envs[k], PHPC_DI_TRACE="1")
         if k == "stock":
             expected = out
-        if out != expected or (k != "di" and trace):
+        if out != expected or (k not in ("di", "http") and trace):
             raise ValueError(f"{k} container behavior changed")
-        if k == "di":
+        if k in ("di", "http"):
             for key in (b"Service", b"PairOfServices", b"Fails"):
                 if b"phpc_di construct " + key + b"\n" not in trace:
                     raise ValueError(f"missing constructor proof for {key!r}")
@@ -115,8 +132,8 @@ def bench(args, tmp, result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("stock", "control", "di", "vm", "vm-di", "go", "rust"):
-        parser.add_argument("--"+name, type=lambda s: Path(s).resolve(), required=name not in ("go", "rust"))
+    for name in ("stock", "control", "di", "vm", "vm-di", "http", "vm-http", "go", "rust"):
+        parser.add_argument("--"+name, type=lambda s: Path(s).resolve(), required=name not in ("go", "rust", "http", "vm-http"))
     parser.add_argument("--rounds", default=20, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     parser.add_argument("--phase-rounds", default=6, type=int)

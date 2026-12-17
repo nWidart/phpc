@@ -152,7 +152,12 @@ fn payload(
     Ok(source)
 }
 
-pub fn composer(entry: &Path, output: &Path, project_vm: bool, di: bool) -> Result<()> {
+pub fn composer(
+    entry: &Path,
+    output: &Path,
+    project_vm: bool,
+    laravel: crate::laravel::Mode,
+) -> Result<()> {
     let project = crate::project::discover(entry)?;
     executable(output, |root| {
         let target = if project_vm {
@@ -160,7 +165,7 @@ pub fn composer(entry: &Path, output: &Path, project_vm: bool, di: bool) -> Resu
         } else {
             Target::Reusable
         };
-        let namespace = project.stage(root, target, di)?;
+        let namespace = project.stage(root, target, laravel)?;
         stage_runtime(&root.join("runtime"))?;
         let mut files = project
             .files

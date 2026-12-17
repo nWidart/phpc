@@ -1,4 +1,4 @@
-// Opt-in specialization of the two audited Laravel 13.46.0 container paths.
+// Opt-in specialization of audited Laravel 13.46.0 framework paths.
 // Only the staged copies change. Preserve source line numbers for exceptions.
 use crate::{Result, digest};
 use std::fs;
@@ -11,9 +11,11 @@ const CONTAINER_HASH: &str = "f9d84127dfb36836a5b54c6c1620f12cfb8a794e516e3c2b2f
 
 fn checked(root: &Path, file: &str, hash: &str) -> Result<String> {
     let source = fs::read_to_string(root.join(file))
-        .map_err(|e| format!("--laravel-di requires {file}: {e}"))?;
+        .map_err(|e| format!("Laravel specialization requires {file}: {e}"))?;
     if digest(source.as_bytes()) != hash {
-        return Err(format!("--laravel-di requires the original Laravel 13.46.0 {file}").into());
+        return Err(
+            format!("Laravel specialization requires the original Laravel 13.46.0 {file}").into(),
+        );
     }
     Ok(source)
 }
@@ -29,56 +31,192 @@ fn insert(source: &mut String, marker: &str, template: &str) -> Result<()> {
         .join(" ");
     let pos = source
         .find(marker)
-        .ok_or("missing Laravel DI insertion point")?;
+        .ok_or("missing Laravel insertion point")?;
     source.insert_str(pos + marker.len(), &code);
     Ok(())
 }
 
-pub fn specialize(root: &Path) -> Result<()> {
-    let mut app = checked(root, APP, APP_HASH)?;
-    let mut container = checked(root, CONTAINER, CONTAINER_HASH)?;
-    insert(
-        &mut app,
-        "public function make($abstract, array $parameters = [])\n    {",
-        include_str!("laravel/make.php.in"),
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Off,
+    Di,
+    Http,
+}
+
+impl Mode {
+    pub fn specialize(self, root: &Path, namespace: &str) -> Result<()> {
+        if self == Mode::Off {
+            return Ok(());
+        }
+
+        let mut app = checked(root, APP, APP_HASH)?;
+        let mut container = checked(root, CONTAINER, CONTAINER_HASH)?;
+        insert(
+            &mut app,
+            "public function make($abstract, array $parameters = [])\n    {",
+            include_str!("laravel/make.php.in"),
+        )?;
+        let load = "$this->loadDeferredProviderIfNeeded($abstract = $this->getAlias($abstract));";
+        let guard = r"if ($this::class !== self::class || !\is_string($abstract) || isset($this->aliases[$abstract]) || isset($this->deferredServices[$abstract])) ";
+        app = app.replace(load, &format!("{guard}{load}"));
+        insert(
+            &mut container,
+            "protected function resolve($abstract, $parameters = [], $raiseEvents = true)\n    {",
+            include_str!("laravel/resolve.php.in"),
+        )?;
+        let build = container
+            .find("$object = $this->isBuildable($concrete, $abstract)")
+            .ok_or("missing Laravel build site")?;
+        container.insert_str(build, "phpcBuild: ");
+        insert(
+            &mut container,
+            "public function build($concrete)\n    {",
+            include_str!("laravel/build.php.in"),
+        )?;
+        insert(
+            &mut container,
+            "$constructor = $reflector->getConstructor();",
+            include_str!("laravel/learn.php.in"),
+        )?;
+        // Use the original constructor site so exceptions keep their location.
+        let site = "$reflector->getAttributes(), $instance = new $concrete(...$instances)";
+        let pos = container
+            .find(site)
+            .ok_or("missing Laravel constructor site")?;
+        let call = container[..pos]
+            .rfind("$this->fireAfterResolvingAttributeCallbacks(")
+            .ok_or("missing Laravel callback site")?;
+        container.replace_range(
+            pos..pos + site.len(),
+            "$reflector?->getAttributes() ?? [], $instance = new $concrete(...$instances)",
+        );
+        container.insert_str(call, "phpcConstruct: ");
+        if self == Mode::Http {
+            specialize_http(root, namespace)?;
+        }
+        fs::write(root.join(APP), app)?;
+        fs::write(root.join(CONTAINER), container)?;
+        println!("Laravel DI enabled for 13.46.0");
+        Ok(())
+    }
+}
+
+fn specialize_http(root: &Path, namespace: &str) -> Result<()> {
+    const ROUTER: &str = "vendor/laravel/framework/src/Illuminate/Routing/Router.php";
+    const PIPELINE: &str = "vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php";
+    const KERNEL: &str = "vendor/laravel/framework/src/Illuminate/Foundation/Http/Kernel.php";
+    let mut router = checked(
+        root,
+        ROUTER,
+        "18904993636dab6c2c21bd19215620eaf0b9ba04ca0c40a05b5152100605767c",
     )?;
-    let load = "$this->loadDeferredProviderIfNeeded($abstract = $this->getAlias($abstract));";
-    let guard = r"if ($this::class !== self::class || !\is_string($abstract) || isset($this->aliases[$abstract]) || isset($this->deferredServices[$abstract])) ";
-    app = app.replace(load, &format!("{guard}{load}"));
-    insert(
-        &mut container,
-        "protected function resolve($abstract, $parameters = [], $raiseEvents = true)\n    {",
-        include_str!("laravel/resolve.php.in"),
+    let mut pipeline = checked(
+        root,
+        PIPELINE,
+        "b381284f50d355d86c483e215189dd0a4d3cdc3127f948d0401cd2692f29da07",
     )?;
-    let build = container
-        .find("$object = $this->isBuildable($concrete, $abstract)")
-        .ok_or("missing Laravel build site")?;
-    container.insert_str(build, "phpcBuild: ");
-    insert(
-        &mut container,
-        "public function build($concrete)\n    {",
-        include_str!("laravel/build.php.in"),
+    let mut kernel = checked(
+        root,
+        KERNEL,
+        "f4025e249236353a5e3ba35b43abcdc2d9a77330970356b40c9e76211680272c",
     )?;
-    insert(
-        &mut container,
-        "$constructor = $reflector->getConstructor();",
-        include_str!("laravel/learn.php.in"),
+    checked(
+        root,
+        "vendor/laravel/framework/src/Illuminate/Routing/MiddlewareNameResolver.php",
+        "db03b95188e38b5b418ce81388669e6f59e820fd4ad893e71af12a959d761da9",
     )?;
-    // Use the original constructor site so exceptions keep their location.
-    let site = "$reflector->getAttributes(), $instance = new $concrete(...$instances)";
-    let pos = container
-        .find(site)
-        .ok_or("missing Laravel constructor site")?;
-    let call = container[..pos]
-        .rfind("$this->fireAfterResolvingAttributeCallbacks(")
-        .ok_or("missing Laravel callback site")?;
-    container.replace_range(
-        pos..pos + site.len(),
-        "$reflector?->getAttributes() ?? [], $instance = new $concrete(...$instances)",
-    );
-    container.insert_str(call, "phpcConstruct: ");
-    fs::write(root.join(APP), app)?;
-    fs::write(root.join(CONTAINER), container)?;
-    println!("Laravel DI enabled for 13.46.0");
+    checked(
+        root,
+        "vendor/laravel/framework/src/Illuminate/Routing/SortedMiddleware.php",
+        "3da3d3aa201ced3393121d52fc90893186bf1edd5e182ce57119c4063bfd9524",
+    )?;
+    checked(
+        root,
+        "vendor/laravel/framework/src/Illuminate/Routing/Pipeline.php",
+        "75bc483519e29435dedb319f007c6a3c1027fce93be2ffa6766cdf22d056620a",
+    )?;
+
+    insert(
+        &mut router,
+        "public function resolveMiddleware(array $middleware, array $excluded = [])\n    {",
+        &include_str!("laravel/router.php.in").replace("PHPC_NAMESPACE", namespace),
+    )?;
+    // Only skip parsing. Keep make(), handle(), handleCarry(), and terminate()
+    // at their original call sites, even for apparently stateless classes.
+    pipeline = pipeline.replace("[$name, $parameters] = $this->parsePipeString($pipe);",
+        r"if ($this::class === \Illuminate\Routing\Pipeline::class && \is_string($pipe) && !\str_contains($pipe, ':')) { $name = $pipe; $parameters = []; } else { [$name, $parameters] = $this->parsePipeString($pipe); }")
+        .replace("= array_merge([$passable, $stack], $parameters);",
+        "= $parameters === [] ? [$passable, $stack] : array_merge([$passable, $stack], $parameters);");
+    kernel = kernel.replace("[$name] = $this->parseMiddleware($middleware);",
+        r"if ($this::class === self::class && !\str_contains($middleware, ':')) { $name = $middleware; } else { [$name] = $this->parseMiddleware($middleware); }");
+    fs::write(root.join(ROUTER), router)?;
+    fs::write(root.join(PIPELINE), pipeline)?;
+    fs::write(root.join(KERNEL), kernel)?;
+    println!("Laravel HTTP enabled for 13.46.0");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{backend, ir::Program};
+    use std::process::Command;
+
+    // Exercise the generated extension even on hosts without Composer.
+    #[test]
+    fn native_middleware_accepts_only_proven_order_without_autoloading() {
+        let out = tempfile::tempdir().unwrap();
+        let program = Program {
+            source: String::new(),
+            has_payload: false,
+            helper_namespace: "Fixture".to_owned(),
+            native: vec![],
+        };
+        backend::build_module(&program, out.path(), backend::Target::Reusable, true).unwrap();
+        let output = Command::new("php")
+            .current_dir(out.path())
+            .env("PHPC_HTTP_TRACE", "1")
+            .args([
+                "-n",
+                "-d",
+                "extension=./native.so",
+                "-r",
+                r#"
+                use function Fixture\phpc_middleware as resolve;
+                interface Tagged {}
+                class First {}
+                class Last extends First implements Tagged {}
+                spl_autoload_register(function () { throw new Exception("autoload"); });
+                $map = ['one'=>'First'];
+                $groups = ['web'=>['one','Last']];
+                $order = ['First','Last'];
+                if (resolve(['web'], $map, $groups, $order) !== $order) exit(1);
+                $groups['web'] = ['Last'];
+                if (resolve(['web'], $map, $groups, []) !== ['Last']) exit(2);
+                $ref = 'First';
+                foreach ([
+                    [['Last','First'],[],[],$order],
+                    [['Last'],[],[],['First']],
+                    [['Last'],[],[],['Tagged']],
+                    [['Unknown'],[],[],[]],
+                    [['First','First'],[],[],[]],
+                    [['First:0'],[],[],[]],
+                    [['web'],[],['web'=>['web']],[]],
+                    [['one'],['one'=>fn()=>null],[],[]],
+                    [[&$ref],[],[],[]],
+                    [['First'],[],[],[&$ref]],
+                    [['First'],[],[],[4=>'First']],
+                    [['First'],[],[],array_fill(0,65,'First')],
+                    [array_fill(0,65,'Last'),[],[],[]],
+                    [['First'],null,[],[]],
+                ] as $i => $args) {
+                    if (resolve(...$args) !== null) exit(10 + $i);
+                }
+            "#,
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert_eq!(output.stderr, b"phpc_http native 2\nphpc_http native 1\n");
+    }
 }

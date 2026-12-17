@@ -58,16 +58,21 @@ pub fn discover(entry: &Path) -> Result<Project> {
     Ok(project)
 }
 
-pub fn build(entry: &Path, out: &Path, di: bool) -> Result<()> {
+pub fn build(entry: &Path, out: &Path, laravel: crate::laravel::Mode) -> Result<()> {
     let project = discover(entry)?;
     fs::create_dir(out)?;
     project
-        .stage(out, backend::Target::Reusable, di)
+        .stage(out, backend::Target::Reusable, laravel)
         .map(|_| ())
 }
 
 impl Project {
-    pub fn stage(&self, out: &Path, target: backend::Target, di: bool) -> Result<String> {
+    pub fn stage(
+        &self,
+        out: &Path,
+        target: backend::Target,
+        laravel: crate::laravel::Mode,
+    ) -> Result<String> {
         for warning in &self.warnings {
             eprintln!("phpc: {warning}");
         }
@@ -96,9 +101,6 @@ impl Project {
                 }
             }
             fs::copy(from, dest)?;
-        }
-        if di {
-            crate::laravel::specialize(&app)?;
         }
         // One extension for the whole application. Each file retains its
         // original source offsets and only calls functions proven in that file.
@@ -130,7 +132,8 @@ impl Project {
                 merged.native.push(kernel);
             }
         }
-        backend::build_module(&merged, out, target)?;
+        laravel.specialize(&app, &merged.helper_namespace)?;
+        backend::build_module(&merged, out, target, laravel == crate::laravel::Mode::Http)?;
         println!(
             "{} packages, {} files, {} native functions",
             self.packages.len(),

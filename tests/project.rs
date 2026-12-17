@@ -511,7 +511,7 @@ echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), P
 }
 
 #[test]
-fn laravel_di_rejects_an_unrecognized_framework_without_touching_the_installation() {
+fn laravel_modes_reject_an_unrecognized_framework_without_touching_the_installation() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fixture(root);
@@ -526,15 +526,17 @@ fn laravel_di_rejects_an_unrecognized_framework_without_touching_the_installatio
     let file = "vendor/laravel/framework/src/Illuminate/Foundation/Application.php";
     let source = "<?php throw new Exception('must not execute');";
     write(root, file, source);
-    let result = phpc()
-        .current_dir(root)
-        .args(["build", "--composer", "--laravel-di", "bin/tool", "out"])
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("original Laravel 13.46.0"));
-    assert_eq!(fs::read_to_string(root.join(file)).unwrap(), source);
-    assert!(!root.join("out/native.so").exists());
+    for (flag, dir) in [("--laravel-di", "di"), ("--laravel-http", "http")] {
+        let result = phpc()
+            .current_dir(root)
+            .args(["build", "--composer", flag, "bin/tool", dir])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("original Laravel 13.46.0"));
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), source);
+        assert!(!root.join(dir).join("native.so").exists());
+    }
     let normal = phpc()
         .current_dir(root)
         .args(["build", "--composer", "bin/tool", "normal"])

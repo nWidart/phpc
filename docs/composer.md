@@ -52,6 +52,14 @@ The fast paths target the exact framework Application class. They check current 
 
 This is a version-specific PHP specialization running under Zend. The generated PHP contains additional local and static variables visible to introspection. It assumes the packaged framework classes and ordinary Laravel container state. Replacement autoloaders, reflection-based changes to framework internals and arbitrary long-running application state are outside the verified scope. The benchmark reuses the fixture's kernel in one process and does not establish worker safety for other applications.
 
+## Experimental Laravel HTTP
+
+Use `phpc build --composer --laravel-http entry output` or `phpc standalone --composer-vm --laravel-http entry output`. This includes the DI changes. The source standalone accepts the same option after `--composer`. The compiler also checks the original Laravel 13.46.0 Router, MiddlewareNameResolver, SortedMiddleware, both Pipeline files and the HTTP Kernel before writing any specialized framework source.
+
+For the exact Router, the generated C extension expands plain string aliases and one level of groups from live arrays. It returns a fresh list when names are unique and already in priority order. It reads no more than 64 inputs, 64 priorities and 64 expanded names. The original resolver loads Laravel's sorting classes first. The helper does no autoloading. When a priority lookup would need a missing class, an inherited priority or a reorder, PHP resolves the original inputs. Exclusions, closures, parameters, references in inspected values, nested groups and duplicate names also take the regular path. There is no cross-request list cache.
+
+The staged HTTP pipeline and kernel skip parameter splitting for ordinary class names. Laravel still resolves the middleware instances separately during handling and termination and retains the original calls, callbacks and exception handling. `PHPC_HTTP_TRACE=1` writes `phpc_http native N` for each successful native resolution of N names. It is separate from application kernel and VM tracing. For the fixture, the first dispatch runs in PHP, followed by one native resolution at termination and two per warm request. This mode does not turn a Laravel application into a persistent server. See the [request checks](../benchmarks/laravel/README.md).
+
 ## State and limits
 
 Keep secrets outside all packaged files. The scanner omits `.env*`, `auth.json`, common key files, root `storage/` and `bootstrap/cache/`, and rejects common authentication sections in root Composer configuration. It cannot detect arbitrary credentials inside PHP source, templates, URLs, Composer metadata or package resources. Audit the discovery output and package from clean inputs. Supply secrets at runtime. Direct application writes to separate private state directories. The [Laravel bootstrap](../examples/frameworks/laravel/bootstrap/app.php) shows how the fixture does this.

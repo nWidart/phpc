@@ -23,6 +23,11 @@ for ($i = 0; $i <= $count; ++$i) {
     $response = $kernel->handle($request);
     $handled = hrtime(true);
     $kernel->terminate($request, $response);
+    // This fixture reuses the array store. Drop in-memory attributes after
+    // save so a new client cannot inherit the last request's CSRF token.
+    if ($request->hasSession()) {
+        $request->session()->flush();
+    }
     $end = hrtime(true);
     if (!$response->isOk() || $response->getContent() !== '{"currency":"EUR","total":3699}') {
         throw new RuntimeException("Unexpected response at request $i");

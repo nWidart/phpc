@@ -82,11 +82,16 @@ fn inspect(program: &ir::Program) -> Result<()> {
 
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    let di = matches!(args.as_slice(), [cmd, flag, option, _, _]
-        if option == "--laravel-di" && ((cmd == "build" && flag == "--composer")
-            || (cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm"))));
-    if di {
-        args.remove(2);
+    let mut laravel = laravel::Mode::Off;
+    if matches!(args.as_slice(), [cmd, flag, option, _, _]
+        if (option == "--laravel-di" || option == "--laravel-http") && ((cmd == "build" && flag == "--composer")
+            || (cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm"))))
+    {
+        laravel = if args.remove(2) == "--laravel-di" {
+            laravel::Mode::Di
+        } else {
+            laravel::Mode::Http
+        };
     }
     match args.as_slice() {
         [cmd, input] if cmd == "discover" => {
@@ -97,13 +102,13 @@ fn cli() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         [cmd, flag, input, out] if cmd == "build" && flag == "--composer" => {
-            project::build(input.as_ref(), out.as_ref(), di)?;
+            project::build(input.as_ref(), out.as_ref(), laravel)?;
             Ok(ExitCode::SUCCESS)
         }
         [cmd, flag, input, out] if cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm") => {
             #[cfg(target_os = "macos")]
             {
-                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", di)?;
+                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel)?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -166,10 +171,10 @@ fn cli() -> Result<ExitCode> {
         _ => Err("usage: phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
-             phpc build [--composer [--laravel-di]] <script.php> <new-directory>\n\
+             phpc build [--composer [--laravel-di|--laravel-http]] <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone [--composer|--composer-vm [--laravel-di]] <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone [--composer|--composer-vm] [--laravel-di|--laravel-http] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }
