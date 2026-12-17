@@ -18,7 +18,7 @@ target/release/phpc standalone examples/checkout/checkout.php target/my-batch
 python3 benchmarks/checkout/batch.py --standalone target/my-batch > /tmp/checkout-batch-mac.json
 ~~~
 
-See [input and metadata measurements](input.md) for current results and [the original decoder comparison](json.md) for the earlier pricing-only baseline.
+See [response and output measurements](output.md) for current results. Earlier experiments covered [input and metadata](input.md) and [the original decoder](json.md).
 
 ## Workload and timing
 
@@ -30,14 +30,17 @@ is one compact JSON object followed by LF. The first output must be
 `{"total_cents":5359}` followed by LF. The runner computes every total with
 `compare.total` and compares the entire output byte for byte in input order.
 
-The runner builds [checkout.php](../../examples/checkout/checkout.php) twice
-with the release compiler. Each round runs three variants under plain PHP and
+The runner builds [checkout.php](../../examples/checkout/checkout.php) three times
+with the release compiler. Each round runs four variants under plain PHP and
 again under PHP's tracing JIT. An optional standalone runs once per round.
 All invoke `--batch`. Launch order reverses each round. The default is 20 rounds per size.
 
 - `stock` runs the original PHP script.
 - `pricing` inserts an empty statement immediately before `priceOrder` in a temporary copy. This ends the compiler's eligible prefix after `checkout`. PHP decodes and validates the input.
-- `native` compiles the original script, including the decoder, guards and pricing. The standalone uses the same optimization with its own packaged runtime.
+- `decoder` stops before `orderResponse`. It compiles decoding, guards and pricing. PHP creates the array, calls `json_encode` and adds LF.
+- `native` also compiles the successful JSON response. The standalone uses the same optimization with its own packaged runtime.
+
+The default writes immediately. Add `--buffered` to `batch.py` or `stages.py` for 64 KiB output blocks. To run both in alternating order use `batch.py --compare-output`. Buffered row names then start with `buffered_`. The standalone pair shares a runtime cache. An optional `--baseline DIR` loads a trusted reusable build from before native encoding as an immediate-only control called `previous_decoder`.
 
 Use `--extra-every N` to append an ignored `"note":"gift"` field to every Nth order in every variant. Zero disables it, 1 adds metadata to every order and 7 rotates across all 64 carts. The report includes the number of such orders in `extra_orders`. Add `--escaped-extra` to spell the same key with a Unicode escape, forcing a late replay after the items have been read.
 
@@ -70,9 +73,11 @@ timed rounds reuse that directory.
   The single-order case also checks two orders without tracing to catch
   CLIs that ignore `--batch`. Stock must be
   silent on stderr. Pricing alone must emit `phpc_native_1 native` once per order.
-  The full build and standalone must emit `phpc_native_2 native` once per
-  order including ordinary extra fields, or `phpc_native_2 fallback` then
-  `phpc_native_1 native` for orders with an escaped extra key. The runner checks the exact sequence.
+  The decoder control must emit `phpc_native_2 native`, and the full build and standalone
+  must emit `phpc_native_3 native` once per order including ordinary metadata.
+  For escaped keys the full build and standalone emit `phpc_native_3 fallback`.
+  Both then follow the decoder control's path through `phpc_native_2 fallback`
+  and `phpc_native_1 native`. The runner checks the exact sequence.
   Untraced launches remove inherited tracing and require empty stderr. Every launch requires exit zero and
   exact stdout.
 - Check `failed` first. Build, probe, preflight or sample failures set it
@@ -81,8 +86,8 @@ timed rounds reuse that directory.
   Timed errors, including 60-second timeouts, appear in `failures` and
   `errors` by round. Failed launches contribute no timing.
 - Under `batches` → order count → `rows`, compare `plain_stock` with
-  `plain_pricing` and `plain_native`, then repeat for `jit_*`. The optional `standalone`
-  row appears once per size. `samples_ns` lists successful whole-process
+  `plain_pricing`, `plain_decoder` and `plain_native`, then repeat for `jit_*`. The optional `standalone`
+  row appears once per output mode per size. `samples_ns` lists successful whole-process
   durations in launch order. `p50_ns`, `p95_ns` and `p100_ns` (maximum)
   use nearest rank. With 20 rounds p99 equals max. `iterations_per_second`
   divides successful orders by summed process time. `load_before` and

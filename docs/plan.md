@@ -39,7 +39,7 @@ The compiler reads either array offsets or literal properties of plain `stdClass
 
 ### Stream independent orders
 
-The [batch CLI](../examples/checkout/README.md#batch-mode) reads one bounded record at a time and emits each response before accepting the next order. The single-document and streaming modes share validation and pricing. On the PHP decode path, decoded objects feed the native loop directly, eliminating a second array of line items. The tests include a live pipe with stdin still open, invalid records between valid ones, oversized records and recovery after removing the source of a compiled module.
+The [batch CLI](../examples/checkout/README.md#batch-mode) reads one bounded record at a time and by default emits each response before accepting the next order. The single-document and streaming modes share validation and pricing. On the PHP decode path, decoded objects feed the native loop directly, eliminating a second array of line items. The tests include a live pipe with stdin still open, invalid records between valid ones, oversized records and recovery after removing the source of a compiled module.
 
 The [end-to-end comparison](../benchmarks/checkout/batch.md) includes process startup, input, decoding, validation, pricing, encoding, output capture and shutdown. It separates first extraction of each standalone from reuse of its runtime cache. A separate instrumented copy times the work inside the stream loop.
 
@@ -55,7 +55,13 @@ The CLI now requests 64 KiB reads while retaining a per-line byte cap and immedi
 
 The native reader skips unused order and item properties after checking the syntax of every value, including UTF-8, surrogate pairs, number grammar and container depth. Unknown keys can repeat. Escaped names and repeated schema fields still replay so PHP resolves aliases and duplicate keys. On 50,000 orders with an extra field, median time through the large-write pipe fell from 481 ms to 133 ms.
 
-Next, measure the cost of response encoding separately from writing to the pipe. Preserve immediate responses for interactive producers. Investigate resolving escaped property names while preserving PHP's duplicate-key and error behavior. Keep mutable rows and effectful callbacks in Zend.
+### Encode JSON responses and group writes
+
+The [response optimization](../examples/checkout/README.md#native-dispatch) shares a checked decoder and pricing loop with the integer-returning function. A successful call allocates the result string directly, including the LF. PHP retains control of output so replay cannot duplicate a write. The compiler currently admits one integer field with a literal identifier as the key. Tests cover signed extremes, disabled or replaced encoders, overflow, exception locations and JSON error state.
+
+The [output comparison](../benchmarks/checkout/output.md) separates PHP encoding from writing and compares a native decoder with a native response. Buffered mode is opt-in. Tests verify a complete block before EOF, partial blocks at EOF, exact line order across validation failures, positive short writes, zero progress and broken pipes.
+
+Next, examine repeated decoding on fallback and the cost of unrecognized escaped names. Preserve PHP's duplicate-key and error behavior. Consider extending the response grammar to multiple scalar fields while keeping writes outside speculative computation.
 
 ## 3. Persist the VM portion
 

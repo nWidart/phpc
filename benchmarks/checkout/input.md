@@ -65,6 +65,8 @@ The standalone also matched PHP on valid nested metadata, escaped names, invalid
 
 ## Reproduce
 
+These historical commands assume the compiler and checkout from `265ec50` and the input controls from `14af91c`. Run them on `14af91c` to reproduce the original trace expectations. The [response comparison](output.md) covers the current encoder.
+
 From the repository root, use the [benchmark toolchain and methodology](batch.md). The optional controls use trusted local builds with the same PHP ABI. Use a fresh directory for the outputs.
 
 ~~~sh

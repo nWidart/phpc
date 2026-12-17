@@ -24,20 +24,20 @@ phpc_native_0 fallback
 
 ## Try a JSON checkout
 
-The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. For orders matching the inferred schema, one native call reads JSON, checks the order and prices the cart in integer cents. The reader validates and skips unused properties, including nested metadata. Other inputs run the original PHP body, including its validation and error handling.
+The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. For orders matching the inferred schema, one native call reads JSON, checks the order, prices the cart and encodes a JSON line containing the total in cents. The reader validates and skips unused properties, including nested metadata. Other inputs run the original PHP body, including its validation and error handling.
 
 ~~~sh
 target/release/phpc inspect examples/checkout/checkout.php
 PHPC_TRACE=1 target/release/phpc run examples/checkout/checkout.php < examples/checkout/order.json
 ~~~
 
-The sample prints `{"total_cents":5359}` and traces `phpc_native_2 native` once. For a stream of orders, use one process and supply one JSON object per line.
+The sample prints `{"total_cents":5359}` and traces `phpc_native_3 native` once. For a stream of orders, use one process and supply one JSON object per line.
 
 ~~~sh
 target/release/phpc run examples/checkout/checkout.php --batch < examples/checkout/orders.ndjson
 ~~~
 
-Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. For large batches, redirect a file to stdin or send multiple records per write. See the [batch protocol](examples/checkout/README.md#batch-mode) and [input measurements](benchmarks/checkout/input.md).
+Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. For large batches, redirect a file to stdin or send multiple records per write. Add `--buffered` after `--batch` to group output into 64 KiB blocks. Keep the default for clients that wait for each response. See the [batch protocol](examples/checkout/README.md#batch-mode) and [output measurements](benchmarks/checkout/output.md).
 
 ## What gets compiled
 
@@ -54,6 +54,8 @@ Eligible arithmetic functions take one to four parameters, return `int` and fini
 - Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
 
 A separate [JSON pattern](examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
+
+A string-returning wrapper can encode that integer as a single JSON property followed by LF. The `checked_json_response` operation reports the decoder index and literal key under `response`. It returns a complete string to PHP before any output is written.
 
 Array writes, by-reference iteration, superglobals, early returns, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
 

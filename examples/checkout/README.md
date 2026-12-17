@@ -31,7 +31,7 @@ Expected stdout is one JSON line.
 3. Add 599 cents for shipping if the discounted subtotal is below 5,000.
    Shipping is free at exactly 5,000.
 
-The caller supplies prices and any approved discount. Zend checks that
+The caller supplies prices and any approved discount. The application checks that
 `items` is an array of 1–1,000 objects, each with integer `unit_cents`
 (1–1,000,000) and `quantity` (1–1,000). The optional integer
 `discount_percent` (0–50) defaults to zero. These limits keep intermediate
@@ -57,12 +57,24 @@ Both print the same three totals.
 
 - Each LF or CRLF ends a record. The final record can end at EOF. Empty input is valid and produces no output. Blank lines count as invalid records.
 - Send one compact order per line, up to 1,048,576 bytes excluding the line ending. The reader drains the rest of an oversized record in bounded chunks and resumes at the next line.
-- Each physical line gets one JSON response on stdout, in input order, as soon as the record is processed. For example, a malformed second record yields `{"line":2,"error":"Syntax error"}`. Later records are still processed. A missing discount uses zero for that order.
+- Each physical line gets one JSON response on stdout, in input order. By default the CLI writes it immediately. For example, a malformed second record yields `{"line":2,"error":"Syntax error"}`. Later records are still processed. A missing discount uses zero for that order.
 - Exit status is 0 for an entirely valid stream, 1 if any order failed and 2 for usage or detected stream errors. On status 1 keep the successful results. Traces and stream diagnostics go to stderr.
 
 Batch mode requests 64 KiB reads from the PHP stream. A complete line is processed immediately, even when the writer keeps stdin open. Records can span reads. When sending many orders together, use file redirection or write several orders at once to reduce pipe overhead. Flush after a line when the sender needs its response before sending more.
 
-Both modes call the same PHP function for each record. The CLI never collects the batch. The [batch benchmark](../../benchmarks/checkout/batch.md) includes input, validation, pricing, output and startup.
+### Buffered output
+
+For offline jobs, use the same input protocol with an additional flag.
+
+~~~sh
+target/release/phpc run examples/checkout/checkout.php --batch --buffered < examples/checkout/orders.ndjson
+~~~
+
+This groups complete response lines, including errors, into one write once their combined size reaches 65,536 bytes. The last line may take a block slightly over that threshold. EOF flushes the tail. A short write retries only the unwritten suffix. A failed or zero-byte write reports a diagnostic on stderr and exits 2, even after an invalid order.
+
+**Keep the default `--batch` for interactive callers.** With `--buffered`, a sender that waits for each reply before sending more data can wait indefinitely. The buffer has no timeout.
+
+All modes call the same PHP function for each record. The CLI never collects the batch. The [batch benchmark](../../benchmarks/checkout/batch.md) includes input, validation, pricing, output and startup.
 
 ## Native dispatch
 
@@ -72,7 +84,7 @@ target/release/phpc inspect examples/checkout/checkout.php
 PHPC_TRACE=1 target/release/phpc run examples/checkout/checkout.php < examples/checkout/order.json
 ~~~
 
-Expect `inspect` to list `lineTotal`, `checkout` and `priceOrder`. The sample prints just `phpc_native_2 native` on stderr. The generated helper checks the bytes, stores two integers per item in a private buffer and runs the same checked pricing loop used by `checkout`, including the inlined `lineTotal`. Zend handles framing, encoding and output.
+Expect `inspect` to list `lineTotal`, `checkout`, `priceOrder` and `orderResponse`. The sample prints just `phpc_native_3 native` on stderr. The generated helper checks the bytes, stores two integers per item in a private buffer and runs the same checked pricing loop used by `checkout`, including the inlined `lineTotal`. The response helper formats the resulting signed integer directly into a JSON line. Zend handles framing, error encoding and output.
 
 The compiler currently recognizes the exact sequence in [checkout.php](checkout.php) in the global namespace.
 
@@ -81,13 +93,15 @@ The compiler currently recognizes the exact sequence in [checkout.php](checkout.
 3. For each indexed row, read two distinct properties with `?? null`, then check each integer and its bounds. The guards throw `InvalidArgumentException`. All limits and the default must be nonnegative decimal integers.
 4. Return a call to a previously compiled function taking the array and option. Its loop may only read validated properties. Changing a guard, adding side effects or calling a different kind of consumer can leave the entire decoder in PHP. Eligible pricing functions still compile independently.
 
+The response wrapper returns exactly `json_encode(['total_cents' => priceOrder($json)], JSON_THROW_ON_ERROR) . "\n"`. The key can be any single-quoted ASCII identifier. The compiler checks the call to an earlier recognized decoder. Other flags, extra fields in the response, nonliteral keys or a different suffix leave encoding in PHP. Disabling or replacing `json_encode` returns control to PHP before pricing starts.
+
 The helper accepts JSON whitespace, any property order and up to 1,048,578 bytes including line endings. Unused properties are allowed on orders and items. For example, this order still takes one native call and returns 5,000 cents.
 
 ~~~json
 {"items":[{"sku":"A1","quantity":1,"unit_cents":5000}],"delivery":{"gift":true,"tags":["fragile"]}}
 ~~~
 
-The reader validates ignored values without creating PHP objects. Strings may contain UTF-8 and JSON escapes. Nested arrays and objects count toward the decoder's depth limit of 16, which permits 15 open containers. Repeated unused names are harmless because nothing reads their values. Invalid bytes, malformed metadata, escaped property names at any depth and duplicate schema properties cause `phpc_native_2 fallback`. PHP runs the original decoder and guards in order. Valid orders that fall back may still emit `phpc_native_1 native` for pricing.
+The reader validates ignored values without creating PHP objects. Strings may contain UTF-8 and JSON escapes. Nested arrays and objects count toward the decoder's depth limit of 16, which permits 15 open containers. Repeated unused names are harmless because nothing reads their values. Invalid bytes, malformed metadata, escaped property names at any depth and duplicate schema properties cause `phpc_native_3 fallback` then `phpc_native_2 fallback`. PHP runs the original decoder and guards in order. The two helpers can each try parsing an unsupported input before PHP decodes it. Valid orders that fall back may still emit `phpc_native_1 native` for pricing.
 
 Longer single documents, disabled built-ins, pending interrupts and arithmetic failures also cause fallback. An oversized batch line is rejected by the CLI before dispatch.
 

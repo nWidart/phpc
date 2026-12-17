@@ -115,6 +115,17 @@ fn response_uses_the_preceding_json_kernel_with_renamed_functions_and_key() {
     assert_eq!(kernels[3]["operation"], "checked_json_response");
     assert_eq!(kernels[3]["trace"], "phpc_native_3");
     assert_eq!(
+        kernels[3]["response"],
+        serde_json::json!({"decoder": 2, "key": "_amount2USD"})
+    );
+    let span = &kernels[3]["on_overflow"]["zend_bytes"];
+    let start = span[0].as_u64().unwrap() as usize;
+    let end = span[1].as_u64().unwrap() as usize;
+    assert_eq!(
+        &source[start..end],
+        r#"return json_encode(['_amount2USD' => quoteBasket($payload)], JSON_THROW_ON_ERROR) . "\n";"#
+    );
+    assert_eq!(
         compare(&build(&source), "receipt", "", &[(ORDER, NATIVE)]),
         "{\"_amount2USD\":5000}\n"
     );
