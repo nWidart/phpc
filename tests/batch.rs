@@ -1,4 +1,7 @@
-use std::io::{Read, Write};
+use std::io::{self, Read, Seek, Write};
+use std::net::Shutdown;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -8,7 +11,12 @@ const CHECKOUT: &str = "examples/checkout/checkout.php";
 const ORDER: &str = r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#;
 const TOTAL: &str = "{\"total_cents\":5000}\n";
 
-fn for_each_runtime(check: impl Fn(&mut Command, &str)) {
+const NATIVE: &str = "phpc_native_3 native\n";
+const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\n";
+const BATCH: &[&str] = &["--batch"];
+const BUFFERED: &[&str] = &["--batch", "--buffered"];
+
+fn for_each_runtime(modes: &[&[&str]], check: impl Fn(Command, bool)) {
     let dir = tempfile::tempdir().unwrap();
     let build = dir.path().join("build");
     let result = Command::new(env!("CARGO_BIN_EXE_phpc"))
@@ -18,50 +26,66 @@ fn for_each_runtime(check: impl Fn(&mut Command, &str)) {
         .unwrap();
     assert!(result.status.success(), "{result:?}");
 
-    let mut stock = Command::new("php");
-    stock.args(["-n", "-f", CHECKOUT]);
-    let mut compiled = Command::new("php");
-    compiled
-        .args(["-n", "-d"])
-        .arg(format!("extension={}", build.join("native.so").display()))
-        .env("PHPC_TRACE", "1")
-        .arg("-f")
-        .arg(build.join("main.php"));
-
-    for (php, trace) in [(&mut stock, ""), (&mut compiled, "phpc_native_2 native\n")] {
-        php.args(["--", "--batch"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        check(php, trace);
+    for args in modes {
+        for compiled in [false, true] {
+            let mut php = Command::new("php");
+            php.arg("-n");
+            if compiled {
+                php.arg("-d")
+                    .arg(format!("extension={}", build.join("native.so").display()))
+                    .env("PHPC_TRACE", "1")
+                    .arg("-f")
+                    .arg(build.join("main.php"));
+            } else {
+                php.args(["-f", CHECKOUT]);
+            }
+            php.arg("--").args(*args);
+            check(php, compiled);
+        }
     }
 }
 
+// Staging finite input avoids filling an output pipe while still feeding stdin.
+fn staged(input: &str) -> std::fs::File {
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(input.as_bytes()).unwrap();
+    file.rewind().unwrap();
+    file
+}
+
 fn compare(input: &str, expected: &str, code: i32, dispatches: &[&str]) {
-    for_each_runtime(|php, trace| {
-        let mut child = php.spawn().unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
+    for_each_runtime(&[BATCH, BUFFERED], |mut php, compiled| {
+        let out = php.stdin(staged(input)).output().unwrap();
         assert_eq!(out.status.code(), Some(code), "{php:?} {out:?}");
         assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{php:?}");
-        assert_eq!(
-            String::from_utf8(out.stderr).unwrap(),
-            if trace.is_empty() {
-                String::new()
-            } else {
-                dispatches
-                    .iter()
-                    .map(|event| format!("phpc_native_2 {event}\n"))
-                    .collect()
-            },
-            "{php:?}"
-        );
+        let trace = if compiled {
+            dispatches.concat()
+        } else {
+            String::new()
+        };
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), trace, "{php:?}");
     });
+}
+
+#[test]
+fn buffered_requires_batch_and_rejects_extra_arguments() {
+    for_each_runtime(
+        &[
+            &["--buffered"],
+            &["--buffered", "--batch"],
+            &["--batch", "--unknown"],
+            &["--batch", "--buffered", "--buffered"],
+        ],
+        |mut php, _| {
+            let out = php.stdin(staged(ORDER)).output().unwrap();
+            assert_eq!(out.status.code(), Some(2), "{php:?} {out:?}");
+            assert!(out.stdout.is_empty(), "{php:?} {out:?}");
+            assert_eq!(
+                out.stderr, b"Usage: checkout [--batch [--buffered]]\n",
+                "{php:?}"
+            );
+        },
+    );
 }
 
 #[test]
@@ -78,7 +102,7 @@ fn orders_reset_items_and_discount_and_accept_a_final_record_without_lf() {
         &format!("{sample}\r\n{ORDER}\n{sample}"),
         "{\"total_cents\":5359}\n{\"total_cents\":5000}\n{\"total_cents\":5359}\n",
         0,
-        &["native"; 3],
+        &[NATIVE; 3],
     );
 }
 
@@ -106,9 +130,7 @@ fn invalid_records_report_physical_lines_and_never_reach_checkout() {
             "{\"total_cents\":5000}\n",
         ),
         1,
-        &[
-            "native", "fallback", "fallback", "fallback", "fallback", "fallback", "native",
-        ],
+        &[NATIVE, INVALID, INVALID, INVALID, INVALID, INVALID, NATIVE],
     );
 }
 
@@ -131,7 +153,7 @@ fn byte_limit_excludes_terminators_and_oversized_records_are_drained_once() {
             "{\"line\":6,\"error\":\"record exceeds 1048576 bytes\"}\n",
         ),
         1,
-        &["native"; 3],
+        &[NATIVE; 3],
     );
 }
 
@@ -143,13 +165,18 @@ fn metadata_and_crlf_can_cross_read_boundaries() {
     let first = format!("{prefix}{padding}🚀\",{}\n", &ORDER[1..]);
     let second_pad = " ".repeat(2 * 65536 - first.len() - ORDER.len() - 1);
     let stream = format!("{first}{ORDER}{second_pad}\r\n{ORDER}");
-    compare(&stream, &TOTAL.repeat(3), 0, &["native"; 3]);
+    compare(&stream, &TOTAL.repeat(3), 0, &[NATIVE; 3]);
 }
 
 #[test]
 fn first_response_is_available_while_stdin_is_still_open() {
-    for_each_runtime(|php, trace| {
-        let mut child = php.spawn().unwrap();
+    for_each_runtime(&[BATCH], |mut php, compiled| {
+        let mut child = php
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
         writeln!(child.stdin.as_mut().unwrap(), "{ORDER}").unwrap();
 
         let mut stdout = child.stdout.take().unwrap();
@@ -170,7 +197,103 @@ fn first_response_is_available_while_stdin_is_still_open() {
         assert_eq!(line, TOTAL.as_bytes(), "{php:?}");
         assert!(out.stdout.is_empty());
         assert!(out.status.success(), "{php:?} {out:?}");
-        assert_eq!(out.stderr, trace.as_bytes());
+        assert_eq!(out.stderr, if compiled { NATIVE } else { "" }.as_bytes());
+    });
+}
+
+fn send_pending(client: &mut UnixStream, input: &str) {
+    client.write_all(input.as_bytes()).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    let err = client.read(&mut [0]).expect_err("flushed below 64 KiB");
+    assert!(matches!(
+        err.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    ));
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+}
+
+#[test]
+fn buffered_flushes_complete_blocks_before_eof_and_only_the_tail_at_eof() {
+    const LIMIT: usize = 65_536;
+    let order = format!("{ORDER}\n");
+    // The error on line 3120 brings the first block to exactly 64 KiB.
+    let first = TOTAL.repeat(3119) + "{\"line\":3120,\"error\":\"Syntax error\"}\n";
+    assert_eq!(first.len(), LIMIT);
+    // Use 15 five-digit totals to stop one byte short on the next block.
+    let wide = order.replace("5000", "10000");
+    let prefix = TOTAL.repeat(3105) + &TOTAL.replace("5000", "10000").repeat(15);
+    assert_eq!(prefix.len(), LIMIT - 1);
+    let second = prefix + TOTAL;
+
+    for_each_runtime(&[BUFFERED], |mut php, compiled| {
+        // A duplex socket bounds both reads and writes. Keep traces off the
+        // pipes so they can't block PHP before it reaches the flush threshold.
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let mut stderr = tempfile::tempfile().unwrap();
+        let mut child = php
+            .stdin(OwnedFd::from(server.try_clone().unwrap()))
+            .stdout(OwnedFd::from(server))
+            .stderr(stderr.try_clone().unwrap())
+            .spawn()
+            .unwrap();
+        drop(php);
+        client
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        for (prefix, last, expected) in [
+            (order.repeat(3119), "{\n", &first),
+            (
+                order.repeat(3105) + &wide.repeat(15),
+                order.as_str(),
+                &second,
+            ),
+        ] {
+            send_pending(&mut client, &prefix);
+            client.write_all(last.as_bytes()).unwrap();
+            let mut block = vec![0; expected.len()];
+            client.read_exact(&mut block).unwrap();
+            assert!(block == expected.as_bytes(), "incorrect block before EOF");
+        }
+        send_pending(&mut client, &order);
+        client.shutdown(Shutdown::Write).unwrap();
+        let mut tail = String::new();
+        client.read_to_string(&mut tail).unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(1));
+        assert_eq!(tail, TOTAL);
+        stderr.rewind().unwrap();
+        let mut trace = String::new();
+        stderr.read_to_string(&mut trace).unwrap();
+        let expected = if compiled {
+            NATIVE.repeat(3119) + INVALID + &NATIVE.repeat(3122)
+        } else {
+            String::new()
+        };
+        assert!(trace == expected, "incorrect multi-block trace");
+    });
+}
+
+#[test]
+fn broken_output_reports_failure_on_immediate_block_and_tail_writes() {
+    let block = format!("{ORDER}\n").repeat(65_536_usize.div_ceil(TOTAL.len()));
+    for_each_runtime(&[BATCH, BUFFERED], |mut php, _| {
+        // A failed write must also override an invalid record's status 1.
+        for input in ["{\n", block.as_str()] {
+            // Close the reader before spawn so even the first write must fail.
+            let (reader, writer) = io::pipe().unwrap();
+            drop(reader);
+            let out = php
+                .env_remove("PHPC_TRACE")
+                .stdin(staged(input))
+                .stdout(writer)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(2), "{php:?} {out:?}");
+            assert_eq!(out.stderr, b"Cannot write checkout result\n", "{php:?}");
+        }
     });
 }
 
@@ -188,24 +311,20 @@ fn packed_checkout_streams_without_source_and_preserves_partial_failure_status()
     assert!(packed.status.success(), "{packed:?}");
     std::fs::remove_file(source).unwrap();
 
-    let mut child = Command::new(phpc)
-        .current_dir(dir.path())
-        .args(["exec", "bundle", "--batch"])
-        .env("PHPC_TRACE", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    write!(child.stdin.take().unwrap(), "{ORDER}\n{{\n{ORDER}").unwrap();
-    let result = child.wait_with_output().unwrap();
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    assert_eq!(
-        result.stdout,
-        format!("{TOTAL}{{\"line\":2,\"error\":\"Syntax error\"}}\n{TOTAL}").as_bytes()
-    );
-    assert_eq!(
-        result.stderr,
-        b"phpc_native_2 native\nphpc_native_2 fallback\nphpc_native_2 native\n"
-    );
+    for args in [BATCH, BUFFERED] {
+        let result = Command::new(phpc)
+            .current_dir(dir.path())
+            .args(["exec", "bundle"])
+            .args(args)
+            .env("PHPC_TRACE", "1")
+            .stdin(staged(&format!("{ORDER}\n{{\n{ORDER}")))
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert_eq!(
+            result.stdout,
+            format!("{TOTAL}{{\"line\":2,\"error\":\"Syntax error\"}}\n{TOTAL}").as_bytes()
+        );
+        assert_eq!(result.stderr, [NATIVE, INVALID, NATIVE].concat().as_bytes());
+    }
 }
