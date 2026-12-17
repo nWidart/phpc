@@ -174,6 +174,7 @@ try {
     }
     // Validate Composer 2's generated maps as data. This also catches
     // missing class files when the enclosing package directory still exists.
+    $classes = $eager = [];
     foreach (['autoload_files.php','autoload_classmap.php'] as $map) {
         $path = "vendor/composer/$map";
         if (!isset($files[$path])) continue;
@@ -189,6 +190,11 @@ try {
                     continue;
                 }
                 addFile($mapped);
+                $mapped = relative($mapped);
+                if ($map === 'autoload_files.php') $eager[$mapped] = true;
+                elseif (str_starts_with($mapped, 'vendor/') && !str_starts_with($mapped, 'vendor/composer/')) {
+                    $classes[$mapped] = true;
+                }
             } else {
                 $warnings[] = $path . ':' . ($i+1) . ' unresolved autoload mapping';
             }
@@ -205,6 +211,7 @@ try {
     sort($packages);
     sort($warnings);
     echo json_encode(['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
+                      'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
                       'warnings'=>$warnings], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL);

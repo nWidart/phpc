@@ -2,6 +2,8 @@
 
 On this small Laravel route the native arithmetic made no material difference to warm request time. The two method calls cost about 17 ns more per pair in isolation, a tiny fraction of a 272 µs request. A cached standalone JSON process took 334 ms at the median, compared with 111 ms for stock PHP. Prioritize startup and larger units of work before expanding native coverage to more tiny methods.
 
+The [follow-up startup comparison](startup.md) measures the updated launcher and compiled vendor modules against this version.
+
 ## Reproduce
 
 Run on macOS with the [framework prerequisites](../examples/frameworks/README.md), the [standalone toolchain](../docs/standalone.md) and Python 3.9+. Choose a new output directory. Set `COMPOSER_DISABLE_NETWORK=1` for a fully cached install.

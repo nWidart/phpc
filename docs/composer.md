@@ -10,7 +10,7 @@ target/release/phpc standalone --composer path/to/console.php target/my-console
 PHPC_TRACE=1 ./target/my-console quote
 ~~~
 
-Both builds require a fresh output name. The directory build contains a generated extension, its C source and an `app/` tree with paths relative to the project root. Use the same PHP build to run it. The standalone embeds that tree, the extension and the macOS PHP runtime. The launcher passes the caller's working directory and arguments through to the entry.
+All builds require a fresh output name. The directory build contains a generated extension, its C source and an `app/` tree with paths relative to the project root. Use the same PHP build to run it. The standalone embeds that tree, the extension and the macOS PHP runtime. The launcher passes the caller's working directory and arguments through to the entry.
 
 ## Discovery
 
@@ -25,7 +25,24 @@ The entry may be nested or extensionless. The nearest enclosing `composer.json` 
 
 The compiler analyzes strict application files independently in sorted order. One extension supplies numbered helpers for all of them. The build log maps helper numbers to file, line and qualified name. The compiler remaps JSON decoder and consumer references as it combines files. It does not inline across files. The original autoloader, dependency injection container and PHP method lookup choose the call target at runtime. Checked arithmetic runs inside eligible methods and falls back to the original body on overflow. Set `PHPC_TRACE=1` to see actual dispatch.
 
-Composer mode stores **readable PHP source** for Zend, including the rewritten application methods. This allows physical file checks, directory iteration, reflection, Composer path resolution and Blade template reads. Paths point into the relocated tree. Use the separate [explicit VM mode](bundles.md) for compiled Zend modules and virtual paths. Composer mode does not produce portable bytecode, compile all vendor code to native instructions or hide application source.
+The default `--composer` mode stores **readable PHP source** for Zend, including the rewritten application methods. This allows physical file checks, directory iteration, reflection, Composer path resolution and Blade template reads. Paths point into the relocated tree.
+
+## Compiled vendor modules on macOS
+
+Use `--composer-vm` to compile eligible vendor classes ahead of time. Generate an optimized class map during a trusted production install, for example with `composer install --no-dev --classmap-authoritative`. The [framework fixtures](../examples/frameworks/README.md) already do this.
+
+~~~sh
+target/release/phpc standalone --composer-vm path/to/console.php target/my-vm-console
+PHPC_VM_TRACE=1 PHPC_TRACE=1 ./target/my-vm-console quote
+~~~
+
+The compiler takes vendor paths from the generated Composer 2 class map. It skips Composer internals, eagerly loaded files listed in the files map, templates, the entry and unsupported names. It tokenizes the staged candidates and leaves files containing `__DIR__`, `__FILE__`, includes, requires or `__halt_compiler` on disk. A build with no eligible modules fails. Use the source mode for projects that need every file on disk.
+
+The bundled PHP and OPcache compile batches of up to 128 files without executing them. Each selected file is replaced by its Zend bytecode in an indexed archive. The launcher's project checks cover both the archive and index. The extension verifies the Zend system ID, resolves absolute Composer paths to virtual names and stages requested modules in a [verified, reusable OPcache directory](standalone.md#what-happens-at-launch). A missing module cannot silently fall back to a host copy. Ordinary PHP files and compiled Blade views run through Zend's source compiler. Native method selection stays the same.
+
+`PHPC_VM_TRACE=1` prints a `phpc_vm` line per compiled module loaded. The separate `PHPC_TRACE=1` shows native kernel dispatch. This VM path uses OPcache's file cache with JIT off. It is specific to the packaged runtime.
+
+**Filesystem limits.** Reflection, stack traces and included-file lists can show `/__phpc__/vendor/…`. There is no virtual filesystem for ordinary file reads, directory scans, relative includes or `file_exists` checks on removed sources. Code that derives resources from another class's reflection path can break even with the token exclusions. Test all required paths after relocation. Application PHP, unmapped files, configuration and templates remain readable. Compiled modules can still reveal literals.
 
 ## State and limits
 

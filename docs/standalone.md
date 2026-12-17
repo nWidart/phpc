@@ -12,7 +12,7 @@ target/release/phpc standalone examples/demo.php target/my-demo
 PHPC_TRACE=1 ./target/my-demo add
 ```
 
-For Composer applications, `phpc standalone --composer path/to/entry output` discovers dependencies and packages a physical tree of PHP sources and assets. See [Composer mode](composer.md) for native method selection, credential exclusions and its extra project cache. The remaining instructions describe explicit compiled VM modules.
+For Composer applications, `phpc standalone --composer path/to/entry output` discovers dependencies and packages a physical tree of PHP sources and assets. Use `--composer-vm` to replace eligible vendor classes with compiled Zend modules. See [Composer mode](composer.md) for native method selection, credential exclusions and its extra project cache. The remaining instructions describe explicit compiled VM modules.
 
 For multiple VM modules, list each dependency relative to the entry script's directory.
 
@@ -29,7 +29,9 @@ The build follows the Mach-O dependency graph and rewrites load commands on priv
 
 The application needs a writable temporary directory that permits execution. Under the user's temporary directory, it keeps two private caches named `phpc-runtime-<digest>` and `phpc-native-<digest>`. The first holds the runtime and libraries, the second the application's native extension. Each launch checks ownership, permissions, regular files, lengths and bytes against the embedded copies. A damaged or unexpected cache causes a fresh private extraction for that launch. The app leaves the suspect directory alone. Removing these caches while the application is stopped forces a fresh extraction. Use a private TMPDIR when testing isolated starts.
 
-Every invocation stages the compiled application modules in a separate private directory and removes it on normal exit. Forced termination can leave that directory behind. The launcher passes through arguments, working directory, standard streams and exit codes. The PHP process checks the Zend system ID before entering the application. When MIBS is unset, the launcher sets it to an empty string so Net-SNMP skips the build machine's default MIB list. Supply your own SNMP data and configuration if needed.
+Explicit VM builds stage all listed modules in a separate private directory and remove that directory on normal exit. Composer VM builds reuse a private `phpc-modules-<digest>` cache. The launcher tries to lock it through child exit and verifies all existing entries against the embedded index and bytecode. The PHP child adds missing modules only when requested. A busy, damaged or unexpected module cache triggers private staging for that invocation. Forced termination can leave scratch directories behind. You can delete the cache when the application is stopped. The launcher passes through arguments, working directory, standard streams and exit codes. The PHP process checks the Zend system ID before entering the application. When MIBS is unset, the launcher sets it to an empty string so Net-SNMP skips the build machine's default MIB list. Supply your own SNMP data and configuration if needed.
+
+Large project caches use up to four workers for file comparisons after checking the directory tree. Set `PHPC_STARTUP_TRACE=1` to print microseconds spent preparing the runtime and extension, preparing the application and waiting for the PHP child. The last interval includes framework boot, any VM module staging, the workload and PHP shutdown. These intervals exclude final scratch cleanup and process creation of the launcher itself. See the [startup comparison](../benchmarks/startup.md).
 
 ## Verification and limits
 

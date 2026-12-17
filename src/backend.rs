@@ -106,6 +106,7 @@ pub fn build_module(program: &Program, out: &Path, target: Target) -> Result<()>
     if target == Target::Vm {
         template = template
             .replace("/* vm loader */", include_str!("vm.c"))
+            .replace("/* composer loader */", include_str!("project_vm.c"))
             .replace("/* vm startup */", "vm_start();");
         entries.push_str(&format!(
             "ZEND_NS_FE(\"{}\", phpc_compile_module, module_args)\n",

@@ -54,7 +54,7 @@ PHPC_TRACE=1 "$out/http" json
 "$out/http" blade
 ~~~
 
-Composer mode embeds readable PHP and templates to preserve filesystem behavior. Keep writable state and secrets outside the project. The [measurements](benchmarks/frameworks.md) separate startup, warm requests and dispatch.
+The default `--composer` build keeps PHP sources and templates on disk. The experimental `--composer-vm` build replaces eligible vendor classes with compiled Zend modules. Use `PHPC_VM_TRACE=1` to see which modules load. See [what remains on disk](docs/composer.md#compiled-vendor-modules-on-macos) and [startup measurements](benchmarks/startup.md). Keep writable state and secrets outside the project. The [measurements](benchmarks/frameworks.md) separate startup, warm requests and dispatch.
 
 ## What gets compiled
 

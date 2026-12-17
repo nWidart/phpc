@@ -83,6 +83,16 @@ then `phpc_native_0 native` for the controller adjustment when tracing is enable
 Symfony emits `phpc_native_0 native`. Artisan listing exercises the framework
 without calling either method. See [discovery and packaging limits](../../docs/composer.md).
 
+For a compiled vendor build, use `--composer-vm` with a fresh output name.
+The VM trace should include Laravel's `Illuminate/Foundation/Application.php`.
+The [startup comparison](../../benchmarks/startup.md) checks both traces separately.
+
+~~~sh
+target/release/phpc standalone --composer-vm "$out/laravel/request.php" "$out/http-vm"
+PHPC_VM_TRACE=1 "$out/http-vm" blade
+PHPC_STARTUP_TRACE=1 "$out/http-vm" json
+~~~
+
 The HTTP fixture is an in-process request driver. It does not listen on a port.
 When running just the copied Laravel executables, set `PHPC_STATE_DIR` to a
 private absolute path and supply an external `APP_KEY`. If PHP is unavailable

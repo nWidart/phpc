@@ -93,10 +93,10 @@ fn cli() -> Result<ExitCode> {
             project::build(input.as_ref(), out.as_ref())?;
             Ok(ExitCode::SUCCESS)
         }
-        [cmd, flag, input, out] if cmd == "standalone" && flag == "--composer" => {
+        [cmd, flag, input, out] if cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm") => {
             #[cfg(target_os = "macos")]
             {
-                standalone::composer(input.as_ref(), out.as_ref())?;
+                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm")?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -162,7 +162,7 @@ fn cli() -> Result<ExitCode> {
              phpc build [--composer] <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone [--composer] <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone [--composer|--composer-vm] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }

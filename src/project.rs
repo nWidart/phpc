@@ -14,6 +14,9 @@ pub struct Project {
     pub packages: Vec<String>,
     pub files: Vec<String>,
     warnings: Vec<String>,
+    #[cfg(target_os = "macos")]
+    #[serde(skip_serializing)]
+    pub vendor_classes: Vec<String>,
     #[serde(skip)]
     root: PathBuf,
 }
@@ -58,11 +61,11 @@ pub fn discover(entry: &Path) -> Result<Project> {
 pub fn build(entry: &Path, out: &Path) -> Result<()> {
     let project = discover(entry)?;
     fs::create_dir(out)?;
-    project.stage(out)
+    project.stage(out, backend::Target::Reusable).map(|_| ())
 }
 
 impl Project {
-    pub fn stage(&self, out: &Path) -> Result<()> {
+    pub fn stage(&self, out: &Path, target: backend::Target) -> Result<String> {
         for warning in &self.warnings {
             eprintln!("phpc: {warning}");
         }
@@ -122,13 +125,13 @@ impl Project {
                 merged.native.push(kernel);
             }
         }
-        backend::build_module(&merged, out, backend::Target::Reusable)?;
+        backend::build_module(&merged, out, target)?;
         println!(
             "{} packages, {} files, {} native functions",
             self.packages.len(),
             self.files.len(),
             merged.native.len()
         );
-        Ok(())
+        Ok(merged.helper_namespace)
     }
 }

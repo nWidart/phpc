@@ -118,7 +118,13 @@ PHP_RINIT_FUNCTION(phpc)
 zend_module_entry phpc_module_entry = {
     STANDARD_MODULE_HEADER,
     "phpc", functions,
-    PHP_MINIT(phpc), PHP_MSHUTDOWN(phpc), PHP_RINIT(phpc), NULL, NULL,
+    PHP_MINIT(phpc), PHP_MSHUTDOWN(phpc), PHP_RINIT(phpc),
+#ifdef PHPC_VM_LOADER
+    PHP_RSHUTDOWN(phpc_vm),
+#else
+    NULL,
+#endif
+    NULL,
     "0.1.0", STANDARD_MODULE_PROPERTIES
 };
 

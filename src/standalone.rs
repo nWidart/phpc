@@ -1,6 +1,6 @@
 // Build a host-architecture Mach-O. rustc embeds the staged files in signed,
 // read-only data, so no trailer or external archive utility is needed.
-use crate::{Result, launch, macos_runtime, vm};
+use crate::{Result, backend::Target, launch, macos_runtime, vm};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fmt::Write;
@@ -24,6 +24,7 @@ fn payload(
     root: &Path,
     entry: &str,
     id: Option<&str>,
+    project_vm: bool,
     files: impl Iterator<Item = String>,
 ) -> Result<String> {
     let runtime = root.join("runtime");
@@ -51,6 +52,7 @@ fn payload(
         hash.finalize()
     )?;
     writeln!(source, "const ID: Option<&str> = {id:?};")?;
+    writeln!(source, "const PROJECT_VM: bool = {project_vm};")?;
     writeln!(source, "const ENTRY: &str = {entry:?};")?;
     let native_hash = crate::digest(&fs::read(root.join("native.so"))?);
     writeln!(
@@ -60,7 +62,7 @@ fn payload(
     source.push_str("const APP: &[FileData] = &[\n");
     let mut hash = Sha256::new();
     for file in files {
-        if id.is_none() {
+        if id.is_none() || project_vm {
             hash.update(file.as_bytes());
             hash.update([0]);
             hash.update(Sha256::digest(fs::read(root.join(&file))?));
@@ -75,16 +77,34 @@ fn payload(
     Ok(source)
 }
 
-pub fn composer(entry: &Path, output: &Path) -> Result<()> {
+pub fn composer(entry: &Path, output: &Path, project_vm: bool) -> Result<()> {
     let project = crate::project::discover(entry)?;
     executable(output, |root| {
-        project.stage(root)?;
+        let target = if project_vm {
+            Target::Vm
+        } else {
+            Target::Reusable
+        };
+        let namespace = project.stage(root, target)?;
         stage_runtime(&root.join("runtime"))?;
+        let mut files = project
+            .files
+            .iter()
+            .map(|name| format!("app/{name}"))
+            .collect::<Vec<_>>();
+        let mut id = None;
+        if project_vm {
+            let (system, modules) = vm::compile_vendor(root, &namespace, &project)?;
+            files.retain(|file| !modules.contains(&file[4..]));
+            files.extend(["modules.bin".into(), "modules.idx".into()]);
+            id = Some(system);
+        }
         payload(
             root,
             &project.entry,
-            None,
-            project.files.iter().map(|name| format!("app/{name}")),
+            id.as_deref(),
+            project_vm,
+            files.into_iter(),
         )
     })
 }
@@ -106,6 +126,7 @@ pub fn build(entry: &Path, output: &Path, modules: &[OsString]) -> Result<()> {
             root,
             &app.entry,
             Some(&app.system_id),
+            false,
             app.modules
                 .keys()
                 .map(|name| format!("{}/__phpc__/{name}.bin", app.system_id)),

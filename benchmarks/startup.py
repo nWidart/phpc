@@ -105,6 +105,20 @@ def bench(dirs, tmp, report):
                     continue
                 report["samples_ns"][variant][case].append(elapsed)
     report["load_end"] = os.getloadavg()
+    # Instrumented launches stay outside the main wall-clock comparison.
+    for index in range(report["phase_rounds"]):
+        for variant in round_order(index):
+            if variant == "baseline":
+                continue
+            proc = subprocess.run([dirs[variant] / "http", "json"], cwd=tmp,
+                                  env=dict(envs[variant], PHPC_STARTUP_TRACE="1"),
+                                  capture_output=True, timeout=120)
+            match = re.fullmatch(rb"phpc_startup runtime_us=(\d+) application_us=(\d+) child_us=(\d+)\n",
+                                 proc.stderr)
+            if proc.returncode or proc.stdout != outputs["json"] or not match:
+                raise ValueError(f"{variant} JSON phase trace failed: {proc.stderr[:300]!r}")
+            for phase, value in zip(("runtime", "application", "child"), match.groups()):
+                report["json_phases_us"][variant][phase].append(int(value))
     for variant, row in report["samples_ns"].items():
         for case, samples in row.items():
             if len(samples) == report["rounds"]:
@@ -119,8 +133,10 @@ def main():
     for variant in VARIANTS:
         parser.add_argument(variant, type=Path, help="directory containing console, artisan and http")
     parser.add_argument("--rounds", default=20, type=int)
+    parser.add_argument("--phase-rounds", default=0, type=int,
+                        help="additional JSON launches with launcher phase timing on updated and VM builds")
     args = parser.parse_args()
-    if args.rounds < 1:
+    if args.rounds < 1 or args.phase_rounds < 0:
         parser.error("positive round count required")
     dirs = {v: getattr(args, v).resolve() for v in VARIANTS}
     for directory in dirs.values():
@@ -132,6 +148,8 @@ def main():
     report = dict(rounds=args.rounds, logical_cpus=os.cpu_count(), load_before=os.getloadavg(),
                   directories={v: str(d) for v, d in dirs.items()}, order=[],
                   first_sandboxed_ns={v: {} for v in VARIANTS},
+                  phase_rounds=args.phase_rounds,
+                  json_phases_us={v: dict(runtime=[], application=[], child=[]) for v in ("updated", "vm")},
                   vm_proof={}, failures=[], failed=True,
                   samples_ns={v: {case: [] for case in CASES} for v in VARIANTS},
                   stats_ns={v: {} for v in VARIANTS})

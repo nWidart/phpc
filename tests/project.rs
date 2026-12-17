@@ -212,6 +212,11 @@ fn relocated_project_ignores_modified_or_injected_cache_entries() {
     let root = dir.path().canonicalize().unwrap();
     let app = root.join("original");
     fixture(&app);
+    // Force multiple verification batches. The vendor file altered below is
+    // sorted after these entries and is checked by a worker.
+    for index in 0..1024 {
+        write(&app, &format!("vendor/demo/a/asset-{index:04}.txt"), "data");
+    }
     let scratch = root.join("scratch");
     fs::create_dir(&scratch).unwrap();
     write(
@@ -315,4 +320,167 @@ try {orderResponse('{');} catch (JsonException $error) {echo $error->getMessage(
         run.stderr,
         b"phpc_native_5 native\nphpc_native_5 fallback\nphpc_native_4 replay\n"
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn composer_vm_loads_only_requested_classes_and_keeps_path_sensitive_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let app = root.join("original");
+    fixture(&app);
+    let scratch = root.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    write(
+        &app,
+        "vendor/composer/autoload_classmap.php",
+        r#"<?php
+$vendorDir = __DIR__.'/..';
+return [
+    'Factor' => $vendorDir . '/demo/b/Factor.php',
+    'Unused' => $vendorDir . '/demo/b/Unused.php',
+    'Location' => $vendorDir . '/demo/b/Location.php',
+    'Nested' => $vendorDir . '/demo/b/Nested.php',
+];
+"#,
+    );
+    write(
+        &app,
+        "vendor/demo/b/Factor.php",
+        "<?php final class Factor { const VALUE = 2; }",
+    );
+    write(
+        &app,
+        "vendor/demo/b/Unused.php",
+        "<?php throw new Error('module executed'); class Unused {}",
+    );
+    write(
+        &app,
+        "vendor/demo/b/Location.php",
+        "<?php class Location { const PATH = __dIr__; }",
+    );
+    write(
+        &app,
+        "vendor/demo/b/Nested.php",
+        "<?php class Nested { function load($f) { require $f; } }",
+    );
+    write(
+        &app,
+        "bin/tool",
+        r#"<?php
+$map = require dirname(__DIR__).'/vendor/composer/autoload_classmap.php';
+require_once $map['Factor'];
+require_once dirname(__DIR__).'/vendor/demo/b/Factor.php';
+require $map['Location'];
+require dirname(__DIR__).'/src/DoubleIt.php';
+echo (new App\DoubleIt)->times(Factor::VALUE, 21), ' ', basename(Location::PATH), PHP_EOL;
+echo (new ReflectionClass(Factor::class))->getFileName(), PHP_EOL;
+echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), PHP_EOL;
+"#,
+    );
+    let stock = Command::new("php")
+        .current_dir(&root)
+        .args(["-n", "original/bin/tool"])
+        .output()
+        .unwrap();
+    assert!(stock.status.success(), "{stock:?}");
+    let result = phpc()
+        .current_dir(&root)
+        .args(["standalone", "--composer-vm", "original/bin/tool", "tool"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("2 vendor VM modules"));
+    fs::remove_dir_all(&app).unwrap();
+    let moved = root.join("moved executable");
+    fs::rename(root.join("tool"), &moved).unwrap();
+    let check = || {
+        let run = Command::new(&moved)
+            .current_dir(&root)
+            .env_clear()
+            .env("TMPDIR", &scratch)
+            .env("PATH", "")
+            .env("PHPC_TRACE", "1")
+            .env("PHPC_VM_TRACE", "1")
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&stock.stdout).replace(app.to_str().unwrap(), "/__phpc__")
+        );
+        assert_eq!(
+            run.stderr,
+            b"phpc_vm vendor/demo/b/Factor.php\nphpc_native_0 native\n"
+        );
+    };
+    check();
+    let project = fs::read_dir(&scratch)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .find(|p| p.join("modules.idx").is_file())
+        .unwrap();
+    let vendor = project.join("app/vendor/demo/b");
+    assert!(!vendor.join("Factor.php").exists());
+    assert!(!vendor.join("Unused.php").exists());
+    assert!(vendor.join("Location.php").is_file());
+    assert!(vendor.join("Nested.php").is_file());
+    check();
+    // A repeat launch reuses only the requested module. Contention or
+    // invalid bytes force private extraction and leave the cache untouched.
+    let cache = fs::read_dir(&scratch)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("phpc-modules-")
+        })
+        .unwrap();
+    let system = fs::read_dir(&cache)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let module = system.join("__phpc__/vendor/demo/b/Factor.php.bin");
+    assert!(!module.with_file_name("Unused.php.bin").exists());
+    let original = fs::read(&module).unwrap();
+    let timestamp = module.metadata().unwrap().modified().unwrap();
+    check();
+    assert_eq!(module.metadata().unwrap().modified().unwrap(), timestamp);
+    let lock = fs::File::open(&cache).unwrap();
+    lock.try_lock().unwrap();
+    fs::remove_file(&module).unwrap();
+    check();
+    assert!(!module.exists());
+    drop(lock);
+    check();
+    assert_eq!(fs::read(&module).unwrap(), original);
+    let corrupt = vec![0; original.len()];
+    fs::write(&module, &corrupt).unwrap();
+    check();
+    assert_eq!(fs::read(&module).unwrap(), corrupt);
+    fs::remove_file(&module).unwrap();
+    let extra = cache.join("unexpected");
+    fs::write(&extra, "extra").unwrap();
+    check();
+    assert!(!module.exists());
+    fs::remove_file(extra).unwrap();
+    let elsewhere = root.join("elsewhere");
+    fs::rename(&system, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &system).unwrap();
+    check();
+    assert!(!module.exists());
+    fs::remove_file(&system).unwrap();
+    fs::rename(&elsewhere, &system).unwrap();
+    let archive = project.join("modules.bin");
+    let bytes = fs::read(&archive).unwrap();
+    fs::write(&archive, vec![0; bytes.len()]).unwrap();
+    check();
+    fs::remove_file(&module).unwrap();
+    fs::write(&archive, bytes).unwrap();
+    fs::write(project.join("modules.idx"), "0 1 bad.php\n").unwrap();
+    check();
 }

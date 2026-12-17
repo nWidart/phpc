@@ -2,6 +2,7 @@
 // Use the same logical names during compilation and after moving the bundle.
 #include <Zend/zend_system_id.h>
 #include <main/fopen_wrappers.h>
+#define PHPC_VM_LOADER
 #define VM_ROOT "/__phpc__/"
 
 static zend_op_array *(*previous_compile)(zend_file_handle *, int);
@@ -73,15 +74,21 @@ static void vm_set_entry(zend_file_handle *file, const char *entry)
     }
 }
 
+static void vm_check_system_id(void)
+{
+    char *expected;
+    if (cfg_get_string("phpc.system_id", &expected) == FAILURE ||
+        strlen(expected) != sizeof(zend_system_id) ||
+        memcmp(expected, zend_system_id, sizeof(zend_system_id)) != 0) {
+        zend_error(E_ERROR, "phpc: Zend system ID mismatch");
+    }
+}
+
 static zend_op_array *vm_compile(zend_file_handle *file, int type)
 {
     if (file->primary_script) {
-        char *entry, *expected;
-        if (cfg_get_string("phpc.system_id", &expected) == FAILURE ||
-            strlen(expected) != sizeof(zend_system_id) ||
-            memcmp(expected, zend_system_id, sizeof(zend_system_id)) != 0) {
-            zend_error(E_ERROR, "phpc: Zend system ID mismatch");
-        }
+        char *entry;
+        vm_check_system_id();
         if (cfg_get_string("phpc.entry", &entry) == FAILURE ||
             strncmp(entry, VM_ROOT, sizeof(VM_ROOT) - 1) != 0) {
             zend_error(E_ERROR, "phpc: missing VM entry");
@@ -99,7 +106,7 @@ ZEND_BEGIN_ARG_INFO_EX(module_args, 0, 0, 2)
     ZEND_ARG_TYPE_INFO(0, name, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
-// Called by the packer in a fresh CLI process for each source module.
+// Called by the packer in an isolated CLI process, before any application code.
 PHP_FUNCTION(phpc_compile_module)
 {
     zend_string *source, *name;
@@ -109,6 +116,7 @@ PHP_FUNCTION(phpc_compile_module)
     ZEND_PARSE_PARAMETERS_END();
     char *entry;
     if (cfg_get_string("phpc.entry", &entry) == SUCCESS ||
+        cfg_get_string("phpc.project", &entry) == SUCCESS ||
         !zend_string_starts_with_literal(name, VM_ROOT) || strstr(ZSTR_VAL(name), "..")) {
         RETURN_FALSE;
     }
@@ -130,6 +138,8 @@ PHP_FUNCTION(phpc_compile_module)
     RETURN_TRUE;
 }
 
+/* composer loader */
+
 static void vm_start(void)
 {
     previous_open = zend_stream_open_function;
@@ -138,6 +148,12 @@ static void vm_start(void)
     previous_resolve = zend_resolve_path;
     zend_compile_file = vm_compile;
     zend_resolve_path = vm_resolve;
+    if (cfg_get_string("phpc.project", &project_root) == SUCCESS) {
+        project_init();
+        zend_compile_file = project_compile;
+        zend_resolve_path = project_resolve;
+        return;
+    }
     char *entry;
     if (cfg_get_string("phpc.entry", &entry) == FAILURE) {
         zend_register_stringl_constant("PHPC_SYSTEM_ID", sizeof("PHPC_SYSTEM_ID") - 1,

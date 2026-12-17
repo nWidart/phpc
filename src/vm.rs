@@ -228,3 +228,83 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
     .status()?;
     Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
 }
+
+// Only class-map entries with no source-relative operations are candidates.
+// Leave path-sensitive modules and all application resources on disk.
+#[cfg(target_os = "macos")]
+pub fn compile_vendor(
+    root: &Path,
+    namespace: &str,
+    project: &crate::project::Project,
+) -> Result<(String, std::collections::BTreeSet<String>)> {
+    use std::collections::BTreeSet;
+    use std::io::Write;
+    let candidates: Vec<_> = project
+        .vendor_classes
+        .iter()
+        .filter(|path| {
+            module_name(path).is_ok()
+                && path.len() < 1024
+                && !path.ends_with(".blade.php")
+                && *path != &project.entry
+                && project.files.binary_search(path).is_ok()
+        })
+        .collect();
+    let mut modules = BTreeSet::new();
+    let runtime = root.join("runtime");
+    let loader = || {
+        launch::loader(
+            &runtime.join("php"),
+            &runtime.join("opcache.so"),
+            root,
+            &root.join("native.so"),
+        )
+    };
+    let system = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
+    check_id(&system)?;
+    let compile = format!(
+        r#"
+$physical = [T_FILE, T_DIR, T_HALT_COMPILER, T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE];
+foreach (array_slice($argv, 1) as $path) {{
+    $file = getcwd().'/app/'.$path;
+    foreach (PhpToken::tokenize(file_get_contents($file)) as $token) {{
+        if ($token->is($physical)) continue 2;
+    }}
+    if (!\{namespace}\phpc_compile_module($file, '/__phpc__/'.$path)) {{
+        throw new RuntimeException("cannot compile $path");
+    }}
+    echo $path, PHP_EOL;
+}}"#
+    );
+    // Bound both the argument list and compiler memory. No module is executed.
+    for group in candidates.chunks(128) {
+        let compiled = capture(
+            loader()
+                .current_dir(root)
+                .args(["-r", &compile, "--"])
+                .args(group),
+        )?;
+        for path in compiled.lines() {
+            if !group.iter().any(|name| *name == path) {
+                return Err(format!("unexpected module compiler output: {path}").into());
+            }
+            modules.insert(path.to_owned());
+        }
+    }
+    if modules.is_empty() {
+        return Err("no eligible vendor classes, generate an optimized Composer class map".into());
+    }
+    let cache = root.join(&system).join("__phpc__");
+    let mut data = fs::File::create(root.join("modules.bin"))?;
+    let mut index = fs::File::create(root.join("modules.idx"))?;
+    let mut offset = 0;
+    for name in &modules {
+        let bytes = fs::read(cache.join(format!("{name}.bin")))
+            .map_err(|e| format!("missing compiled module {name}: {e}"))?;
+        writeln!(index, "{offset} {} {name}", bytes.len())?;
+        data.write_all(&bytes)?;
+        offset += bytes.len();
+    }
+    println!("{} vendor VM modules ({offset} bytes)", modules.len());
+    Ok((system, modules))
+}
