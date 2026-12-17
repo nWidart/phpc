@@ -1,0 +1,146 @@
+// Experimental CLI loader. OPcache indexes bytecode by system ID and opened_path.
+// Use the same logical names during compilation and after moving the bundle.
+#include <Zend/zend_system_id.h>
+#include <main/fopen_wrappers.h>
+#define VM_ROOT "/__phpc__/"
+
+static zend_op_array *(*previous_compile)(zend_file_handle *, int);
+static zend_result (*previous_open)(zend_file_handle *);
+static zend_string *(*previous_resolve)(zend_string *);
+
+static zend_string *vm_resolve(zend_string *name)
+{
+    if (zend_string_starts_with_literal(name, VM_ROOT)) {
+        // Composer class maps use paths such as vendor/composer/../../src.
+        char path[MAXPATHLEN];
+        if (ZSTR_LEN(name) >= sizeof(path) ||
+            !expand_filepath_with_mode(ZSTR_VAL(name), path, NULL, 0, CWD_EXPAND) ||
+            strncmp(path, VM_ROOT, sizeof(VM_ROOT) - 1) != 0) {
+            zend_error(E_ERROR, "phpc: invalid virtual path");
+        }
+        return zend_string_init(path, strlen(path), 0);
+    }
+    return previous_resolve(name);
+}
+
+static zend_result vm_open(zend_file_handle *file)
+{
+    if (zend_string_starts_with_literal(file->filename, VM_ROOT) && !file->opened_path) {
+        file->opened_path = vm_resolve(file->filename);
+        // The cache must supply the module. Never silently parse a local file
+        // or execute an empty module on a miss.
+        static const char miss[] = "<?php throw new \\Error('phpc: VM module unavailable');";
+        file->len = sizeof(miss) - 1;
+        file->buf = ecalloc(1, file->len + ZEND_MMAP_AHEAD);
+        memcpy(file->buf, miss, file->len);
+        return SUCCESS;
+    }
+    return previous_open(file);
+}
+
+// The CLI has already recorded the physical launcher before asking Zend
+// to compile it. Replace that identity without adding a PHP require frame.
+static void vm_set_argv(zval *args, zend_string *name)
+{
+    if (args && Z_TYPE_P(args) == IS_ARRAY) {
+        SEPARATE_ARRAY(args);
+        zval first;
+        ZVAL_STR_COPY(&first, name);
+        zend_hash_index_update(Z_ARRVAL_P(args), 0, &first);
+    }
+}
+
+static void vm_set_entry(zend_file_handle *file, const char *entry)
+{
+    zend_hash_del(&EG(included_files), file->opened_path ? file->opened_path : file->filename);
+    zend_string_release(file->filename);
+    if (file->opened_path) zend_string_release(file->opened_path);
+    file->filename = zend_string_init(entry, strlen(entry), 0);
+    file->opened_path = NULL;
+    vm_set_argv(zend_hash_str_find_ind(&EG(symbol_table), ZEND_STRL("argv")), file->filename);
+    zend_is_auto_global_str(ZEND_STRL("_SERVER"));
+    zval *server = zend_hash_str_find_ind(&EG(symbol_table), ZEND_STRL("_SERVER"));
+    if (server && Z_TYPE_P(server) == IS_ARRAY) {
+        SEPARATE_ARRAY(server);
+        HashTable *vars = Z_ARRVAL_P(server);
+        vm_set_argv(zend_hash_str_find(vars, ZEND_STRL("argv")), file->filename);
+        const char *keys[] = {"SCRIPT_FILENAME", "SCRIPT_NAME", "PHP_SELF"};
+        for (size_t i = 0; i < 3; i++) {
+            zval value;
+            ZVAL_STR_COPY(&value, file->filename);
+            zend_hash_str_update(vars, keys[i], strlen(keys[i]), &value);
+        }
+    }
+}
+
+static zend_op_array *vm_compile(zend_file_handle *file, int type)
+{
+    if (file->primary_script) {
+        char *entry, *expected;
+        if (cfg_get_string("phpc.system_id", &expected) == FAILURE ||
+            strlen(expected) != sizeof(zend_system_id) ||
+            memcmp(expected, zend_system_id, sizeof(zend_system_id)) != 0) {
+            zend_error(E_ERROR, "phpc: Zend system ID mismatch");
+        }
+        if (cfg_get_string("phpc.entry", &entry) == FAILURE ||
+            strncmp(entry, VM_ROOT, sizeof(VM_ROOT) - 1) != 0) {
+            zend_error(E_ERROR, "phpc: missing VM entry");
+        }
+        vm_set_entry(file, entry);
+    }
+    if (zend_string_starts_with_literal(file->filename, VM_ROOT) && !file->opened_path) {
+        vm_open(file);
+    }
+    return previous_compile(file, type);
+}
+
+ZEND_BEGIN_ARG_INFO_EX(module_args, 0, 0, 2)
+    ZEND_ARG_TYPE_INFO(0, source, IS_STRING, 0)
+    ZEND_ARG_TYPE_INFO(0, name, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+// Called by the packer in a fresh CLI process for each source module.
+PHP_FUNCTION(phpc_compile_module)
+{
+    zend_string *source, *name;
+    ZEND_PARSE_PARAMETERS_START(2, 2)
+        Z_PARAM_PATH_STR(source)
+        Z_PARAM_PATH_STR(name)
+    ZEND_PARSE_PARAMETERS_END();
+    char *entry;
+    if (cfg_get_string("phpc.entry", &entry) == SUCCESS ||
+        !zend_string_starts_with_literal(name, VM_ROOT) || strstr(ZSTR_VAL(name), "..")) {
+        RETURN_FALSE;
+    }
+    zend_file_handle file;
+    zend_stream_init_filename_ex(&file, source);
+    if (zend_stream_open(&file) == FAILURE) {
+        zend_destroy_file_handle(&file);
+        RETURN_FALSE;
+    }
+    zend_string_release(file.filename);
+    if (file.opened_path) zend_string_release(file.opened_path);
+    file.filename = zend_string_copy(name);
+    file.opened_path = zend_string_copy(name);
+    zend_op_array *op = previous_compile(&file, ZEND_INCLUDE);
+    zend_destroy_file_handle(&file);
+    if (!op) RETURN_FALSE;
+    destroy_op_array(op);
+    efree(op);
+    RETURN_TRUE;
+}
+
+static void vm_start(void)
+{
+    previous_open = zend_stream_open_function;
+    zend_stream_open_function = vm_open;
+    previous_compile = zend_compile_file;
+    previous_resolve = zend_resolve_path;
+    zend_compile_file = vm_compile;
+    zend_resolve_path = vm_resolve;
+    char *entry;
+    if (cfg_get_string("phpc.entry", &entry) == FAILURE) {
+        zend_register_stringl_constant("PHPC_SYSTEM_ID", sizeof("PHPC_SYSTEM_ID") - 1,
+            zend_system_id, sizeof(zend_system_id), CONST_CS, 0);
+    }
+}

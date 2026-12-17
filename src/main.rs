@@ -1,6 +1,7 @@
 mod backend;
 mod frontend;
 mod ir;
+mod vm;
 
 use backend::{Target, emit};
 use ir::CheckedOp;
@@ -10,6 +11,11 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
 
 fn inspect(program: &ir::Program) -> Result<()> {
     let functions: Vec<_> = program
@@ -38,6 +44,12 @@ fn inspect(program: &ir::Program) -> Result<()> {
 fn cli() -> Result<ExitCode> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, input, out, modules @ ..] if cmd == "pack" => {
+            vm::pack(input.as_ref(), out.as_ref(), modules)?;
+            println!("Packed {}", Path::new(out).display());
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, out, rest @ ..] if cmd == "exec" => vm::execute(out.as_ref(), rest),
         [cmd, input] if cmd == "inspect" => {
             inspect(&frontend::compile(fs::read_to_string(input)?)?)?;
             Ok(ExitCode::SUCCESS)
@@ -69,10 +81,12 @@ fn cli() -> Result<ExitCode> {
             let status = php.arg("-f").arg(input).arg("--").args(rest).status()?;
             Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
         }
-        _ => Err(
-            "usage: phpc inspect <script.php> | phpc build <script.php> <new-directory> | phpc run <script.php> [args...]"
-                .into(),
-        ),
+        _ => Err("usage: phpc inspect <script.php>\n\
+             phpc run <script.php> [args...]\n\
+             phpc build <script.php> <new-directory>\n\
+             phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
+             phpc exec <directory> [args...]"
+            .into()),
     }
 }
 

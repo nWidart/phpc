@@ -14,20 +14,20 @@ foreach ($tokens as $i => $token) {
     // Check the whole file, including later PHP blocks. Inserting bytes would
     // move __COMPILER_HALT_OFFSET__ relative to the payload on disk.
     if ($token->id === T_HALT_COMPILER) {
-        $result = [];
+        $result = null;
         break;
     }
-    if ($i === 0 && $token->id !== T_OPEN_TAG) break;
+    if ($i === 0 && $token->id !== T_OPEN_TAG) $prefix = false;
     if (in_array($token->id, [T_CLOSE_TAG, T_INLINE_HTML], true)) $prefix = false;
     if (!$prefix || in_array($token->id, [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) continue;
     $result[] = [$token->pos, $token->line, $token->id === T_OPEN_TAG ? '<?php' : $token->text];
 }
-echo json_encode([hash('sha256', $source), $result], JSON_THROW_ON_ERROR);
+echo json_encode($result, JSON_THROW_ON_ERROR);
 "#;
 
 type Token = (usize, usize, String);
 
-fn tokenize(source: &str) -> Result<(String, Vec<Token>)> {
+fn tokenize(source: &str) -> Result<Option<Vec<Token>>> {
     let mut php = Command::new("php")
         .args(["-n", "-d", "display_errors=stderr", "-r", TOKENIZE])
         .stdin(Stdio::piped())
@@ -110,12 +110,11 @@ fn kernel(namespace: &str, chunk: &[Token; 18]) -> Option<Kernel> {
 }
 
 pub fn compile(source: String) -> Result<Program> {
-    let (digest, tokens) = tokenize(&source)?;
-    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("invalid PHP source digest".into());
-    }
+    let parsed = tokenize(&source)?;
+    let tokens = parsed.as_deref().unwrap_or_default();
+    let digest = crate::digest(source.as_bytes());
     let mut native = Vec::new();
-    if let Some((namespace, body)) = declarations(&tokens) {
+    if let Some((namespace, body)) = declarations(tokens) {
         for chunk in body.as_chunks::<18>().0 {
             let Some(function) = kernel(namespace, chunk) else {
                 break;
@@ -125,6 +124,7 @@ pub fn compile(source: String) -> Result<Program> {
     }
     Ok(Program {
         source,
+        has_payload: parsed.is_none(),
         helper_namespace: format!("Phpc_{digest}"),
         native,
     })

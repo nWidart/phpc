@@ -30,10 +30,11 @@ fn rewrite(program: &Program) -> String {
 pub enum Target {
     Run,
     Reusable,
+    Vm,
 }
 
 pub fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
-    if !program.native.is_empty() {
+    if !program.native.is_empty() || target == Target::Vm {
         build_module(&program, out, target)?;
     }
     fs::write(out.join("main.php"), rewrite(&program))?;
@@ -55,7 +56,17 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
             program.helper_namespace
         ));
     }
-    let c = include_str!("module.c")
+    let mut template = include_str!("module.c").to_owned();
+    if target == Target::Vm {
+        template = template
+            .replace("/* vm loader */", include_str!("vm.c"))
+            .replace("/* vm startup */", "vm_start();");
+        entries.push_str(&format!(
+            "ZEND_NS_FE(\"{}\", phpc_compile_module, module_args)\n",
+            program.helper_namespace
+        ));
+    }
+    let c = template
         .replace("/* kernels */", &kernels)
         .replace("/* entries */", &entries);
     fs::write(out.join("native.c"), c)?;

@@ -24,6 +24,7 @@ static bool trace_enabled;
     }
 
 /* kernels */
+/* vm loader */
 
 static const zend_function_entry functions[] = {
     /* entries */
@@ -66,6 +67,7 @@ static zend_op_array *phpc_compile_file(zend_file_handle *file, int type)
 
 PHP_RINIT_FUNCTION(phpc)
 {
+    /* vm startup */
     trace_enabled = getenv("PHPC_TRACE") != NULL;
 #ifdef PHPC_RUN_SOURCE
     previous_compile_file = zend_compile_file;

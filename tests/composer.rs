@@ -14,7 +14,8 @@ fn composer_psr4_weak_calls_into_strict_entry() {
         fs::copy(Path::new("examples/composer").join(file), app.join(file)).unwrap();
     }
 
-    let composer = Command::new("composer")
+    let mut composer = Command::new("composer");
+    let output = composer
         .current_dir(&app)
         .env("COMPOSER_HOME", dir.path().join("home"))
         .env("COMPOSER_DISABLE_NETWORK", "1")
@@ -28,7 +29,7 @@ fn composer_psr4_weak_calls_into_strict_entry() {
             "--no-dev",
         ])
         .output();
-    let output = match composer {
+    let output = match output {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             // Keep the skip visible even under the default test output capture.
             writeln!(
@@ -72,7 +73,37 @@ fn composer_psr4_weak_calls_into_strict_entry() {
     assert_eq!(result.status, baseline.status, "{result:?}");
     assert_eq!(String::from_utf8(result.stdout).unwrap(), stdout);
     assert_eq!(
-        String::from_utf8(result.stderr).unwrap(),
+        String::from_utf8_lossy(&result.stderr),
         "phpc_native_0 native\nphpc_native_0 fallback\n"
     );
+
+    // Class maps resolve without stat() on the virtual files.
+    let generated = composer.arg("--classmap-authoritative").output().unwrap();
+    assert!(generated.status.success(), "{generated:?}");
+    let packed = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .current_dir(&cwd)
+        .args([
+            "pack",
+            entry,
+            "app.vm",
+            "src/Calculator.php",
+            "vendor/autoload.php",
+            "vendor/composer/ClassLoader.php",
+            "vendor/composer/autoload_real.php",
+            "vendor/composer/autoload_static.php",
+        ])
+        .output()
+        .unwrap();
+    assert!(packed.status.success(), "{packed:?}");
+    fs::remove_dir_all(&app).unwrap();
+    let vm = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .current_dir(&cwd)
+        .env("PHPC_TRACE", "1")
+        .args(["exec", "app.vm"])
+        .output()
+        .unwrap();
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stderr, result.stderr);
+    let actual = String::from_utf8(vm.stdout).unwrap();
+    assert_eq!(actual, stdout.replace(app.to_str().unwrap(), "/__phpc__"));
 }

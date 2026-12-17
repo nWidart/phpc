@@ -34,6 +34,7 @@ impl Kernel {
 
 pub struct Program {
     pub source: String,
+    pub has_payload: bool,
     pub helper_namespace: String,
     pub native: Vec<Kernel>,
 }
