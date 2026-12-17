@@ -1,5 +1,6 @@
 """Measure full checkout --batch processes on deterministic NDJSON streams."""
 import argparse
+from contextlib import nullcontext
 import itertools
 import json
 import os
@@ -16,7 +17,7 @@ from compare import EXAMPLE, SIZES, TRACE as PRICING_TRACE, carts, run, total
 FUSED_TRACE = b"phpc_native_2 native\n"
 
 
-def trace_for(name, count, extra_every=0):
+def trace_for(name, count, extra_every=0, escaped_extra=False):
     variant = name.rsplit("_", 1)[-1]
     if variant == "stock":
         return b""
@@ -24,39 +25,51 @@ def trace_for(name, count, extra_every=0):
         return PRICING_TRACE.encode() * count
     if variant not in ("native", "standalone"):
         raise ValueError(f"unknown benchmark variant {name}")
-    if not extra_every or extra_every > count:
+    if not escaped_extra or not extra_every or extra_every > count:
         return FUSED_TRACE * count
     blocks, tail = divmod(count, extra_every)
     replay = b"phpc_native_2 fallback\n" + PRICING_TRACE.encode()
     return (FUSED_TRACE * (extra_every - 1) + replay) * blocks + FUSED_TRACE * tail
 
 
-def fixture(count, extra_every=0):
+def fixture(count, extra_every=0, escaped_extra=False):
     sample = json.loads(EXAMPLE.with_name("order.json").read_text())
     mixed = [order for group in zip(*(carts(lines) for lines in SIZES)) for order in group]
     orders = itertools.chain([sample], itertools.cycle(mixed))
+    note = r'"\u006eote":"gift"' if escaped_extra else '"note":"gift"'
     payload, expected = bytearray(), bytearray()
     lines = 0
     for index, order in enumerate(itertools.islice(orders, count), 1):
-        # Put an ignored key last so replay happens after reading all items.
-        # The cycle reuses dictionaries, so never mutate the original.
+        record = json.dumps(order, separators=(",", ":"))
+        # Only the escaped key forces replay, after all items have been read.
         if extra_every and index % extra_every == 0:
-            order = dict(order, note="gift")
-        payload.extend((json.dumps(order, separators=(",", ":")) + "\n").encode())
+            record = record[:-1] + "," + note + "}"
+        payload.extend((record + "\n").encode())
         expected.extend(f'{{"total_cents":{total(order)}}}\n'.encode())
         lines += len(order["items"])
     return bytes(payload), bytes(expected), lines
 
 
+def stage_input(mode, path, payload):
+    if mode == "pipe":
+        return payload
+    path.write_bytes(payload)
+    return path
+
+
 def launch(cmd, env, payload, expected, trace=None):
     if trace is not None:
         env = dict(env, PHPC_TRACE="1")
-    start = time.perf_counter_ns()
     try:
-        proc = subprocess.run(cmd, input=payload, capture_output=True, timeout=60, env=env)
+        # Every launch starts at byte zero, with file setup outside the timer.
+        stream = payload.open("rb") if isinstance(payload, Path) else nullcontext()
+        with stream as stdin:
+            start = time.perf_counter_ns()
+            proc = subprocess.run(cmd, stdin=stdin, input=payload if stdin is None else None,
+                                  capture_output=True, timeout=60, env=env)
+            elapsed = time.perf_counter_ns() - start
     except OSError as error:
         raise ValueError(str(error)) from error
-    elapsed = time.perf_counter_ns() - start
     if proc.returncode or proc.stderr != (trace or b""):
         raise ValueError(f"exit {proc.returncode}, expected {len(trace or b'')} stderr bytes "
                          f"{(trace or b'')[:100]!r}, "
@@ -105,24 +118,32 @@ def prepare(tmp, report, source=EXAMPLE, fused=EXAMPLE):
     return commands
 
 
-def measure_size(commands, count, rounds, cache, report):
-    extra_every = report["settings"]["extra_every"]
-    payload, expected, lines = fixture(count, extra_every)
+def measure_size(commands, count, rounds, tmp, report):
+    settings = report["settings"]
+    extra_every = settings["extra_every"]
+    escaped_extra = settings["escaped_extra"]
+    payload, expected, lines = fixture(count, extra_every, escaped_extra)
     group = report["batches"][count] = dict(input_bytes=len(payload), output_bytes=len(expected),
                                             item_lines=lines, preflight_errors={},
                                             extra_orders=count // extra_every if extra_every else 0)
+    payload = stage_input(settings["input"], tmp / "orders.ndjson", payload)
+    if count == 1:
+        # Older CLIs that ignore --batch would also pass a single order.
+        probe, probe_expected, _ = fixture(2, extra_every, escaped_extra)
+        probe = stage_input(settings["input"], tmp / "probe.ndjson", probe)
     cases = {}
     for name, cmd in commands.items():
         env = os.environ.copy()
         env.pop("PHPC_TRACE", None)
         try:
             if name == "standalone":
+                cache = tmp / "cache"
+                cache.mkdir()
                 env["TMPDIR"] = str(cache)
                 group["first_standalone_ns"] = launch(cmd, env, payload, expected)[0]
             if count == 1:
-                # Older CLIs that ignore --batch would also pass a single order.
-                launch(cmd, env, *fixture(2, extra_every)[:2])
-            launch(cmd, env, payload, expected, trace_for(name, count, extra_every))
+                launch(cmd, env, probe, probe_expected)
+            launch(cmd, env, payload, expected, trace_for(name, count, extra_every, escaped_extra))
         except (ValueError, subprocess.TimeoutExpired) as error:
             group["preflight_errors"][name] = str(error)
             report["failed"] = True
@@ -142,11 +163,17 @@ def main():
     parser.add_argument("--sizes", type=int, nargs="+", default=[1, 1000, 10000],
                         help="orders per process (default 1 1000 10000)")
     parser.add_argument("--standalone", help="trusted standalone build of checkout.php")
+    parser.add_argument("--input", choices=["pipe", "file"], default="pipe",
+                        help="feed stdin via pipe (default) or a prewritten file")
     parser.add_argument("--extra-every", type=int, default=0, metavar="N",
-                        help="append an ignored field to every Nth order to force replay (0 disables)")
+                        help="append an ignored field to every Nth order (0 disables)")
+    parser.add_argument("--escaped-extra", action="store_true",
+                        help="escape the ignored key to force late replay")
     args = parser.parse_args()
     if args.extra_every < 0:
         parser.error("--extra-every must be nonnegative")
+    if args.escaped_extra and not args.extra_every:
+        parser.error("--escaped-extra requires positive --extra-every")
     if args.rounds < 1 or min(args.sizes) < 1 or len(set(args.sizes)) != len(args.sizes):
         parser.error("rounds and sizes must be positive and sizes distinct")
 
@@ -161,8 +188,8 @@ def main():
                 report["standalone_bytes"] = executable.stat().st_size
                 commands["standalone"] = [executable, "--batch"]
             for count in args.sizes:
-                with tempfile.TemporaryDirectory(dir=tmp) as cache:
-                    measure_size(commands, count, args.rounds, cache, report)
+                with tempfile.TemporaryDirectory(dir=tmp) as work:
+                    measure_size(commands, count, args.rounds, Path(work), report)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         report.update(failed=True, error=str(error))
     report["load_after"] = os.getloadavg()

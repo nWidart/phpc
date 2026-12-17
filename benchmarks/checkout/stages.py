@@ -1,4 +1,5 @@
 """Diagnostic stage timings from temporary copies of the streaming checkout."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -72,15 +73,16 @@ def instrument(source, *, fused=False):
     return source
 
 
-def profile(tmp):
+def profile(tmp, input_mode="pipe"):
     source = tmp / "instrumented.php"
     fused = tmp / "fused.php"
     original = batch.EXAMPLE.read_text()
     source.write_text(instrument(original))
     fused.write_text(instrument(original, fused=True))
     payload, expected, _ = batch.fixture(COUNT)
-    report = dict(orders=COUNT, rounds=ROUNDS, load_before=os.getloadavg(), modes={}, failed=False,
-                  preflight_errors={})
+    payload = batch.stage_input(input_mode, tmp / "orders.ndjson", payload)
+    report = dict(orders=COUNT, rounds=ROUNDS, input=input_mode, load_before=os.getloadavg(),
+                  modes={}, failed=False, preflight_errors={})
     commands = batch.prepare(tmp, report, source, fused)
     stats = tmp / "stats.json"
     env = dict(os.environ, CHECKOUT_STATS=str(stats))
@@ -118,7 +120,11 @@ def profile(tmp):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", choices=["pipe", "file"], default="pipe",
+                        help="feed stdin via pipe (default) or a prewritten file")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        result = profile(Path(tmp))
+        result = profile(Path(tmp), args.input)
     print(json.dumps(result, indent=2))
     sys.exit(int(result["failed"]))
