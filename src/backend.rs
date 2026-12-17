@@ -60,6 +60,12 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
     let mut fields = BTreeMap::new();
     let mut kernels = String::new();
     let mut entries = String::new();
+    let mut responses: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    for kernel in &program.native {
+        if let Body::JsonResponse { decoder, .. } = kernel.body {
+            responses.entry(decoder).or_default().push(&kernel.name);
+        }
+    }
     for (i, kernel) in program.native.iter().enumerate() {
         match &kernel.body {
             Body::Integer(body) => emit_kernel(&mut kernels, i, kernel, body, &mut fields)?,
@@ -68,10 +74,16 @@ fn build_module(program: &Program, out: &Path, target: Target) -> Result<()> {
                     .integer()
                     .expect("verified JSON consumer");
                 emit_json(&mut kernels, i, plan, consumer, &mut fields)?;
-                emit_json_entry(&mut kernels, i, i, None)?;
+                emit_json_entry(
+                    &mut kernels,
+                    i,
+                    i,
+                    None,
+                    responses.get(&i).map_or(&[], Vec::as_slice),
+                )?;
             }
             Body::JsonResponse { decoder, key } => {
-                emit_json_entry(&mut kernels, i, *decoder, Some(key))?;
+                emit_json_entry(&mut kernels, i, *decoder, Some(key), &[])?;
             }
         }
         writeln!(
@@ -407,6 +419,7 @@ fn emit_json_entry(
     i: usize,
     decoder: usize,
     key: Option<&str>,
+    responses: &[&str],
 ) -> std::fmt::Result {
     let (result_type, guard) = if key.is_some() {
         ("IS_STRING", "phpc_has_encoder && ")
@@ -423,8 +436,29 @@ PHP_FUNCTION(phpc_native_{i}) {{
     zend_long total;
     ZEND_PARSE_PARAMETERS_START(1, 1)
         Z_PARAM_STR(json)
-    ZEND_PARSE_PARAMETERS_END();
-    if ({guard}phpc_compute_{decoder}(json, &total)) {{
+    ZEND_PARSE_PARAMETERS_END();"#
+    )?;
+    if !responses.is_empty() {
+        // Only generated wrappers for this specific decoder can elide the
+        // repeated native attempt. Returning NULL preserves the PHP frame.
+        writeln!(
+            c,
+            "    zend_string *caller = phpc_json_caller(execute_data);"
+        )?;
+        for name in responses {
+            let bytes: String = name.bytes().map(|b| format!("\\x{b:02x}")).collect();
+            writeln!(
+                c,
+                r#"    if (caller && zend_string_equals_literal(caller, "{bytes}")) {{
+        if (trace_enabled) fprintf(stderr, "phpc_native_{i} replay\n");
+        RETURN_NULL();
+    }}"#
+            )?;
+        }
+    }
+    writeln!(
+        c,
+        r#"    if ({guard}phpc_compute_{decoder}(json, &total)) {{
         if (trace_enabled) fprintf(stderr, "phpc_native_{i} native\n");"#
     )?;
     if let Some(key) = key {

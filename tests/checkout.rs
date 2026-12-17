@@ -431,7 +431,7 @@ fn checkout_cli_validates_native_json_and_replays_invalid_carts() {
             assert_eq!(
                 actual
                     .stderr
-                    .strip_prefix(b"phpc_native_3 fallback\nphpc_native_2 fallback\n"),
+                    .strip_prefix(b"phpc_native_3 fallback\nphpc_native_2 replay\n"),
                 Some(stock.stderr.as_slice())
             );
         }

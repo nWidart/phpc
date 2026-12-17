@@ -29,12 +29,11 @@ def trace_for(name, count, extra_every=0, escaped_extra=False):
     if variant not in ("decoder", "native", "standalone"):
         raise ValueError(f"unknown benchmark variant {name}")
     trace = DECODE_TRACE if variant == "decoder" else FUSED_TRACE
-    if not escaped_extra or not extra_every or extra_every > count:
+    # Only the historical decoder supplied via --baseline rejects this key.
+    if name != "previous_decoder" or not escaped_extra or not extra_every or extra_every > count:
         return trace * count
     blocks, tail = divmod(count, extra_every)
     replay = b"phpc_native_2 fallback\n" + PRICING_TRACE.encode()
-    if variant != "decoder":
-        replay = b"phpc_native_3 fallback\n" + replay
     return (trace * (extra_every - 1) + replay) * blocks + trace * tail
 
 
@@ -47,7 +46,6 @@ def fixture(count, extra_every=0, escaped_extra=False):
     lines = 0
     for index, order in enumerate(itertools.islice(orders, count), 1):
         record = json.dumps(order, separators=(",", ":"))
-        # Only the escaped key forces replay, after all items have been read.
         if extra_every and index % extra_every == 0:
             record = record[:-1] + "," + note + "}"
         payload.extend((record + "\n").encode())
@@ -221,7 +219,7 @@ def main():
     parser.add_argument("--extra-every", type=int, default=0, metavar="N",
                         help="append an ignored field to every Nth order (0 disables)")
     parser.add_argument("--escaped-extra", action="store_true",
-                        help="escape the ignored key to force late replay")
+                        help="use a Unicode escape in the ignored key")
     args = parser.parse_args()
     if args.baseline and args.buffered:
         parser.error("--baseline needs immediate output or --compare-output")

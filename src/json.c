@@ -74,8 +74,6 @@ static inline bool phpc_json_integer(phpc_json_cursor *c, const phpc_json_field 
 }
 
 // Skip ignored values only after validating their entire JSON grammar.
-// Keys cannot contain escapes: an escaped name could alias a schema field,
-// or decode to a property starting with NUL (illegal for PHP objects).
 static bool phpc_json_hex4(phpc_json_cursor *c, unsigned *out) {
     if (c->end - c->p < 4) return false;
     unsigned n = 0;
@@ -91,16 +89,20 @@ static bool phpc_json_hex4(phpc_json_cursor *c, unsigned *out) {
     return true;
 }
 
-static bool phpc_json_escape(phpc_json_cursor *c) {
+// We only need to distinguish ASCII identifier characters and NUL.
+// Every valid short escape and surrogate pair is outside that alphabet.
+static bool phpc_json_escape(phpc_json_cursor *c, unsigned *code) {
     if (c->p == c->end) return false;
     char ch = *c->p++;
-    if (ch != 'u') return ch != 0 && strchr("\"\\/bfnrt", ch) != NULL;
-    unsigned code;
-    if (!phpc_json_hex4(c, &code)) return false;
-    if (code < 0xd800 || code > 0xdfff) return true;
-    return code < 0xdc00 && c->end - c->p >= 2 &&
+    if (ch != 'u') {
+        *code = 0x80;
+        return ch != 0 && strchr("\"\\/bfnrt", ch) != NULL;
+    }
+    if (!phpc_json_hex4(c, code)) return false;
+    if (*code < 0xd800 || *code > 0xdfff) return true;
+    return *code < 0xdc00 && c->end - c->p >= 2 &&
            *c->p++ == '\\' && *c->p++ == 'u' &&
-           phpc_json_hex4(c, &code) && code >= 0xdc00 && code <= 0xdfff;
+           phpc_json_hex4(c, code) && *code >= 0xdc00 && *code <= 0xdfff;
 }
 
 static bool phpc_json_utf8(phpc_json_cursor *c, unsigned char lead) {
@@ -117,16 +119,45 @@ static bool phpc_json_utf8(phpc_json_cursor *c, unsigned char lead) {
     return true;
 }
 
-static bool phpc_json_string(phpc_json_cursor *c, bool key) {
-    if (!phpc_json_take(c, '"')) return false;
+typedef enum {
+    PHPC_INVALID, PHPC_OTHER, PHPC_FIRST, PHPC_SECOND
+} phpc_json_match;
+
+// On a literal lookup miss, validate and compare the decoded name in one
+// pass. Only the two NUL-terminated ASCII schema names are candidates.
+// A NUL inside a name is legal, but cannot terminate a candidate early.
+static phpc_json_match phpc_json_string(phpc_json_cursor *c, bool key,
+                                        const char *a, const char *b) {
+    if (!phpc_json_take(c, '"')) return PHPC_INVALID;
+    const char *start = c->p;
     while (c->p < c->end) {
-        unsigned char ch = *c->p++;
-        if (ch == '"') return true;
-        if (ch < 0x20) return false;
-        if (ch == '\\' && (key || !phpc_json_escape(c))) return false;
-        if (ch >= 0x80 && !phpc_json_utf8(c, ch)) return false;
+        unsigned code = (unsigned char)*c->p++;
+        if (code == '"') {
+            if (a && !*a) return PHPC_FIRST;
+            if (b && !*b) return PHPC_SECOND;
+            return PHPC_OTHER;
+        }
+        if (code < 0x20) return PHPC_INVALID;
+        if (code == '\\') {
+            bool leading = c->p == start + 1;
+            if (!phpc_json_escape(c, &code)) return PHPC_INVALID;
+            // Decoding to stdClass forbids property names starting with NUL.
+            if (key && leading && !code) return PHPC_INVALID;
+        } else if (code >= 0x80 && !phpc_json_utf8(c, code)) {
+            return PHPC_INVALID;
+        }
+        if (a) a = *a && (unsigned char)*a == code ? a + 1 : NULL;
+        if (b) b = *b && (unsigned char)*b == code ? b + 1 : NULL;
     }
-    return false;
+    return PHPC_INVALID;
+}
+
+// Inline the literal probes so the compiler can specialize both key lengths.
+static zend_always_inline phpc_json_match phpc_json_member(phpc_json_cursor *c,
+        const char *a, size_t alen, const char *b, size_t blen) {
+    if (phpc_json_key(c, a, alen)) return PHPC_FIRST;
+    if (phpc_json_key(c, b, blen)) return PHPC_SECOND;
+    return phpc_json_string(c, true, a, b);
 }
 
 static bool phpc_json_digits(phpc_json_cursor *c) {
@@ -156,7 +187,7 @@ static bool phpc_json_skip(phpc_json_cursor *c, unsigned depth) {
     phpc_json_space(c);
     if (c->p == c->end) return false;
     char ch = *c->p;
-    if (ch == '"') return phpc_json_string(c, false);
+    if (ch == '"') return phpc_json_string(c, false, NULL, NULL) != PHPC_INVALID;
     if (ch == '{' || ch == '[') {
         // json_decode(..., 16, ...) permits at most 15 open containers.
         if (depth >= 15) return false;
@@ -164,7 +195,8 @@ static bool phpc_json_skip(phpc_json_cursor *c, unsigned depth) {
         char close = ch == '{' ? '}' : ']';
         if (phpc_json_take(c, close)) return true;
         do {
-            if (ch == '{' && (!phpc_json_string(c, true) || !phpc_json_take(c, ':'))) return false;
+            if (ch == '{' && (phpc_json_string(c, true, NULL, NULL) == PHPC_INVALID ||
+                              !phpc_json_take(c, ':'))) return false;
             if (!phpc_json_skip(c, depth + 1)) return false;
         } while (phpc_json_take(c, ','));
         return phpc_json_take(c, close);
@@ -177,23 +209,19 @@ static bool phpc_json_skip(phpc_json_cursor *c, unsigned depth) {
     return true;
 }
 
-// Call only after testing every known name, including those already seen.
-static bool phpc_json_extra(phpc_json_cursor *c, unsigned depth) {
-    return phpc_json_string(c, true) && phpc_json_take(c, ':') && phpc_json_skip(c, depth);
-}
-
 static inline bool phpc_json_row(phpc_json_cursor *c, const phpc_json_field *fields,
                                  zend_long *values) {
     if (!phpc_json_take(c, '{')) return false;
     unsigned seen = 0;
     do {
-        unsigned index;
-        if (phpc_json_key(c, fields[0].name, fields[0].len)) index = 0;
-        else if (phpc_json_key(c, fields[1].name, fields[1].len)) index = 1;
-        else {
-            if (!phpc_json_extra(c, 3)) return false;
+        phpc_json_match key = phpc_json_member(c, fields[0].name, fields[0].len,
+                                               fields[1].name, fields[1].len);
+        if (key == PHPC_INVALID) return false;
+        if (key == PHPC_OTHER) {
+            if (!phpc_json_take(c, ':') || !phpc_json_skip(c, 3)) return false;
             continue;
         }
+        unsigned index = key == PHPC_SECOND;
         unsigned bit = 1u << index;
         if ((seen & bit) || !phpc_json_integer(c, &fields[index], &values[index])) return false;
         seen |= bit;
@@ -211,7 +239,10 @@ static bool phpc_json_read(zend_string *json, const phpc_json_schema *schema,
     size_t rows = 0;
     if (!phpc_json_take(&c, '{')) return false;
     do {
-        if (phpc_json_key(&c, schema->list, schema->list_len)) {
+        phpc_json_match key = phpc_json_member(&c, schema->list, schema->list_len,
+                                               opt->name, opt->len);
+        if (key == PHPC_INVALID) return false;
+        if (key == PHPC_FIRST) {
             if (rows || !phpc_json_take(&c, ':') || !phpc_json_take(&c, '[')) return false;
             do {
                 if (rows == schema->max_rows ||
@@ -219,10 +250,10 @@ static bool phpc_json_read(zend_string *json, const phpc_json_schema *schema,
                 ++rows;
             } while (phpc_json_take(&c, ','));
             if (rows < schema->min_rows || !phpc_json_take(&c, ']')) return false;
-        } else if (phpc_json_key(&c, opt->name, opt->len)) {
+        } else if (key == PHPC_SECOND) {
             if (has_option || !phpc_json_integer(&c, opt, &result)) return false;
             has_option = true;
-        } else if (!phpc_json_extra(&c, 1)) {
+        } else if (!phpc_json_take(&c, ':') || !phpc_json_skip(&c, 1)) {
             return false;
         }
     } while (phpc_json_take(&c, ','));
@@ -265,4 +296,22 @@ static void phpc_json_startup(void) {
         if (!f || f->type != ZEND_INTERNAL_FUNCTION) return;
     }
     phpc_json_ready = true;
+}
+
+// A response reaches its original PHP decoder call only when the shared
+// computation failed or the encoder was unavailable. In the latter case the
+// decoder has not been tried. Keep this decision local to the live call chain:
+// no retained input, request-wide miss flag or assumptions about the next call.
+static inline zend_string *phpc_json_caller(const zend_execute_data *helper) {
+    if (!phpc_has_encoder) return NULL;
+    const zend_execute_data *decoder = helper->prev_execute_data;
+    if (!decoder || !decoder->func || decoder->func->type != ZEND_USER_FUNCTION) return NULL;
+    const zend_execute_data *caller = decoder->prev_execute_data;
+    if (!caller || !caller->func || caller->func->type != ZEND_USER_FUNCTION ||
+        caller->func->common.scope || !caller->func->common.function_name ||
+        !caller->func->op_array.filename || !decoder->func->op_array.filename ||
+        !zend_string_equals(caller->func->op_array.filename, decoder->func->op_array.filename)) {
+        return NULL;
+    }
+    return caller->func->common.function_name;
 }

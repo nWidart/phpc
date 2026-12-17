@@ -8,10 +8,11 @@ import unittest
 
 sys.dont_write_bytecode = True
 import batch
+import fallback
 
 
 class CheckoutDriver(unittest.TestCase):
-    def test_metadata_and_replay_are_separate(self):
+    def test_escaped_metadata_replays_only_on_the_historical_decoder(self):
         # Cross a full cycle of carts, including a partial final trace block.
         count = 71
         clean, expected, rows = batch.fixture(count)
@@ -28,11 +29,29 @@ class CheckoutDriver(unittest.TestCase):
                 self.assertEqual(b"\\u006eote" in record, escaped and i % 7 == 0)
                 traces.append(b"phpc_native_2 fallback\nphpc_native_1 native\n"
                               if escaped and i % 7 == 0 else b"phpc_native_2 native\n")
-            self.assertEqual(batch.trace_for("plain_decoder", count, 7, escaped), b"".join(traces))
-            responses = b"".join(b"phpc_native_3 native\n" if t == batch.DECODE_TRACE
-                                 else b"phpc_native_3 fallback\n" + t for t in traces)
+            self.assertEqual(batch.trace_for("previous_decoder", count, 7, escaped), b"".join(traces))
+            self.assertEqual(batch.trace_for("plain_decoder", count, 7, escaped),
+                             b"phpc_native_2 native\n" * count)
             for variant in ("plain_native", "jit_native", "standalone"):
-                self.assertEqual(batch.trace_for(variant, count, 7, escaped), responses)
+                self.assertEqual(batch.trace_for(variant, count, 7, escaped),
+                                 b"phpc_native_3 native\n" * count)
+
+    def test_late_duplicates_price_the_last_discount_and_trace_only_misses(self):
+        payload, _, _ = batch.fixture(15)
+        records, expected, old, new = fallback.duplicates(payload, 7)
+        for i, (src, record, result) in enumerate(zip(
+                payload.splitlines(), records.splitlines(), expected.splitlines(), strict=True), 1):
+            order = json.loads(src)
+            if i % 7 == 0:
+                self.assertTrue(record.startswith(src[:-1] + b',"discount_percent":'))
+                self.assertNotEqual(json.loads(record)["discount_percent"], order["discount_percent"])
+            else:
+                self.assertEqual(record, src)
+            self.assertEqual(json.loads(result), {"total_cents": batch.total(json.loads(record))})
+        for trace, miss in ((old, b"fallback"), (new, b"replay")):
+            replay = (b"phpc_native_3 fallback\nphpc_native_2 " + miss +
+                      b"\nphpc_native_1 native\n")
+            self.assertEqual(trace, (batch.FUSED_TRACE * 6 + replay) * 2 + batch.FUSED_TRACE)
 
     def test_each_transport_restarts_and_drains_output_concurrently(self):
         data = bytes(range(256)) * 4097

@@ -15,7 +15,7 @@ const ORDER: &str = r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#;
 const TOTAL: &str = "{\"total_cents\":5000}\n";
 
 const NATIVE: &str = "phpc_native_3 native\n";
-const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\n";
+const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 replay\n";
 const BATCH: &[&str] = &["--batch"];
 const BUFFERED: &[&str] = &["--batch", "--buffered"];
 

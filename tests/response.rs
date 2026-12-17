@@ -8,8 +8,8 @@ function orderResponse(string $json): string {
 "#;
 const ORDER: &str = r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#;
 const NATIVE: &str = "phpc_native_3 native\n";
-const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\n";
-const REPLAY: &str = "phpc_native_3 fallback\nphpc_native_2 fallback\nphpc_native_1 native\n";
+const INVALID: &str = "phpc_native_3 fallback\nphpc_native_2 replay\n";
+const REPLAY: &str = "phpc_native_3 fallback\nphpc_native_2 replay\nphpc_native_1 native\n";
 
 fn fixture(response: &str) -> String {
     // Keep only the three pricing functions, regardless of the example's CLI.
@@ -146,7 +146,7 @@ fn misses_replay_validation_and_preserve_json_state_across_calls() {
                 r#"{"items":[{"unit_cents":7,"quantity":3,"quantity":4}]}"#,
                 REPLAY,
             ),
-            (r#"{"\u0069tems":[{"unit_cents":7,"quantity":3}]}"#, REPLAY),
+            (r#"{"\u0069tems":[{"unit_cents":7,"quantity":3}]}"#, NATIVE),
             (include_str!("../examples/checkout/order.json"), NATIVE),
         ],
     );
@@ -170,7 +170,7 @@ fn disabled_builtins_preserve_php_call_order() {
         &[(
             ORDER,
             concat!(
-                "phpc_native_3 fallback\nphpc_native_2 fallback\n",
+                "phpc_native_3 fallback\nphpc_native_2 replay\n",
                 "phpc_native_1 fallback\nphpc_native_0 fallback\n",
             ),
         )],
@@ -235,7 +235,7 @@ fn native_response_formats_the_full_signed_integer_range() {
         &[(
             &ORDER.replace("5000", "5004"),
             concat!(
-                "phpc_native_3 fallback\nphpc_native_2 fallback\n",
+                "phpc_native_3 fallback\nphpc_native_2 replay\n",
                 "phpc_native_1 fallback\nphpc_native_0 native\n",
             ),
         )],
@@ -270,4 +270,41 @@ fn near_matches_leave_the_response_in_php() {
         assert_eq!(kernels.len(), 3, "{changed}");
         assert_eq!(kernels[2]["operation"], "checked_json");
     }
+}
+
+#[test]
+fn replay_is_scoped_to_the_verified_caller_and_preserves_php_frames() {
+    let source = fixture(RESPONSE)
+        + r#"
+function secondResponse(string $s): string {
+    return json_encode(['other' => priceOrder($s)], JSON_THROW_ON_ERROR) . "\n";
+}
+class Cart {
+    public static function orderResponse(string $s): int { return priceOrder($s); }
+}
+function exercise(string $s): void {
+    foreach (['orderResponse', 'secondResponse', 'priceOrder', 'Cart::orderResponse'] as $name) {
+        try {
+            var_dump($name($s));
+        } catch (Throwable $e) {
+            var_dump($e->getLine(), array_column($e->getTrace(), 'function'));
+        }
+    }
+}
+"#;
+    let valid = concat!(
+        "phpc_native_3 native\nphpc_native_4 native\n",
+        "phpc_native_2 native\nphpc_native_2 native\n"
+    );
+    let invalid = concat!(
+        "phpc_native_3 fallback\nphpc_native_2 replay\n",
+        "phpc_native_4 fallback\nphpc_native_2 replay\n",
+        "phpc_native_2 fallback\nphpc_native_2 fallback\n"
+    );
+    compare(
+        &build(&source),
+        "exercise",
+        "",
+        &[(ORDER, valid), ("{", invalid), (ORDER, valid)],
+    );
 }
