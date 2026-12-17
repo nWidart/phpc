@@ -41,7 +41,7 @@ Each order gets one response in input order. Invalid records produce a line-numb
 
 ## Try Symfony and Laravel
 
-The [framework fixtures](examples/frameworks/README.md) install Symfony Console with dependency injection and a Laravel application with an Artisan command list, a JSON route and a Blade view. The [Composer build](docs/composer.md) discovers the installed dependency tree from the entry and Composer metadata, then compiles eligible application methods across files. The framework and vendor code run in Zend.
+The [framework fixtures](examples/frameworks/README.md) install Symfony Console with dependency injection and a Laravel application with an Artisan command list, a JSON route and a Blade view. The [Composer build](docs/composer.md) discovers the installed dependency tree from the entry and Composer metadata, then compiles eligible application methods across files. The framework and vendor code run in Zend. The opt-in [Laravel DI specialization](docs/composer.md#experimental-laravel-dependency-injection) accelerates repeated service resolution in Laravel 13.46.0. See the [warm route comparison with Go and Rust](benchmarks/laravel/README.md).
 
 ~~~sh
 out=$(mktemp -d)

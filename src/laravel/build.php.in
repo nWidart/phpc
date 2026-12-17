@@ -1,0 +1,25 @@
+<?php
+// These lists hold type names only. Re-read all aliases and instances.
+// A miss anywhere abandons the list before calling a constructor or hook.
+static $phpcPlans = [];
+if ($this::class === \Illuminate\Foundation\Application::class && \is_string($concrete)
+    && isset($phpcPlans[$concrete]) && $this->contextual === []
+    && $this->globalBeforeResolvingCallbacks === [] && $this->beforeResolvingCallbacks === []
+    && $this->getLastParameterOverride() === []) {
+    $instances = [];
+    foreach ($phpcPlans[$concrete] as $phpcType) {
+        $phpcKey = $this->aliases[$phpcType] ?? $phpcType;
+        if (!\is_string($phpcKey) || isset($this->aliases[$phpcKey]) || !isset($this->instances[$phpcKey])) {
+            unset($instances);
+            goto phpcReflect;
+        }
+        $instances[] = $this->instances[$phpcKey];
+    }
+    static $phpcTrace;
+    if ($phpcTrace ??= \getenv('PHPC_DI_TRACE') === '1') {
+        \fprintf(\STDERR, "phpc_di construct %s\n", $concrete);
+    }
+    $reflector = null;
+    goto phpcConstruct;
+}
+phpcReflect:

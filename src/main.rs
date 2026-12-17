@@ -1,6 +1,7 @@
 mod backend;
 mod frontend;
 mod ir;
+mod laravel;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_runtime;
@@ -80,7 +81,13 @@ fn inspect(program: &ir::Program) -> Result<()> {
 }
 
 fn cli() -> Result<ExitCode> {
-    let args: Vec<_> = env::args_os().skip(1).collect();
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    let di = matches!(args.as_slice(), [cmd, flag, option, _, _]
+        if option == "--laravel-di" && ((cmd == "build" && flag == "--composer")
+            || (cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm"))));
+    if di {
+        args.remove(2);
+    }
     match args.as_slice() {
         [cmd, input] if cmd == "discover" => {
             println!(
@@ -90,13 +97,13 @@ fn cli() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         [cmd, flag, input, out] if cmd == "build" && flag == "--composer" => {
-            project::build(input.as_ref(), out.as_ref())?;
+            project::build(input.as_ref(), out.as_ref(), di)?;
             Ok(ExitCode::SUCCESS)
         }
         [cmd, flag, input, out] if cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm") => {
             #[cfg(target_os = "macos")]
             {
-                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm")?;
+                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", di)?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -159,10 +166,10 @@ fn cli() -> Result<ExitCode> {
         _ => Err("usage: phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
-             phpc build [--composer] <script.php> <new-directory>\n\
+             phpc build [--composer [--laravel-di]] <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone [--composer|--composer-vm] <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone [--composer|--composer-vm [--laravel-di]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }

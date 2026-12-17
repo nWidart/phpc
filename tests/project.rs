@@ -509,3 +509,40 @@ echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), P
     fs::write(project.join("modules.idx"), "0 1 bad.php\n").unwrap();
     check();
 }
+
+#[test]
+fn laravel_di_rejects_an_unrecognized_framework_without_touching_the_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fixture(root);
+    let metadata = "vendor/composer/installed.json";
+    let mut installed: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join(metadata)).unwrap()).unwrap();
+    installed["packages"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"name":"laravel/framework","version":"v13.46.0"}));
+    write(root, metadata, &installed.to_string());
+    let file = "vendor/laravel/framework/src/Illuminate/Foundation/Application.php";
+    let source = "<?php throw new Exception('must not execute');";
+    write(root, file, source);
+    let result = phpc()
+        .current_dir(root)
+        .args(["build", "--composer", "--laravel-di", "bin/tool", "out"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("original Laravel 13.46.0"));
+    assert_eq!(fs::read_to_string(root.join(file)).unwrap(), source);
+    assert!(!root.join("out/native.so").exists());
+    let normal = phpc()
+        .current_dir(root)
+        .args(["build", "--composer", "bin/tool", "normal"])
+        .output()
+        .unwrap();
+    assert!(normal.status.success(), "{normal:?}");
+    assert_eq!(
+        fs::read_to_string(root.join("normal/app").join(file)).unwrap(),
+        source
+    );
+}

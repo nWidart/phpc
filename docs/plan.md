@@ -105,6 +105,8 @@ The default Composer standalone keeps physical sources. The opt-in [Composer VM 
 
 The [framework measurements](../benchmarks/frameworks.md) show that the small arithmetic methods in the controller and service are slower in isolation and contribute little to the total HTTP cost. Keep framework dispatch in Zend. The [startup comparison](../benchmarks/startup.md) measures four-worker verification and a separate verified cache of requested modules. The [compact archive comparison](../benchmarks/compact.md) covers per-module compression, full block verification and overlapping cache checks. Next, measure cold extraction separately from signature checks on a clean Mac and evaluate a smaller PHP distribution. Keep module verification and physical resource compatibility in those comparisons. For throughput, measure larger application calculations and a realistic request mix before deciding which methods to lower.
 
+The [warm Laravel comparison](../benchmarks/laravel/README.md) shows a modest throughput gain from guarded instance lookup and constructor plans. The largest measured difference came from the default middleware stacks. Profile cookie and session work, middleware construction and termination with varying request headers and state. Preserve those behaviors and verify request isolation before measuring persistent workers over HTTP.
+
 ## Decisions to revisit
 
 The initial C backend makes Zend interop observable with the local toolchain. Evaluate Cranelift or LLVM once the IR and workload justify it. A native call for one addition may cost more than the addition itself. Optimize larger regions only with evidence. Portable bytecode, full PHP compatibility and speedups are open research questions.

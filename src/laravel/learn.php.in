@@ -1,0 +1,21 @@
+<?php
+// Learn only canonical concrete classes with plain, required dependencies.
+// Preserve the original first build, including dependency resolution.
+if ($this::class === \Illuminate\Foundation\Application::class && \is_string($concrete)
+    && !isset($phpcPlans[$concrete]) && \count($phpcPlans) < 1024
+    && $reflector->getName() === $concrete && $reflector->getAttributes() === []
+    && !\is_a($concrete, SelfBuilding::class, true)) {
+    $phpcTypes = [];
+    foreach ($constructor?->getParameters() ?? [] as $phpcParam) {
+        $phpcType = $phpcParam->getType();
+        if (!$phpcType instanceof \ReflectionNamedType || $phpcType->isBuiltin()
+            || \in_array($phpcType->getName(), ['self', 'parent'], true)
+            || $phpcParam->isDefaultValueAvailable() || $phpcParam->isOptional() || $phpcParam->isVariadic() || $phpcParam->isPassedByReference()
+            || $phpcParam->getAttributes() !== []) {
+            goto phpcUnplanned;
+        }
+        $phpcTypes[] = $phpcType->getName();
+    }
+    $phpcPlans[$concrete] = $phpcTypes;
+}
+phpcUnplanned:

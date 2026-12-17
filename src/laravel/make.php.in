@@ -1,0 +1,13 @@
+<?php
+// The stock deferred-provider check is a no-op for an existing instance.
+// Only one alias hop is permitted. Cycles and longer chains stay in Laravel.
+if ($this::class === self::class && $parameters === [] && \is_string($abstract)
+    && $this->globalBeforeResolvingCallbacks === [] && $this->beforeResolvingCallbacks === []
+    && $this->contextual === [] && \is_string($phpcKey = $this->aliases[$abstract] ?? $abstract)
+    && !isset($this->aliases[$phpcKey]) && isset($this->instances[$phpcKey])) {
+    static $phpcTrace;
+    if ($phpcTrace ??= \getenv('PHPC_DI_TRACE') === '1') {
+        \fprintf(\STDERR, "phpc_di instance %s\n", $phpcKey);
+    }
+    return $this->instances[$phpcKey];
+}

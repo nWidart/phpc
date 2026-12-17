@@ -1,0 +1,13 @@
+<?php
+// The original first resolution includes attribute discovery. On later
+// unconstrained builds, jump to the same build and post-resolution hooks.
+if ($this::class === \Illuminate\Foundation\Application::class && $parameters === []
+    && \is_string($abstract) && ($this->checkedForAttributeBindings[$abstract] ?? false)
+    && !isset($this->bindings[$abstract]) && !isset($this->instances[$abstract])
+    && !isset($this->aliases[$abstract]) && $this->contextual === []
+    && $this->globalBeforeResolvingCallbacks === [] && $this->beforeResolvingCallbacks === []) {
+    $needsContextualBuild = false;
+    $this->with[] = $parameters;
+    $concrete = $abstract;
+    goto phpcBuild;
+}

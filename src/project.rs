@@ -58,14 +58,16 @@ pub fn discover(entry: &Path) -> Result<Project> {
     Ok(project)
 }
 
-pub fn build(entry: &Path, out: &Path) -> Result<()> {
+pub fn build(entry: &Path, out: &Path, di: bool) -> Result<()> {
     let project = discover(entry)?;
     fs::create_dir(out)?;
-    project.stage(out, backend::Target::Reusable).map(|_| ())
+    project
+        .stage(out, backend::Target::Reusable, di)
+        .map(|_| ())
 }
 
 impl Project {
-    pub fn stage(&self, out: &Path, target: backend::Target) -> Result<String> {
+    pub fn stage(&self, out: &Path, target: backend::Target, di: bool) -> Result<String> {
         for warning in &self.warnings {
             eprintln!("phpc: {warning}");
         }
@@ -94,6 +96,9 @@ impl Project {
                 }
             }
             fs::copy(from, dest)?;
+        }
+        if di {
+            crate::laravel::specialize(&app)?;
         }
         // One extension for the whole application. Each file retains its
         // original source offsets and only calls functions proven in that file.
