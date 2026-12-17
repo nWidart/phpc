@@ -24,6 +24,11 @@ foreach ($tokens as $i => $token) {
     $kind = match ($token->id) {
         T_VARIABLE => 'Variable', T_LNUMBER => 'Integer', T_STRING => 'Name',
         T_CONSTANT_ENCAPSED_STRING => 'Quoted', T_ENCAPSED_AND_WHITESPACE => 'Text',
+        // Interpolation closes with the same token as a statement block.
+        // Braces in literal text never affect the class nesting level.
+        ord('{'), T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES => 'OpenBrace',
+        ord('}') => 'CloseBrace', ord(';') => 'Semicolon',
+        T_PUBLIC => 'Public',
         default => 'Other',
     };
     $result[] = [$token->pos, $token->line, $token->id === T_OPEN_TAG ? '<?php' : $token->text, $kind];

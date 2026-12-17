@@ -1,5 +1,5 @@
 // PHP already validated the grammar. Admit only complete, pure integer
-// functions. Failure at any point discards this candidate and ends the prefix.
+// functions in the declaration prefix and independent methods in final classes.
 mod json;
 
 use crate::ir::{Body, Comparison, IntegerBody, Kernel, Op, RowKind, Step, Value};
@@ -13,6 +13,10 @@ enum Kind {
     Name,
     Quoted,
     Text,
+    OpenBrace,
+    CloseBrace,
+    Semicolon,
+    Public,
     Other,
 }
 
@@ -27,21 +31,13 @@ pub struct Token {
 pub fn functions(namespace: &str, mut tokens: &[Token]) -> Vec<Kernel> {
     let mut kernels = Vec::new();
     let mut callees = HashMap::new();
+    let scope = if namespace.is_empty() {
+        Scope::Global
+    } else {
+        Scope::Namespaced
+    };
     while !tokens.is_empty() {
-        let mut parser = Parser {
-            tokens,
-            callees: &callees,
-            kernels: &kernels,
-            // Bound code growth even for chains of repeated calls.
-            remaining: 512,
-            locals: BTreeMap::new(),
-            slots: 0,
-            arity: 0,
-            global: namespace.is_empty(),
-            array_param: None,
-            row: None,
-            row_kind: None,
-        };
+        let mut parser = Parser::new(tokens, &callees, &kernels, scope);
         let Some(mut kernel) = parser.function() else {
             break;
         };
@@ -56,7 +52,69 @@ pub fn functions(namespace: &str, mut tokens: &[Token]) -> Vec<Kernel> {
         }
         kernels.push(kernel);
     }
+    methods(namespace, tokens, &mut kernels);
     kernels
+}
+
+fn methods(namespace: &str, mut tokens: &[Token], kernels: &mut Vec<Kernel>) {
+    // Imports are safe to skip here only because methods cannot lower calls.
+    // Never resume the free-function prefix after an import or a class.
+    while tokens.first().is_some_and(|t| t.text == "use") {
+        let Some(end) = tokens.iter().position(|t| t.kind == Kind::Semicolon) else {
+            return;
+        };
+        tokens = &tokens[end + 1..];
+    }
+    let no_callees = HashMap::new();
+    let prefix = if namespace.is_empty() {
+        String::new()
+    } else {
+        format!("{namespace}\\")
+    };
+    while let [modifier, class, name, open, rest @ ..] = tokens {
+        if modifier.text != "final"
+            || class.text != "class"
+            || name.kind != Kind::Name
+            || open.kind != Kind::OpenBrace
+        {
+            return;
+        }
+        let mut depth = 1;
+        let mut member_start = true;
+        tokens = rest;
+        while let Some((token, tail)) = tokens.split_first() {
+            tokens = tail;
+            if depth == 1 && member_start && token.kind == Kind::Public {
+                let mut parser = Parser::new(tail, &no_callees, &[], Scope::Method);
+                if let Some(mut kernel) = parser.function() {
+                    kernel.name = format!("{prefix}{}::{}", name.text, kernel.name);
+                    kernels.push(kernel);
+                    tokens = parser.tokens;
+                    continue;
+                }
+            }
+            // Skip unsupported members as units, including nested closures,
+            // anonymous classes and interpolated strings in their bodies.
+            match token.kind {
+                Kind::OpenBrace => depth += 1,
+                Kind::CloseBrace => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            member_start = matches!(token.kind, Kind::Semicolon | Kind::CloseBrace);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Global,
+    Namespaced,
+    Method,
 }
 
 struct Parser<'a, 'scope> {
@@ -67,13 +125,35 @@ struct Parser<'a, 'scope> {
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
     arity: usize,
-    global: bool,
+    scope: Scope,
     array_param: Option<usize>,
     row: Option<&'a str>,
     row_kind: Option<RowKind>,
 }
 
-impl<'a> Parser<'a, '_> {
+impl<'a, 'scope> Parser<'a, 'scope> {
+    fn new(
+        tokens: &'a [Token],
+        callees: &'scope HashMap<String, usize>,
+        kernels: &'scope [Kernel],
+        scope: Scope,
+    ) -> Self {
+        Self {
+            tokens,
+            callees,
+            kernels,
+            // Bound code growth even for chains of repeated calls.
+            remaining: 512,
+            locals: BTreeMap::new(),
+            slots: 0,
+            arity: 0,
+            scope,
+            array_param: None,
+            row: None,
+            row_kind: None,
+        }
+    }
+
     fn peek(&self) -> Option<&'a str> {
         self.tokens.first().map(|t| t.text.as_str())
     }
@@ -125,18 +205,20 @@ impl<'a> Parser<'a, '_> {
         let line = self.tokens.first()?.line;
         self.expect("function")?;
         let name = self.take()?;
-        if name.kind != Kind::Name {
+        if name.kind != Kind::Name || (self.scope == Scope::Method && name.text.starts_with("__")) {
             return None;
         }
         self.expect("(")?;
-        if self.global && self.peek()? == "string" {
+        if self.scope == Scope::Global && self.peek()? == "string" {
             return self.json_function(name.text.clone(), line);
         }
         let mut params = Vec::new();
         loop {
             match self.take()?.text.as_str() {
                 "int" => (),
-                "array" if self.array_param.is_none() => self.array_param = Some(params.len()),
+                "array" if self.scope != Scope::Method && self.array_param.is_none() => {
+                    self.array_param = Some(params.len())
+                }
                 _ => return None,
             }
             let param = self.variable()?;
@@ -433,8 +515,11 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn call(&mut self, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
+        if self.scope == Scope::Method {
+            return None;
+        }
         let name = self.take()?.text.to_ascii_lowercase();
-        if name == "\\intdiv" || (self.global && name == "intdiv") {
+        if name == "\\intdiv" || (self.scope == Scope::Global && name == "intdiv") {
             self.expect("(")?;
             let dividend = self.expression(steps, 0, depth + 1)?;
             self.expect(",")?;
