@@ -6,6 +6,8 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args, 0, 2, IS_LONG, 1)
     ZEND_ARG_TYPE_INFO(0, right, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
+static bool trace_enabled;
+
 #define PHPC_KERNEL(name, operation)                                      \
     PHP_FUNCTION(name) {                                                 \
         zend_long left, right, result;                                   \
@@ -14,7 +16,7 @@ ZEND_END_ARG_INFO()
             Z_PARAM_LONG(right)                                          \
         ZEND_PARSE_PARAMETERS_END();                                     \
         bool overflow = operation(left, right, &result);                  \
-        if (getenv("PHPC_TRACE")) {                                      \
+        if (trace_enabled) {                                             \
             fprintf(stderr, #name " %s\n", overflow ? "fallback" : "native"); \
         }                                                                \
         if (overflow) { RETURN_NULL(); }                                 \
@@ -60,24 +62,22 @@ static zend_op_array *phpc_compile_file(zend_file_handle *file, int type)
     return previous_compile_file(file, type);
 }
 
+#endif
+
 PHP_RINIT_FUNCTION(phpc)
 {
+    trace_enabled = getenv("PHPC_TRACE") != NULL;
+#ifdef PHPC_RUN_SOURCE
     previous_compile_file = zend_compile_file;
     zend_compile_file = phpc_compile_file;
+#endif
     return SUCCESS;
 }
-#endif
 
 zend_module_entry phpc_module_entry = {
     STANDARD_MODULE_HEADER,
     "phpc", functions,
-    NULL, NULL,
-#ifdef PHPC_RUN_SOURCE
-    PHP_RINIT(phpc),
-#else
-    NULL,
-#endif
-    NULL, NULL,
+    NULL, NULL, PHP_RINIT(phpc), NULL, NULL,
     "0.1.0", STANDARD_MODULE_PROPERTIES
 };
 
