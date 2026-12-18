@@ -17,8 +17,25 @@ PHP registers the top-level `total` before executing the call, even with the int
 - The initial consecutive functions retain their existing same-namespace inlining and JSON rules.
 - After that prefix, discovery checks each named function independently, in source order. It retains the existing arithmetic, branch, loop and array guards. A later function cannot inline or be inlined by a caller in the same file. [Linked applications](linked-calls.md) can resolve explicitly qualified calls across files. A PHP caller can still dispatch to its compiled callee.
 - Imports can change the meaning of even `intdiv`. After the prefix, a single-file build recognizes only explicitly qualified `\intdiv` among free function calls. Unqualified free function calls, forward references between free functions and later JSON patterns stay in Zend.
-- The scanner requires a declaration boundary and tracks both braces and PHP's alternative control syntax, including `if ... endif` and `switch ... endswitch`. It skips nested functions, closures, traits, anonymous classes, conditional declarations and attributed declarations. Token kinds distinguish literal string content from interpolation braces.
+- For named declarations the scanner requires a declaration boundary and tracks both braces and PHP's alternative control syntax, including `if ... endif` and `switch ... endswitch`. It skips nested named functions, traits, anonymous classes, conditional declarations and attributed declarations. Token kinds distinguish literal string content from interpolation braces.
 - Discovery stays inside the first namespace and the initial PHP block. A subsequent `declare` ends discovery even inside a method. On PHP 8.3 and 8.4 a tick directive there can cause observable callbacks during later functions. Files with `__halt_compiler()` stay entirely in Zend.
+
+## Integer closures and arrow functions
+
+~~~php
+<?php declare(strict_types=1);
+$rate = 3;
+$price = function (int $units) use ($rate): int { return $units * $rate; };
+$adjust = static fn(int $amount): int => $amount + $rate;
+$rate = 10;
+var_dump($adjust($price(units: 4))); // int(15)
+~~~
+
+Zend creates both closures and captures the value 3. It handles invocation, named arguments, binding and reflection. Only the body can enter native code, even when the closure occurs inside another function or method. The compiler never exports a closure as a named call target. In `inspect`, `{closure}@line:offset` uses the one-based line and zero-based byte offset of `function` or `fn` to distinguish bodies on the same line.
+
+- Each parameter and the return type must be `int`. The compiler accepts up to four required parameters and up to eight inputs in total, including read-only captures. A closure with no parameters needs at least one capture.
+- Explicit `use ($rate)` and implicit arrow captures pass through a runtime integer check without coercion. A non-integer capture, failed guard or arithmetic overflow returns control to the original PHP body. An undefined explicit capture still warns at creation. A missing implicit capture warns at its original read.
+- Reference captures, reference parameters or returns, capture writes, `$this` access, effects and unsupported expressions stay in Zend. The compiler must recognize the entire arrow expression. The optional [cost rule](#free-function-entry-costs) also applies to small closures.
 
 ## Methods of named classes
 
@@ -118,4 +135,4 @@ Standard output keeps the usual array of selected kernels. The environment varia
 | `namespace_boundary` | Outside the first namespace |
 | `declare_directive` | Beyond a subsequent compiler directive |
 
-The report covers named declarations encountered by function and method discovery. It excludes anonymous functions, imports, later PHP blocks and payload files. A skip is a compile-time decision. Use `PHPC_TRACE=1` during execution to distinguish native success from replay in Zend.
+The report covers named declarations encountered by function and method discovery. A selected closure removed by the cost rule also appears as `inline_only`. Unsupported closures, imports, later PHP blocks and payload files are omitted. A skip is a compile-time decision. Use `PHPC_TRACE=1` during execution to distinguish native success from replay in Zend.
