@@ -433,11 +433,16 @@ def run_case(path, options, extensions, result, observations=None):
 
         flags = ini_flags(sections.get("INI", b""), root, options.allow_unlimited_memory,
                           zend_test=bool(module_flags), allow_large=options.allow_large_memory)
-        if embedded and any(pair.partition("=")[0] not in
-                            {"precision", "serialize_precision", "zend.assertions"} for pair in flags[1::2]):
-            raise Unsupported("INI directive outside embedded runtime profile")
         for setting in flags[1::2]:
             key, _, value = setting.partition("=")
+            if embedded:
+                # The shared driver can opt into larger limits. The linked
+                # runtime accepts only bounded canonical byte or MiB values.
+                if key == "memory_limit":
+                    if not re.fullmatch(r"[1-9][0-9]*[mM]?", value):
+                        raise Unsupported("memory_limit outside embedded runtime profile")
+                elif key not in {"precision", "serialize_precision", "zend.assertions"}:
+                    raise Unsupported("INI directive outside embedded runtime profile")
             if key == "auto_prepend_file":
                 name = Path(value).name
                 target = path.parent / name

@@ -120,6 +120,23 @@ phpc_images:
     Ok(())
 }
 
+// Settings are emitted into a C string literal. Accept only the numeric
+// spellings supported by the linked CLI profile, without arbitrary suffixes.
+fn valid_setting(key: &str, value: &str) -> bool {
+    let (digits, range) = match key {
+        "precision" | "serialize_precision" => (value, -1..=100),
+        "zend.assertions" => (value, -1..=1),
+        "memory_limit" => match value.strip_suffix(['M', 'm']) {
+            Some(mib) => (mib, 1..=256),
+            None => (value, 1..=268_435_456),
+        },
+        _ => return false,
+    };
+    digits
+        .parse::<i32>()
+        .is_ok_and(|n| range.contains(&n) && n.to_string() == digits)
+}
+
 pub fn build(mut args: &[OsString]) -> Result<()> {
     let auto = args.first().is_some_and(|s| s == "--auto-extensions");
     let mut manual = Vec::new();
@@ -140,15 +157,7 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
     {
         let pair = pair.to_str().ok_or("invalid embedded directive")?;
         let (key, value) = pair.split_once('=').ok_or("expected name=value")?;
-        let n = value
-            .parse::<i32>()
-            .map_err(|_| "expected integer directive")?;
-        let valid = match key {
-            "precision" | "serialize_precision" => (-1..=100).contains(&n),
-            "zend.assertions" => (-1..=1).contains(&n),
-            _ => false,
-        };
-        if !valid || n.to_string() != value {
+        if !valid_setting(key, value) {
             return Err(format!("unsupported embedded directive {pair}").into());
         }
         settings.push(pair);
@@ -275,4 +284,28 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
     pending.persist_noclobber(output)?;
     println!("Built embedded executable {}", output.display());
     Ok(())
+}
+
+#[test]
+fn embedded_settings_accept_only_bounded_numeric_values() {
+    for limit in ["16M", "256m", "16777216", "268435456"] {
+        assert!(valid_setting("memory_limit", limit));
+    }
+    for limit in [
+        "0",
+        "-1",
+        "257M",
+        "268435457",
+        "1G",
+        "1MM",
+        "01M",
+        "1M\n",
+        "1M\"",
+    ] {
+        assert!(!valid_setting("memory_limit", limit));
+    }
+    assert!(valid_setting("precision", "-1"));
+    assert!(!valid_setting("precision", "16M"));
+    assert!(!valid_setting("zend.assertions", "2"));
+    assert!(!valid_setting("extension", "1"));
 }

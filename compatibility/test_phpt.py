@@ -125,7 +125,7 @@ class Controls(unittest.TestCase):
         self.assertEqual(proc.returncode, code, proc.stderr)
         report = json.loads(proc.stdout)
         self.assertEqual(report["summary"]["selected"], len(cases))
-        for mode in ("run", "vm"):
+        for mode in phpt.modes("--embedded" in options):
             for status in ("PASS", "FAIL"):
                 observed = sum(row.get(mode) == status for row in report["results"])
                 self.assertEqual(report["modes"][mode][status], observed)
@@ -147,6 +147,16 @@ class Controls(unittest.TestCase):
         self.assertEqual(rows["ok.phpt"]["embedded"], "PASS")
         self.assertIn("selected", (self.base / "phpc.log").read_text().splitlines())
         self.assertEqual(self.cli("--auto-extensions", "ok.phpt").returncode, 2)
+
+    def test_embedded_limits_do_not_inherit_large_or_unlimited_opt_ins(self):
+        cases = {f"limit{i}.phpt": CASE + f"--INI--\nmemory_limit={size}\n"
+                 for i, size in enumerate(("1G", "2G", "-1", "016M"))}
+        summary, rows = self.suite(cases, 1, "--embedded", "--allow-large-memory",
+                                   "--allow-unlimited-memory")
+        self.assertEqual(summary["UNSUPPORTED"], len(cases))
+        for row in rows.values():
+            self.assertIn("outside embedded runtime profile", row["reason"])
+        self.assertEqual(self.cli("--embedded", "--zend-test", "module.so", "limit0.phpt").returncode, 2)
 
     def test_external_selection_and_denominator(self):
         (self.root / "unselected.phpt").write_text("invalid")

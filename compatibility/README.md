@@ -26,8 +26,11 @@ exported, run `python3 -B compatibility/phpt.py --embedded --jobs 3` on macOS
 or Linux with PHP 8.4.29. This adds an independent linked executable result to
 each case. The driver deletes the entry and listed virtual modules before
 launch. Bare relative fixtures in the working directory remain available.
-The option is mutually exclusive with `--local`, `--files` and `--zend-test`. Embedded INI coverage is
-limited to precision, serialize_precision and zend.assertions. Add
+The option is mutually exclusive with `--local`, `--files` and `--zend-test`.
+Embedded INI coverage includes precision, serialize_precision, zend.assertions
+and a positive memory_limit up to 256 MiB in canonical decimal bytes or
+whole MiB with an M or m suffix. Large and unlimited memory opt-ins have no
+effect on this embedded limit. Add
 `--auto-extensions` to also test the reduced registry. The driver passes
 the test's EXTENSIONS list as explicit requirements in that mode.
 The [reviewed PHP 8.4.29 manifest](upstream/README.md) pins 84 upstream tests.
@@ -242,14 +245,15 @@ Exit 0 requires at least one pass and zero failures. Exit 1 means a failure
 or no passes. Exit 2 indicates a selection, argument or preflight error.
 
 1. Stock `php -n -f entry.php --` must match the expectation. A stock failure
-   leaves both candidate results absent. The driver records the stock exit
+   leaves all candidate results absent. The driver records the stock exit
    code, including intentional nonzero exits.
 2. Run `phpc run` and independently `phpc pack` followed by `phpc exec`.
-   Every mode starts with a fresh working directory at the same absolute
+   With `--embedded`, also link the application and execute it after removing
+   the entry and packaged modules. Every mode starts with a fresh working directory at the same absolute
    path. Only local mode keeps the entry after packing. A failed or noisy
    (stderr) pack fails VM and prevents exec. A run failure still allows VM.
-3. PASS requires both modes to match stock exit status, stdout and stderr.
-   In default mode the only translation maps the VM's exact `/__phpc__` root at path
+3. PASS requires every selected mode to match stock exit status, stdout and stderr.
+   In default mode the only translation maps the VM or embedded program's exact `/__phpc__` root at path
    boundaries to this case's work directory. Filenames, line numbers,
    unrelated paths, whitespace and binary bytes remain significant. Even
    when EXPECTF accepts several answers, candidates must match stock.
