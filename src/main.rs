@@ -104,6 +104,12 @@ fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     let extensions = extensions::Selection::parse(&mut args)?;
     match args.as_slice() {
+        [cmd, mode, flag, path, input, out]
+            if cmd == "build" && mode == "--composer" && flag == "--profile" =>
+        {
+            project::build_profiled(input.as_ref(), out.as_ref(), path.as_ref())?;
+            return Ok(ExitCode::SUCCESS);
+        }
         [cmd, flag, path, input, _] if cmd == "build" && flag == "--profile" => {
             profile::request(path.as_ref(), false, input.as_ref(), &[])?;
             args.drain(1..3);
@@ -120,10 +126,15 @@ fn cli() -> Result<ExitCode> {
             args.drain(2..4);
         }
         [cmd, flag, input, out, rest @ ..] if cmd == "profile" && flag == "--embedded" => {
-            return profile::collect(true, input.as_ref(), out.as_ref(), rest);
+            return profile::collect(profile::Mode::Embedded, input.as_ref(), out.as_ref(), rest);
         }
-        [cmd, input, out, rest @ ..] if cmd == "profile" && input != "--embedded" => {
-            return profile::collect(false, input.as_ref(), out.as_ref(), rest);
+        [cmd, flag, input, out, rest @ ..] if cmd == "profile" && flag == "--composer" => {
+            return profile::collect(profile::Mode::Composer, input.as_ref(), out.as_ref(), rest);
+        }
+        [cmd, input, out, rest @ ..]
+            if cmd == "profile" && input != "--embedded" && input != "--composer" =>
+        {
+            return profile::collect(profile::Mode::Single, input.as_ref(), out.as_ref(), rest);
         }
         _ => {}
     }
@@ -285,6 +296,8 @@ fn cli() -> Result<ExitCode> {
         _ => Err("usage: phpc extensions [--extension-dir DIR]\n\
              phpc run|discover|pack|standalone [--extensions name[,name...] [--extension-dir DIR]] ...\n\
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
+             phpc profile --composer <entry> <new-profile.json> [-- args...]\n\
+             phpc build --composer --profile <profile.json> <entry> <new-directory>\n\
              phpc build --profile <profile.json> <script.php> <new-directory>\n\
              phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\

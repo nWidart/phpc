@@ -12,6 +12,8 @@ PHPC_TRACE=1 ./target/my-console quote
 
 All builds require a fresh output name. The directory build contains a generated extension, its C source and an `app/` tree with paths relative to the project root. Use the same PHP build to run it. The standalone embeds that tree, the extension and the macOS PHP runtime. The launcher passes the caller's working directory and arguments through to the entry.
 
+To select wrappers from a trusted CLI workload, [collect and apply a call profile](profile-guided.md#composer-applications). This uses the same application inventory and keeps cold methods callable through PHP.
+
 ## Discovery
 
 The entry may be nested or extensionless. The nearest enclosing `composer.json` determines the project root. `discover` prints the relative entry, sorted package and file lists and warnings as JSON. Discovery reads Composer data and tokenizes application files without invoking the autoloader or evaluating project code.

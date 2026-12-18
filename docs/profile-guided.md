@@ -27,7 +27,7 @@ PHPC_TRACE=1 php -n -d "extension=$PWD/out/native.so" out/main.php cold
 
 The training run prints `5`. The built program prints `5` with a
 `phpc_native_0 native` trace for `hot`, and `3` with no trace for `cold`.
-A reusable build with no selected wrappers produces just `main.php`. Run
+A single-file build with no selected wrappers produces just `main.php`. Run
 that file with `php -n` and omit the extension flag.
 
 Arguments after `--` go to the original script. The profiler launches
@@ -37,6 +37,49 @@ loaded extensions, memory or timing can observe instrumentation. Use
 UTF-8 sources and one CLI process. Forked workers and subprocesses do
 not contribute counts. A PHP failure or nonzero exit passes through
 without publishing a profile. Choose a new filename for each collection.
+
+## Composer applications
+
+Run these commands in a new directory with Composer 2. Use a trusted,
+installed [Composer project](composer.md) for your own workload. Keep
+profiles and build outputs outside the discovered files.
+
+```sh
+mkdir src
+printf '%s\n' '{"autoload":{"psr-4":{"Demo\\":"src/"}}}' > composer.json
+cat > src/Price.php <<'PHP'
+<?php declare(strict_types=1);
+namespace Demo;
+final class Price {
+    public static function sale(int $n): int { return $n - 1; }
+    public static function full(int $n): int { return $n + 1; }
+}
+PHP
+cat > main.php <<'PHP'
+<?php
+require __DIR__.'/vendor/autoload.php';
+$method = $argv[1];
+echo Demo\Price::$method((int)$argv[2]), "\n";
+PHP
+composer install --no-dev --no-plugins --no-scripts
+phpc profile --composer main.php calls.json -- full 4
+phpc build --composer --profile calls.json main.php out 2> decisions.jsonl
+PHPC_TRACE=1 php -n -d "extension=$PWD/out/native.so" out/app/main.php full 8
+PHPC_TRACE=1 php -n -d "extension=$PWD/out/native.so" out/app/main.php sale 8
+```
+
+Training prints `5`. The two held-out calls print `9` with a native trace
+and `7` with no trace. The autoloader resolves both methods normally.
+Training and building use the same discovery and cross-file analysis.
+Supply only the entry. Vendor files and Blade templates remain outside
+native selection. Even with zero candidates, the build still produces
+the usual `app/` tree and `native.so`.
+
+Use this option with plain reusable Composer builds only. Laravel
+specializations, standalone Composer builds and explicit module lists
+cannot consume this profile. Keep the installation stable throughout.
+Collection checks the inventory again after PHP exits. A failed check
+leaves no profile, and a mismatched build leaves no output directory.
 
 ## Explicit embedded modules
 
@@ -73,22 +116,34 @@ Each decision gives `module`, `function`, `line`, `calls`, `emit` and `reason`.
 
 Selection runs after inlining. A removed entry can still contribute its
 body to another kernel. All original native checks and PHP replay paths
-remain in force, including for inputs absent from training.
+remain in force, including for inputs absent from training. The observer
+matches named functions and methods. It cannot attribute anonymous closures
+or arrow functions, so their profile counts stay at zero.
 
 ## Profile format 1
 
 The JSON contains `format`, `embedded`, `compiler_sha256`, `php` (version
-and binary SHA-256), `cost_model` and `files`. The entry comes first, then
-modules sorted by relative name. Each file has its module name, SHA-256
-of the canonical path and exact source bytes in `path_sha256` and
-`source_sha256`, and an ordered `entries` array. Each entry holds the
-qualified function or declaring method name, declaration line and unsigned
+and binary SHA-256), `cost_model` and `files`. For explicit files the entry
+comes first, then modules sorted by relative name. Each file has its module
+name and SHA-256 hashes of the canonical path and exact source bytes in
+`path_sha256` and `source_sha256`, plus an ordered `entries` array. Each entry
+holds the qualified function or declaring method name, declaration line and unsigned
 32-bit call count. No argument values, return values or call stacks are
 recorded. Treat names and counts as potentially sensitive.
 
-Limits are 1 MiB per profile, 64 files total, 4,096 candidates total and
-512 bytes per qualified name. Overflow invalidates collection. The build
-checks the complete declaration list, identities, target and cost setting.
+Composer profiles also contain `composer_sha256`. It covers the canonical
+root, relative entry, sorted inventory paths and exact contents, including
+`composer.json`, generated autoloaders, installed package metadata, vendor
+files and resources. The presence and contents of a regular `composer.lock`
+also count, even when it is outside the packaged tree. Recollect after
+regenerating autoload files or changing any of these inputs. The `files`
+array lists only application units sent to the linker in sorted project
+order. It can be empty, and a non-strict entry need not appear there.
+
+Limits are 1 MiB per profile, 4,096 candidates total and 512 bytes per
+qualified name. Explicit embedded builds allow up to 64 files including
+the entry. Overflow invalidates collection. The build checks the complete
+declaration list, identities, target and cost setting.
 Recollect after moving or editing sources or changing either binary.
 The file is unsigned. Use trusted profiles since a valid count can be
 edited to influence wrapper selection.

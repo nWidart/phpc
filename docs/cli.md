@@ -9,7 +9,8 @@ Run `phpc` with no arguments to print the usage summary. Every command that writ
 | `phpc inspect <script.php>` | Prints the functions phpc would compile, as JSON. An empty array means Zend runs everything. |
 | `phpc run <script.php> [args...]` | Compiles the script, then runs it with PHP. Compiles again on every launch. |
 | `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |
-| `phpc build --composer <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](composer.md). |
+| `phpc profile --composer <entry> <new-profile.json> [-- args...]` | Runs a trusted Composer entry and records [application call counts](profile-guided.md#composer-applications). |
+| `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](composer.md). |
 | `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |
 | `phpc audit [--policy FILE] <entry>` | Checks whether a Composer application can be built without PHP source. See [source-free builds](source-free.md). |
 | `phpc standalone --embedded ... <script.php> <new-executable>` | Builds one executable that contains PHP. See [embedded runtime](embedded.md). |
