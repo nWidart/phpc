@@ -130,12 +130,13 @@ $c = new Example;
 var_dump($c->earlier(6), $c->shadowed(8), $c(3), $c->effect(4), $GLOBALS['x'], $c->local(5), later(1));
 "#;
     let kernels = inspect(source);
-    assert_eq!(kernels.len(), 2);
+    assert_eq!(kernels.len(), 3);
     assert_eq!(kernels[0]["function"], r"App\twice");
     assert_eq!(kernels[1]["function"], r"App\Example::local");
+    assert_eq!(kernels[2]["function"], r"App\later");
     compare(
         source,
-        "phpc_native_0 native\nphpc_native_0 native\nphpc_native_1 native\n",
+        "phpc_native_0 native\nphpc_native_0 native\nphpc_native_1 native\nphpc_native_2 native\n",
     );
 }
 

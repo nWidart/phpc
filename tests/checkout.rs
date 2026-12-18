@@ -221,7 +221,7 @@ var_dump(checkout(0, $items), $price, $items[1]);
 
 #[test]
 fn branch_locals_must_be_defined_on_every_path_and_returns_must_be_terminal() {
-    // Each candidate starts a fresh prefix. A rejection must also exclude later().
+    // Only the independent later() should dispatch.
     for body in [
         "if ($n > 0) { $x = 1; } return $x;",
         "if ($n > 0) { $x = 1; } else { $x = $x + 1; } return $x;",
@@ -240,7 +240,7 @@ try {{ var_dump(candidate(0)); }} catch (TypeError $e) {{ echo $e->getMessage();
 var_dump(candidate(1), later(2));
 "#
             ),
-            "",
+            "phpc_native_0 native\n",
         );
     }
 }

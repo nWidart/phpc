@@ -28,7 +28,11 @@ foreach ($tokens as $i => $token) {
         // Braces in literal text never affect the class nesting level.
         ord('{'), T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES => 'OpenBrace',
         ord('}') => 'CloseBrace', ord(';') => 'Semicolon',
-        T_PUBLIC => 'Public',
+        T_PUBLIC => 'Public', T_FUNCTION => 'Function',
+        T_NAMESPACE => 'Namespace', T_DECLARE => 'Declare',
+        ord('(') => 'OpenParen', ord(')') => 'CloseParen', ord(':') => 'Colon',
+        T_IF, T_FOR, T_FOREACH, T_WHILE, T_SWITCH => 'Control',
+        T_ENDIF, T_ENDFOR, T_ENDFOREACH, T_ENDWHILE, T_ENDSWITCH => 'EndControl',
         default => 'Other',
     };
     $result[] = [$token->pos, $token->line, $token->id === T_OPEN_TAG ? '<?php' : $token->text, $kind];
@@ -50,7 +54,7 @@ fn tokenize(source: &str) -> Result<Option<Vec<Token>>> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-// Only enter the first namespace, and never search past other statements.
+// Only enter the first namespace. Discovery stops at its closing brace or the next namespace.
 fn declarations(tokens: &[Token]) -> Option<(&str, &[Token])> {
     let header = ["<?php", "declare", "(", "strict_types", "=", "1", ")", ";"];
     let (start, rest) = tokens.split_at_checked(header.len())?;
@@ -81,12 +85,20 @@ pub fn compile_with(source: String, inspect: impl FnOnce(&str, &[Token])) -> Res
     let parsed = tokenize(&source)?;
     let tokens = parsed.as_deref().unwrap_or_default();
     let digest = crate::digest(source.as_bytes());
-    let native = declarations(tokens)
-        .map(|(namespace, body)| {
-            inspect(namespace, body);
-            parser::functions(namespace, body)
-        })
-        .unwrap_or_default();
+    let mut skipped =
+        (std::env::var_os("PHPC_INSPECT_SKIPS").as_deref() == Some("1".as_ref())).then(Vec::new);
+    let native = if let Some((namespace, body)) = declarations(tokens) {
+        inspect(namespace, body);
+        parser::functions(namespace, body, skipped.as_mut())
+    } else {
+        if let Some(report) = &mut skipped {
+            parser::report_skipped(tokens, "unsupported_header", report);
+        }
+        Vec::new()
+    };
+    if let Some(report) = skipped {
+        eprintln!("{}", serde_json::to_string(&report)?);
+    }
     Ok(Program {
         source,
         has_payload: parsed.is_none(),

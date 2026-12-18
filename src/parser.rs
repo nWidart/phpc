@@ -1,6 +1,8 @@
-// PHP already validated the grammar. Admit only complete, pure integer
-// functions in the declaration prefix and independent methods in final classes.
+// PHP validates the grammar. Only complete bodies may be lowered.
+mod discovery;
 mod json;
+
+pub use discovery::{Skipped, report_skipped};
 
 use crate::ir::{Body, Comparison, IntegerBody, Kernel, Op, RowKind, Step, Value};
 use serde::Deserialize;
@@ -17,6 +19,14 @@ enum Kind {
     CloseBrace,
     Semicolon,
     Public,
+    Function,
+    Namespace,
+    Declare,
+    OpenParen,
+    CloseParen,
+    Colon,
+    Control,
+    EndControl,
     Other,
 }
 
@@ -28,7 +38,18 @@ pub struct Token {
     kind: Kind,
 }
 
-pub fn functions(namespace: &str, mut tokens: &[Token]) -> Vec<Kernel> {
+pub fn functions(
+    namespace: &str,
+    tokens: &[Token],
+    mut skipped: Option<&mut Vec<Skipped>>,
+) -> Vec<Kernel> {
+    // Even a declare(ticks=1) inside an uncalled method can affect later
+    // declarations. Cut the stream before any pass skips over that method.
+    let boundary = tokens
+        .iter()
+        .position(|t| matches!(t.kind, Kind::Namespace | Kind::Declare))
+        .unwrap_or(tokens.len());
+    let (mut tokens, excluded) = tokens.split_at(boundary);
     let mut kernels = Vec::new();
     let mut callees = HashMap::new();
     let scope = if namespace.is_empty() {
@@ -52,16 +73,25 @@ pub fn functions(namespace: &str, mut tokens: &[Token]) -> Vec<Kernel> {
         }
         kernels.push(kernel);
     }
-    methods(namespace, tokens, &mut kernels);
+    let rest = methods(namespace, tokens, &mut kernels);
+    discovery::independent(namespace, rest, &mut kernels, skipped.as_deref_mut());
+    if let (Some(report), Some(first)) = (skipped, excluded.first()) {
+        let reason = if first.kind == Kind::Declare {
+            "declare_directive"
+        } else {
+            "namespace_boundary"
+        };
+        report_skipped(excluded, reason, report);
+    }
     kernels
 }
 
-fn methods(namespace: &str, mut tokens: &[Token], kernels: &mut Vec<Kernel>) {
+fn methods<'a>(namespace: &str, mut tokens: &'a [Token], kernels: &mut Vec<Kernel>) -> &'a [Token] {
     // Imports are safe to skip here only because methods cannot lower calls.
-    // Never resume the free-function prefix after an import or a class.
+    // The following independent pass also ignores unqualified calls.
     while tokens.first().is_some_and(|t| t.text == "use") {
         let Some(end) = tokens.iter().position(|t| t.kind == Kind::Semicolon) else {
-            return;
+            return &[];
         };
         tokens = &tokens[end + 1..];
     }
@@ -77,7 +107,7 @@ fn methods(namespace: &str, mut tokens: &[Token], kernels: &mut Vec<Kernel>) {
             || name.kind != Kind::Name
             || open.kind != Kind::OpenBrace
         {
-            return;
+            break;
         }
         let mut depth = 1;
         let mut member_start = true;
@@ -108,12 +138,14 @@ fn methods(namespace: &str, mut tokens: &[Token], kernels: &mut Vec<Kernel>) {
             member_start = matches!(token.kind, Kind::Semicolon | Kind::CloseBrace);
         }
     }
+    tokens
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
     Global,
     Namespaced,
+    Independent,
     Method,
 }
 
@@ -126,6 +158,7 @@ struct Parser<'a, 'scope> {
     slots: usize,
     arity: usize,
     scope: Scope,
+    rejection_reason: &'static str,
     array_param: Option<usize>,
     row: Option<&'a str>,
     row_kind: Option<RowKind>,
@@ -148,6 +181,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             slots: 0,
             arity: 0,
             scope,
+            rejection_reason: "unsupported_signature",
             array_param: None,
             row: None,
             row_kind: None,
@@ -237,6 +271,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.expect(":")?;
         self.expect("int")?;
         self.expect("{")?;
+        self.rejection_reason = "unsupported_body";
         let start = self.tokens.first()?.pos;
         let mut steps = Vec::new();
         let mut loop_seen = false;
@@ -527,7 +562,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect(")")?;
             return self.binary(steps, Op::IntDiv, [dividend, divisor]);
         }
-        let callee = &self.kernels[*self.callees.get(&name)?];
+        let Some(&index) = self.callees.get(&name) else {
+            self.rejection_reason = "unresolved_call";
+            return None;
+        };
+        let callee = &self.kernels[index];
         self.expect("(")?;
         let mut args = Vec::new();
         for i in 0..callee.params.len() {
@@ -576,7 +615,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 let operand = self.expression(steps, 4, depth + 1)?;
                 self.binary(steps, Op::Sub, [Value::Literal(0), operand])?
             }
-            Kind::Other if token.text == "(" => {
+            Kind::OpenParen => {
                 self.expect("(")?;
                 let inner = self.expression(steps, 0, depth + 1)?;
                 self.expect(")")?;
