@@ -39,10 +39,39 @@ The entire loop emits one `phpc_native_0 native` line. PHP strings are byte sequ
 The length includes embedded NULs and each read yields an unsigned integer from 0 to 255.
 A multibyte character takes several positions.
 
-- Named functions and methods can pass a `string` parameter unchanged to a matching inlined helper. Only `strlen($s)` and `ord($s[$i])` read the string. The offset may be an integer expression. String writes, substrings and implicit operand conversions stay in PHP.
+- Named functions and methods can pass a `string` parameter unchanged to a matching inlined helper. They can use the string as an array key or read its length and bytes with `strlen($s)` and `ord($s[$i])`. The offset may be an integer expression. String writes, substrings and implicit operand conversions stay in PHP.
 - A counted loop can test the length directly or use a local integer bound that the loop never writes. Direct length tests read the immutable parameter once. A read from a different string always checks that string's own bounds.
 - In a namespace, use `\strlen` and `\ord`. After the initial global function prefix, any function import in the scanned region disables bare names, including grouped imports. Ordinary class imports are fine.
 - The extension checks that every required builtin is internal, including dependencies of inlined functions. A disabled or replaced builtin, a negative or out-of-range offset, or an arithmetic overflow returns control to the original PHP body. PHP then handles relative offsets, warnings and exceptions at their original locations. Untaken branches never read an offset.
+
+## Array key reads
+
+~~~php
+<?php declare(strict_types=1);
+function outstanding(array $counts, string $key): int {
+    return $counts['total'] - ($counts[$key] ?? 0);
+}
+$counts = ['total' => 12, 1 => 5, '01' => 3];
+var_dump(outstanding($counts, '1'));    // int(7)
+var_dump(outstanding($counts, '01'));   // int(9)
+var_dump(outstanding($counts, 'paid')); // int(12)
+~~~
+
+Named functions and methods can read integers from one read-only `array` parameter.
+Use an integer expression, a `string` parameter or a quoted literal without escapes
+or NUL bytes. Zend applies PHP's numeric key rules, so `'1'` selects integer key
+`1` and `'01'` stays a string. A runtime string key can contain any bytes.
+
+A plain read of a missing key, a reference or a non-integer value returns control
+to the original PHP body. PHP then issues any warnings at the original line.
+A decimal integer default such as `?? -1` handles missing keys and null values
+natively. Parenthesize the whole coalescing expression when using it in arithmetic.
+Only the chosen branch reads its keys. Both index and value arithmetic retain
+overflow checks unless the compiler proves the operation safe.
+
+Writes, multiple array parameters, keys requiring coercion and computed defaults
+stay in Zend. Array readers keep their PHP call boundary. `PHPC_ANALYSIS=1`
+reports `reads_keys` for direct reads and `reads_rows` for `foreach`.
 
 ## Integer closures and arrow functions
 
@@ -63,7 +92,7 @@ Zend creates both closures and captures the value 3. It handles invocation, name
 
 ## Methods of named classes
 
-An ordinary class can follow imports or statements. Zend resolves the call, checks visibility and binds the receiver. The compiler considers each method separately. Eligible methods can be static or instance methods, public, protected or private. They follow the strict integer rules above. Magic methods, array parameters, calls through `static::`, and methods with observable effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
+An ordinary class can follow imports or statements. Zend resolves the call, checks visibility and binds the receiver. The compiler considers each method separately. Eligible methods can be static or instance methods, public, protected or private. They follow the strict integer rules above. Magic methods, `foreach` in methods, calls through `static::`, and methods with observable effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
 ## Typed property reads
 

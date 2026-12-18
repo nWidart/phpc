@@ -401,3 +401,31 @@ fn embedded_parcels_loads_the_chain_without_the_source_tree() {
         )
     );
 }
+
+#[test]
+fn keyed_values_start_unbounded_even_with_a_small_default() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (report, _) = compare(
+        tmp.path(),
+        r#"<?php declare(strict_types=1);
+function addMasked(array $a, int $i): int {
+    $value = $a[$i + 1] ?? 0;
+    return $value + (($a['mask'] & 255) * 2);
+}
+var_dump(addMasked(['mask' => -1], 0), addMasked([1 => 42, 'mask' => 3], 0));
+try { addMasked([1 => PHP_INT_MAX, 'mask' => 1], 0); }
+catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+"#,
+        "phpc_native_0 native\nphpc_native_0 native\nphpc_native_0 fallback\n",
+    );
+    assert_eq!(report[0]["effects"]["reads_keys"], true);
+    assert_eq!(report[0]["effects"]["reads_rows"], false);
+    assert_eq!(report[0]["checked"], 2);
+    assert!(
+        report[0]["proven"]
+            .as_object()
+            .unwrap()
+            .values()
+            .any(|b| *b == json!([0, 510]))
+    );
+}
