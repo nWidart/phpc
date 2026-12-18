@@ -17,6 +17,7 @@ APPS = HERE / "apps"
 ENTRIES = ("monolog.php", "php-parser.php", "psr7.php", "targets.php")
 TRACE = re.compile(r"phpc_native_(\d+) (native|fallback|replay)")
 KERNEL = re.compile(r"phpc_native_(\d+) (\S+) \((.+):(\d+)\)")
+CLOSURE = re.compile(r"\{closure\}@([1-9][0-9]*):(0|[1-9][0-9]*)")
 
 
 def run(argv, **variables):
@@ -83,6 +84,44 @@ def parse_build(log):
     return kernels
 
 
+def closure_positions(source):
+    # Zend gives us no byte offset. Count every function/fn token, including
+    # uncalled and ineligible declarations. Only a keyword followed by '('
+    # can itself identify a closure supported by the compiler.
+    script = """
+    $tokens = PhpToken::tokenize(file_get_contents($argv[1]), TOKEN_PARSE);
+    $positions = [];
+    foreach ($tokens as $i => $token) {
+        if (!$token->is([T_FN, T_FUNCTION])) continue;
+        $next = $i + 1;
+        while ($tokens[$next]->isIgnorable()) ++$next;
+        $positions[$token->line][] = $tokens[$next]->text === '(' ? $token->pos : null;
+    }
+    echo json_encode((object) $positions, JSON_THROW_ON_ERROR);
+    """
+    return json.loads(check_clean(run([*extensions(), "-r", script, source])))
+
+
+def observer_symbols(entry, kernels):
+    positions = None
+    symbols = {}
+    for index, (file, line, name) in kernels.items():
+        if "{closure}" in name:
+            match = CLOSURE.fullmatch(name)
+            if not match or file != entry or int(match[1]) != line:
+                raise ValueError(f"{file}:{line} {name}: invalid closure mapping")
+            if positions is None:
+                positions = closure_positions(APPS / entry)
+            if positions.get(str(line)) != [int(match[2])]:
+                raise ValueError(f"{file}:{line} {name}: ambiguous closure or wrong offset")
+            name = "{closure}"
+        key = (file, line, name)
+        if key in symbols:
+            raise ValueError(f"duplicate observer mapping: {key}")
+        symbols[key] = index
+    return symbols
+
+
 def summarize(rows):
     counts = {key: sum(row[key] for row in rows)
               for key in ("calls", "native", "fallback", "replay")}
@@ -96,16 +135,18 @@ def summarize(rows):
 def coverage(entry, stock, kernels, traces):
     if not stock or any(i not in kernels for i, _ in traces):
         raise ValueError("missing observer data or unknown native helper")
-    by_symbol = {key: i for i, key in kernels.items()}
+    by_symbol = observer_symbols(entry, kernels)
     rows = []
     for (file, line, name), count in sorted(stock.items()):
         group = "app" if file == entry else "vendor" if file.startswith("vendor/") else "unknown"
+        if name.endswith("::{closure}") and (file, line, "{closure}") in by_symbol:
+            raise ValueError(f"{file}:{line} {name}: unsupported closure scope")
         index = by_symbol.get((file, line, name))
         events = {status: traces[index, status] for status in ("native", "fallback", "replay")}
         # These fixtures have no inlined calls or PHP-side bypasses. Fail
-        # closed if that changes, including ambiguous same-line closures.
-        if index is not None and (sum(events.values()) != count or name.endswith("{closure}")):
-            raise ValueError(f"{file}:{line} {name}: dispatch count mismatch or ambiguous closure")
+        # closed if that changes.
+        if index is not None and sum(events.values()) != count:
+            raise ValueError(f"{file}:{line} {name}: dispatch count mismatch")
         rows.append(dict(file=file, line=line, function=name, group=group, calls=count,
                          kernel=index, **events))
     total = summarize(rows)

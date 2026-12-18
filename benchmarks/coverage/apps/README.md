@@ -82,6 +82,15 @@ and summaries under `groups`.
   and closures by defining file, starting line and qualified name. It excludes
   top-level scripts, include frames and internal functions. Closures sharing
   a scope and line share a row. It records no arguments or return values.
+- For an unscoped `{closure}` in the entry file, the driver checks the
+  compiler's `{closure}@line:offset` against PHP tokens from the original
+  source. The reported line must agree with the helper location, and the
+  zero-based byte offset must point to the sole `fn` or `function` keyword
+  on that line, followed by `(` after comments and whitespace. For example,
+  [targets.php](targets.php#L18) has one `fn` at byte 310. The observer
+  cannot distinguish byte offsets, so another declaration on the line
+  blocks attribution even if named, ineligible or never called. Selected
+  closures outside the entry or observed with a class scope are unsupported.
 - `app` means the entry file, `vendor` includes Composer itself, and `unknown`
   covers other files. Paths outside the project are hashed. `total` includes
   all three groups. `distinct` counts observed definitions and `selected`
@@ -93,7 +102,7 @@ and summaries under `groups`.
   no attempt. Empty denominators give JSON `null`.
 - Every process must exit successfully and match stock stdout. Unexpected
   diagnostics fail the run. The driver checks dispatch counts with and without
-  the observer. It rejects unknown helper IDs, ambiguous mappings, selected
-  closures and any change in observed PHP calls. A workload that inlines
-  nested calls or bypasses selected wrappers needs separate accounting before
-  it can join this matrix.
+  the observer. It rejects unknown helper IDs, ambiguous mappings, missing
+  or extra dispatches and any change in observed PHP calls. A workload that
+  inlines nested calls or bypasses selected wrappers needs separate accounting
+  before it can join this matrix.
