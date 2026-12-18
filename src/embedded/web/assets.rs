@@ -135,17 +135,17 @@ impl Assets {
         resources: &mut Vec<String>,
     ) -> Result<Self> {
         let prefix = app.entry.rfind('/').map_or("", |i| &app.entry[..=i]);
-        Self::collect(entry, staging, prefix, app.modules.keys(), resources)
+        let dir = entry.parent().ok_or("missing document root")?.join(".");
+        Self::collect(&dir, staging, prefix, app.modules.keys(), resources)
     }
 
-    pub(super) fn collect<'a>(
-        entry: &Path,
+    pub(in crate::embedded) fn collect<'a>(
+        dir: &Path,
         staging: &Path,
         prefix: &str,
         private: impl Iterator<Item = &'a String>,
         resources: &mut Vec<String>,
     ) -> Result<Self> {
-        let dir = entry.parent().ok_or("missing document root")?.join(".");
         let mut assets = Self {
             root: dir.canonicalize()?,
             ..Self::default()
@@ -174,6 +174,10 @@ impl Assets {
             assets.copy_private(name, prefix, staging, resources)?;
         }
         Ok(assets)
+    }
+
+    pub(in crate::embedded) fn inputs(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.files.keys().map(|name| self.root.join(name))
     }
 
     pub(super) fn contains(&self, name: &str) -> bool {

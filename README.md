@@ -73,6 +73,8 @@ php -d "extension=$PWD/dist/native.so" dist/main.php
 
 ## Serve a compiled page
 
+For an installed Composer project, [preview with `phpc serve`](docs/serve.md) after setting up the web SDK. A configured Laravel app requires [explicit trust for Blade preparation](docs/serve.md#preview-laravel). Preview caches the same compiled server you can export below.
+
 After [installing a matching web SDK](docs/web-sdk.md) or [building from source](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
 
 ```sh

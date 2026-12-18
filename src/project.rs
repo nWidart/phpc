@@ -28,6 +28,15 @@ pub fn discover(entry: &Path) -> Result<Project> {
 }
 
 pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
+    inspect(entry, extensions, false)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn discover_web(entry: &Path) -> Result<Project> {
+    inspect(entry, &Default::default(), true)
+}
+
+fn inspect(entry: &Path, extensions: &crate::extensions::Selection, web: bool) -> Result<Project> {
     let entry = entry
         .canonicalize()
         .map_err(|e| format!("cannot read {}: {e}", entry.display()))?;
@@ -44,6 +53,7 @@ pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) ->
         .current_dir(root)
         .args(["-d", "display_errors=stderr", "-r", script, "--"])
         .arg(entry.strip_prefix(root)?)
+        .arg(if web { "web" } else { "default" })
         .output()?;
     if !result.status.success() || !result.stderr.is_empty() {
         return Err(format!(

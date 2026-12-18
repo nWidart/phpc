@@ -144,7 +144,36 @@ try {
     // Include the complete installation, including providers, replacements,
     // transitive packages and their resources. Never execute Composer plugins.
     $installed = 'vendor/composer/installed.json';
-    $records = is_file($installed) ? metadata($installed)['packages'] : [];
+    $installation = is_file($installed) ? metadata($installed) : ['packages' => []];
+    $records = $installation['packages'];
+    if (($argv[2] ?? '') === 'web') {
+        foreach (array_merge([$root], $records) as $metadata) {
+            array_walk_recursive($metadata, static function ($value) {
+                if (is_string($value) && preg_match('~https?://[^/\s]+@~i', $value)) {
+                    throw new RuntimeException('move URL credentials out of Composer metadata before packaging');
+                }
+            });
+        }
+        if (!isset($files['vendor/composer/autoload_files.php']) &&
+            str_contains(file_get_contents('vendor/composer/autoload_static.php'), 'public static $files =')) {
+            throw new RuntimeException('missing vendor/composer/autoload_files.php');
+        }
+        $platform = 'vendor/composer/platform_check.php';
+        if (isset($files[$platform]) &&
+            preg_match('/PHP_VERSION_ID >= (\d+)/', file_get_contents($platform), $match) &&
+            PHP_VERSION_ID < (int)$match[1]) {
+            throw new RuntimeException('installed packages require a newer PHP version than the web SDK');
+        }
+    }
+    if (($argv[2] ?? '') === 'web' && ($installation['dev'] ?? false)) {
+        // Keep the installed development tree intact, including root mappings
+        // which may never appear in an unoptimized generated class map.
+        $root['require'] = ($root['require'] ?? []) + ($root['require-dev'] ?? []);
+        $root['autoload'] = array_merge_recursive($root['autoload'] ?? [], $root['autoload-dev'] ?? []);
+        if ($installation['dev-package-names'] ?? []) {
+            $warnings[] = 'including installed development packages; use a separate composer install --no-dev checkout for production';
+        }
+    }
     foreach (array_merge([$root], $records) as $package) {
         $providers[$package['name'] ?? '__root__'] = true;
         foreach (['provide','replace'] as $field) {
