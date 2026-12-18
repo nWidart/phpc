@@ -5,7 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import phpt
 
@@ -230,6 +232,68 @@ Print the entry path
                        "memory_limit=257M", "error_reporting=${FOO}"):
             with self.assertRaises(phpt.Unsupported):
                 phpt.ini_flags(option.encode())
+
+    def test_zend_test_preflight_rejects_bad_modules(self):
+        (self.root / "ok.phpt").write_text(CASE)
+        module = self.base / "bad.so"
+        module.write_bytes(b"invalid shared module")
+        for path in (module, self.base, self.base / "absent.so"):
+            with self.subTest(path=path):
+                proc = self.cli("--zend-test", path, "ok.phpt")
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertFalse((self.base / "phpc.log").exists())
+        # A clean exit without zend_test (e.g. another valid module) also fails.
+        with patch.object(phpt, "checked", return_value=b""):
+            with self.assertRaisesRegex(phpt.Failure, "did not load zend_test"):
+                phpt.probe_zend_test(module, set(), 3)
+        with patch.object(phpt, "invoke", return_value=(0, b"ok", b"startup warning")):
+            with self.assertRaisesRegex(phpt.Failure, "startup warning"):
+                phpt.probe_zend_test(module, set(), 3)
+
+    def test_zend_test_declaration_and_other_requirements(self):
+        opts = SimpleNamespace(root=self.root, phpc=self.tool, files=False, local=True, timeout=3,
+                               allow_unlimited_memory=False, allow_large_memory=False,
+                               zend_test=self.base / "zend_test.so")
+        path = self.root / "example.phpt"
+        path.write_text(CASE + "--EXTENSIONS--\nZend_Test\nother\n")
+        extensions = {b"zend_test"}
+        self.assertEqual(phpt.evaluate(path, opts, extensions)["reason"], "missing extensions [b'other']")
+        path.write_text(CASE + "--INI--\nzend_test.quantity_value=42\n")
+        self.assertEqual(phpt.evaluate(path, opts, extensions)["status"], "UNSUPPORTED")
+        path.write_text(CASE + "--EXTENSIONS--\nZend_Test\n--SKIPIF--\n<?php echo 'skip'; ?>\n")
+        with patch.object(phpt, "checked", return_value=b"skip") as helper:
+            row = phpt.evaluate(path, opts, extensions)
+        self.assertEqual(row["status"], "SKIP")
+        self.assertTrue(row["zend_test"])
+        self.assertIn(f"extension={opts.zend_test}", helper.call_args.args[1])
+
+    def test_zend_test_ini_and_memory_opt_ins_are_separate(self):
+        setting = b"zend_test.observer.enabled=1"
+        with self.assertRaises(phpt.Unsupported):
+            phpt.ini_flags(setting)
+        self.assertEqual(phpt.ini_flags(setting, zend_test=True), ["-d", setting.decode()])
+        for directive in (b"extension=bad.so", b"zend_extension=bad.so", b"zend_test.unknown=1",
+                          b"zend_test.quantity_value=1;bad", b"memory_limit=-1", b"memory_limit=3G"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.ini_flags(directive, zend_test=True, allow_large=True)
+        for limit in ("memory_limit=1G", "memory_limit=2G"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.ini_flags(limit.encode(), zend_test=True, allow_unlimited=True)
+            self.assertEqual(phpt.ini_flags(limit.encode(), allow_large=True), ["-d", limit])
+
+    def test_pack_probes_keep_module_without_observer_output(self):
+        echo = self.base / "echo-php"
+        echo.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        echo.chmod(0o700)
+        module = "extension=/trusted path/zend_test.so"
+        observer = "zend_test.observer.enabled=1"
+        with patch.object(phpt, "php_executable", return_value=str(echo)):
+            phpt.php_path(self.base, ["-d", module, "-d", observer, "-d", "zend_test.observer.show_output=1"])
+        for flag in ("-r", "-f"):
+            args = subprocess.check_output([self.base / "bin/php", "-n", flag], text=True).splitlines()
+            self.assertIn(module, args)
+            self.assertIn(observer, args)
+            self.assertIn("zend_test.observer.show_output=" + ("0" if flag == "-r" else "1"), args)
 
     def test_cleanup_must_succeed_in_every_mode(self):
         log = self.base / "clean.log"

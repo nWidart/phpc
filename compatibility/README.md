@@ -102,6 +102,56 @@ with the JSON report, which includes the PHP executable and version, phpc
 path and SHA-256, timeout, root, individual file hashes, outcomes and counts.
 No upstream tests are vendored or included in the offline count.
 
+### Optional zend_test module
+
+Some language PHPTs declare `zend_test`, PHP's internal test extension.
+Use `--zend-test MODULE` only with a **trusted local build**. Even the
+preflight loads native code. Match the checkout, PHP CLI, `phpize` and
+`php-config` versions and build in a fresh directory. For example, with
+`PHP_SRC` set to the absolute path of the matching release checkout,
+run these commands from the repository root in an isolated environment.
+
+~~~sh
+set -eu
+version=$(php -n -r 'echo PHP_VERSION;')
+test "$(php-config --version)" = "$version"
+mkdir -p compatibility/.build
+build=$(mktemp -d "$PWD/compatibility/.build/zend-test.XXXXXX")
+cp -R "$PHP_SRC/ext/zend_test" "$build/"
+(
+    cd "$build/zend_test"
+    phpize
+    ./configure --with-php-config="$(command -v php-config)" --enable-zend-test
+    make -j1 EXTRA_INCLUDES="-I$PHP_SRC"
+)
+module="$build/zend_test/modules/zend_test.so"
+python3 compatibility/phpt.py --zend-test "$module" --jobs 2 \
+    --php-src compatibility/controls zend-test.phpt without-zend-test.phpt
+python3 compatibility/phpt.py --zend-test "$module" --local \
+    --php-src "$PHP_SRC" Zend/tests/gh10346.phpt
+~~~
+
+The extra include path supplies source headers such as PHP 8.3's
+`ext/dom/php_dom.h`. No installation or INI change is needed. The paired
+controls should both pass, including with `--local` or `--files`. They
+check that helpers and applications see the module only in the declaring
+case and that helpers retain the default INI values.
+
+The driver checks for a clean load under `php -n` before scheduling tests.
+A missing file, startup warning, incompatible module API, already loaded
+`zend_test` or a module that fails to register `zend_test` causes exit 2.
+Verify the source revision and provenance separately.
+JSON records the resolved `zend_test` path and `zend_test_sha256` for the
+run, and `zend_test: true` on cases configured to use it.
+
+Only cases listing `zend_test` in EXTENSIONS receive the module for SKIPIF,
+stock, run, pack, exec and CLEAN. The harness applies the reviewed
+`ZEND_TEST_INI_KEYS` in [phpt.py](phpt.py) only to these cases. Internal
+`-r` setup keeps observers registered for Zend's system ID and silences
+their traces. Tests cannot supply module paths through INI. The module
+is external to the bundle and the production compiler's extension list
+is unchanged.
+
 ### Supported PHPT subset
 
 - Use TEST first, one FILE, FILEEOF or FILE_EXTERNAL and one EXPECT, EXPECTF
@@ -129,7 +179,10 @@ No upstream tests are vendored or included in the offline count.
   precision, error reporting, assertions, garbage collection, short tags,
   variables order, exception traces, repeated errors and positive memory
   limits up to 256 MiB in bytes or M. `--allow-unlimited-memory` additionally
-  accepts `memory_limit=-1`. See `ini_flags` in [phpt.py](phpt.py) for
+  accepts `memory_limit=-1`. The independent `--allow-large-memory` allows
+  exactly `1G` and `2G` for reviewed stack and property-hook tests. Run
+  memory-intensive cases in isolation with low concurrency.
+  See `ini_flags` in [phpt.py](phpt.py) for
   encoding, session, highlighting, disabled functions, restricted path
   placeholders and OPcache settings. `auto_prepend_file` can name a single
   sibling `.inc` file, optionally prefixed with `{PWD}/`. A case-local wrapper applies the
@@ -138,7 +191,7 @@ No upstream tests are vendored or included in the offline count.
   diagnostics and omit the test's open_basedir so they can fingerprint
   the runtime. CLI application diagnostics remain enabled. The VM requires
   OPcache. Cases requesting incompatible loader options remain unsupported.
-- EXTENSIONS checks modules already loaded by `php -n`. SKIPIF runs once
+- EXTENSIONS checks modules already loaded by `php -n` by default. SKIPIF runs once
   under that CLI. Empty output proceeds. A successful `skip` message skips.
   CLEAN runs under `php -n` after each attempted application execution.
   Unexpected output, stderr or a nonzero exit from either helper fails the
@@ -245,3 +298,34 @@ Each result matched its local-mode classification after the original staged
 tree was deleted. Of the 1,900 selected cases, 520 passed, 1,364 were
 matching pack rejections and 16 differed during execution. This sample
 overlaps the full suite. It does not measure overall relocation coverage.
+
+### Follow-up on missing zend_test skips
+
+A separate sandboxed run selected the exact 142 rows skipped solely for
+missing `zend_test` in the full runs above. The PHPT hashes matched the
+baseline. Each release used its own module built from the matching tag,
+`--local --allow-large-memory --allow-unlimited-memory --jobs 1 --timeout 90`
+and `--zend-test`. Without the module option all 142 still skipped.
+
+| PHP tag | Selected | Pass | Fail | Skip | Unsupported | Run pass / fail | VM pass / fail | Pack MATCH / DIFFER |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| php-8.4.29 | 80 | 63 | 14 | 3 | 0 | 67 / 10 | 63 / 14 | 4 / 0 |
+| php-8.3.38 | 62 | 46 | 14 | 2 | 0 | 50 / 10 | 46 / 14 | 4 / 1 |
+
+All 137 cases reaching stock passed their expectations. Both releases
+skipped a debug-build test and a test requiring `STACK_LIMIT_DEFAULTS_CHECK`.
+PHP 8.4 also skipped a test marked unreliable by SKIPIF.
+
+Each release had four matching pack rejections and ten stack-limit
+failures. All ten printed different stack addresses across three stock-only
+repeats. The driver retains byte comparisons and counts these as failures.
+On PHP 8.3, `stack_limit_012` also produced the differing pack rejection.
+Packing the included file hit the same compilation fatal before the
+program could print its stack information.
+
+Separate transcript checks found two VM differences beyond addresses.
+On both releases, `stack_limit_009` reported a stack-use count 71 lower
+in exec than in stock and run. On PHP 8.4, `stack_limit_012` packed,
+then exec emitted 254 undefined-variable warnings and exhausted 128 MiB.
+Stock and run hit the expected compilation stack limit. Both observations
+recurred in three additional replays each.

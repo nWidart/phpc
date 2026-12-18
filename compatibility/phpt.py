@@ -35,6 +35,11 @@ INI_KEYS = {
     "highlight.default", "highlight.html", "opcache.optimization_level", "opcache.save_comments",
     "opcache.jit_hot_func", "opcache.jit", "opcache.enable", "opcache.enable_cli",
 }
+ZEND_TEST_INI_KEYS = {
+    "zend_test.replace_zend_execute_ex", "zend_test.quantity_value", "zend_test.rearm_vm_interrupt",
+    "zend_test.observer.enabled", "zend_test.observer.show_output", "zend_test.observer.observe_all",
+    "zend_test.observer.observe_function_names", "zend_test.observer.set_vm_interrupt_on_end",
+}
 HEADER = re.compile(rb"^--([A-Za-z0-9_]+)--[ \t]*\r?$", re.M)
 STATUSES = ("PASS", "FAIL", "SKIP", "UNSUPPORTED")
 
@@ -85,8 +90,9 @@ def parse(data, path=None):
     return sections
 
 
-def ini_flags(data, root=None, allow_unlimited=False):
+def ini_flags(data, root=None, allow_unlimited=False, *, zend_test=False, allow_large=False):
     flags = []
+    keys = INI_KEYS | ZEND_TEST_INI_KEYS if zend_test else INI_KEYS
     for line in data.decode(errors="replace").splitlines():
         if not line.strip() or line.lstrip().startswith((";", "#")):
             continue
@@ -103,13 +109,14 @@ def ini_flags(data, root=None, allow_unlimited=False):
             value = str(root / Path(value).name)
         elif key == "error_log" and not value:
             pass
-        elif key not in INI_KEYS or not re.fullmatch(r"[a-zA-Z0-9_&|~+(),./# -]+", value):
+        elif key not in keys or not re.fullmatch(r"[a-zA-Z0-9_&|~+(),./# -]+", value):
             raise Unsupported(f"INI directive {key}")
         if key in {"opcache.enable", "opcache.enable_cli"} and value != "1":
             raise Unsupported(f"VM requires {key}=1")
         if key == "opcache.jit" and value not in {"disable", "0"}:
             raise Unsupported("JIT conflicts with file cache mode")
-        if key == "memory_limit" and not (allow_unlimited and value == "-1"):
+        if (key == "memory_limit" and not (allow_unlimited and value == "-1")
+                and not (allow_large and value in {"1G", "2G"})):
             limit = re.fullmatch(r"([0-9]{1,9})([Mm]?)", value)
             if not limit or not 0 < int(limit[1]) <= (256 if limit[2] else 256 << 20):
                 raise Unsupported("INI memory_limit outside 1 byte to 256 MiB")
@@ -151,10 +158,14 @@ def php_path(base, flags):
     wrapper = directory / "php"
     php = [php_executable(), "-d", f"opcache.lockfile_path={base}"]
     command = shlex.join([*php, *flags])
-    # Probes need access to the PHP binary and OPcache installation.
-    setup = shlex.join(php + [part for i in range(0, len(flags), 2)
-                              if not flags[i+1].startswith("open_basedir=")
-                              for part in flags[i:i+2]])
+    # Probes need access to PHP and OPcache. Keep observers registered for
+    # the Zend system ID, but keep traces out of machine-readable output.
+    setup_flags = [part for i in range(0, len(flags), 2)
+                   if not flags[i+1].startswith(("open_basedir=", "zend_test.observer.show_output="))
+                   for part in flags[i:i+2]]
+    if any(setting.startswith("zend_test.observer.") for setting in flags[1::2]):
+        setup_flags.extend(["-d", "zend_test.observer.show_output=0"])
+    setup = shlex.join(php + setup_flags)
     # Startup diagnostics belong to the CLI application. Setup probes and
     # compiler processes use -r and must not also print them at pack time.
     wrapper.write_text(f'''#!/bin/sh
@@ -275,6 +286,20 @@ def checked(stage, command, cwd, timeout, stdin=b"", path_env=None):
     return out
 
 
+def probe_zend_test(path, extensions, timeout):
+    path = path.resolve(strict=True)
+    if not path.is_file() or not re.fullmatch(r"[/A-Za-z0-9_. @-]+", str(path)):
+        raise ValueError(f"invalid zend_test module path: {path}")
+    if b"zend_test" in extensions:
+        raise ValueError("zend_test is already loaded by php -n")
+    # PHP can report an ABI mismatch as a startup warning with exit code 0.
+    probe = 'if (extension_loaded("zend_test")) echo "ok";'
+    command = PHP + ["-d", "display_errors=stderr", "-d", f"extension={path}", "-r", probe]
+    if checked("zend_test probe", command, HERE, timeout) != b"ok":
+        raise Failure(f"module did not load zend_test cleanly: {path}")
+    return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def check_expectation(sections, stdout, cwd, timeout):
     (kind,) = EXPECTATIONS & sections.keys()
     # PHPT trimming applies only to the oracle. Compare actual streams byte for byte.
@@ -330,6 +355,10 @@ def run_case(path, options, extensions, result, observations=None):
     missing = needed - extensions
     if missing:
         return "SKIP", f"missing extensions {sorted(missing)!r}"
+    module_flags = []
+    if options.zend_test and b"zend_test" in needed:
+        module_flags = ["-d", f"extension={options.zend_test}"]
+        result["zend_test"] = True
 
     with tempfile.TemporaryDirectory(prefix="phpt-") as tmp:
         base = Path(tmp).resolve()
@@ -376,7 +405,7 @@ def run_case(path, options, extensions, result, observations=None):
                 try:
                     clean = entry.with_suffix(".clean.php")
                     clean.write_bytes(sections["CLEAN"])
-                    output = checked("CLEAN", PHP + [clean], root, timeout)
+                    output = checked("CLEAN", PHP + module_flags + [clean], root, timeout)
                     if output.strip():
                         raise Failure(f"CLEAN output {output[:300]!r}")
                 except (Failure, OSError) as exc:
@@ -391,13 +420,14 @@ def run_case(path, options, extensions, result, observations=None):
             reset()
             skip = entry.with_suffix(".skip.php")
             skip.write_bytes(sections["SKIPIF"])
-            message = checked("SKIPIF", PHP + [skip], root, timeout).strip()
+            message = checked("SKIPIF", PHP + module_flags + [skip], root, timeout).strip()
             if re.match(rb"skip\b", message, re.I):
                 return "SKIP", message[:300].decode(errors="replace")
             if message:
                 raise Failure(f"unexpected SKIPIF output {message[:300]!r}")
 
-        flags = ini_flags(sections.get("INI", b""), root, options.allow_unlimited_memory)
+        flags = ini_flags(sections.get("INI", b""), root, options.allow_unlimited_memory,
+                          zend_test=bool(module_flags), allow_large=options.allow_large_memory)
         for setting in flags[1::2]:
             key, _, value = setting.partition("=")
             if key == "auto_prepend_file":
@@ -407,7 +437,7 @@ def run_case(path, options, extensions, result, observations=None):
                     raise Unsupported("missing or symlinked auto_prepend_file")
                 files[Path(name)] = target.read_bytes()
                 result.setdefault("fixtures", {})[name] = hashlib.sha256(files[Path(name)]).hexdigest()
-        path_env = php_path(base, flags)
+        path_env = php_path(base, module_flags + flags)
         reset()
         stock = execute("stock", PHP + ["-f", entry, "--"])
         result["stock_exit"] = stock[0]
@@ -490,6 +520,10 @@ def main():
                         help="explicitly select Zend/tests and tests/lang in a trusted --php-src")
     parser.add_argument("--allow-unlimited-memory", action="store_true",
                         help="honor memory_limit=-1 in reviewed tests")
+    parser.add_argument("--allow-large-memory", action="store_true",
+                        help="honor memory_limit=1G or 2G in reviewed tests")
+    parser.add_argument("--zend-test", type=Path, metavar="MODULE",
+                        help="load a trusted zend_test shared module for tests declaring it")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
     parser.add_argument("--progress", action="store_true", help="print progress every 250 cases to stderr")
@@ -520,13 +554,21 @@ def main():
             raise ValueError(f"not executable: {options.phpc}")
         probe = 'echo json_encode([PHP_BINARY, PHP_VERSION, get_loaded_extensions()]);'
         php, version, modules = json.loads(checked("PHP probe", PHP + ["-r", probe], HERE, options.timeout))
+        extensions = {name.lower().encode() for name in modules}
+        if options.zend_test:
+            options.zend_test, module_hash = probe_zend_test(options.zend_test, extensions, options.timeout)
+            extensions.add(b"zend_test")
     except (OSError, ValueError, Failure) as exc:
         parser.error(str(exc))
 
-    extensions = {name.lower().encode() for name in modules}
     report = dict(local=options.local, files=options.files, php=php, version=version, phpc=str(options.phpc),
                   phpc_sha256=hashlib.sha256(options.phpc.read_bytes()).hexdigest(),
                   root=str(options.root), timeout=options.timeout, results=[])
+    if options.zend_test:
+        report["zend_test"] = str(options.zend_test)
+        report["zend_test_sha256"] = module_hash
+    if options.allow_large_memory:
+        report["allow_large_memory"] = True
     if not options.json:
         mode = "local" if options.local else "files" if options.files else "relocatable"
         print(f"PHP {version} ({php}) | {options.phpc} | {options.root} | VM {mode}", flush=True)
