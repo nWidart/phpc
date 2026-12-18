@@ -23,11 +23,26 @@ pub fn rewrite(program: &Program, offset: usize) -> String {
         let i = offset + i;
         let fallback = &kernel.on_overflow;
         php.push_str(&program.source[cursor..fallback.start]);
-        let call = format!(
-            "\\{}\\phpc_native_{i}({})",
-            program.helper_namespace,
-            kernel.params.join(", ")
-        );
+        let arrow = kernel.integer().and_then(|b| b.closure).filter(|c| c.arrow);
+        let formal = kernel.params.len() - arrow.map_or(0, |c| c.captures);
+        let mut call = format!("\\{}\\phpc_native_{i}(", program.helper_namespace);
+        for (p, arg) in kernel.params.iter().enumerate() {
+            if p != 0 {
+                call.push_str(", ");
+            }
+            call.push_str(arg);
+            if p >= formal {
+                // Undefined implicit captures warn only at the original PHP read.
+                call.push_str(r" ?? \null");
+            }
+        }
+        call.push(')');
+        if arrow.is_some() {
+            let original = &program.source[fallback.clone()];
+            php.push_str(&format!("({call} ?? ({original}))"));
+            cursor = fallback.end;
+            continue;
+        }
         if kernel.leaf().is_some() {
             // Separate the qualified call from a tightly spelled 'return$x'.
             php.push_str(&format!(" {call} ?? "));
@@ -54,7 +69,7 @@ pub fn rewrite(program: &Program, offset: usize) -> String {
                 }
             }
             php.push_str(&format!(
-                "if ({gate}({scratch} = {call}) !== null) return {scratch}; "
+                "if ({gate}({scratch} = {call}) !== \\null) return {scratch}; "
             ));
         }
         php.push_str(&program.source[fallback.clone()]);
@@ -584,12 +599,13 @@ fn emit_kernel(
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
     let n = kernel.params.len();
+    let formal = n - body.closure.map_or(0, |c| c.captures);
     writeln!(
         c,
         "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, IS_LONG, 1)"
     )?;
     for p in 0..n {
-        if body.mixed.contains(&p) {
+        if p >= formal || body.mixed.contains(&p) {
             writeln!(c, "    ZEND_ARG_INFO(0, arg{p})")?;
             continue;
         }
@@ -610,7 +626,7 @@ fn emit_kernel(
         };
         writeln!(c, "    {ty}v{slot};")?;
     }
-    for p in &body.mixed {
+    for p in body.mixed.iter().copied().chain(formal..n) {
         writeln!(c, "    zval *raw{p};")?;
     }
     for p in body.nullable.iter().chain(&body.mixed) {
@@ -621,7 +637,7 @@ fn emit_kernel(
     } else {
         writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
         for p in 0..n {
-            if body.mixed.contains(&p) {
+            if p >= formal || body.mixed.contains(&p) {
                 writeln!(c, "        Z_PARAM_ZVAL(raw{p})")?;
                 continue;
             }
@@ -637,6 +653,11 @@ fn emit_kernel(
             writeln!(c, "        {parse}(v{p})")?;
         }
         writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
+    }
+    // Never let parameter parsing coerce a captured value into an integer.
+    for p in formal..n {
+        writeln!(c, "    if (Z_TYPE_P(raw{p}) != IS_LONG) goto fallback;")?;
+        writeln!(c, "    v{p} = Z_LVAL_P(raw{p});")?;
     }
     if body.effects.requires_is_int {
         writeln!(c, "    if (!phpc_has_is_int()) goto fallback;")?;

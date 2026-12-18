@@ -156,7 +156,15 @@ impl Effects {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Closure {
+    pub arrow: bool,
+    // Captures follow the declared parameters in the private helper call.
+    pub captures: usize,
+}
+
 pub struct IntegerBody {
+    pub closure: Option<Closure>,
     pub public_static: bool,
     pub effects: Effects,
     // A parameter may be read as a long only on proven integer paths.

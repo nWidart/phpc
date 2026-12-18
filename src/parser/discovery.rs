@@ -253,6 +253,15 @@ pub(super) fn independent(
                     methods = method_summaries(rest, &fields, imports);
                 }
             }
+            Kind::Function | Kind::Arrow
+                if rest.get(1).is_some_and(|t| t.kind == Kind::OpenParen) =>
+            {
+                // A closure has its own locals, even inside a known class.
+                let mut parser = Parser::new(rest, &no_callees, &[], Scope::Independent, imports);
+                if let Some(kernel) = parser.closure() {
+                    kernels.push(kernel);
+                }
+            }
             Kind::Function => {
                 let Some(name) = declaration(rest) else {
                     continue;
