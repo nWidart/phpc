@@ -187,6 +187,14 @@ class Controls(unittest.TestCase):
         self.assertIn("stock timed out", rows["both.phpt"]["reason"])
         self.assertIn("CLEAN exit 8", rows["both.phpt"]["reason"])
 
+    def test_clean_error_does_not_hide_a_differential(self):
+        # The fake run changes a digit. Fail cleanup only after stock has finished.
+        mark = self.base / "cleaned"
+        case = CASE + f"--CLEAN--\n<?php if (file_exists('{mark}')) exit(3); touch('{mark}'); ?>\n"
+        _, rows = self.suite({"digits.phpt": case})
+        self.assertIn("run stdout byte", rows["digits.phpt"]["reason"])
+        self.assertIn("CLEAN exit 3", rows["digits.phpt"]["reason"])
+
     def test_inc_files_stay_in_the_test_directory(self):
         (self.root / "sub").mkdir()
         (self.root / "sub/a.inc").write_text("<?php include __DIR__ . '/b.inc';")
