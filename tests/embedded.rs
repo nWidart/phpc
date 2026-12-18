@@ -60,6 +60,46 @@ fn check_cli(mut cmd: Command, cwd: &Path, source: &Path, stderr: &str) {
 }
 
 #[test]
+fn linked_cli_preserves_numeric_settings_without_the_build_environment() {
+    let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping embedded settings test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("settings.php");
+    fs::write(
+        &entry,
+        r#"<?php
+echo json_encode([gc_enabled(), error_reporting(), ini_get('zend.exception_ignore_args'),
+    ini_get('zend.exception_string_param_max_len'), ini_get('assert.exception'),
+    ini_get('memory_limit')]);
+"#,
+    )
+    .unwrap();
+    let output = dir.path().join("linked");
+    let mut build = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    build
+        .env("PHPC_EMBED_RUNTIME", runtime)
+        .args(["standalone", "--embedded"]);
+    for pair in [
+        "zend.enable_gc=0",
+        "error_reporting=4095",
+        "zend.exception_ignore_args=1",
+        "zend.exception_string_param_max_len=23",
+        "assert.exception=1",
+        "memory_limit=32M",
+    ] {
+        build.args(["-d", pair]);
+    }
+    let result = build.arg(&entry).arg(&output).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    fs::remove_file(entry).unwrap();
+    let run = Command::new(output).env_clear().output().unwrap();
+    assert!(run.status.success() && run.stderr.is_empty(), "{run:?}");
+    assert_eq!(run.stdout, br#"[false,4095,"1","23","1","32M"]"#);
+}
+
+#[test]
 fn embedded_cli_runs_in_process_without_sources_or_scratch_files() {
     let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
         eprintln!("skipping embedded CLI test: PHPC_EMBED_RUNTIME is unset");

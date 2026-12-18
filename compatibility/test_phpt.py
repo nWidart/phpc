@@ -1,5 +1,6 @@
 """Offline harness controls. Use real stock PHP and inject faults at the phpc boundary."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -28,6 +29,8 @@ case "$1" in
     run)
         case "$2" in
             */digits.php) echo answer=43; exit 17 ;;
+            */double.php|*/dirty.php) echo answer=43; exit 17 ;;
+            */wrongrun.php) echo answer=42; exit 17 ;;
             */newline.php) printf 'answer=42'; exit 17 ;;
             */timeout.php) sleep 30 ;;
         esac
@@ -69,6 +72,8 @@ END
             */same.php) echo answer=42; exit 255 ;;
             */diff.php) echo answer=41; exit 255 ;;
             */partial.php) mkdir "$3"; echo answer=42; exit 255 ;;
+            */dangling.php) ln -s absent "$3"; echo answer=42; exit 255 ;;
+            */wrongrun.php) echo answer=42; exit 255 ;;
             */broken.php) echo 'no bundle' >&2; exit 8 ;;
         esac
         mkdir "$3"
@@ -91,6 +96,7 @@ END
         set -- "$2"/*.php
         test ! -e "./${1##*/}"
         case "$1" in
+            */double.php) echo answer=bad; exit 17 ;;
             */status.php) echo answer=42; exit 0 ;;
             */noise.php) echo unexpected >&2 ;;
         esac
@@ -158,6 +164,16 @@ class Controls(unittest.TestCase):
             self.assertIn("outside embedded runtime profile", row["reason"])
         self.assertEqual(self.cli("--embedded", "--zend-test", "module.so", "limit0.phpt").returncode, 2)
 
+    def test_embedded_settings_reject_unsupported_values_before_linking(self):
+        invalid = ["error_reporting=E_ALL", "error_reporting=2147483648", "zend.enable_gc=2",
+                   "assert.exception=-1", "zend.exception_string_param_max_len=1000001",
+                   "zend.exception_ignore_args=01", "precision=101", "short_open_tag=1"]
+        cases = {f"setting{i}.phpt": CASE + f"--INI--\n{setting}\n"
+                 for i, setting in enumerate(invalid)}
+        counts, _ = self.suite(cases, 1, "--embedded")
+        self.assertEqual(counts["UNSUPPORTED"], len(cases))
+        self.assertFalse((self.base / "phpc.log").exists())
+
     def test_external_selection_and_denominator(self):
         (self.root / "unselected.phpt").write_text("invalid")
         summary, rows = self.suite({
@@ -181,10 +197,48 @@ class Controls(unittest.TestCase):
             row = rows[name + ".phpt"]
             self.assertEqual((row["run"], row["vm"]), ("FAIL", "PASS"))
             self.assertIn("stdout byte", row["reason"])
+            self.assertEqual(row["verdict"], "EXPECTATION_MATCH")
+            self.assertEqual(row["expectations"], {"run": "MATCH"})
         for name, reason in (("status", "exit 0 (stock 17)"), ("noise", "stderr byte")):
             row = rows[name + ".phpt"]
             self.assertEqual((row["run"], row["vm"]), ("PASS", "FAIL"))
             self.assertIn(reason, row["reason"])
+            self.assertEqual(row["verdict"], "FAIL")
+            self.assertNotIn("expectations", row)
+
+    def test_candidate_oracle_is_independent_for_each_mode(self):
+        _, rows = self.suite({"double.phpt": CASE})
+        row = rows["double.phpt"]
+        self.assertEqual(row["expectations"], {"run": "MATCH", "vm": "DIFFER"})
+        self.assertEqual(row["verdict"], "FAIL")
+        for kind, expected, verdict in (("EXPECT", "42", "FAIL"), ("EXPECTREGEX", "(42|43)", "EXPECTATION_MATCH")):
+            fixture = CASE.replace("EXPECTF", kind).replace("%d", expected)
+            _, rows = self.suite({"digits.phpt": fixture})
+            self.assertEqual(rows["digits.phpt"]["verdict"], verdict)
+
+    def test_xfail_requires_a_real_mismatch_and_exact_differential(self):
+        xpass = CASE + "--XFAIL--\nknown issue\n"
+        xfail = xpass.replace("answer=%d", "expected=%d")
+        _, rows = self.suite({"ok.phpt": xfail, "fixed.phpt": xpass, "digits.phpt": xfail,
+                              "invalid.phpt": xfail.replace("EXPECTF", "EXPECTREGEX").replace("expected=%d", "(")})
+        self.assertEqual(rows["ok.phpt"]["verdict"], "XFAIL")
+        self.assertEqual(rows["ok.phpt"]["stock_expectation"], "DIFFER")
+        self.assertEqual(rows["ok.phpt"]["vm"], "PASS")
+        self.assertEqual(rows["fixed.phpt"]["verdict"], "XPASS")
+        self.assertEqual(rows["digits.phpt"]["verdict"], "FAIL")
+        self.assertEqual(rows["invalid.phpt"]["verdict"], "FAIL")
+        self.assertNotIn("vm", rows["invalid.phpt"])
+        self.assertTrue(all(r["status"] == "FAIL" for r in rows.values()))
+
+    def test_candidate_expectation_never_masks_cleanup_failure(self):
+        # A separate working directory is reset between modes. The fake run
+        # exits without creating the marker that a real PHP execution leaves.
+        case = CASE.replace("echo", "touch('ran'); echo") + "--CLEAN--\n<?php if (!file_exists('ran')) exit(1); ?>"
+        _, rows = self.suite({"dirty.phpt": case})
+        row = rows["dirty.phpt"]
+        self.assertIn("CLEAN exit 1", row["reason"])
+        self.assertNotIn("expectations", row)
+        self.assertEqual(row["verdict"], "FAIL")
 
     def test_pack_failure_blocks_exec(self):
         _, rows = self.suite({"broken.phpt": CASE})
@@ -194,12 +248,16 @@ class Controls(unittest.TestCase):
 
     def test_pack_diagnostic_is_separate_from_vm_success(self):
         cases = {name + ".phpt": CASE.replace("exit(17)", "exit(255)")
-                 for name in ("same", "diff", "partial")}
+                 for name in ("same", "diff", "partial", "wrongrun", "dangling")}
         counts, rows = self.suite(cases)
-        self.assertEqual(counts["FAIL"], 3)
+        self.assertEqual(counts["FAIL"], 5)
         self.assertEqual(rows["same.phpt"]["pack_diagnostic"], "MATCH")
+        self.assertEqual(rows["same.phpt"]["verdict"], "EXPECTED_REJECTION")
+        self.assertEqual(rows["wrongrun.phpt"]["pack_diagnostic"], "MATCH")
+        self.assertTrue(all(row["verdict"] == "FAIL" for name, row in rows.items() if name != "same.phpt"))
         self.assertEqual(rows["diff.phpt"]["pack_diagnostic"], "DIFFER")
         self.assertNotIn("pack_diagnostic", rows["partial.phpt"])
+        self.assertNotIn("pack_diagnostic", rows["dangling.phpt"])
         self.assertTrue(all(r["vm"] == "FAIL" for r in rows.values()))
         self.assertNotIn("exec", (self.base / "phpc.log").read_text())
 
@@ -293,6 +351,122 @@ Print the entry path
             with self.assertRaisesRegex(phpt.Failure, "startup warning"):
                 phpt.probe_zend_test(module, set(), 3)
 
+    def test_optional_extension_preflight(self):
+        (self.root / "ok.phpt").write_text(CASE)
+        bad = self.base / "invalid.so"
+        bad.write_bytes(b"not a module")
+        for args in (["--intl", bad], ["--intl", self.base], ["--embedded", "--opcache"],
+                     ["--embedded", "--intl", bad]):
+            proc = self.cli(*args, "ok.phpt")
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            if "--embedded" in args:
+                self.assertIn(b"statically linked", proc.stderr)
+        self.assertFalse((self.base / "phpc.log").exists())
+        report = json.loads(self.cli("ok.phpt").stdout)
+        for key in ("intl", "intl_sha256", "opcache", "opcache_sha256"):
+            self.assertNotIn(key, report)
+            self.assertNotIn(key, report["results"][0])
+        for probe, loaded in ((phpt.probe_opcache, b"zend opcache"),
+                              (lambda modules, t: phpt.probe_module("intl", bad, modules, t), b"intl")):
+            with self.assertRaises(ValueError):
+                probe({loaded}, 3)
+            with patch.object(phpt, "invoke", return_value=(0, b"", b"")), self.assertRaises(phpt.Failure):
+                probe(set(), 3)
+            with patch.object(phpt, "invoke", return_value=(0, b"ok", b"startup warning")):
+                with self.assertRaisesRegex(phpt.Failure, "startup warning"):
+                    probe(set(), 3)
+
+    def test_optional_modules_are_declared_and_identified_separately(self):
+        intl, opcache = self.base / "intl.so", self.base / "opcache.so"
+        intl.write_bytes(b"intl")
+        opcache.write_bytes(b"opcache")
+        names = {"both": "Intl\nOPcache", "plain": "", "intl": "intl", "opcache": "opcache",
+                 "missing": "intl\nother", "blocked": "intl\n--INI--\nzend_test.quantity_value=42"}
+        for name, requirements in names.items():
+            case = CASE.replace("--EXPECTF--\nanswer=%d", "--EXPECT--\nanswer=42")
+            case += "--SKIPIF--\n<?php ?>\n--CLEAN--\n<?php ?>\n--EXTENSIONS--\n" + requirements + "\n"
+            (self.root / f"{name}.phpt").write_text(case)
+
+        def check(stage, cmd, cwd, *args):
+            if stage == "PHP probe":
+                return b'["php","8.4",[]]'
+            if stage == "opcache probe":
+                self.assertIn("zend_extension=opcache", cmd)
+                return bytes(opcache)
+            if stage == "intl probe":
+                self.assertIn(f"extension={intl}", cmd)
+                return b"ok"
+            self.assertIn(stage, ("CLEAN", "SKIPIF"))
+            name = cmd[-1].name.split(".")[0]
+            self.assertEqual(f"extension={intl}" in cmd, name in ("intl", "both", "blocked"))
+            self.assertEqual("zend_extension=opcache" in cmd, name in ("opcache", "both"))
+            return b""
+
+        argv = ["phpt.py", "--phpc", str(self.tool), "--local", "--php-src", str(self.root),
+                "--json", "--opcache", "--intl", str(intl), *(f"{name}.phpt" for name in names)]
+        with patch.object(sys, "argv", argv), patch.object(sys, "stdout", io.StringIO()) as output, \
+                patch.object(phpt, "checked", side_effect=check) as helpers, \
+                patch.object(phpt, "invoke", return_value=(0, b"answer=42\n", b"")), \
+                patch.object(phpt, "php_path", return_value=None) as wrappers:
+            self.assertEqual(phpt.main(), 0)
+        report = json.loads(output.getvalue())
+        rows = {Path(r["test"]).stem: r for r in report["results"]}
+        self.assertEqual(rows["blocked"]["status"], "UNSUPPORTED")
+        self.assertEqual(rows["missing"]["reason"], "missing extensions [b'other']")
+        self.assertEqual(sum(call.args[0] == "CLEAN" for call in helpers.call_args_list), 12)
+        for module in (intl, opcache):
+            key = module.stem
+            self.assertEqual(report[key], str(module))
+            self.assertEqual(report[key + "_sha256"], hashlib.sha256(module.read_bytes()).hexdigest())
+            for name in ("both", key):
+                self.assertIs(rows[name][key], True)
+            for name in ("plain", "missing"):
+                self.assertNotIn(key, rows[name])
+        self.assertEqual(wrappers.call_count, 4)
+        for call, name in zip(wrappers.call_args_list, ("both", "intl", "opcache", "plain")):
+            flags = call.args[1]
+            self.assertEqual(f"extension={intl}" in flags, name in ("intl", "both"))
+            self.assertEqual("zend_extension=opcache" in flags, name in ("opcache", "both"))
+
+    def test_opcache_file_protection_is_opt_in_and_exact(self):
+        setting = b"opcache.file_update_protection=1"
+        with self.assertRaises(phpt.Unsupported):
+            phpt.ini_flags(setting)
+        self.assertEqual(phpt.ini_flags(setting, opcache=True), ["-d", setting.decode()])
+        for option in (setting + b"0", setting + b";", setting[:-1] + b"0", b"opcache.file_cache_only=0",
+                       b"opcache.enable_cli=0", b"opcache.file_cache=/tmp", b"zend_extension=opcache"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.ini_flags(option, opcache=True)
+
+    def test_inherited_descriptors_preserve_all_child_output(self):
+        program = """import os
+for fd in (1, 2):
+    for data in (b'first', b'second'):
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, data)
+"""
+        self.assertEqual(phpt.invoke("rewind", [sys.executable, "-c", program], self.root, 10),
+                         (0, b"firstsecond", b"firstsecond"))
+
+    def test_opcache_wrapper_preserves_loader_and_application_options(self):
+        echo = self.base / "echo-php"
+        echo.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        echo.chmod(0o700)
+        setting = "opcache.file_update_protection="
+        with patch.object(phpt, "php_executable", return_value=str(echo)):
+            phpt.php_path(self.base, phpt.OPCACHE_FLAGS + ["-d", setting + "1"])
+        for loader in ([], ["-d", "zend_extension=opcache", "-d", setting + "0"]):
+            for flag in ("-r", "-f"):
+                tail = [flag, "program", "--", "-r", "-f", "zend_extension=opcache", "a b", ""]
+                args = subprocess.check_output([self.base / "bin/php", "-n", *loader, *tail],
+                                               text=True).splitlines()
+                self.assertEqual(args[-len(tail):], tail)
+                flags = args[:-len(tail)]
+                self.assertEqual(flags.count("zend_extension=opcache"), 1)
+                self.assertIn("opcache.enable_cli=1", flags)
+                last = [arg for arg in flags if arg.startswith(setting)][-1]
+                self.assertEqual(last, setting + ("0" if loader and flag == "-r" else "1"))
+
     def test_zend_test_declaration_and_other_requirements(self):
         opts = SimpleNamespace(root=self.root, phpc=self.tool, files=False, local=True, timeout=3,
                                allow_unlimited_memory=False, allow_large_memory=False, runtime_includes=False,
@@ -323,6 +497,21 @@ Print the entry path
             with self.assertRaises(phpt.Unsupported):
                 phpt.ini_flags(limit.encode(), zend_test=True, allow_unlimited=True)
             self.assertEqual(phpt.ini_flags(limit.encode(), allow_large=True), ["-d", limit])
+
+    def test_resource_heavy_is_serial_and_memory_is_independent(self):
+        body = CASE.replace("--FILE--", """--SKIPIF--
+<?php if (getenv('RUN_RESOURCE_HEAVY_TESTS') !== '1' || getenv('USE_ZEND_ALLOC') !== '1') die('skip'); ?>
+--FILE--""")
+        for args in (("--jobs", "2"), ("--embedded",)):
+            self.assertEqual(self.cli("--resource-heavy", *args).returncode, 2)
+        self.suite({"heavy.phpt": body}, 0, "--resource-heavy")
+        value = b"memory_limit=2100M"
+        for kwargs in ({"resource_heavy": True}, {"allow_large": True}):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.ini_flags(value, **kwargs)
+        self.assertEqual(phpt.ini_flags(value, allow_large=True, resource_heavy=True), ["-d", value.decode()])
+        with self.assertRaises(phpt.Unsupported):
+            phpt.ini_flags(b"memory_limit=2101M", allow_large=True, resource_heavy=True)
 
     def test_pack_probes_keep_module_without_observer_output(self):
         echo = self.base / "echo-php"

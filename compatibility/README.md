@@ -27,13 +27,14 @@ or Linux with PHP 8.4.29. This adds an independent linked executable result to
 each case. The driver deletes the entry and listed virtual modules before
 launch. Bare relative fixtures in the working directory remain available.
 The option is mutually exclusive with `--local`, `--files` and `--zend-test`.
-Embedded INI coverage includes precision, serialize_precision, zend.assertions
-and a positive memory_limit up to 256 MiB in canonical decimal bytes or
+The [linked CLI profile](../docs/embedded.md) accepts numeric settings for
+precision, assertion behavior, garbage collection, exception arguments,
+error reporting and a positive memory_limit up to 256 MiB in canonical decimal bytes or
 whole MiB with an M or m suffix. Large and unlimited memory opt-ins have no
 effect on this embedded limit. Add
 `--auto-extensions` to also test the reduced registry. The driver passes
 the test's EXTENSIONS list as explicit requirements in that mode.
-The [reviewed PHP 8.4.29 manifest](upstream/README.md) pins 84 upstream tests.
+The [reviewed PHP 8.4.29 manifest](upstream/README.md) pins 90 upstream tests.
 
 ~~~sh
 cargo build --offline --locked --release
@@ -127,6 +128,27 @@ with the JSON report, which includes the PHP executable and version, phpc
 path and SHA-256, timeout, root, individual file hashes, outcomes and counts.
 No upstream tests are vendored or included in the offline count.
 
+### Additional coverage profiles
+
+The [optional extension guide](extensions/PHPT.md) covers `--opcache` and
+`--intl PATH`. Use matching trusted modules. Keep these reports separate
+from default runs, since PHP's available extensions can change outcomes.
+
+For the four reviewed memory, timeout and GC cases below, choose a host
+with several GiB of spare memory and use an isolated environment. The
+driver requires one worker for `--resource-heavy`. This sets the upstream
+`RUN_RESOURCE_HEAVY_TESTS=1` and `USE_ZEND_ALLOC=1` switches and keeps
+SKIPIF active. The report records both switches, including inherited
+values. Only the combination with `--allow-large-memory` permits `2100M`.
+The embedded profile does not support this option.
+
+~~~sh
+python3 -B compatibility/phpt.py --php-src "$PHP_SRC" --local --jobs 1 \
+    --resource-heavy --allow-large-memory --timeout 90 --json \
+    Zend/tests/bug55509.phpt Zend/tests/bug68412.phpt \
+    Zend/tests/bug74093.phpt Zend/tests/bug78010.phpt > heavy.json
+~~~
+
 ### Optional zend_test module
 
 Some language PHPTs declare `zend_test`, PHP's internal test extension.
@@ -205,7 +227,8 @@ is unchanged.
   variables order, exception traces, repeated errors and positive memory
   limits up to 256 MiB in bytes or M. `--allow-unlimited-memory` additionally
   accepts `memory_limit=-1`. The independent `--allow-large-memory` allows
-  exactly `1G` and `2G` for reviewed stack and property-hook tests. Run
+  `1G` and `2G` for reviewed stack and property-hook tests. See the
+  [resource-heavy profile](#additional-coverage-profiles) for `2100M`. Run
   memory-intensive cases in isolation with low concurrency.
   See `ini_flags` in [phpt.py](phpt.py) for
   encoding, session, highlighting, disabled functions, restricted path
@@ -233,7 +256,7 @@ is unchanged.
   scope.
 - Unknown or duplicate sections, missing required sections, ambiguous
   expectations, unsupported INI options and unsupported format tokens
-  are UNSUPPORTED. This includes XFAIL, PHPDBG and web requests.
+  are UNSUPPORTED. This includes empty XFAIL sections, PHPDBG and web requests.
   Invalid PCRE fails the oracle check.
 
 ## Reading results
@@ -244,7 +267,8 @@ extension or SKIPIF decision. Neither skips nor unsupported cases pass.
 Exit 0 requires at least one pass and zero failures. Exit 1 means a failure
 or no passes. Exit 2 indicates a selection, argument or preflight error.
 
-1. Stock `php -n -f entry.php --` must match the expectation. A stock failure
+1. Stock `php -n -f entry.php --` must match the expectation, with the
+   explicit XFAIL exception below. An unexpected stock failure
    leaves all candidate results absent. The driver records the stock exit
    code, including intentional nonzero exits.
 2. Run `phpc run` and independently `phpc pack` followed by `phpc exec`.
@@ -265,6 +289,35 @@ and no bundle. MATCH requires the exact stock exit code, stdout and stderr
 without any path translation. DIFFER means at least one differs. Both count
 as VM failures because no compiled program ran. `pack_diagnostics` totals the
 two groups.
+
+### Strict results and detailed verdicts
+
+The JSON `status`, `summary`, per-mode counts and process exit code retain
+the strict policy. The additional `verdict` on each row and `verdicts` on
+the report partition the same selection. Each strict FAIL gets one of the
+following labels.
+
+| Verdict | Evidence |
+| --- | --- |
+| `EXPECTED_REJECTION` | Pack matched stock's exit 255 and both output streams exactly, left no bundle and all other selected modes passed. |
+| `EXPECTATION_MATCH` | Every differing mode produced a different stdout accepted by the PHPT matcher with unchanged exit code and stderr. |
+| `XFAIL` | A nonempty XFAIL section describes a known issue. Stock missed the expectation and all selected modes reproduced stock exactly. |
+| `XPASS` | Stock unexpectedly satisfied the marked expectation and all selected modes matched stock. Review the upstream marker. |
+| `FAIL` | Any remaining failure, including changed exit codes, failed helpers, mismatched diagnostics and candidate differences on XFAIL cases. |
+
+PASS, SKIP and UNSUPPORTED retain their meanings. The eight categories
+sum to `selected`. To measure exact behavior including
+matching rejections, report PASS and EXPECTED_REJECTION separately alongside
+the strict VM result. A matching rejection supplies no evidence of VM execution.
+
+For ordinary stdout differences, the `expectations` object records MATCH or
+DIFFER for each candidate rechecked against EXPECT, EXPECTF or EXPECTREGEX.
+The driver keeps the original byte diff. A permissive pattern can accept a
+real behavior change, including different memory readings. A single match
+does not establish randomness. For XFAIL tests, only a successful matcher
+returning a mismatch qualifies. Malformed patterns, signals, timeouts and
+cleanup errors remain failures. JSON retains the reason in `xfail` and the
+stock match in `stock_expectation`.
 
 Every subprocess has a 15-second deadline by default. A timeout kills its
 process group. Signals, timeouts and streams larger than 4 MiB fail the
@@ -292,7 +345,78 @@ With `--local` or `--files`, the payload should pass both modes. These controls 
 The [runtime audit](runtime/README.md) checks the observable behavior behind
 the stable differences separately, keeping all strict failures in the report.
 
-## Language verification on macOS arm64
+## Full local language sweep with detailed verdicts
+
+The following measurements used local builds before the PR. The build
+identifiers in these results refer to the original local history.
+
+The macOS arm64 release build at `d84a47c` ran every PHPT in `Zend/tests`
+and `tests/lang` from the two release tags, with the same input hashes
+as `91ec255`. Each release ran separately with
+`--language --local --allow-unlimited-memory --jobs 7 --timeout 90`.
+The host sandbox blocked networking and limited writes to temporary
+storage. No timeout or signal was reported.
+
+| PHP | Selected | Strict pass | Expected rejection | Expectation match | XFAIL | Skip | Unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8.4.29 | 5,380 | 4,499 | 734 | 10 | 1 | 128 | 8 |
+| 8.3.38 | 4,691 | 3,928 | 642 | 7 | 1 | 108 | 5 |
+
+All 8,427 previous strict passes held. Both strict comparisons flag
+`interface_constructor_prototype_002` changing from UNSUPPORTED to FAIL
+with verdict XFAIL. No other strict status, mode result, stock exit or
+pack diagnostic changed. The 1,395 strict failures comprise 1,376 matching
+rejections, 17 alternate outputs and those two XFAILs. No XPASS or other
+failure occurred.
+
+Eight alternate outputs involved [module and memory readings](runtime/README.md).
+Eight involved random values, process IDs or GC timings. The remaining
+PHP 8.4 case, `gh18572`, reported a stack error during object comparison.
+Stock reported the error during comparison. The upstream pattern accepts
+both. Earlier paired replays reproduced this difference with both compiler
+versions under a longer temporary root and matched stock under a shorter
+root. These observations describe the selected cases and environment only.
+
+## Follow-up coverage of earlier exclusions
+
+The local macOS arm64 run at `d84a47c` revisited 175 of the 251 PHP
+8.3.38 and 8.4.29 cases that skipped or lacked driver support at `91ec255`.
+The selections below are disjoint from each other. They overlap the full
+language sweep. Each release counts separately.
+
+| Selection | Selected | Strict pass | Expected rejection | Expectation match | XFAIL | Skip | Unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Missing zend_test | 142 | 109 | 8 | 20 | 0 | 5 | 0 |
+| Resource-heavy and Zend MM | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
+| Missing OPcache or intl and previously unsupported | 25 | 8 | 2 | 0 | 2 | 0 | 13 |
+
+Use the matching trusted checkout, `--local --jobs 1 --timeout 90` and
+the [extension](extensions/PHPT.md) or [resource](#additional-coverage-profiles)
+instructions above. The zend_test selection also used `--runtime-includes`,
+`--allow-unlimited-memory` and `--allow-large-memory`. Keep that include
+strategy separate from precompiled includes. The OPcache and intl selection
+used `--allow-unlimited-memory`. The resource selection had bounded limits.
+
+Of the original exclusions, 157 reached comparison. The other 94 include
+76 host or build skips outside the selection, five SKIPIF decisions with
+zend_test, and 13 unsupported cases. The latter require CGI or web request
+handling, PHPDBG, or settings incompatible with VM file caching. On both
+releases `interface_constructor_prototype_002` reproduced the upstream
+XFAIL exactly. The 20 expectation matches include variable stack addresses.
+The [stack-limit findings](#follow-up-on-missing-zend_test-skips) illustrate
+why matching a pattern alone cannot establish equal behavior.
+
+### Follow-up on the 94 remaining cases
+
+The [pinned build and SAPI profiles](profiles/README.md) revisited all
+94 exclusions with matching PHP versions. The additional runs produced
+81 strict passes, two exact compile rejections, three different outputs
+matching upstream expectations, four skips and four unsupported VM
+settings. All 64 tests requiring four-byte integers passed under ARM
+emulation. These are separate local-path results across multiple PHP
+builds. The original host sweep above is unchanged.
+
+## Earlier language verification on macOS arm64
 
 This snapshot used the release tags below with matching PHP CLI and
 php-config. Each full run selected both language directories with
