@@ -126,7 +126,7 @@ pub struct Plan {
     pub blocked: std::collections::BTreeMap<String, String>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 impl Plan {
     pub fn install_templates(&self, staging: &Path) -> Result<()> {
         if let Some(prepared) = &self.prepared {

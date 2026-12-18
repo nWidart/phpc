@@ -97,6 +97,20 @@ if ($db->querySingle('SELECT 42') !== 42) exit(1);"#,
 }
 
 #[test]
+fn scanner_keeps_scheme_like_local_paths_on_the_filesystem() {
+    let Some((dir, mut build)) = fixture("echo bcadd('20', '22'), PHP_EOL;") else {
+        return;
+    };
+    fs::rename(dir.path().join("src"), dir.path().join("php:")).unwrap();
+    let result = build.args(["php://main.php", "app"]).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    fs::remove_dir_all(dir.path().join("php:")).unwrap();
+    let run = Command::new(dir.path().join("app")).output().unwrap();
+    assert!(run.status.success(), "{run:?}");
+    assert!(run.stdout.starts_with(b"42\n"));
+}
+
+#[test]
 fn repeated_overrides_add_a_runtime_selected_driver_and_an_unused_extension() {
     let Some((dir, mut build)) = fixture(
         r#"$db = new PDO($argv[1]);
@@ -195,4 +209,21 @@ fn missing_composer_extension_reports_the_requiring_package_before_publishing() 
         return;
     };
     assert_rejected(dir.path(), build, &["demo/transitive", "ext-phpc-missing"]);
+}
+
+#[test]
+fn required_extension_dependencies_are_registered_recursively() {
+    let Some((dir, build)) = fixture(
+        r#"
+$reader = new XMLReader();
+if (!$reader->XML('<root/>') || !$reader->read() || $reader->name !== 'root') exit(2);
+"#,
+    ) else {
+        return;
+    };
+    let loaded = linked_extensions(dir.path(), build, &[], &[]);
+    for name in ["xmlreader", "dom", "libxml"] {
+        assert!(loaded.contains(name), "{loaded:?}");
+    }
+    assert!(!loaded.contains("xmlwriter"), "{loaded:?}");
 }

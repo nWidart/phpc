@@ -309,8 +309,14 @@ def run_case(path, options, extensions, result):
                 reset()
                 if mode == "embedded":
                     binary = base / "application"
-                    code, out, err = invoke("link", [options.phpc, "standalone", "--embedded",
-                                           *flags, entry, binary, *modules], root, timeout)
+                    extensions_args = []
+                    if getattr(options, "auto_extensions", False):
+                        extensions_args.append("--auto-extensions")
+                        for name in sorted(needed):
+                            extensions_args.extend(["--extension", name.decode()])
+                    command = [options.phpc, "standalone", "--embedded", *extensions_args,
+                               *flags, entry, binary, *modules]
+                    code, out, err = invoke("link", command, root, timeout)
                     if code or err:
                         raise Failure(f"link exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
                     entry.unlink()
@@ -379,15 +385,19 @@ def main():
     parser.add_argument("--phpc", type=Path, default=HERE.parent / "target/release/phpc")
     targets = parser.add_mutually_exclusive_group()
     targets.add_argument("--embedded", action="store_true",
-                         help="also link and run a macOS application using PHPC_EMBED_RUNTIME")
+                         help="also link and run an application using PHPC_EMBED_RUNTIME")
     targets.add_argument("--local", action="store_true",
                         help="pack against real paths, retain input files and compare without path translation")
+    parser.add_argument("--auto-extensions", action="store_true",
+                        help="select the embedded extension set and include PHPT EXTENSIONS")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
     parser.add_argument("--json", action="store_true", help="write one JSON report to stdout")
     parser.add_argument("--php-src", type=Path, help="trusted local checkout, explicit files required")
     parser.add_argument("tests", nargs="*", help="relative PHPT paths (default all bundled fixtures)")
     options = parser.parse_args()
+    if options.auto_extensions and not options.embedded:
+        parser.error("--auto-extensions requires --embedded")
     if options.embedded and os.environ.get("PHPC_EMBED_RUNTIME"):
         os.environ["PHPC_EMBED_RUNTIME"] = str(Path(os.environ["PHPC_EMBED_RUNTIME"]).resolve())
     if options.jobs < 1:
@@ -409,7 +419,7 @@ def main():
         parser.error(str(exc))
 
     extensions = {name.lower().encode() for name in modules}
-    report = dict(local=options.local, php=php, version=version, phpc=str(options.phpc),
+    report = dict(local=options.local, auto_extensions=options.auto_extensions, php=php, version=version, phpc=str(options.phpc),
                   phpc_sha256=hashlib.sha256(options.phpc.read_bytes()).hexdigest(),
                   root=str(options.root), timeout=options.timeout, results=[])
     if not options.json:

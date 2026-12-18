@@ -24,7 +24,7 @@ The driver executes PHP as your user without sandboxing.
 
 ## Reproduce
 
-From the repository root on macOS arm64, use Python 3.9+, a release build
+From the repository root on macOS or Linux, use Python 3.9+, a release build
 of phpc and the [prebuilt embedded toolchain](../../docs/embedded.md).
 Put PHP 8.4.29 NTS and its matching php-config on PATH. Set the two paths
 below to the local checkout and installation.
@@ -36,7 +36,7 @@ python3 -B compatibility/upstream/run.py --php-src "$PHP_SRC" --jobs 2 \
   --phpc target/release/phpc --json > upstream.json
 ~~~
 
-Omit `--json` and the redirection for per-test progress. The wrapper checks
+Add `--auto-extensions` to select a registry for each test, including its declared EXTENSIONS. Omit `--json` and the redirection for per-test progress. The wrapper checks
 all hashes and the selection size before starting [phpt.py](../phpt.py)
 with `--embedded`, a 30-second timeout per process and one or two workers
 (default two). It does not fetch files, build PHP or discover extra tests.
@@ -77,7 +77,15 @@ assert all(row.get(key) == "PASS" for row in rows
 PY
 ~~~
 
-## Reference result
+## Automatic selection results
+
+With `--auto-extensions` and the v2 SDK, macOS arm64 and Debian 12 arm64
+each passed all 84 cases in all three modes using PHP 8.4.29. No tests
+were skipped or unsupported. The reports matched all 84 manifest hashes.
+This sample checks selected observable behavior. It does not measure the
+fraction of the PHP language or standard library supported.
+
+## Earlier fixed-profile reference result
 
 On macOS 27.2.1 arm64, PHP 8.4.29 NTS and phpc built with
 `cargo build --offline --locked --release` from `234cee0`, the two-worker

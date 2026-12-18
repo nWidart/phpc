@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -153,6 +153,7 @@ fn assert_no_source(dir: &Path) {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn moved_composer_vm_runs_without_readable_php() {
     check_moved(false);
@@ -267,6 +268,7 @@ fn check_moved(embedded: bool) {
     assert_no_source(&project);
 }
 
+#[cfg(target_os = "macos")]
 fn assert_rejected(file: &str, source: &str) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -279,16 +281,19 @@ fn assert_rejected(file: &str, source: &str) {
     assert!(diagnostic.contains(file), "{file}: {diagnostic}");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn rejects_halt_compiler_without_publishing() {
     assert_rejected("src/Payload.php", "<?php __halt_compiler();payload");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn rejects_blade_template_without_publishing() {
     assert_rejected("resources/views/order.blade.php", "Total: {{ $total }}");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn audit_lists_modules_resources_and_source_blockers_without_execution() {
     let dir = tempfile::tempdir().unwrap();
@@ -355,11 +360,13 @@ fn audit_lists_modules_resources_and_source_blockers_without_execution() {
     assert!(!root.join("executed").exists());
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn rejects_php_in_assets_without_publishing() {
     assert_rejected("lang/message.txt", "<?= 'Hello' ?>");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn compiler_warnings_are_replayed_only_for_loaded_modules() {
     let dir = tempfile::tempdir().unwrap();

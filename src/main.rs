@@ -1,12 +1,16 @@
 mod backend;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod embedded;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod extensions;
 mod frontend;
 mod ir;
 mod laravel;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_runtime;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod packaging;
 mod parser;
 mod project;
 mod source;
@@ -168,15 +172,15 @@ fn cli() -> Result<ExitCode> {
             }
         }
         [cmd, flag, rest @ ..] if cmd == "standalone" && flag == "--embedded" => {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             {
                 embedded::build(rest)?;
                 Ok(ExitCode::SUCCESS)
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             {
                 let _ = rest;
-                Err("embedded standalone requires macOS arm64".into())
+                Err("embedded standalone requires macOS arm64 or 64-bit Linux".into())
             }
         }
         [cmd, input, out, modules @ ..] if cmd == "standalone" => {
@@ -236,7 +240,7 @@ fn cli() -> Result<ExitCode> {
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack [--local] <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone --embedded [-d name=value ...] [--composer [--policy FILE]] <script.php> <new-executable> [relative-module.php ...]\n\
+             phpc standalone --embedded [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer [--policy FILE]] <script.php> <new-executable> [relative-module.php ...]\n\
              phpc standalone [--composer|--composer-vm [--no-source [--policy FILE]]] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }

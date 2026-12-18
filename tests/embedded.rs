@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::fs;
 use std::io::Write;
@@ -134,7 +134,7 @@ fn embedded_cli_runs_in_process_without_sources_or_scratch_files() {
 }
 
 #[test]
-fn rejects_damaged_bytecode_even_after_local_resigning() {
+fn rejects_damaged_bytecode_before_entry() {
     let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
         eprintln!("skipping embedded damage test: PHPC_EMBED_RUNTIME is unset");
         return;
@@ -151,12 +151,15 @@ fn rejects_damaged_bytecode_even_after_local_resigning() {
         .output()
         .unwrap();
     assert!(build.status.success(), "{build:?}");
+    #[cfg(target_os = "macos")]
     let layout = Command::new("otool")
         .arg("-l")
         .arg(&binary)
         .output()
         .unwrap();
+    #[cfg(target_os = "macos")]
     let layout = String::from_utf8(layout.stdout).unwrap();
+    #[cfg(target_os = "macos")]
     let offset = layout
         .split_once("sectname __phpc")
         .unwrap()
@@ -166,15 +169,31 @@ fn rejects_damaged_bytecode_even_after_local_resigning() {
         .unwrap()
         .parse::<usize>()
         .unwrap();
+    #[cfg(target_os = "linux")]
+    let offset = {
+        let sections = Command::new("objdump")
+            .arg("-h")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(sections.stdout).unwrap();
+        let row = text
+            .lines()
+            .find(|line| line.split_whitespace().nth(1) == Some(".phpc"))
+            .unwrap();
+        usize::from_str_radix(row.split_whitespace().nth(5).unwrap(), 16).unwrap()
+    };
     let mut damaged = fs::read(&binary).unwrap();
     damaged[offset] ^= 0xff;
     fs::remove_file(script).unwrap();
     fs::write(&binary, damaged).unwrap();
+    #[cfg(target_os = "macos")]
     let sign = Command::new("codesign")
         .args(["--force", "-s", "-"])
         .arg(&binary)
         .output()
         .unwrap();
+    #[cfg(target_os = "macos")]
     assert!(sign.status.success(), "{sign:?}");
     let run = Command::new(binary).output().unwrap();
     assert_eq!(run.status.code(), Some(255), "{run:?}");

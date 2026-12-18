@@ -356,6 +356,17 @@ static ZEND_NAMED_FUNCTION(phpc_glob) {
         return;
     }
     if (!glob_bounded(ZSTR_VAL(pattern), flags)) RETURN_FALSE;
+    // glibc can probe the parent of a literal directory. The virtual root
+    // always exists, but its host parent is intentionally inaccessible.
+    if (zend_string_equals_literal(pattern, VROOT) || zend_string_equals_literal(pattern, VM_ROOT)) {
+        array_init(return_value);
+        if ((flags & GLOB_MARK) || zend_string_equals_literal(pattern, VM_ROOT)) {
+            add_next_index_string(return_value, VM_ROOT);
+        } else {
+            add_next_index_string(return_value, VROOT);
+        }
+        return;
+    }
     glob_t matches = {
         .gl_opendir = glob_open, .gl_readdir = glob_read, .gl_closedir = glob_close,
         .gl_stat = glob_stat, .gl_lstat = glob_stat

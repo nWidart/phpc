@@ -31,6 +31,7 @@ def main():
     parser.add_argument("--phpc", type=Path, default=HERE.parents[1] / "target/release/phpc")
     parser.add_argument("--jobs", type=int, choices=(1, 2), default=2)
     parser.add_argument("--json", action="store_true", help="emit the driver's full JSON report")
+    parser.add_argument("--auto-extensions", action="store_true", help="select extensions for each linked test")
     args = parser.parse_args()
     if not os.environ.get("PHPC_EMBED_RUNTIME"):
         parser.error("set PHPC_EMBED_RUNTIME to the embedded runtime installation")
@@ -42,6 +43,8 @@ def main():
     command = [sys.executable, "-B", HERE.parent / "phpt.py", "--embedded",
                "--php-src", root, "--phpc", args.phpc, "--jobs", str(args.jobs),
                "--timeout", "30"]
+    if args.auto_extensions:
+        command.append("--auto-extensions")
     if args.json:
         command.append("--json")
     os.execv(sys.executable, [*command, *paths])

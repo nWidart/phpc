@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Build a private macOS arm64 toolchain from an exact, local php-src commit."""
+"""Build a private embedded toolchain from an exact, local php-src commit."""
 import argparse
 from pathlib import Path
 import platform
+import re
+import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
@@ -64,13 +66,30 @@ void zend_file_cache_invalidate(zend_string *full_path)
     (root / "embedded_cache.c").write_text('#include <zlib.h>\n' + cache)
 
 
+def selection_files(root):
+    # Use the configured order, including PHP's special names for standard and zlib.
+    source = (root / "main/internal_functions_cli.c").read_text()
+    names = re.findall(r"^\s*phpext_(\w+)_ptr,", source, re.M)
+    expanded = (root / "embedded_registry.i").read_text()
+    table = expanded.split("php_builtin_extensions[] = {", 1)[1].split("};", 1)[0]
+    symbols = re.findall(r"&([a-zA-Z0-9_]+),", table)
+    if not names or len(names) != len(symbols):
+        raise ValueError("unrecognized PHP module table")
+    shutil.copyfile(root / "sapi/cli/php_cli.o", root / "install/producer.o")
+    (root / "install/modules.tsv").write_text("".join(
+        f"{name}\t{symbol}\n" for name, symbol in zip(names, symbols)))
+
+
 def finish(root):
     subprocess.run(["make", "install-cli", "install-headers", "install-programs", "install-modules"],
                    cwd=root, check=True)
     adapt(root)
     subprocess.run(["make", "-f", "Makefile", "-f", HERE / "runtime.mk", "embedded"],
                    cwd=root, check=True)
-    (root / "install/embedded.version").write_text("phpc-8.4.29-arm64-v1\n")
+    selection_files(root)
+    arch = platform.machine().replace("arm64", "aarch64")
+    system = platform.system().lower()
+    (root / "install/embedded.version").write_text(f"phpc-8.4.29-{system}-{arch}-v2\n")
     print(f"export PHPC_EMBED_RUNTIME={root}/install")
 
 
@@ -79,8 +98,9 @@ def main():
     parser.add_argument("php_src", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
-        parser.error("requires macOS arm64")
+    if (platform.system(), platform.machine()) not in {("Darwin", "arm64"),
+                                                       ("Linux", "aarch64"), ("Linux", "x86_64")}:
+        parser.error("requires macOS arm64 or Linux aarch64/x86_64")
     root = args.output.resolve()
     if any(c.isspace() for c in str(root)):
         parser.error("PHP build directory cannot contain whitespace")

@@ -43,7 +43,8 @@ fn relocated_glob_matches_php_without_the_source_tree() {
 declare(strict_types=1);
 function show($value) { echo json_encode($value, JSON_UNESCAPED_SLASHES), "\n"; }
 foreach ([
-    ['', 0], ['/', 0], ['/*', 0], ['/lib/*.php', 0], ['/lib/?.php', 0],
+    ['', 0], ['/', 0], ['', GLOB_MARK], ['/', GLOB_MARK], ['', GLOB_ONLYDIR],
+    ['/*', 0], ['/lib/*.php', 0], ['/lib/?.php', 0],
     ['/lib/[!z]*.php', 0], ['/lib/.*', 0], ['/.*', 0], ['/.p*/*.php', 0],
     ['/.*', GLOB_ONLYDIR | GLOB_MARK],
     ['/*/sub/*.php', 0], ['/lib/../lib/a.php', 0], ['/lib/*/', 0],

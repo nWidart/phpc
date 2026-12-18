@@ -25,15 +25,23 @@
         info.mem_size > length || info.str_size != length - info.mem_size ||
         info.script_offset > info.mem_size ||
         sizeof(*script) > info.mem_size - info.script_offset ||
-        info.script_offset % _Alignof(zend_persistent_script) ||
-        zend_adler32(ADLER32_INIT, image, length) != info.checksum) {
+        info.script_offset % _Alignof(zend_persistent_script) || length > UINT32_MAX) {
         zend_error_noreturn(E_ERROR, "phpc: invalid embedded VM image");
     }
     filename = estrdup(ZSTR_VAL(full_path));
     checkpoint = zend_arena_checkpoint(CG(arena));
+#if defined(__AVX__) || defined(__SSE2__)
+    // Preserve OPcache's file loader alignment on x86.
+    mem = zend_arena_alloc(&CG(arena), length + 64);
+    mem = (void *)(((uintptr_t)mem + 63) & ~(uintptr_t)63);
+#else
     mem = zend_arena_alloc(&CG(arena), length);
+#endif
     memcpy(mem, image, length);
     if (expanded) efree(expanded);
+    if (zend_adler32(ADLER32_INIT, mem, (uint32_t)length) != info.checksum) {
+        zend_error_noreturn(E_ERROR, "phpc: invalid embedded VM checksum");
+    }
 
     if (getenv("PHPC_VM_TRACE")) {
         fprintf(stderr, "phpc_vm %s\n", filename + sizeof("/__phpc__/") - 1);

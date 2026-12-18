@@ -1,10 +1,10 @@
 # php-hybrid
 
-A Rust prototype that compiles integer functions and loops over counters or PHP arrays to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS CLI.
+A Rust prototype that compiles integer functions and loops over counters or PHP arrays to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS or Linux CLI.
 
 ## Try it
 
-Tested on macOS arm64 with Rust 1.99, PHP CLI 8.4.29 and 8.3.38 (NTS), matching `php-config` and Apple command line tools. The CLI uses `php -n` and requires the tokenizer in that mode. Make sure `cc` can find the SDK. Bundle tests also need OPcache. Install Composer 2 for the offline autoload test.
+Tested on macOS arm64 with PHP CLI 8.4.29 and 8.3.38, and Debian 12 arm64 with PHP 8.4.29. Use Rust 1.99, PHP NTS, matching `php-config` and a C compiler. The CLI uses `php -n` and requires the tokenizer in that mode. Make sure `cc` can find the SDK. Bundle tests also need OPcache. Install Composer 2 for the offline autoload test.
 
 ~~~sh
 cargo build --release
@@ -24,14 +24,14 @@ phpc_native_0 fallback
 
 ## Package a Composer application without PHP source
 
-On macOS, inspect the installed project and build the entry, Composer loader, application and vendor PHP as compiled Zend modules. The executable also contains native code for eligible functions, the CLI runtime and resources. Run the [source-free guide](docs/source-free.md) with the Symfony Console fixture or your own installed application.
+On macOS or Linux, [prepare the embedded toolchain](docs/embedded.md), inspect the installed project and build the entry, Composer loader, application and vendor PHP as compiled Zend modules. The executable also contains native code for eligible functions, the CLI runtime and resources. Run the [source-free guide](docs/source-free.md) with the Symfony Console fixture or your own installed application.
 
 ~~~sh
 target/release/phpc audit path/to/console.php
-target/release/phpc standalone --composer-vm --no-source path/to/console.php target/my-command
+target/release/phpc standalone --embedded --composer path/to/console.php target/my-command
 ~~~
 
-PHP and PHTML views compile directly. The [template guide](examples/templates/README.md) shows how to precompile Laravel Blade views and verify the moved application. Unsupported source-bearing files and unprepared templates block strict builds. Review audit warnings and use an optional [resource policy](docs/source-free.md#select-extensionless-scripts-and-omit-unused-resources) for specific extensionless PHP commands or unused documentation and generator stubs. Dynamic resource discovery and source inspection have limits. The launcher extracts a private cache on startup.
+PHP and PHTML views compile directly. The [template guide](examples/templates/README.md) shows how to precompile Laravel Blade views and verify the moved application. Unsupported source-bearing files and unprepared templates block strict builds. Review audit warnings and use an optional [resource policy](docs/source-free.md#select-extensionless-scripts-and-omit-unused-resources) for specific extensionless PHP commands or unused documentation and generator stubs. Dynamic resource discovery and source inspection have limits. The embedded program loads modules from memory. The alternative [macOS launcher](docs/standalone.md) extracts a private cache on startup.
 
 ## Try a JSON checkout
 
@@ -112,12 +112,14 @@ For larger bodies, the wrapper returns early on native success. A null result fa
 
 ## Choose a launch mode
 
-**Embed Zend and load modules from memory on macOS arm64.** The [linked runtime](docs/embedded.md) runs PHP, OPcache and native code inside one executable without extracting a runtime or writing bytecode to disk. Build the pinned PHP 8.4.29 toolchain once and set `PHPC_EMBED_RUNTIME` as described in the guide.
+**Embed Zend and load modules from memory on macOS or Linux.** The [linked runtime](docs/embedded.md) runs PHP, OPcache and native code inside one executable without extracting a runtime or writing bytecode to disk. Build the pinned PHP 8.4.29 toolchain once and set `PHPC_EMBED_RUNTIME` as described in the guide.
 
 ~~~sh
-target/release/phpc standalone --embedded examples/demo.php target/demo-linked
+target/release/phpc standalone --embedded --auto-extensions examples/demo.php target/demo-linked
 target/release/phpc standalone --embedded --composer path/to/console.php target/console-linked
 ~~~
+
+Use [automatic extension selection](docs/embedded.md#select-extensions-per-application) to link the extensions detected in application code and Composer metadata. Omit the flag for the full SDK profile. The [reviewed upstream suite](compatibility/upstream/README.md) adds 84 PHP 8.4.29 tests.
 
 **Build a standalone macOS executable (experimental).** The single file includes PHP, OPcache, the linked non-system libraries, native extension and compiled Zend modules. Copy the executable by itself to a compatible host. First launch extracts the runtime to a private cache. See [standalone usage and limits](docs/standalone.md).
 

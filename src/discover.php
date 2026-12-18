@@ -120,7 +120,7 @@ function includes(string $path): void {
 try {
     $entry = $argv[1];
     $files = $queue = $warnings = $packages = $providers = [];
-    $requiredCode = [];
+    $requiredCode = $extensions = [];
     addCode($entry);
     addFile('composer.json');
     $root = metadata('composer.json');
@@ -157,9 +157,14 @@ try {
             if (str_contains($required, '/') && !isset($providers[$required])) {
                 throw new RuntimeException("unresolved dependency: $name requires $required");
             }
-            if (str_starts_with($required, 'ext-') && !extension_loaded(substr($required, 4))
-                && !isset($providers[$required])) {
-                $warnings[] = "$name requires unavailable $required under php -n";
+            if (str_starts_with($required, 'ext-')) {
+                $ext = substr($required, 4);
+                if (extension_loaded($ext) || !isset($providers[$required])) {
+                    $extensions[$ext][] = $name;
+                    if (!extension_loaded($ext)) {
+                        $warnings[] = "$name requires unavailable $required under php -n";
+                    }
+                }
             }
         }
         $base = '';
@@ -225,7 +230,7 @@ try {
     sort($packages);
     sort($warnings);
     echo json_encode(['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
-                      'required_code'=>array_keys($requiredCode),
+                      'required_code'=>array_keys($requiredCode), 'extensions'=>(object)$extensions,
                       'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
                       'warnings'=>$warnings], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {

@@ -1,5 +1,5 @@
 // VM bundles for the pinned, statically linked CLI toolchain.
-use crate::{Result, digest, launch, vm};
+use crate::{Result, digest, extensions, launch, vm};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -14,8 +14,16 @@ fn toolchain() -> Result<PathBuf> {
     )?;
     let dir = PathBuf::from(dir).canonicalize()?;
     let bin = dir.join("bin");
-    if !cfg!(target_arch = "aarch64")
-        || fs::read_to_string(dir.join("embedded.version"))?.trim() != "phpc-8.4.29-arm64-v1"
+    let system = if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
+    let expected = format!("phpc-8.4.29-{system}-{}-v2", env::consts::ARCH);
+    let version = fs::read_to_string(dir.join("embedded.version"))?;
+    let legacy = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && version.trim() == "phpc-8.4.29-arm64-v1";
+    if (!legacy && version.trim() != expected)
         || !["bin/php", "bin/php-config", "libphpc.a"]
             .iter()
             .all(|p| dir.join(p).is_file())
@@ -64,7 +72,7 @@ fn images(root: &Path, app: &vm::Compiled, resources: &[String]) -> Result<()> {
             fs::read(root.join("app").join(name))?
         };
         let compressed = if hash.is_some() {
-            crate::standalone::compress(&bytes)?
+            crate::packaging::compress(&bytes)?
         } else {
             None
         };
@@ -90,21 +98,41 @@ fn images(root: &Path, app: &vm::Compiled, resources: &[String]) -> Result<()> {
         app.modules.len(),
         resources.len()
     );
-    fs::write(
-        root.join("images.s"),
+    let assembly = if cfg!(target_os = "macos") {
         r#"
 .section __TEXT,__phpc,regular
 .globl _phpc_images
 _phpc_images:
 .incbin "images.bin"
-"#,
-    )?;
+"#
+    } else {
+        r#"
+.section .phpc,"a",%progbits
+.globl phpc_images
+.hidden phpc_images
+phpc_images:
+.incbin "images.bin"
+.section .note.GNU-stack,"",%progbits
+"#
+    };
+    fs::write(root.join("images.s"), assembly)?;
     Ok(())
 }
 
 pub fn build(mut args: &[OsString]) -> Result<()> {
-    // These options affect constant folding or assertion code generation.
-    // Apply the same values to the bytecode producer and the linked CLI.
+    let auto = args.first().is_some_and(|s| s == "--auto-extensions");
+    let mut manual = Vec::new();
+    if auto {
+        args = &args[1..];
+        while let [flag, name, rest @ ..] = args
+            && flag == "--extension"
+        {
+            manual.push(name.to_str().ok_or("invalid extension name")?);
+            args = rest;
+        }
+    }
+    // Apply the same settings to the producer and the linked CLI, including
+    // those that affect constant folding and assertion code generation.
     let mut settings = Vec::new();
     while let [flag, pair, rest @ ..] = args
         && flag == "-d"
@@ -146,9 +174,9 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
     let runtime = toolchain()?;
     let scratch = tempfile::tempdir()?;
     let root = scratch.path().canonicalize()?;
-    let loader = || {
+    let loader = |producer: &Path| {
         let mut cmd = launch::loader(
-            Path::new("php"),
+            producer,
             Path::new("opcache"),
             &root,
             &root.join("native.so"),
@@ -162,9 +190,21 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
         let project = crate::project::discover(entry)?;
         let namespace =
             project.stage(&root, crate::backend::Target::Vm, crate::laravel::Mode::Off)?;
-        let plan = crate::standalone::strict_plan(&project, &root, policy)?;
+        let plan = crate::packaging::strict_plan(&project, &root, policy)?;
+        let producer = if auto {
+            let files: Vec<_> = plan
+                .modules
+                .iter()
+                .map(|name| root.join("app").join(name))
+                .collect();
+            extensions::select(&runtime, &root, &files, &project.extensions, &manual)?
+        } else {
+            runtime.join("bin/php")
+        };
         let (system_id, names) =
-            vm::project_modules(&root, &namespace, &project, Some(&plan), loader)?;
+            vm::project_modules(&root, &namespace, &project, Some(&plan), || {
+                loader(&producer)
+            })?;
         let cache = root.join(&system_id).join("__phpc__");
         let mut modules = std::collections::BTreeMap::new();
         for name in names {
@@ -180,8 +220,21 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
             plan.resources,
         )
     } else {
+        let producer = if auto {
+            // Only pass absolute filesystem paths to PHP. A relative path
+            // containing :// must never select a stream wrapper while scanning.
+            let mut files = vec![entry.canonicalize()?];
+            let base = entry.parent().ok_or("missing entry directory")?;
+            for module in modules {
+                let name = vm::module_name(module.to_str().ok_or("invalid module")?, true)?;
+                files.push(base.join(name).canonicalize()?);
+            }
+            extensions::select(&runtime, &root, &files, &Default::default(), &manual)?
+        } else {
+            runtime.join("bin/php")
+        };
         (
-            vm::compile(entry, modules, &root, None, loader)?,
+            vm::compile(entry, modules, &root, None, || loader(&producer))?,
             Vec::new(),
         )
     };
@@ -191,26 +244,28 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
         writeln!(ini, r#""-d", "{pair}","#)?;
     }
     fs::write(root.join("embedded.c"), include_str!("embedded.c"))?;
-    let includes = Command::new("php-config").arg("--includes").output()?;
-    if !includes.status.success() {
-        return Err("php-config --includes failed".into());
-    }
     let destination = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let pending = tempfile::NamedTempFile::new_in(destination.canonicalize()?)?.into_temp_path();
-    let status = Command::new("cc")
-        .current_dir(&root)
-        .args(["-O2", "-DPHPC_EMBEDDED=1", "-Wl,-dead_strip"])
+    let mut cc = Command::new("cc");
+    if auto {
+        cc.arg("selected.c");
+    }
+    cc.current_dir(&root)
+        .args(["-O2", "-DPHPC_EMBEDDED=1"])
+        .arg(if cfg!(target_os = "macos") {
+            "-Wl,-dead_strip"
+        } else {
+            "-Wl,--gc-sections"
+        })
         .arg(format!(r#"-DPHPC_ENTRY="{}""#, app.entry))
         .arg(format!(r#"-DPHPC_ID="{}""#, app.system_id))
-        .args(std::str::from_utf8(&includes.stdout)?.split_whitespace())
-        .args(["native.c", "embedded.c", "images.s"])
-        .arg(runtime.join("libphpc.a"))
-        .args(["-lresolv", "-liconv", "-lxml2", "-lsqlite3", "-lz", "-o"])
-        .arg(&pending)
-        .status()?;
+        .args(extensions::includes()?)
+        .args(["native.c", "embedded.c", "images.s"]);
+    extensions::link(&mut cc, &runtime);
+    let status = cc.arg("-o").arg(&pending).status()?;
     if !status.success() {
         return Err("cannot link embedded executable".into());
     }

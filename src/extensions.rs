@@ -1,0 +1,140 @@
+// One registry for both the bytecode producer and the linked program.
+// Changing even an unused extension can change the Zend system ID.
+use crate::Result;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+pub fn link(cmd: &mut Command, runtime: &Path) {
+    cmd.arg(runtime.join("libphpc.a"));
+    #[cfg(target_os = "macos")]
+    cmd.args([
+        "-lresolv",
+        "-liconv",
+        "-lxml2",
+        "-lsqlite3",
+        "-lz",
+        "-Wl,-dead_strip_dylibs",
+    ]);
+    #[cfg(target_os = "linux")]
+    cmd.args([
+        "-Wl,--as-needed",
+        "-lxml2",
+        "-lssl",
+        "-lcrypto",
+        "-lonig",
+        "-lsqlite3",
+        "-lz",
+        "-lm",
+        "-ldl",
+        "-lpthread",
+    ]);
+}
+
+pub fn includes() -> Result<Vec<String>> {
+    let output = Command::new("php-config").arg("--includes").output()?;
+    if !output.status.success() {
+        return Err("php-config --includes failed".into());
+    }
+    Ok(String::from_utf8(output.stdout)?
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect())
+}
+
+pub fn select(
+    runtime: &Path,
+    root: &Path,
+    files: &[PathBuf],
+    requirements: &BTreeMap<String, Vec<String>>,
+    manual: &[&str],
+) -> Result<PathBuf> {
+    let input = serde_json::to_vec(&(files, requirements, manual))?;
+    let mut child = Command::new(runtime.join("bin/php"))
+        .args([
+            "-n",
+            "-d",
+            "display_errors=stderr",
+            "-r",
+            include_str!("extensions.php")
+                .strip_prefix("<?php")
+                .unwrap(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let written = child.stdin.take().unwrap().write_all(&input);
+    let output = child.wait_with_output()?;
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(format!(
+            "extension scan failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    written?;
+    let selected: BTreeSet<String> = serde_json::from_slice(&output.stdout)?;
+    let table = fs::read_to_string(runtime.join("modules.tsv"))
+        .map_err(|e| format!("rebuild the SDK with extension selection support: {e}"))?;
+    let mut source = String::from("#include <php.h>\n#include <php_main.h>\n");
+    let mut entries = Vec::new();
+    for row in table.lines() {
+        let (name, symbol) = row.split_once('\t').ok_or("invalid SDK registry")?;
+        if selected.contains(name) {
+            if !symbol
+                .bytes()
+                .all(|c| c == b'_' || c.is_ascii_alphanumeric())
+            {
+                return Err("invalid SDK module symbol".into());
+            }
+            source.push_str(&format!("extern zend_module_entry {symbol};\n"));
+            entries.push(format!("&{symbol}"));
+        }
+    }
+    if entries.len() != selected.len() {
+        return Err("extension set does not match SDK registry".into());
+    }
+    source.push_str(&format!("PHPAPI int php_register_internal_extensions(void) {{\nzend_module_entry *modules[] = {{{}}};\nreturn php_register_extensions(modules, {});\n}}\n", entries.join(","), entries.len()));
+    fs::write(root.join("selected.c"), source)?;
+    let producer = root.join("producer");
+    let mut cc = Command::new("cc");
+    cc.current_dir(root)
+        .args(includes()?)
+        .arg("selected.c")
+        .arg(runtime.join("producer.o"));
+    #[cfg(target_os = "linux")]
+    cc.arg("-rdynamic");
+    link(&mut cc, runtime);
+    if !cc.arg("-o").arg(&producer).status()?.success() {
+        return Err("cannot link selected PHP producer".into());
+    }
+    let probe = Command::new(&producer)
+        .args([
+            "-n",
+            "-r",
+            "echo json_encode(array_map('strtolower', get_loaded_extensions()));",
+        ])
+        .output()?;
+    if !probe.status.success() || !probe.stderr.is_empty() {
+        return Err(format!(
+            "selected PHP startup failed: {}",
+            String::from_utf8_lossy(&probe.stderr)
+        )
+        .into());
+    }
+    let mut loaded: BTreeSet<String> = serde_json::from_slice(&probe.stdout)?;
+    loaded.remove("core");
+    if loaded != selected {
+        return Err(
+            format!("unexpected PHP extensions: wanted {selected:?}, loaded {loaded:?}").into(),
+        );
+    }
+    println!(
+        "Selected PHP extensions: {}",
+        selected.into_iter().collect::<Vec<_>>().join(", ")
+    );
+    Ok(producer)
+}

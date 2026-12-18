@@ -28,7 +28,7 @@ pub struct Compiled {
     pub modules: BTreeMap<String, String>,
 }
 
-fn module_name(name: &str, dependency: bool) -> Result<&str> {
+pub(crate) fn module_name(name: &str, dependency: bool) -> Result<&str> {
     if !(name.ends_with(".php") || (dependency && name.ends_with(".inc")))
         || name.contains("..")
         || name.split('/').any(|part| part.is_empty() || part == ".")
@@ -368,7 +368,7 @@ pub fn compile_project(
     for name in &modules {
         let bytes = fs::read(cache.join(format!("{name}.bin")))
             .map_err(|e| format!("missing compiled module {name}: {e}"))?;
-        let compressed = crate::standalone::compress(&bytes)?;
+        let compressed = crate::packaging::compress(&bytes)?;
         let stored = compressed.as_deref().unwrap_or(&bytes);
         hashes.write_all(&crate::standalone::block_hashes(&bytes))?;
         writeln!(index, "{offset} {} {} {name}", stored.len(), bytes.len())?;
@@ -388,7 +388,7 @@ pub fn compile_project(
     Ok((system, modules))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn project_modules(
     root: &Path,
     namespace: &str,
@@ -420,7 +420,7 @@ pub fn project_modules(
     let mixed = if plan.is_some() { "false" } else { "true" };
     let compile = format!(
         r#"
-$physical = [T_FILE, T_DIR, T_HALT_COMPILER, T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE];
+if ({mixed}) $physical = [T_FILE, T_DIR, T_HALT_COMPILER, T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE];
 foreach (array_slice($argv, 1) as $path) {{
     $file = getcwd().'/app/'.$path;
     if ({mixed}) foreach (PhpToken::tokenize(file_get_contents($file)) as $token) {{

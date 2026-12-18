@@ -31,7 +31,13 @@ case "$1" in
         exec php -n -f "$2" -- ;;
     standalone)
         test "$2" = "--embedded"
-        test "$3" = "-d" && test "$4" = "precision=5"
+        if test "$3" = "--auto-extensions"; then
+            test "$4 $5 $6 $7" = "--extension json --extension spl"
+            echo selected >> "$0.log"
+            shift 5
+        fi
+        test "$3" = "-d"
+        test "$4" = "precision=5"
         cat > "$6" <<'END'
 #!/bin/sh
 test ! -e ok.php && test ! -e bad.php && test ! -e helper.inc || exit 42
@@ -117,6 +123,13 @@ class Controls(unittest.TestCase):
         self.assertEqual(rows["ok.phpt"]["embedded"], "PASS")
         self.assertEqual(rows["bad.phpt"]["embedded"], "FAIL")
         self.assertEqual(rows["bad.phpt"]["vm"], "PASS")
+
+    def test_embed_passes_deduplicated_extensions_before_ini(self):
+        case = CASE + "--EXTENSIONS--\nSPL\njson\nspl\n--INI--\nprecision=5\n"
+        _, rows = self.suite({"ok.phpt": case}, 0, "--embedded", "--auto-extensions")
+        self.assertEqual(rows["ok.phpt"]["embedded"], "PASS")
+        self.assertIn("selected", (self.base / "phpc.log").read_text().splitlines())
+        self.assertEqual(self.cli("--auto-extensions", "ok.phpt").returncode, 2)
 
     def test_external_selection_and_denominator(self):
         (self.root / "unselected.phpt").write_text("invalid")
