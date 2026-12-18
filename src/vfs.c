@@ -223,9 +223,146 @@ static void spl_realpath_hook(bool enable) {
     }
 }
 
+#ifdef HAVE_GLOB
+#include <glob.h>
+#endif
+#ifdef GLOB_ALTDIRFUNC
+#include <dirent.h>
+#include <errno.h>
+
+// Use the same libc matcher as PHP, but give it only the launcher's index.
+// The private CLI is NTS. No PHP code runs during the libc callbacks.
+static zend_internal_function *glob_fn;
+static zif_handler host_glob;
+static zend_long glob_allowed, glob_onlydir;
+static unsigned glob_budget;
+typedef struct { path_iter it; struct dirent entry; } glob_dir;
+
+static zval *glob_node(const char *path, bool metadata) {
+    char relative[MAXPATHLEN];
+    // The root listing contains "..". It can match as a directory entry,
+    // but glob_open must never enumerate the host parent (or alias it to /).
+    if (metadata && (!strcmp(path, VM_ROOT "..") || !strcmp(path, VM_ROOT "../"))) {
+        return zend_hash_str_find(&paths, "", 0);
+    }
+    zval *node = virtual_path(path) ? path_node(path, relative) : NULL;
+    if (!node) errno = ENOENT;
+    return node;
+}
+
+static int glob_stat(const char *path, struct stat *sb) {
+    if (!glob_budget) return -1;
+    --glob_budget;
+    zval *node = glob_node(path, true);
+    if (!node) return -1;
+    memset(sb, 0, sizeof(*sb));
+    sb->st_mode = Z_TYPE_P(node) == IS_ARRAY ? S_IFDIR | 0555 : S_IFREG | 0444;
+    return 0;
+}
+
+static void *glob_open(const char *path) {
+    if (!glob_budget) return NULL;
+    --glob_budget;
+    zval *node = glob_node(path, false);
+    if (!node) return NULL;
+    if (Z_TYPE_P(node) != IS_ARRAY) {
+        errno = ENOTDIR;
+        return NULL;
+    }
+    glob_dir *dir = ecalloc(1, sizeof(*dir));
+    dir->it.names = Z_ARR_P(node);
+    return dir;
+}
+
+static struct dirent *glob_read(void *handle) {
+    glob_dir *dir = handle;
+    if (!glob_budget) return NULL;
+    --glob_budget;
+    zval *name = zend_hash_index_find(dir->it.names, dir->it.position++);
+    if (!name) return NULL;
+    if (Z_STRLEN_P(name) >= sizeof(dir->entry.d_name)) {
+        glob_budget = 0;
+        return NULL;
+    }
+    dir->entry.d_ino = dir->it.position;
+#ifdef __APPLE__
+    dir->entry.d_namlen = Z_STRLEN_P(name);
+#endif
+    memcpy(dir->entry.d_name, Z_STRVAL_P(name), Z_STRLEN_P(name) + 1);
+    return &dir->entry;
+}
+
+static void glob_close(void *handle) {
+    efree(handle);
+}
+
+// Bound recursion and expansion before libc starts, including alternatives
+// that never open a directory. Eight commas allow at most 256 expansions.
+static bool glob_bounded(const char *pattern, int flags) {
+    unsigned levels = 0, groups = 0, commas = 0;
+    for (const char *p = pattern; *p; ++p) {
+        if (*p == '/' && ++levels > 64) return false;
+#ifdef GLOB_BRACE
+        if (flags & GLOB_BRACE) {
+            if (*p == '{' && ++groups > 8) return false;
+            if (*p == ',' && ++commas > 8) return false;
+        }
+#endif
+    }
+    return true;
+}
+
+static ZEND_NAMED_FUNCTION(phpc_glob) {
+    zval *arg = ZEND_NUM_ARGS() ? ZEND_CALL_ARG(execute_data, 1) : NULL;
+    if (arg) ZVAL_DEREF(arg);
+    if (!paths_active || !arg || Z_TYPE_P(arg) != IS_STRING || !virtual_path(Z_STRVAL_P(arg))) {
+        host_glob(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+        return;
+    }
+    zend_string *pattern;
+    zend_long flags = 0;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_PATH_STR(pattern)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_LONG(flags)
+    ZEND_PARSE_PARAMETERS_END();
+    if (ZSTR_LEN(pattern) >= MAXPATHLEN || (flags & ~glob_allowed)) {
+        // Let PHP issue its normal diagnostics for invalid arguments.
+        host_glob(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+        return;
+    }
+    if (!glob_bounded(ZSTR_VAL(pattern), flags)) RETURN_FALSE;
+    glob_t matches = {
+        .gl_opendir = glob_open, .gl_readdir = glob_read, .gl_closedir = glob_close,
+        .gl_stat = glob_stat, .gl_lstat = glob_stat
+    };
+    glob_budget = 100000;
+    // PHP emulates ONLYDIR on platforms such as macOS. Apply it uniformly
+    // below, including for non-matches returned by GLOB_NOCHECK.
+    int status = glob(ZSTR_VAL(pattern), (flags & ~glob_onlydir) | GLOB_ALTDIRFUNC, NULL, &matches);
+    if (!glob_budget || (status && status != GLOB_NOMATCH)) {
+        globfree(&matches);
+        RETURN_FALSE;
+    }
+    array_init(return_value);
+    for (size_t i = 0; i < matches.gl_pathc; ++i) {
+        const char *path = matches.gl_pathv[i];
+        if (flags & glob_onlydir) {
+            zval *node = glob_node(path, true);
+            if (!node || Z_TYPE_P(node) != IS_ARRAY) continue;
+        }
+        add_next_index_string(return_value, path);
+    }
+    globfree(&matches);
+}
+#endif
+
 static void paths_shutdown(void) {
     if (!paths_active) return;
     if (realpath_fn && realpath_fn->handler == phpc_realpath) realpath_fn->handler = host_realpath;
+#ifdef GLOB_ALTDIRFUNC
+    if (glob_fn && glob_fn->handler == phpc_glob) glob_fn->handler = host_glob;
+#endif
     spl_realpath_hook(false);
     paths_active = false;
     zend_hash_destroy(&paths);
@@ -267,6 +404,18 @@ static void paths_init(void) {
         host_realpath = realpath_fn->handler;
         realpath_fn->handler = phpc_realpath;
     }
+#ifdef GLOB_ALTDIRFUNC
+    fn = zend_hash_str_find_ptr(EG(function_table), ZEND_STRL("glob"));
+    zval *allowed = zend_get_constant_str(ZEND_STRL("GLOB_AVAILABLE_FLAGS"));
+    zval *onlydir = zend_get_constant_str(ZEND_STRL("GLOB_ONLYDIR"));
+    if (fn && fn->type == ZEND_INTERNAL_FUNCTION && allowed && onlydir) {
+        glob_allowed = Z_LVAL_P(allowed);
+        glob_onlydir = Z_LVAL_P(onlydir);
+        glob_fn = &fn->internal_function;
+        host_glob = glob_fn->handler;
+        glob_fn->handler = phpc_glob;
+    }
+#endif
     spl_realpath_hook(true);
     paths_active = true;
 }
