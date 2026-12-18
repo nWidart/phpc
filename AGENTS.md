@@ -33,7 +33,8 @@ fall back to the original PHP. Test both paths for every new compiler pattern.
 
 - Commit only task files. Follow [Conventional Commits](CONTRIBUTING.md#commits)
   with a short imperative description, e.g. `fix(cli): report missing PHP binaries`.
-  Review the full branch diff against the PR base before pushing.
+  Run `python3 .github/check_commits.py origin/main HEAD` and review the full
+  branch diff before pushing. Substitute the actual PR base for stacked changes.
 - For local-only tasks, stop before pushing. Otherwise push the topic branch
   and open a PR against `main` by default. Update the
   existing PR for follow-up work. Explain why the change is needed, what
