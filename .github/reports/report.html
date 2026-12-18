@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TITLE</title>
+<style>
+:root { color-scheme: light dark; --line: #8995a450; --accent: #0969da; --warning: #ae310a }
+@media (prefers-color-scheme: dark) { :root { --accent: #79c0ff; --warning: #ffa58e } }
+body { margin: 3%; font: 14px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums }
+h1 { margin: 0; font-size: 24px }
+h2 { font-size: 18px; margin: 2em 0 .4em }
+p { max-width: 90ch; overflow-wrap: anywhere }
+.scroll { overflow: auto; border: 1px solid var(--line); border-radius: 8px }
+table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap }
+th, td { padding: .65em .8em; border-bottom: 1px solid var(--line); vertical-align: top }
+th, tr:hover { background: #8995a412 }
+summary { cursor: pointer; color: var(--accent); white-space: normal; min-width: 13em; overflow-wrap: anywhere }
+details details { padding: .3em 0 0 1em }
+pre { max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20em; overflow: auto }
+i { display: block; height: 4px; background: #8995a4; margin-top: 5px; border-radius: 2px }
+td:nth-child(3) i { background: var(--accent) }
+.warn, [data-result=slower] td:last-child, [data-result=regression] td:last-child { color: var(--warning); font-weight: 600 }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer }
+input, select { font: inherit; padding: .4em; border-radius: 6px; border: 1px solid var(--line); max-width: 100% }
+</style>
+<h1>TITLE</h1>
+<p id="filters" hidden>
+<input type="search" aria-label="Search rows" placeholder="Search rows and details">
+<select aria-label="Filter results"><option value="">All results</option></select>
+<output></output>
+</p>
+CONTENT
+<script>
+const rows = Array.from(document.querySelectorAll('tbody tr'));
+const query = document.querySelector('input');
+const select = document.querySelector('select');
+for (const value of new Set(rows.map(row => row.dataset.result))) {
+  select.add(new Option(value, value));
+}
+function filter() {
+  let count = 0;
+  const term = query.value.toLowerCase();
+  for (const row of rows) {
+    row.hidden = (select.value && row.dataset.result !== select.value) ||
+      !row.textContent.toLowerCase().includes(term);
+    const cases = row.querySelectorAll('details details');
+    const matches = Array.from(cases).filter(c => c.textContent.toLowerCase().includes(term));
+    for (const c of cases) c.hidden = matches.length > 0 && !matches.includes(c);
+    if (cases.length) row.querySelector('details').open = !!term && matches.length > 0;
+    if (!row.hidden) count++;
+  }
+  document.querySelector('output').textContent = count + ' of ' + rows.length + ' rows';
+}
+for (const table of document.querySelectorAll('table')) {
+  const headers = Array.from(table.querySelectorAll('th'));
+  const body = table.tBodies[0];
+  headers.forEach((header, index) => {
+    const button = document.createElement('button');
+    button.textContent = header.textContent + ' ↕';
+    header.replaceChildren(button);
+    button.onclick = () => {
+      const ascending = header.getAttribute('aria-sort') !== 'ascending';
+      headers.forEach(h => h.removeAttribute('aria-sort'));
+      header.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+      const value = row => row.cells[index].textContent.split(' / ')[0].replace(/[,±%]/g, '');
+      const sorted = Array.from(body.rows).sort((a, b) => {
+        const x = value(a), y = value(b);
+        if (x === '—' || y === '—') return (x === '—') - (y === '—');
+        const diff = isNaN(x) || isNaN(y) ? x.localeCompare(y) : Number(x) - Number(y);
+        return ascending ? diff : -diff;
+      });
+      body.append(...sorted);
+    };
+  });
+}
+if (rows.length) {
+  document.getElementById('filters').hidden = false;
+  query.oninput = select.onchange = filter;
+  filter();
+}
+</script>
+</html>

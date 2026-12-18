@@ -21,6 +21,8 @@ on:
       - '.github/mac-runner.sh'
       - '.github/test-mac-runner.sh'
       - '.github/workflows/compatibility.yml'
+      - '.github/workflows/report.yml'
+      - '.github/reports/**'
   push:
     branches: [main]
     paths: *inputs
@@ -135,3 +137,14 @@ jobs:
           path: smoke.log
           if-no-files-found: error
           retention-days: 30
+
+  report:
+    needs: [offline, smoke-macos, fresh-mac]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/report.yml
+    with:
+      report: compatibility
+      status: Linux offline ${{ needs.offline.result }} · macOS build ${{ needs.smoke-macos.result }} · macOS relocation ${{ needs.fresh-mac.result }}

@@ -7,6 +7,21 @@ locked Rust dependencies before running the offline check. The jobs use a
 read-only repository token, disable persisted checkout credentials and have
 no upstream checkout, shared cache or secrets configured.
 
+## Reviewing a pull request
+
+On same-repository pull requests, open **Artifacts → PHP-compatibility**.
+The [publisher](../../.github/workflows/report.yml) updates the report for the
+PR head after the matrix finishes. It shows aggregate job outcomes for Linux
+and macOS and the Linux gate for each PHP version. Filter by gate verdict,
+sort by column or expand a suite and case to read the recorded diagnostics.
+Raw PHPT failures include intentional controls. The gate checks reviewed
+expectations, so a regression means an unexpected result against those
+expectations. CI does not run the base branch for this check.
+
+Forks keep the workflow downloads. If the tab is hidden, enable
+[Pull Request Artifacts](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request)
+in GitHub Feature Preview.
+
 ## Reproduce the matrix
 
 Use Python 3.9+, Rust with edition 2024 support, a C compiler and the
