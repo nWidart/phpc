@@ -134,7 +134,7 @@ fn images(
     app: &vm::Compiled,
     resources: &[String],
     storage: Storage,
-    web: bool,
+    assets: Option<&web::Assets>,
 ) -> Result<()> {
     // Trace names select storage only. Never open a path from the trace or
     // remove an unobserved module from the compiled inventory.
@@ -147,7 +147,7 @@ fn images(
     let mut data = fs::File::create(root.join("images.bin"))?;
     let mut header = std::io::BufWriter::new(fs::File::create(root.join("images.h"))?);
     let mut offset = 0usize;
-    let mut integrity = web.then(|| web::Integrity::new(&app.entry));
+    let mut integrity = assets.map(|_| web::Integrity::new(&app.entry));
     let mut files = std::collections::BTreeMap::new();
     for (name, hash) in &app.modules {
         files.insert(name, Some(hash));
@@ -166,7 +166,7 @@ fn images(
             if digest(&bytes) != *expected {
                 return Err(format!("changed VM module {name}").into());
             }
-            if web
+            if assets.is_some()
                 && !bytes
                     .strip_prefix(b"OPCACHE\0")
                     .is_some_and(|header| header.starts_with(app.system_id.as_bytes()))
@@ -202,8 +202,9 @@ fn images(
         offset += stored.len();
     }
     header.flush()?;
-    if let Some(integrity) = integrity {
-        integrity.finish(root, offset)?;
+    if let (Some(assets), Some(mut integrity)) = (assets, integrity) {
+        let public_size = assets.append(&mut data, &mut integrity)?;
+        integrity.finish(root, offset, public_size)?;
     }
     println!(
         "{} VM modules, {} resources ({offset} bytes stored)",
@@ -339,7 +340,10 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         }
         cmd
     };
-    let (app, resources) = if composer {
+    if server_build && (entry.is_symlink() || entry.parent().is_some_and(Path::is_symlink)) {
+        return Err("web entry and document root must not be symlinks".into());
+    }
+    let (app, mut resources) = if composer {
         let project = crate::project::discover(entry)?;
         let namespace =
             project.stage(&root, crate::backend::Target::Vm, crate::laravel::Mode::Off)?;
@@ -405,7 +409,12 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
             Vec::new(),
         )
     };
-    images(&root, &app, &resources, storage, web)?;
+    let assets = if server_build {
+        web::Assets::discover(entry, &root, &app, &mut resources)?
+    } else {
+        web::Assets::default()
+    };
+    images(&root, &app, &resources, storage, web.then_some(&assets))?;
     let mut ini = fs::File::create(root.join("settings.h"))?;
     for pair in settings {
         writeln!(ini, r#""-d", "{pair}","#)?;
@@ -487,7 +496,7 @@ fn trace_only_changes_storage_of_selected_images() {
         ),
         (Storage::Raw, &a, &b),
     ] {
-        images(root, &app, &["data".into()], mode, false).unwrap();
+        images(root, &app, &["data".into()], mode, None).unwrap();
         assert_eq!(
             fs::read(root.join("images.bin")).unwrap(),
             [first, second, &resource].concat()

@@ -218,6 +218,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "percent-encoding",
  "tokio",
  "tower",
 ]

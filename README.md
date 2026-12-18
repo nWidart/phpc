@@ -80,7 +80,7 @@ phpc build --web -o ./site
 ./site
 ```
 
-Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server and a reusable PHP worker. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, Docker, limitations and the HTTP smoke test.
+Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a reusable PHP worker and [public assets](docs/web.md#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, Docker, limitations and the HTTP smoke test.
 
 ## Compile a Laravel app
 
@@ -118,7 +118,7 @@ php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0
   -t ../build/web/app/public ../build/web/app/public/index.php
 ```
 
-Most `php.ini` files set `variables_order=GPCS`, which hides environment variables from `$_ENV` and `$_SERVER`. `EGPCS` makes them visible to Laravel. The build copies only PHP files from `public/`, so serve CSS, JavaScript and images from somewhere else.
+Most `php.ini` files set `variables_order=GPCS`, which hides environment variables from `$_ENV` and `$_SERVER`. `EGPCS` makes them visible to Laravel. This `build --composer` directory build copies only PHP files from `public/`, so serve CSS, JavaScript and images from somewhere else.
 
 To try the experimental Laravel flags, add `--laravel-http` after `--composer`. They support Laravel 13.46 and 13.48 only. See [Laravel options](docs/composer.md#experimental-laravel-http).
 
@@ -156,7 +156,7 @@ Pass the same environment variables as for the build directory.
 
 ## Tradeoffs
 
-- **Experimental web server.** `build --web` serves one application request at a time. Static files, TLS and general Laravel web deployments remain open. The [worker pool](benchmarks/laravel/pool.md) is a separate benchmark harness.
+- **Experimental web server.** `build --web` serves one application request at a time. Rust serves packaged assets while PHP is busy. TLS and general Laravel web deployments remain open. The [worker pool](benchmarks/laravel/pool.md) is a separate benchmark harness.
 - **Little native code in typical apps.** Most application and framework code runs in Zend at stock speed.
 - **Tiny calls get slower.** A native call costs more than a few PHP operations, so very short loops lose.
 - **Slow first launch with the macOS launcher.** `phpc standalone` without `--embedded` unpacks a PHP runtime on first launch, which took 1.9 s.

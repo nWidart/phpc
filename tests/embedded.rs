@@ -117,6 +117,8 @@ fn embedded_cli_runs_in_process_without_sources_or_scratch_files() {
     fs::write(src.join("main.php"), MAIN).unwrap();
     fs::write(src.join("lib/helper.php"), HELPER).unwrap();
     fs::write(src.join("lib/unused.php"), "<?php exit(4);").unwrap();
+    // Web discovery must not inspect unrelated files for CLI builds.
+    fs::write(src.join("unrelated.js"), "<?php echo 'unclassified';").unwrap();
 
     let mut stock = Command::new("php");
     stock.arg("-n").arg(src.join("main.php"));
