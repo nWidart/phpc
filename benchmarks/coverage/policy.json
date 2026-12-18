@@ -1,0 +1,8 @@
+{
+  "modules": ["vendor/nikic/php-parser/bin/php-parse"],
+  "exclude": [
+    "vendor/monolog/monolog/README.md",
+    "vendor/nikic/php-parser/README.md",
+    "vendor/psr/log/README.md"
+  ]
+}
