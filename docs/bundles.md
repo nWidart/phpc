@@ -9,11 +9,35 @@ phpc pack path/to/main.php app.vm lib/math.php lib/messages.php
 phpc exec app.vm --flag "two words"
 ~~~
 
-The output directory must be new. List every supporting module relative to the entry's directory. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. Relocatable bundles also reject embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
+The output directory must be new. List every supporting module relative to the entry's directory. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. The default bytecode-only format also rejects embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
 
-## Paths and autoloading
+## Choose the files to distribute
 
-The entry above sees `/__phpc__/main.php` as its filename and first argument. Use `require __DIR__ . '/lib/math.php';` for a bundled module. The loader normalizes dot segments under `/__phpc__/` and preserves include-once identity. A private launcher file satisfies the CLI's initial open. Zend compiles the virtual entry as the primary script so there is no extra require frame in backtraces.
+| Pack option | Script identity | Contents | Moving the output |
+|---|---|---|---|
+| Default | `/__phpc__` | Native extension and bytecode | Virtual paths stay fixed |
+| `--local` | Original directory | Native extension and bytecode | Still reads data at the original location |
+| `--files` | Bundle's `files/` directory | Native extension, bytecode, PHP source and selected resources | Reads and writes follow the moved tree |
+
+### Move an application with its resources
+
+Use `--files` when an application needs real PHP filesystem behavior after distribution. **This option distributes readable source**, including embedded compiler payloads. List code modules by relative name and repeat `--asset` for each additional file. All paths are relative to the entry's parent. For example, an entry can use `require_once __DIR__ . '/lib/math.php'` and `parse_ini_file(__DIR__ . '/data/settings.ini')`.
+
+~~~sh
+phpc pack --files path/to/main.php app.vm lib/math.php --asset data/settings.ini
+mv app.vm deployed.vm
+phpc exec deployed.vm
+~~~
+
+The bundle includes the original bytes under `files/` and an additional compiler-generated entry in `entry.vm.php`. It includes no other input files. Keep secrets outside the tree. Inputs must be regular files. Symlinks within the source tree, duplicate names, absolute paths and dot segments are rejected. Assets may use spaces in addition to the module filename characters. List each file separately. Directory discovery is outside this mode.
+
+PHP sees real paths for `__FILE__`, `__DIR__`, reflection, INI reads, resource streams, directory scans and included files. New files created under `__DIR__` persist there and move with the directory. The caller's working directory stays unchanged. Use `__DIR__` for bundle-relative access. The caller's include path and working directory can affect bare includes. All explicitly packaged inputs are checksummed, so editing one requires repacking. Place writable state in separate files. Protect the bundle from untrusted writers, especially when using dynamic includes.
+
+Format 3 records the initial output path because OPcache uses absolute keys. At that location the launcher stages the packaged bytecode directly. After a move it verifies the extension, all input files, the rewritten entry and the packaged bytecode, then uses the embedded compiler helper to rebuild Zend bytecode under the new paths in a private cache on **each launch**. It uses the original native library without invoking a C compiler or reading the build tree. This adds startup work. The original source directory is never a fallback for missing files. Both file-backed formats let Zend handle non-UTF-8 input without rewriting it.
+
+## Virtual paths and autoloading
+
+The default bundle sees `/__phpc__/main.php` as its filename and first argument. Use `require __DIR__ . '/lib/math.php';` for a bundled module. The loader normalizes dot segments under `/__phpc__/` and preserves include-once identity. A private launcher file satisfies the CLI's initial open. Zend compiles the virtual entry as the primary script so there is no extra require frame in backtraces.
 
 These virtual paths support loading PHP code. They do not form a general filesystem. Ordinary file reads, stat checks, bare relative includes, resources and writable paths still depend on the host. Use an authoritative Composer class map to avoid filesystem discovery. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
 
@@ -32,7 +56,7 @@ This records the canonical source directory in the manifest and in the OPcache k
 
 Keep the original tree in place, including the entry if the application reads it. Data and unlisted scripts are outside the bundle and its checksum checks. Use absolute paths based on `__DIR__` for packed includes. Bare includes still depend on PHP resolving them on disk. Repack after changing code. Moving a local bundle does not change its recorded paths or redirect writes. Only run one against a trusted tree.
 
-Local roots use the same ASCII filename characters as module names. The root must be a directory below `/` and outside `/__phpc__`. The entry cannot be a symlink and dependency paths must resolve to their declared locations. Each local module adds a PHP CLI argument, so the system argument limit applies. Local bundles use manifest format 2. The default format 1 and standalone builds retain the virtual root and need no source tree.
+Local and file-backed roots accept the same ASCII characters as module names plus spaces. The root must be a directory below `/` and outside `/__phpc__`. The entry cannot be a symlink and dependency paths must resolve to their declared locations. Each module in a file-backed mode adds a PHP CLI argument, so the system argument limit applies. Local bundles use manifest format 2. The default format 1 and standalone builds retain the virtual root and need no source tree.
 
 ## Diagnostics
 

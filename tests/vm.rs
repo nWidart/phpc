@@ -317,11 +317,16 @@ fn pack_reports_original_compile_errors_without_running_input() {
             .unwrap();
         assert_eq!(stock.status.code(), Some(255), "{stock:?}");
         assert!(!stock.stdout.is_empty());
-        let result = run(&cwd, &["pack", "bad.php", "bundle"]);
-        assert_eq!(result.status, stock.status, "{result:?}");
-        assert_eq!(result.stdout, stock.stdout);
-        assert_eq!(result.stderr, stock.stderr);
-        assert!(!cwd.join("bundle").exists());
+        for args in [
+            &["pack", "bad.php", "bundle"][..],
+            &["pack", "--files", "bad.php", "bundle"],
+        ] {
+            let result = run(&cwd, args);
+            assert_eq!(result.status, stock.status, "{result:?}");
+            assert_eq!(result.stdout, stock.stdout);
+            assert_eq!(result.stderr, stock.stderr);
+            assert!(!cwd.join("bundle").exists());
+        }
     }
     fs::write(
         cwd.join("main.php"),
@@ -433,4 +438,199 @@ __halt_compiler();payload"#,
         "{result:?}"
     );
     assert_eq!(result.stdout, b"original:payload");
+}
+
+#[test]
+fn files_bundle_moves_without_originals_and_checks_resources_before_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let src = cwd.join("source");
+    fs::create_dir_all(src.join("lib")).unwrap();
+    fs::create_dir_all(src.join("data")).unwrap();
+    fs::write(src.join("data/input.ini"), "answer=41").unwrap();
+    fs::write(src.join("data/raw.bin"), [0, 0xff, 1]).unwrap();
+    fs::write(src.join("secret"), "unlisted").unwrap();
+    fs::write(
+        src.join("lib/math.inc"),
+        r#"<?php
+function answer() { return parse_ini_file(dirname(__DIR__).'/data/input.ini')['answer'] + 1; }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        src.join("app.php"),
+        r#"<?php
+file_put_contents("executed", "yes");
+require_once 'lib/math.inc';
+require_once __DIR__ . '/lib/./math.inc';
+if (file_exists(__DIR__.'/secret') || __FILE__ !== realpath($argv[0])) exit(10);
+echo __FILE__, PHP_EOL, answer(), PHP_EOL;
+echo bin2hex(file_get_contents(__DIR__ . '/data/raw.bin')), PHP_EOL;
+echo substr(file_get_contents(__FILE__), __COMPILER_HALT_OFFSET__), PHP_EOL;
+$state = __DIR__ . '/state';
+file_put_contents($state, 'x', FILE_APPEND);
+echo file_get_contents($state), PHP_EOL;
+__halt_compiler();tail"#,
+    )
+    .unwrap();
+    let packed = run(
+        &cwd,
+        &[
+            "pack",
+            "--files",
+            "source/app.php",
+            "bundle",
+            "lib/math.inc",
+            "--asset",
+            "data/input.ini",
+            "--asset",
+            "data/raw.bin",
+        ],
+    );
+    assert!(packed.status.success(), "{packed:?}");
+    assert!(!cwd.join("executed").exists());
+    fs::remove_dir_all(&src).unwrap();
+    for (name, state) in [("bundle", "x"), ("moved app", "xx")] {
+        let out = run(&cwd, &["exec", name]);
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            format!(
+                "{}/{name}/files/app.php\n42\n00ff01\ntail\n{state}\n",
+                cwd.display()
+            )
+        );
+        fs::remove_file(cwd.join("executed")).unwrap();
+        if name == "bundle" {
+            fs::rename(cwd.join(name), cwd.join("moved app")).unwrap();
+        }
+    }
+    for file in [
+        "files/data/input.ini",
+        "files/app.php",
+        "modules/lib/math.inc.bin",
+        "native.so",
+    ] {
+        let path = cwd.join("moved app").join(file);
+        let original = fs::read(&path).unwrap();
+        fs::write(&path, "changed").unwrap();
+        rejected(run(&cwd, &["exec", "moved app"]), "checksum mismatch");
+        assert!(!cwd.join("executed").exists());
+        fs::write(path, original).unwrap();
+    }
+    let moved = cwd.join("moved app");
+    let path = moved.join("manifest.json");
+    let original: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(original["format"], 3);
+    let mut incomplete = original.clone();
+    incomplete["files"]["hashes"]
+        .as_object_mut()
+        .unwrap()
+        .remove("lib/math.inc");
+    fs::write(&path, incomplete.to_string()).unwrap();
+    rejected(
+        run(&cwd, &["exec", "moved app"]),
+        "missing file for compiled module",
+    );
+    let mut escaped = original.clone();
+    escaped["files"]["hashes"]["../entry.vm.php"] = original["files"]["rewritten"].clone();
+    fs::write(&path, escaped.to_string()).unwrap();
+    rejected(run(&cwd, &["exec", "moved app"]), "invalid bundle file");
+    fs::write(&path, original.to_string()).unwrap();
+    #[cfg(unix)]
+    {
+        let data = moved.join("files/data");
+        fs::rename(&data, cwd.join("outside")).unwrap();
+        std::os::unix::fs::symlink(cwd.join("outside"), &data).unwrap();
+        rejected(run(&cwd, &["exec", "moved app"]), "without symlinks");
+    }
+    assert!(!cwd.join("executed").exists());
+}
+
+#[test]
+fn files_bundle_rejects_escaping_duplicate_and_missing_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path();
+    fs::write(cwd.join("entry.php"), "<?php exit(1);").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("entry.php", cwd.join("alias")).unwrap();
+    for item in [
+        "../secret",
+        "/abs",
+        "bad//path",
+        "entry.php",
+        "alias",
+        "missing",
+    ] {
+        let output = run(
+            cwd,
+            &["pack", "--files", "entry.php", "out", "--asset", item],
+        );
+        assert!(!output.status.success(), "{item} {output:?}");
+        assert!(!cwd.join("out").exists());
+    }
+}
+
+#[test]
+fn files_bundle_preserves_native_dispatch_and_binary_reads_after_relocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let script = r#"<?php
+declare(strict_types=1);
+function add(int $a, int $b): int { return $a + $b; }
+echo add(19,23), " ", hash_file("sha256", __FILE__), "\n";
+require __DIR__ . '/payload.inc';
+"#;
+    fs::write(cwd.join("main.php"), script).unwrap();
+    fs::write(cwd.join("payload.inc"),
+        b"<?php echo substr(file_get_contents(__FILE__), __COMPILER_HALT_OFFSET__); __halt_compiler();\x00\xff").unwrap();
+    let stock = Command::new("php")
+        .current_dir(&cwd)
+        .args(["-n", "main.php"])
+        .output()
+        .unwrap();
+    assert!(stock.status.success() && stock.stdout.ends_with(b"\x00\xff"));
+    let packed = run(
+        &cwd,
+        &["pack", "--files", "main.php", "bundle", "payload.inc"],
+    );
+    assert!(packed.status.success(), "{packed:?}");
+    fs::remove_file(cwd.join("main.php")).unwrap();
+    fs::remove_file(cwd.join("payload.inc")).unwrap();
+    fs::rename(cwd.join("bundle"), cwd.join("new")).unwrap();
+    let out = run(&cwd, &["exec", "new"]);
+    assert_eq!(out.status, stock.status, "{out:?}");
+    assert_eq!(out.stdout, stock.stdout);
+    assert_eq!(out.stderr, b"phpc_native_0 native\n");
+    fs::write(cwd.join("new/entry.vm.php"), "<?php exit(88);").unwrap();
+    rejected(run(&cwd, &["exec", "new"]), "checksum mismatch");
+}
+
+#[test]
+fn opaque_entry_and_dynamic_include_keep_zend_semantics() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let code = b"<?php set_error_handler(function($level, $msg){echo 'handler:', $msg;}); require __DIR__.'/dynamic.inc'; echo '\xff';";
+    fs::write(cwd.join("app.php"), code).unwrap();
+    fs::write(
+        cwd.join("dynamic.inc"),
+        "<?php class A { private function __invoke() {} }",
+    )
+    .unwrap();
+    let stock = Command::new("php")
+        .current_dir(&cwd)
+        .args(["-n", "app.php"])
+        .output()
+        .unwrap();
+    assert!(stock.stdout.starts_with(b"handler:") && stock.stdout.ends_with(b"\xff"));
+    let packed = run(&cwd, &["pack", "--local", "app.php", "bundle"]);
+    assert!(packed.status.success(), "{packed:?}");
+    for result in [
+        run(&cwd, &["run", "app.php"]),
+        run(&cwd, &["exec", "bundle"]),
+    ] {
+        assert_eq!(result.status, stock.status, "{result:?}");
+        assert_eq!(result.stdout, stock.stdout);
+        assert_eq!(result.stderr, stock.stderr);
+    }
 }

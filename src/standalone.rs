@@ -194,7 +194,7 @@ pub fn build(entry: &Path, output: &Path, modules: &[OsString]) -> Result<()> {
         let runtime = root.join("runtime");
         stage_runtime(&runtime)?;
         // Generate the file cache with exactly the binaries that will read it.
-        let app = vm::compile(entry, modules, root, None, || {
+        let app = vm::compile(entry, modules, root, None, None, || {
             launch::loader(
                 &runtime.join("php"),
                 &runtime.join("opcache.so"),

@@ -146,7 +146,12 @@ static zend_op_array *vm_compile(zend_file_handle *file, int type)
         }
         vm_set_entry(file, entry);
     }
-    vm_prepare(file);
+    // Files outside the packed set should compile with normal Zend error
+    // handling. OPcache changes the delivery of include-time warnings.
+    if (local_modules && !file->buf && !vm_prepare(file)) {
+        return compile_file(file, type);
+    }
+    if (!local_modules) vm_prepare(file);
     return previous_compile(file, type);
 }
 

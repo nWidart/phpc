@@ -8,12 +8,17 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
+mod files;
+pub(crate) use files::pack as pack_files;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
     format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     local_root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<files::Files>,
     runtime: String,
     system_id: String,
     extension: String,
@@ -134,7 +139,7 @@ fn module_root(local: Option<&str>) -> Result<&str> {
         || path[1..].split('/').any(|p| matches!(p, "" | "." | ".."))
         || !path
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(&b))
+            .all(|b| b.is_ascii_alphanumeric() || b"/_-. ".contains(&b))
     {
         return Err("invalid local root".into());
     }
@@ -145,11 +150,36 @@ fn register_local(cmd: &mut Command, path: &str) {
     cmd.arg("-d").arg(format!("phpc.modules[{path}]=1"));
 }
 
+fn cache_module(
+    mut cmd: Command,
+    namespace: &str,
+    source: &Path,
+    path: &str,
+    physical: bool,
+) -> Result<()> {
+    // Record nonfatal compiler diagnostics in the cached module. Suppress
+    // their immediate display here so PHP emits them once, when loaded.
+    let compile = format!(
+        "exit(@\\{}\\phpc_compile_module($argv[1], $argv[2]) ? 0 : 1);",
+        namespace
+    );
+    if physical {
+        register_local(&mut cmd, path);
+    }
+    capture(
+        cmd.args(["-d", "opcache.record_warnings=1", "-r", &compile, "--"])
+            .arg(source)
+            .arg(path),
+    )?;
+    Ok(())
+}
+
 pub fn compile(
     entry: &Path,
     modules: &[OsString],
     root: &Path,
     local: Option<&str>,
+    original_dir: Option<&Path>,
     loader: impl Fn() -> Command,
 ) -> Result<Compiled> {
     let prefix = module_root(local)?;
@@ -166,7 +196,7 @@ pub fn compile(
     for file in modules {
         let module = module_name(file.to_str().ok_or("invalid module")?, true)?;
         let source = base.join(module).canonicalize()?;
-        if local.is_some() && source != Path::new(prefix).join(module) {
+        if local.is_some() && source != base.join(".").canonicalize()?.join(module) {
             return Err(
                 format!("local module resolves outside its declared path: {module}").into(),
             );
@@ -176,28 +206,45 @@ pub fn compile(
         }
     }
 
-    let program =
-        frontend::compile(fs::read_to_string(entry)?).map_err(|e| module_error(entry, e))?;
+    let diagnostic_dir = original_dir.unwrap_or(base);
+    let bytes = fs::read(entry)?;
+    // PHP accepts binary strings and non-UTF-8 encodings. With a physical
+    // file available, Zend can compile those bytes without any Rust rewrite.
+    let (program, opaque) = match String::from_utf8(bytes) {
+        Ok(source) => (
+            frontend::compile(source).map_err(|e| module_error(&diagnostic_dir.join(name), e))?,
+            None,
+        ),
+        Err(error) if local.is_some() => {
+            let bytes = error.into_bytes();
+            let program = crate::ir::Program {
+                source: String::new(),
+                has_payload: true,
+                native: Vec::new(),
+                helper_namespace: format!("Phpc_{}", digest(&bytes)),
+            };
+            (program, Some(bytes))
+        }
+        Err(error) => return Err(error.into()),
+    };
     if local.is_none() && program.has_payload {
         return Err("cannot pack __halt_compiler() payloads".into());
     }
-    // Record nonfatal compiler diagnostics in the cached module. Suppress
-    // their immediate display here so PHP emits them once, when loaded.
-    let compile = format!(
-        "exit(@\\{}\\phpc_compile_module($argv[1], $argv[2]) ? 0 : 1);",
-        program.helper_namespace
-    );
+    let namespace = program.helper_namespace.clone();
     backend::emit(program, root, Target::Vm)?;
+    if let Some(bytes) = opaque {
+        fs::write(root.join("main.php"), bytes)?;
+    }
     let system_id = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system_id)?;
     let cache = root.join(&system_id).join(&prefix[1..]);
     let mut hashes = BTreeMap::new();
     for (module, source) in sources {
-        let input = if module == name { entry } else { &source };
+        let input = diagnostic_dir.join(module);
         if local.is_none()
             && module != name
             && frontend::compile(fs::read_to_string(&source)?)
-                .map_err(|e| module_error(input, e))?
+                .map_err(|e| module_error(&input, e))?
                 .has_payload
         {
             return Err("cannot pack __halt_compiler() payloads".into());
@@ -207,16 +254,8 @@ pub fn compile(
             return Err(format!("module path collision: {module}").into());
         }
         let path = format!("{prefix}/{module}");
-        let mut cmd = loader();
-        if local.is_some() {
-            register_local(&mut cmd, &path);
-        }
-        capture(
-            cmd.args(["-d", "opcache.record_warnings=1", "-r", &compile, "--"])
-                .arg(&source)
-                .arg(path),
-        )
-        .map_err(|e| module_error(input, e))?;
+        cache_module(loader(), &namespace, &source, &path, local.is_some())
+            .map_err(|e| module_error(&input, e))?;
         let bytes =
             fs::read(artifact).map_err(|e| format!("missing compiled module {module}: {e}"))?;
         hashes.insert(module.to_owned(), digest(&bytes));
@@ -246,12 +285,29 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString], local: bool) -> Resu
     };
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().canonicalize()?;
-    let app = compile(entry, modules, &root, local_root.as_deref(), || {
+    let app = compile(entry, modules, &root, local_root.as_deref(), None, || {
         host_loader(&root)
     })?;
+    write_bundle(out, &root, app, local_root, None)
+}
+
+fn write_bundle(
+    out: &Path,
+    root: &Path,
+    app: Compiled,
+    local_root: Option<String>,
+    files: Option<files::Files>,
+) -> Result<()> {
     let extension = root.join("native.so");
     let manifest = Manifest {
-        format: if local { 2 } else { 1 },
+        format: if files.is_some() {
+            3
+        } else if local_root.is_some() {
+            2
+        } else {
+            1
+        },
+        files,
         local_root,
         runtime: runtime()?,
         system_id: app.system_id,
@@ -262,6 +318,9 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString], local: bool) -> Resu
     let prefix = module_root(manifest.local_root.as_deref())?;
     let cache = root.join(&manifest.system_id).join(&prefix[1..]);
     fs::create_dir(out)?;
+    if let Some(files) = &manifest.files {
+        files.write(root, out)?;
+    }
     fs::copy(extension, out.join("native.so"))?;
     for module in manifest.modules.keys() {
         let file = format!("{module}.bin");
@@ -276,12 +335,17 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString], local: bool) -> Resu
     Ok(())
 }
 
-fn stage(source: &Path, target: &Path, expected: &str) -> Result<()> {
+fn verified(source: &Path, expected: &str) -> Result<Vec<u8>> {
     let bytes = fs::read(source)
         .map_err(|e| format!("cannot read bundle file {}: {e}", source.display()))?;
     if digest(&bytes) != expected {
         return Err(format!("bundle checksum mismatch: {}", source.display()).into());
     }
+    Ok(bytes)
+}
+
+fn stage(source: &Path, target: &Path, expected: &str) -> Result<()> {
+    let bytes = verified(source, expected)?;
     fs::create_dir_all(target.parent().unwrap())?;
     fs::write(target, bytes)?;
     Ok(())
@@ -290,8 +354,12 @@ fn stage(source: &Path, target: &Path, expected: &str) -> Result<()> {
 pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(bundle.join("manifest.json"))?)?;
     if !matches!(
-        (manifest.format, manifest.local_root.is_some()),
-        (1, false) | (2, true)
+        (
+            manifest.format,
+            manifest.local_root.is_some(),
+            manifest.files.is_some()
+        ),
+        (1, false, false) | (2, true, false) | (3, true, true)
     ) || !manifest.modules.contains_key(&manifest.entry)
     {
         return Err("invalid VM bundle".into());
@@ -309,15 +377,31 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
         &root.join("native.so"),
         &manifest.extension,
     )?;
-    let prefix = module_root(manifest.local_root.as_deref())?;
+    let packed = module_root(manifest.local_root.as_deref())?;
+    let current = manifest
+        .files
+        .as_ref()
+        .map(|files| files.verify(bundle, &manifest, &root))
+        .transpose()?;
+    let prefix = current.as_deref().unwrap_or(packed);
     let cache = root.join(&manifest.system_id).join(&prefix[1..]);
     let mut cmd = host_loader(&root);
     for (module, hash) in &manifest.modules {
         let file = format!("{}.bin", module_name(module, module != &manifest.entry)?);
-        stage(&bundle.join("modules").join(&file), &cache.join(file), hash)?;
+        let source = bundle.join("modules").join(&file);
+        if packed == prefix {
+            stage(&source, &cache.join(file), hash)?;
+        } else {
+            verified(&source, hash)?;
+        }
         if manifest.local_root.is_some() {
             register_local(&mut cmd, &format!("{prefix}/{module}"));
         }
+    }
+    if let Some(files) = &manifest.files
+        && packed != prefix
+    {
+        files.relocate(&root, prefix, &manifest)?;
     }
     let status = launch::application(
         cmd,

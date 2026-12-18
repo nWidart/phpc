@@ -126,7 +126,7 @@ target/release/phpc pack examples/demo.php demo.vm
 PHPC_TRACE=1 target/release/phpc exec demo.vm add
 ~~~
 
-This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Only run trusted bundles. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
+This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Use [`pack --files`](docs/bundles.md#move-an-application-with-its-resources) to include readable sources and selected assets for programs that depend on the filesystem. Use `pack --local` to keep the original paths. Only run trusted bundles. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
 
 ## Performance and roadmap
 

@@ -150,6 +150,11 @@ fn cli() -> Result<ExitCode> {
                 Err("standalone currently requires a macOS build host".into())
             }
         }
+        [cmd, flag, input, out, modules @ ..] if cmd == "pack" && flag == "--files" && !local => {
+            vm::pack_files(input.as_ref(), out.as_ref(), modules)?;
+            println!("Packed {}", Path::new(out).display());
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd, input, out, modules @ ..] if cmd == "pack" => {
             vm::pack(input.as_ref(), out.as_ref(), modules, local)?;
             println!("Packed {}", Path::new(out).display());
@@ -173,7 +178,11 @@ fn cli() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input, rest @ ..] if cmd == "run" => {
-            let program = frontend::compile_for_run(fs::read_to_string(input)?)?;
+            // Do not decode arbitrary PHP strings or binary halt payloads.
+            let program = match String::from_utf8(fs::read(input)?) {
+                Ok(source) => frontend::compile_for_run(source)?,
+                Err(_) => None,
+            };
             let mut php = Command::new("php");
             php.arg("-n");
             let temp;
@@ -191,7 +200,7 @@ fn cli() -> Result<ExitCode> {
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
-             phpc pack [--local] <script.php> <new-directory> [relative-module.php ...]\n\
+             phpc pack [--local|--files] <script.php> <new-directory> [relative-module.php ...] [--asset file ...]\n\
              phpc exec <directory> [args...]\n\
              phpc standalone [--composer|--composer-vm] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
