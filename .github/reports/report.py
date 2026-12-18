@@ -68,12 +68,59 @@ def benchmarks(root):
     return ''.join(parts)
 
 
+CONTROL_SUITES = {'controls', 'stdlib-controls'}
+PHPT_CHECKS = {'stdlib', 'stdlib-moved', 'stdlib-controls', 'extension-cases'}
+
+
+def compatibility_summary(version, status, totals):
+    values = [totals['regressions'], f"{totals['passed']} / {totals['applicable']}",
+              totals['skips'], totals['controls'], totals['unsupported']]
+    if status not in ('ok', 'regression') or totals['missing']:
+        values = ['—'] * len(values)
+        if totals['missing']:
+            status += ' · incomplete data'
+    warning = ' class="warn"' if status != 'ok' else ''
+    cells = ''.join(f'<td>{value}</td>' for value in values)
+    return f'<tr><td>{escape(version)}</td><td{warning}>{escape(status)}</td>{cells}</tr>'
+
+
+def count_cases(totals, suite, cases, problems, verdict):
+    unexpected = {problem['test'] for problem in problems}
+    for case in cases:
+        status = case['status']
+        # Helper checks only expose a suite verdict. A failed helper cannot confirm individual skips or controls.
+        accepted = case['test'] not in unexpected and (verdict == 'ok' or bool(problems))
+        totals['unsupported'] += status == 'UNSUPPORTED'
+        if suite in CONTROL_SUITES:
+            totals['controls'] += accepted and status == 'FAIL'
+        elif accepted and status == 'SKIP':
+            totals['skips'] += 1
+        else:
+            totals['applicable'] += 1
+            totals['passed'] += status == 'PASS'
+
+
+def parity_table(matrix):
+    if not matrix:
+        return ''
+    rows = []
+    for (test, suite), results in sorted(matrix.items()):
+        cells = ''.join(f'<td>{escape(results.get(minor, "—"))}</td>' for minor in ('8.3', '8.4'))
+        rows.append(f'<tr><td>{escape(test)}</td><td>{escape(suite)}</td>{cells}</tr>')
+    return ('<details><summary>Parity by test and suite</summary>'
+            '<p>Raw PHPT results for recorded cases, excluding intentional failures. '
+            'A dash means no result was recorded. See the gates below for unexpected outcomes.</p>'
+            + table(['Test', 'Suite', 'PHP 8.3', 'PHP 8.4'], rows) + '</details>')
+
+
 def compatibility(root):
-    parts = ['<p>Linux gate verdicts include expected skips and intentional failures. '
-             'Expand a suite for PHPT verdicts and a case for its execution modes.</p>']
+    parts = []
+    summaries = []
+    matrix = {}
     for minor in ('8.3', '8.4'):
         folder = root / f'compatibility-php-{minor}'
         if not (folder / 'gate.json').exists():
+            summaries.append(compatibility_summary(minor, 'missing gate report', Counter()))
             parts.append(f'<h2>PHP {minor} · missing gate report</h2>')
             continue
         gate = read(folder / 'gate.json')
@@ -82,9 +129,11 @@ def compatibility(root):
         if 'error' in gate:
             parts.append(f'<p class="warn">{escape(gate["error"])}</p>')
         rows = []
+        totals = Counter()
         for suite, result in {**gate['suites'], **gate['checks']}.items():
             problems = result['regressions'] if isinstance(result, dict) else []
             verdict = result if isinstance(result, str) else ('regression' if problems else 'ok')
+            totals['regressions'] += len(problems) if isinstance(result, dict) else int(verdict == 'regression')
             label = escape(suite)
             counts = ['—'] * 4
             path = folder / f'{suite}.json'
@@ -96,15 +145,27 @@ def compatibility(root):
                         key: raw.get(key) for key in ('baseline', 'runtime', 'compiler_revision', 'phpc_sha256')
                     }))
                 cases = sorted(raw['results'], key=lambda case: case['status'] == 'PASS')
+                count_cases(totals, suite, cases, problems, verdict)
+                if suite not in CONTROL_SUITES:
+                    for case in cases:
+                        matrix.setdefault((case['test'], suite), {})[minor] = case['status']
                 body = details('Verdict totals', raw['verdicts']) if 'verdicts' in raw else ''
                 body += ''.join(details(f'{c.get("verdict", c["status"])} · {c["test"]}', c) for c in cases)
                 label = f'<details><summary>{label}</summary>{body}</details>'
+            elif suite in gate['suites'] or suite in PHPT_CHECKS:
+                totals['missing'] += 1
             if problems:
                 label += details(f'{len(problems)} unexpected outcomes', problems)
             cells = ''.join(f'<td>{n}</td>' for n in counts)
             rows.append(f'<tr data-result="{escape(verdict)}"><td>{label}</td>{cells}<td>{escape(verdict)}</td></tr>')
+        summaries.append(compatibility_summary(version, gate['status'], totals))
         parts.append(table(['Suite or check', 'Raw pass', 'Raw fail', 'Raw skip', 'Unsupported', 'Gate'], rows))
-    return ''.join(parts)
+    summary = table(['PHP', 'Gate', 'Unexpected regressions', 'Passed / applicable', 'Expected skips',
+                     'Intentional failures detected', 'Unsupported'], summaries)
+    return (summary + '<p>Each suite counts separately. Passes use raw PHPT results, excluding controls '
+            'and confirmed skips. Regressions count unexpected cases and failed checks. '
+            'Totals stay fixed when filtering the suite tables.</p>' + parity_table(matrix)
+            + '<p>Expand a suite for verdicts and a test for execution details.</p>' + ''.join(parts))
 
 
 def render(kind, root, status):
