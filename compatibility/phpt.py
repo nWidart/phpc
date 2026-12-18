@@ -260,10 +260,15 @@ def run_case(path, options, extensions, result):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(contents)
 
-        def execute(stage, cmd):
+        def execute(stage, cmd, reference=None):
+            # Validate before CLEAN so a second failure cannot hide the first.
             failed = None
             try:
                 outcome = invoke(stage, cmd + args, root, timeout, sections.get("STDIN", b""), path_env)
+                if reference is None:
+                    check_expectation(sections, outcome[1], root, timeout)
+                else:
+                    compare(reference, outcome, root, stage == "exec")
             except (Failure, OSError) as exc:
                 failed = exc
             if sections.get("CLEAN"):
@@ -293,7 +298,6 @@ def run_case(path, options, extensions, result):
 
         reset()
         stock = execute("stock", PHP + ["-f", entry, "--"])
-        check_expectation(sections, stock[1], root, timeout)
         result["stock_exit"] = stock[0]
         errors = []
         for mode in ("run", "vm"):
@@ -306,8 +310,7 @@ def run_case(path, options, extensions, result):
                     cmd = [options.phpc, "exec", bundle]
                 else:
                     cmd = [options.phpc, "run", entry]
-                candidate = execute(cmd[1], cmd)
-                compare(stock, candidate, root, mode == "vm")
+                execute(cmd[1], cmd, stock)
                 result[mode] = "PASS"
             except (Failure, OSError) as exc:
                 result[mode] = "FAIL"
