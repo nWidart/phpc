@@ -4,6 +4,8 @@ phpc compiles parts of a PHP application to native code and runs everything else
 
 > **Status: experimental prototype. Do not use it in production.** It is tested on macOS arm64 with PHP 8.3 and 8.4, on Debian 12 arm64 with PHP 8.4, and on Linux x86-64 with PHP 8.4 in the official Docker image. Expect breaking changes.
 
+[Compile your first script](website/src/content/docs/tutorials/first-compile.md) · [Run the documentation site with benchmark graphs](website/README.md)
+
 ## What to expect
 
 phpc compiles a function only when it can prove the native version behaves like PHP. Today that means functions in files with `declare(strict_types=1)` that do integer arithmetic, loop over counters or arrays, or decode one checked JSON shape. Each native call checks its inputs and every overflow. When a check fails, phpc runs the original PHP code instead, so you get the same result and the same errors as stock PHP.

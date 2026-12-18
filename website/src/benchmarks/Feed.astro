@@ -1,0 +1,119 @@
+---
+import { reports, groups, outcomes, dateLabel, repo, base } from './catalog';
+import Benchmark from '../Benchmark.astro';
+const { group } = Astro.props;
+const format = new Intl.NumberFormat('en-US');
+const entries = reports.filter(r => !group || r.group === group);
+---
+<section class="feed" aria-label="Benchmark reports">
+  {!group && <form hidden>
+    <label>Workload
+      <select name="workload">
+        <option value="">All workloads</option>
+        {Object.entries(groups).map(([id, name]) => <option value={id}>{name}</option>)}
+      </select>
+    </label>
+    <label>Outcome
+      <select name="outcome">
+        <option value="">All outcomes</option>
+        {Object.entries(outcomes).map(([id, name]) => <option value={id}>{name}</option>)}
+      </select>
+    </label>
+    <button type="reset">Reset</button>
+    <output aria-live="polite"></output>
+  </form>}
+  {entries.map(r => (
+    <article data-group={r.group} data-outcome={r.outcome}>
+      <div class="meta">
+        <time datetime={r.published}>{dateLabel(r.published)}</time>
+        {!group && <a href={base+r.group+'/'}>{groups[r.group]}</a>}
+        <span class="badge">{outcomes[r.outcome]}</span>
+        {r.historical && <span>Historical</span>}
+      </div>
+      <h3><a href={r.url}>{r.title}</a></h3>
+      <p>{r.note}</p>
+      <details>
+        <summary>
+          {r.metric}
+          <span class="values">{r.rows.map(([label, value]) =>
+            <span>{label} <strong>{format.format(value)}</strong></span>)}</span>
+        </summary>
+        <Benchmark caption={r.metric} rows={r.rows} />
+      </details>
+      <div class="links">
+        <a href={r.url}>Full report →</a>
+        <a href={repo+'/commit/'+r.commit}>Published in {r.commit}</a>
+      </div>
+    </article>
+  ))}
+</section>
+<script>
+  const form = document.querySelector<HTMLFormElement>('.feed form');
+  if (form) {
+    const cards = document.querySelectorAll<HTMLElement>('.feed article');
+    const filters = form.querySelectorAll('select');
+    const params = new URLSearchParams(location.search);
+    for (const select of filters) {
+      const value = params.get(select.name);
+      if (value && Array.from(select.options).some(option => option.value === value)) select.value = value;
+    }
+    function filter() {
+      let count = 0;
+      const [group, outcome] = Array.from(filters, select => select.value);
+      for (const card of cards) {
+        card.hidden = Boolean((group && card.dataset.group !== group) ||
+          (outcome && card.dataset.outcome !== outcome));
+        if (!card.hidden) count++;
+      }
+      form!.querySelector('output')!.value = count ? count + ' of ' + cards.length : 'No matches. Try another filter.';
+      const url = new URL(location.href);
+      for (const {name, value} of filters) {
+        if (value) url.searchParams.set(name, value);
+        else url.searchParams.delete(name);
+      }
+      history.replaceState(history.state, '', url);
+    }
+    form.hidden = false;
+    form.addEventListener('change', filter);
+    form.addEventListener('reset', event => {
+      event.preventDefault();
+      for (const select of filters) select.value = '';
+      filter();
+    });
+    filter();
+  }
+</script>
+<style>
+  .feed { margin-top: 1.5rem; }
+  form:not([hidden]), .meta, .links {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem;
+    color: var(--sl-color-gray-2); font-size: .86rem;
+  }
+  form:not([hidden]) { align-items: end; padding-bottom: 1.3rem; }
+  form *, .meta *, .links * { margin: 0; }
+  label { flex: 1 1 11rem; }
+  select, button {
+    display: block; padding: .55rem; background: var(--sl-color-bg);
+    color: var(--sl-color-white); border: 1px solid var(--sl-color-gray-4);
+    border-radius: .45rem; font: inherit; cursor: pointer;
+  }
+  select { width: 100%; margin-top: .25rem; }
+  output { align-self: center; margin-top: 1rem; }
+  article { border-top: 1px solid var(--sl-color-hairline); padding-block: 1.45rem; margin: 0; }
+  article h3 { margin-top: .55rem; font-size: 1.24rem; }
+  h3 a { color: var(--sl-color-white); text-decoration: none; }
+  h3 a:hover { text-decoration: underline; }
+  article p { margin-top: .4rem; }
+  .badge { padding: .1rem .5rem; border-radius: .35rem; background: var(--sl-color-gray-6); font-weight: 600; }
+  [data-outcome=gain] .badge { background: #cff6e7; color: #075540; }
+  [data-outcome=mixed] .badge { background: #ffedc8; color: #774600; }
+  [data-outcome=loss] .badge { background: #ffe1e7; color: #8e213a; }
+  details { margin: .8rem 0; font-size: .94rem; }
+  .values {
+    display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .25rem 0 0 1.15rem;
+    color: var(--sl-color-gray-2); font-weight: 400; font-variant-numeric: tabular-nums;
+  }
+  .values * { margin: 0; }
+  .values strong { color: var(--sl-color-text-accent); }
+  .links { justify-content: space-between; }
+</style>

@@ -1,0 +1,40 @@
+---
+title: Benchmarks
+description: Compare checkout CLI latency and warm Laravel throughput on an Apple M3 Max.
+---
+import Benchmark from '../../../Benchmark.astro';
+import { report, reports, base } from '../../../benchmarks/catalog';
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <LinkCard href={base+'timeline/'} title="Development timeline" description={reports.length+' reports · Filter by workload or outcome'} />
+  <LinkCard href={base+'json/'} title="Performance over time" description="Follow checkout across four builds" />
+</CardGrid>
+
+[Native compilation](../../benchmarks/native/) · [JSON](../../benchmarks/json/) · [Laravel](../../benchmarks/laravel/) · [Startup & memory](../../benchmarks/startup/) · [Runtimes](../../benchmarks/runtime/) · [Methodology](../../benchmarks/methodology/)
+
+**Batch size changes the winner.** phpc finished the large batch first. FrankenPHP launched fastest for one order.
+
+These runs used PHP 8.4.29 NTS on one 16-core Apple M3 Max. The host was busy. Compare bars within each chart. Each scale starts at zero and ends at the largest value shown.
+
+## One checkout order
+
+<Benchmark caption="Median time in milliseconds · lower is better" rows={[
+  ['PHP -n', 66.3], ['phpc', 69.3], ['FrankenPHP', 37.0]
+]} />
+
+The macOS launcher reused its runtime cache. With an empty cache, phpc took **1,911 ms** on first launch.
+
+## 150,000 checkout orders
+
+<Benchmark caption="Median time in milliseconds · lower is better" rows={report('frankenphp').rows} />
+
+One process handled the whole batch. Each checkout chart covers 24 fresh processes per runtime, including startup, I/O and exit. All outputs matched. [Checkout setup, p95 and maximum times](../../benchmarks/reports/frankenphp/)
+
+## Warm Laravel requests
+
+<Benchmark caption="Requests per second · higher is better" decimals={0} rows={report('laravel').rows} />
+
+The Laravel 13.46.0 quote route ran in one process with JIT off and no network. DI enables `--laravel-di`. HTTP enables `--laravel-http`, which includes DI. Results depend on the route and framework revision.
+
+[Laravel reproduction steps](../../benchmarks/reports/laravel/) · [All benchmark reports](../../benchmarks/timeline/) · [When compilation helps](../../explanation/performance/)

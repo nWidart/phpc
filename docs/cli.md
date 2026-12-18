@@ -37,7 +37,7 @@ Set these when you run phpc or a built application.
 | Variable | Effect |
 |---|---|
 | `PHPC_TRACE=1` | Prints one line on stderr per native call: `phpc_native_N native` or `phpc_native_N fallback`. |
-| `PHPC_VM_TRACE=1` | Prints one `phpc_vm` line per compiled Zend module loaded. |
+| `PHPC_VM_TRACE=1` | Traces compiled modules loaded by the Composer VM loader. Ordinary `phpc exec` bundles do not emit this trace. |
 | `PHPC_INSPECT_SKIPS=1` | Makes `inspect` print why it skipped each function. |
 | `PHPC_ANALYSIS=1` | Prints integer ranges and remaining checks during a build. See [linked calls](linked-calls.md#integer-range-analysis). |
 | `PHPC_EMBED_RUNTIME=DIR` | Points `standalone --embedded` to the PHP toolchain. See [embedded runtime](embedded.md). |

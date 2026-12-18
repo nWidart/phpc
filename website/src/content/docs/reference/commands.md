@@ -1,0 +1,49 @@
+---
+title: CLI commands and variables
+---
+
+Run `phpc` with no arguments to print the usage summary. Every command that writes output needs a new output path. phpc fails if the path exists.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `phpc inspect <script.php>` | Prints the functions phpc would compile, as JSON. An empty array means Zend runs everything. |
+| `phpc run <script.php> [args...]` | Compiles the script, then runs it with PHP. Compiles again on every launch. |
+| `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |
+| `phpc build --composer <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](../../guides/composer/). |
+| `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |
+| `phpc audit [--policy FILE] <entry>` | Checks whether a Composer application can be built without PHP source. See [source-free builds](../../guides/audit/). |
+| `phpc standalone --embedded ... <script.php> <new-executable>` | Builds one executable that contains PHP. See [embedded runtime](../../guides/executable/). |
+| `phpc standalone [--composer\|--composer-vm] ... <script.php> <new-executable>` | Builds an executable with the macOS extracting launcher. See [standalone](../../guides/executable/#macos-launcher). |
+| `phpc pack [--local\|--files] <script.php> <new-directory> [modules...]` | Packs compiled Zend modules into a bundle directory. See [bundles](../../guides/bundles/). |
+| `phpc exec <directory> [args...]` | Runs a bundle made by `pack`. |
+| `phpc extensions [--extension-dir DIR]` | Prints the PHP extensions available to phpc, as JSON. See [extensions](../../guides/extensions/). |
+
+`run`, `discover`, `pack` and `standalone` also accept `--extensions name[,name...]` and `--extension-dir DIR` before their other arguments.
+
+## Laravel options
+
+`build --composer` and `standalone --composer` or `--composer-vm` accept these experimental flags:
+
+- `--laravel-di` speeds up repeated container resolution.
+- `--laravel-http` includes `--laravel-di` and compiles common middleware lists.
+- `--laravel-http=a,b,...` adds named options: `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards`, `factories`, `injected`, `gather`, `cors`, `dispatch`.
+
+Each option checks the exact Laravel source it rewrites and fails the build on a mismatch. See [Laravel options](https://github.com/nWidart/phpc/blob/main/docs/composer.md#experimental-laravel-dependency-injection).
+
+## Environment variables
+
+Set these when you run phpc or a built application.
+
+| Variable | Effect |
+|---|---|
+| `PHPC_TRACE=1` | Prints one line on stderr per native call: `phpc_native_N native` or `phpc_native_N fallback`. |
+| `PHPC_VM_TRACE=1` | Traces compiled modules loaded by the Composer VM loader. Ordinary `phpc exec` bundles do not emit this trace. |
+| `PHPC_INSPECT_SKIPS=1` | Makes `inspect` print why it skipped each function. |
+| `PHPC_ANALYSIS=1` | Prints integer ranges and remaining checks during a build. See [linked calls](https://github.com/nWidart/phpc/blob/main/docs/linked-calls.md#integer-range-analysis). |
+| `PHPC_EMBED_RUNTIME=DIR` | Points `standalone --embedded` to the PHP toolchain. See [embedded runtime](../../guides/executable/). |
+| `PHPC_STARTUP_TRACE=1` | Prints launcher startup intervals in microseconds (macOS launcher). |
+| `PHPC_CACHE_TRACE=1` | Prints which launcher caches were published, verified or used privately (macOS launcher). |
+
+Each Laravel option has its own trace variable, such as `PHPC_DI_TRACE`, `PHPC_ROUTE_TRACE` and `PHPC_WIRE_TRACE`. [Laravel options](https://github.com/nWidart/phpc/blob/main/docs/composer.md) lists them with their options.

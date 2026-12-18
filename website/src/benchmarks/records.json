@@ -1,0 +1,332 @@
+[
+  {
+    "source": "frankenphp",
+    "published": "2026-12-18T16:41:49+01:00",
+    "commit": "2f650aa",
+    "group": "runtime",
+    "outcome": "mixed",
+    "metric": "150,000 orders · median ms",
+    "rows": [["PHP -n", 248.4], ["phpc", 126.2], ["FrankenPHP", 324.1]],
+    "note": "Batching favored phpc. FrankenPHP launched faster for one order."
+  },
+  {
+    "source": "laravel/revisions",
+    "published": "2026-12-18T13:13:39+01:00",
+    "commit": "a178fd7",
+    "group": "laravel",
+    "outcome": "baseline",
+    "metric": "Warm nested Blade render · µs",
+    "rows": [["Original", 283.83], ["Both controls", 57.13]],
+    "note": "All five trees passed. Removing escaping and loop state was a diagnostic experiment only."
+  },
+  {
+    "source": "laravel/dispatch",
+    "published": "2026-12-18T13:07:05+01:00",
+    "commit": "d67bf8c",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "One worker · server µs per request",
+    "rows": [["Previous", 260.06], ["Updated", 253.03]],
+    "note": "Callable injection and URL matching also lifted timely throughput by 2% on eight workers."
+  },
+  {
+    "source": "laravel/contention",
+    "published": "2026-12-18T12:53:54+01:00",
+    "commit": "324f730",
+    "group": "laravel",
+    "outcome": "mixed",
+    "metric": "Four sessions sharing a lock · updates/s",
+    "rows": [["Previous", 3862], ["Updated", 15118]],
+    "note": "Splitting locks helped different sessions. Same-ID throughput fell 5.2%."
+  },
+  {
+    "source": "laravel/memory",
+    "published": "2026-12-18T12:37:38+01:00",
+    "commit": "b4b00d3",
+    "group": "startup",
+    "outcome": "gain",
+    "metric": "14k offers/s · timely responses (%)",
+    "rows": [["Shared files", 74.57], ["Shared memory", 99.45]],
+    "note": "Memory beat files in every pair. At twice the load, roughly a third of offers went unserved."
+  },
+  {
+    "source": "laravel/deadlines",
+    "published": "2026-12-18T12:23:41+01:00",
+    "commit": "e149bf8",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "Pinned file sessions at 14k/s · timely responses (%)",
+    "rows": [["No deadline", 52.7], ["1.5 ms", 71.6]],
+    "note": "A cutoff helped file sessions most. Moving sessions alone did little."
+  },
+  {
+    "source": "laravel/admission",
+    "published": "2026-12-18T12:06:10+01:00",
+    "commit": "6d383be",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "Bursts at 14k/s · timely responses (%)",
+    "rows": [["No queue", 46.7], ["3 slots", 94.8]],
+    "note": "More waiting slots helped absorb bursts. At 28k/s the median hid two slow rounds."
+  },
+  {
+    "source": "laravel/cors",
+    "published": "2026-12-18T11:55:00+01:00",
+    "commit": "e204af4",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "Two CORS instances · µs per request",
+    "rows": [["Previous", 11.19], ["Optimized", 2.79]],
+    "note": "Faster construction saved less across a whole request. Tail latency stayed uneven."
+  },
+  {
+    "source": "laravel/injected",
+    "published": "2026-12-18T11:21:39+01:00",
+    "commit": "368d5d1",
+    "group": "laravel",
+    "outcome": "mixed",
+    "metric": "Eight workers · requests/s",
+    "rows": [["Previous", 14975], ["Updated", 15424]],
+    "note": "Middleware changes raised throughput but pushed median run p99 from 800 to 895 µs."
+  },
+  {
+    "source": "laravel/factories",
+    "published": "2026-12-18T11:04:36+01:00",
+    "commit": "d6a7e3e",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "Eight workers · authenticated requests/s",
+    "rows": [["Guards", 15575], ["Factories", 16212]],
+    "note": "Fresh factories reduced middleware resolution costs in all six paired profiles."
+  },
+  {
+    "source": "laravel/guards",
+    "published": "2026-12-18T10:51:56+01:00",
+    "commit": "ba7f221",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "Eight standalone workers · requests/s",
+    "rows": [["Previous", 7390], ["Guards", 15375]],
+    "note": "Releasing callbacks for discarded guards kept request costs stable as workers aged."
+  },
+  {
+    "source": "laravel/lifecycle",
+    "published": "2026-12-18T10:40:26+01:00",
+    "commit": "3c4f874",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Eight workers · cold launch ms",
+    "rows": [["Previous", 2611], ["Coordinated", 2360]],
+    "note": "Coordinating extraction sped up cold starts. Rotating workers cost throughput."
+  },
+  {
+    "source": "laravel/pool",
+    "published": "2026-12-18T10:27:41+01:00",
+    "commit": "31b41fb",
+    "group": "runtime",
+    "outcome": "baseline",
+    "metric": "Eight workers · fresh quotes/s",
+    "rows": [["PHP", 23269], ["phpc", 32650], ["Go", 62060], ["Rust", 51778]],
+    "note": "Extra workers brought longer stalls. Returning clients did best with two requests in flight per connection."
+  },
+  {
+    "source": "laravel/transport",
+    "published": "2026-12-18T10:02:23+01:00",
+    "commit": "0d08229",
+    "group": "laravel",
+    "outcome": "mixed",
+    "metric": "Request creation · µs",
+    "rows": [["Previous", 2.422], ["Wire", 1.831]],
+    "note": "Faster header handling translated to a 6.2% TCP gain on the first run and 0.7% on repeat."
+  },
+  {
+    "source": "laravel/routes",
+    "published": "2026-12-18T09:51:24+01:00",
+    "commit": "38246f8",
+    "group": "laravel",
+    "outcome": "mixed",
+    "metric": "128 added routes · live 404 search µs",
+    "rows": [["Previous", 54.58], ["Routes", 26.54]],
+    "note": "Matching improved on larger tables. Small tables lost throughput over TCP."
+  },
+  {
+    "source": "laravel/pipeline",
+    "published": "2026-12-18T09:29:23+01:00",
+    "commit": "e57e3ca",
+    "group": "laravel",
+    "outcome": "flat",
+    "metric": "Early exit from eight steps · µs",
+    "rows": [["Previous", 2.133], ["Lazy", 1.333]],
+    "note": "Short circuits got faster without a convincing gain for complete requests."
+  },
+  {
+    "source": "laravel/transients",
+    "published": "2026-12-18T09:16:24+01:00",
+    "commit": "925fde0",
+    "group": "laravel",
+    "outcome": "mixed",
+    "metric": "Fresh clients · VM requests/s",
+    "rows": [["Previous", 4958], ["Updated", 5435]],
+    "note": "Faster service resolution raised throughput. The slowest termination got worse."
+  },
+  {
+    "source": "laravel/cookies",
+    "published": "2026-12-18T01:05:06+01:00",
+    "commit": "10d158f",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "Decrypt two cookies · µs",
+    "rows": [["Previous", 14.21], ["Updated", 13.5]],
+    "note": "Both targeted phases improved. Whole requests gained little."
+  },
+  {
+    "source": "laravel/specializations",
+    "published": "2026-12-18T00:43:54+01:00",
+    "commit": "ab41bf0",
+    "group": "laravel",
+    "outcome": "gain",
+    "metric": "Warm VM · requests/s",
+    "rows": [["Previous", 4461], ["Sessions", 4770], ["Both", 4782]],
+    "note": "Session handling accounted for most of the gain."
+  },
+  {
+    "source": "laravel/README",
+    "published": "2026-12-18T00:13:40+01:00",
+    "commit": "96bdd09",
+    "group": "laravel",
+    "outcome": "baseline",
+    "metric": "Warm in-process requests/s",
+    "rows": [["Stock PHP", 3663], ["phpc VM", 3814], ["VM + DI", 4107], ["VM + HTTP", 4419]],
+    "note": "The HTTP option includes DI. Its advantage narrowed over loopback TCP."
+  },
+  {
+    "source": "compact",
+    "published": "2026-12-18T00:01:11+01:00",
+    "commit": "389c107",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Laravel executable · MB",
+    "rows": [["Previous", 135.02], ["Compressed", 39.49]],
+    "note": "Smaller archives improved cached startup. First launch rose from 0.81 to 1.16 seconds."
+  },
+  {
+    "source": "startup",
+    "published": "2026-12-17T23:51:33+01:00",
+    "commit": "db2b98c",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Cached Laravel JSON launch · median ms",
+    "rows": [["Previous", 357.3], ["Composer VM", 167.96]],
+    "note": "The VM improved repeat launches while increasing executable size and cold start time."
+  },
+  {
+    "source": "frameworks",
+    "published": "2026-12-17T23:36:30+01:00",
+    "commit": "cba4697",
+    "group": "runtime",
+    "outcome": "flat",
+    "metric": "Warm Laravel JSON request · µs",
+    "rows": [["PHP", 272.48], ["Native", 271.71]],
+    "note": "Compiling two arithmetic methods barely changed request time."
+  },
+  {
+    "source": "checkout/duplicates",
+    "published": "2026-12-17T23:23:29+01:00",
+    "commit": "b93f8cf",
+    "group": "json",
+    "outcome": "mixed",
+    "metric": "50k orders with duplicate discounts · median ms",
+    "rows": [["Previous", 383.33], ["Updated", 92.27]],
+    "note": "Reading the last discount directly helped duplicate keys. Ordinary orders slowed 3.5%."
+  },
+  {
+    "source": "checkout/fallback",
+    "published": "2026-12-17T23:07:53+01:00",
+    "commit": "a281459",
+    "group": "json",
+    "outcome": "gain",
+    "metric": "50k orders with escaped metadata · median ms",
+    "rows": [["Previous", 396.26], ["Updated", 90.89]],
+    "note": "Valid escaped keys stayed native. Duplicate discounts still sent orders back to PHP."
+  },
+  {
+    "source": "checkout/output",
+    "published": "2026-12-17T22:48:16+01:00",
+    "commit": "dc88e73",
+    "group": "json",
+    "outcome": "gain",
+    "metric": "50k responses · median ms",
+    "rows": [["PHP immediate", 578.36], ["Native buffered", 117.34]],
+    "note": "Grouping writes contributed more than native encoding. This comparison changes both."
+  },
+  {
+    "source": "checkout/input",
+    "published": "2026-12-17T22:28:37+01:00",
+    "commit": "14af91c",
+    "group": "json",
+    "outcome": "mixed",
+    "metric": "50k orders with a note · median ms",
+    "rows": [["Previous", 480.98], ["Updated", 132.95]],
+    "note": "Skipping unused values helped. File input without extra fields slowed by 2.82 ms."
+  },
+  {
+    "source": "checkout/json",
+    "published": "2026-12-17T22:10:36+01:00",
+    "commit": "0bc7adf",
+    "group": "json",
+    "outcome": "gain",
+    "metric": "50k matching orders · median ms",
+    "rows": [["PHP", 446.37], ["Pricing", 416.23], ["Decoder", 240.13]],
+    "note": "Decoding and validating in native code reduced batch time. Startup dominated single orders."
+  },
+  {
+    "source": "checkout/batch",
+    "published": "2026-12-17T21:53:12+01:00",
+    "commit": "35e9074",
+    "group": "json",
+    "outcome": "gain",
+    "metric": "50k orders · median ms",
+    "rows": [["PHP", 454.56], ["Pricing", 419.21]],
+    "note": "Pricing alone saved 7.8% with JIT off. Decoding took most of the time."
+  },
+  {
+    "source": "checkout/README",
+    "published": "2026-12-17T21:44:10+01:00",
+    "commit": "97e5a95",
+    "group": "native",
+    "outcome": "gain",
+    "metric": "64-line cart · ns per call",
+    "rows": [["PHP", 2910.75], ["Native", 764.84]],
+    "note": "The warm pricing advantage shrank from 3.81× to 1.61× with tracing JIT."
+  },
+  {
+    "source": "loops",
+    "published": "2026-12-17T21:35:21+01:00",
+    "commit": "fdc1c4a",
+    "group": "native",
+    "outcome": "gain",
+    "metric": "Whole loop · median ns per iteration",
+    "rows": [["PHP", 20.44], ["Native", 0.546]],
+    "note": "Compiling the loop removed repeated calls. Hand-inlined PHP with tracing JIT nearly tied."
+  },
+  {
+    "source": "dispatch/README",
+    "published": "2026-12-17T21:14:36+01:00",
+    "commit": "49bb2ad",
+    "group": "native",
+    "outcome": "loss",
+    "metric": "Two calls · ns per iteration",
+    "rows": [["PHP", 20.5], ["Wrappers", 38.84]],
+    "note": "Calling through two wrappers cost more than the arithmetic saved."
+  },
+  {
+    "source": "results",
+    "published": "2026-12-17T21:10:42+01:00",
+    "commit": "8c5e005",
+    "group": "native",
+    "outcome": "baseline",
+    "metric": "Warm arithmetic with JIT · median ms",
+    "rows": [["PHP", 0.394], ["Wrappers", 0.726]],
+    "note": "The first wrappers lagged behind PHP. Dynamic calls stayed within 3% of stock."
+  }
+]

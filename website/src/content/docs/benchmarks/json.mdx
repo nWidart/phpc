@@ -1,0 +1,21 @@
+---
+title: JSON processing
+tableOfContents: false
+---
+import Feed from '../../../benchmarks/Feed.astro';
+
+Follow an order from decoding and validation to pricing and output. Reports appear by publication date, newest first.
+
+import History from '../../../benchmarks/History.astro';
+
+## Checkout across four builds
+
+Each build processed 50,000 buffered orders with JIT and OPcache off. Each line connects two builds timed together. The gap separates runs. Lower is better.
+
+<History />
+
+[Avoiding repeated decoding](../reports/checkout-fallback/) helped a little. [Handling duplicate keys natively](../reports/checkout-duplicates/) cut the median from 383.33 to 92.27 ms, but ordinary orders slowed by 3.5%.
+
+## All JSON experiments
+
+<Feed group="json" />
