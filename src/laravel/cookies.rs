@@ -43,6 +43,7 @@ mod tests {
                 transients: false,
                 pipeline: false,
                 routes: false,
+                guards: false,
                 wire: false
             })
         ));
@@ -50,6 +51,7 @@ mod tests {
             "",
             "history,",
             "cookies,cookies",
+            "guards,guards",
             "session,unknown",
             "actions,,history",
         ] {

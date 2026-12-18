@@ -62,6 +62,7 @@ pub enum Mode {
         pipeline: bool,
         routes: bool,
         wire: bool,
+        guards: bool,
     },
 }
 
@@ -72,6 +73,7 @@ impl Mode {
         }
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
         let (mut transients, mut pipeline, mut routes, mut wire) = (false, false, false, false);
+        let mut guards = false;
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -83,6 +85,7 @@ impl Mode {
                     "pipeline" => &mut pipeline,
                     "routes" => &mut routes,
                     "wire" => &mut wire,
+                    "guards" => &mut guards,
                     _ => return None,
                 };
                 if *enabled {
@@ -100,6 +103,7 @@ impl Mode {
             pipeline,
             routes,
             wire,
+            guards,
         })
     }
 
@@ -158,6 +162,7 @@ impl Mode {
             pipeline,
             routes,
             wire,
+            guards,
             ..
         } = self
         {
@@ -196,6 +201,27 @@ impl Mode {
             }
             if wire {
                 wire::specialize(root, namespace)?;
+            }
+            if guards {
+                const MANAGER: &str =
+                    "vendor/laravel/framework/src/Illuminate/Auth/AuthManager.php";
+                let mut manager = checked(
+                    root,
+                    MANAGER,
+                    "4266c447f2d783aa343325f410584d9487c2d2c752a72f0478f3f39423bcba74",
+                )?;
+                checked(
+                    root,
+                    "vendor/laravel/framework/src/Illuminate/Auth/SessionGuard.php",
+                    "25722f9657f02082eb7d1daf32a53aa91734ac00c9eea2fd30a1005f75087687",
+                )?;
+                insert(
+                    &mut manager,
+                    "$guard->setDispatcher($this->app['events']);",
+                    include_str!("laravel/guards.php.in"),
+                )?;
+                fs::write(root.join(MANAGER), manager)?;
+                println!("Laravel weak session guard refresh enabled");
             }
             specialize_http(root, namespace, actions, pipeline)?;
         }
@@ -317,6 +343,99 @@ fn specialize_http(root: &Path, namespace: &str, actions: &Actions, lazy: bool) 
 mod tests {
     use crate::{backend, ir::Program};
     use std::process::Command;
+
+    #[test]
+    fn only_discarded_session_guard_registrations_are_removed() {
+        let mut source = r#"
+namespace Illuminate\Container {
+    class Container {
+        protected $reboundCallbacks = [];
+        public $request = 0, $alias = false, $fallback = 0;
+        function isAlias($key) { return $this->alias; }
+        function rebinding($key, $cb) {
+            $this->reboundCallbacks[$key][] = $cb;
+            return $this->request;
+        }
+        function refresh($key, $guard, $method) {
+            ++$this->fallback;
+            return $this->rebinding($key, function ($app, $request) use ($guard, $method) {
+                $guard->$method($request);
+            });
+        }
+        function advance() {
+            ++$this->request;
+            foreach ($this->reboundCallbacks['request'] as $cb) $cb($this, $this->request);
+            return count($this->reboundCallbacks['request']);
+        }
+    }
+}
+namespace Illuminate\Foundation {
+    class Application extends \Illuminate\Container\Container {}
+}
+namespace Illuminate\Auth {
+    class SessionGuard {
+        public $request;
+        function setRequest($request) { $this->request = $request; }
+    }
+    class AuthManager {
+        function __construct(public $app) {}
+        function createSessionDriver() {
+            $guard = new SessionGuard;
+            /* register */
+            $guard->setRequest($this->app->refresh('request', $guard, 'setRequest'));
+            return $guard;
+        }
+    }
+    function check($ok) { if (!$ok) throw new \Exception('unexpected guard lifetime'); }
+    $app = new \Illuminate\Foundation\Application;
+    $auth = new AuthManager($app);
+    $app->rebinding('request', static function ($app, $request) use (&$events) {
+        $events[] = $request;
+        if ($request === 1) {
+            $app->rebinding('request', static function ($app, $request) use (&$events) {
+                $events[] = -$request;
+            });
+        }
+    });
+    $kept = $auth->createSessionDriver();
+    check($kept->request === 0);
+    $weak = \WeakReference::create($kept);
+    for ($i=1; $i<=128; ++$i) {
+        $discarded = \WeakReference::create($auth->createSessionDriver());
+        check($discarded->get() === null && $app->advance() === 3);
+        check($kept->request === $i);
+    }
+    check(count($events) === 255 && $events[254] === -128 && $app->fallback === 0);
+    unset($kept);
+    check($weak->get() === null && $app->advance() === 2);
+    $app->alias = true;
+    $auth->createSessionDriver();
+    $app->alias = false;
+    (new class($app) extends AuthManager {})->createSessionDriver();
+    check($app->fallback === 2 && $app->advance() === 4);
+    $other = new class extends \Illuminate\Foundation\Application {};
+    (new AuthManager($other))->createSessionDriver();
+    check($other->fallback === 1 && $other->advance() === 1);
+    echo 'ok';
+}
+"#
+        .to_owned();
+        let lines = source.lines().count();
+        super::insert(
+            &mut source,
+            "/* register */",
+            include_str!("laravel/guards.php.in"),
+        )
+        .unwrap();
+        assert_eq!(lines, source.lines().count());
+        let output = Command::new("php")
+            .args(["-n", "-r", &source])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, b"ok");
+        assert!(output.stderr.is_empty());
+    }
 
     #[test]
     fn transient_callback_guard_checks_live_types_without_autoloading() {

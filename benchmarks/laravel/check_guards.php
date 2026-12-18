@@ -16,7 +16,8 @@ if ($argc !== 2 || !getenv('APP_KEY') || !str_starts_with((string) getenv('PHPC_
 function check(bool $ok, string $case): void
 {
     if (!$ok) {
-        throw new AssertionError($case);
+        fwrite(STDERR, "Guard check failed at $case\n");
+        exit(1);
     }
 }
 
@@ -144,3 +145,19 @@ $observe('driver');
 $rebind('driver-first', [...$both, 'driver']);
 check($custom->calls === 5 && $newCustom->calls === 3, 'custom setRequest counts');
 echo 'custom refreshes=', $custom->calls, ',', $newCustom->calls, "\n";
+
+// Lifetime changes only for the opt-in build. Keep the same retained guards
+// and registered callbacks alive throughout the collection test.
+if (getenv('PHPC_CHECK_WEAK') === '1') {
+    $property = new ReflectionProperty($app, 'reboundCallbacks');
+    $size = static fn () => count($property->getValue($app)['request']);
+    $initial = $size();
+    $discarded = WeakReference::create($auth->guard('admin'));
+    check($size() === $initial + 1 && $discarded->get() !== null, 'manager retains its guard');
+    $auth->forgetGuards();
+    gc_collect_cycles();
+    check($discarded->get() === null, 'forgotten guard was retained');
+    $rebind('pruned', [...$both, 'driver']);
+    check($size() === $initial, 'only the expired registration should disappear');
+    check($custom->calls === 6 && $newCustom->calls === 4, 'custom refresh after pruning');
+}

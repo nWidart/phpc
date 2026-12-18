@@ -1,0 +1,29 @@
+<?php
+// Only the framework's own web-session refresh registration becomes weak.
+// Keep an ordinary callback in its original position for every live guard.
+if ($this::class === self::class
+    && $this->app instanceof \Illuminate\Foundation\Application
+    && $this->app::class === \Illuminate\Foundation\Application::class
+    && $guard::class === SessionGuard::class && !$this->app->isAlias('request')) {
+    $phpcGuard = \WeakReference::create($guard);
+    // Use Container scope for access to the protected callback list. Do not
+    // retain the manager, app or callback itself through the closure.
+    $phpcRefresh = \Closure::bind(static function ($app, $request) use ($phpcGuard, &$phpcSelf) {
+        $live = $phpcGuard->get();
+        if ($live !== null) {
+            $live->setRequest($request);
+            return;
+        }
+        // Laravel iterates a snapshot. Remove just this dead registration
+        // from the live list, preserving callbacks added during rebinding.
+        $self = $phpcSelf->get();
+        foreach ($app->reboundCallbacks['request'] ?? [] as $index => $callback) {
+            if ($callback === $self) {
+                unset($app->reboundCallbacks['request'][$index]);
+                break;
+            }
+        }
+    }, null, \Illuminate\Container\Container::class);
+    $phpcSelf = \WeakReference::create($phpcRefresh);
+    $guard->setRequest($this->app->rebinding('request', $phpcRefresh));
+} else
