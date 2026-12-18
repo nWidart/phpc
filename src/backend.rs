@@ -92,28 +92,23 @@ pub fn link_units(
         digest.update([0]);
         digest.update(Sha256::digest(unit.source.as_bytes()));
     }
-    let exports = crate::parser::Exports::resolve(units.iter().map(|(_, _, unit)| unit));
-    let candidates: Vec<_> = units
-        .iter()
-        .enumerate()
-        .map(|(index, (_, _, unit))| unit.analyze(exports.imports(index), true))
-        .collect();
-    let required = candidates
-        .iter()
-        .flat_map(|file| &file.kernels)
-        .filter_map(Kernel::integer)
-        .flat_map(|body| body.effects.bindings.iter().cloned())
-        .collect();
+    let candidates = crate::frontend::linked(units.iter().map(|(_, _, unit)| unit), true);
+    let mut namespace = format!("Phpc_{:x}", digest.finalize());
+    let selected = crate::frontend::select(
+        units.iter().map(|(name, _, unit)| (*name, unit)),
+        candidates,
+        &mut namespace,
+    )?;
     let mut merged = Program {
         source: String::new(),
         has_payload: false,
-        helper_namespace: format!("Phpc_{:x}", digest.finalize()),
+        helper_namespace: namespace,
         native: Vec::new(),
     };
-    for ((file, dest, unit), candidates) in units.into_iter().zip(candidates) {
+    for ((file, dest, unit), native) in units.into_iter().zip(selected) {
         let offset = merged.native.len();
         let program = Program {
-            native: candidates.select(&required),
+            native,
             has_payload: unit.has_payload(),
             source: unit.source,
             helper_namespace: merged.helper_namespace.clone(),
@@ -318,6 +313,10 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
         .replace("/* kernels */", &kernels)
         .replace("/* entries */", &entries);
     fs::write(out.join("native.c"), c)?;
+    compile_extension(out, target)
+}
+
+pub fn compile_extension(out: &Path, target: Target) -> Result<()> {
     let includes = Command::new("php-config").arg("--includes").output()?;
     if !includes.status.success() {
         return Err("php-config --includes failed".into());
