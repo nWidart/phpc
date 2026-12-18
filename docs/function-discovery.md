@@ -16,13 +16,13 @@ PHP registers the top-level `total` before executing the call, even with the int
 
 - The initial consecutive functions retain their existing same-namespace inlining and JSON rules.
 - After that prefix, discovery checks each named function independently, in source order. It retains the existing arithmetic, branch, loop and array guards. A later function cannot inline or be inlined by a caller in the same file. [Linked applications](linked-calls.md) can resolve explicitly qualified calls across files. A PHP caller can still dispatch to its compiled callee.
-- Imports can change the meaning of even `intdiv`. After the prefix, a single-file build recognizes only explicitly qualified `\intdiv` as a call. Unqualified calls, forward references inside callers and JSON patterns stay in Zend.
+- Imports can change the meaning of even `intdiv`. After the prefix, a single-file build recognizes only explicitly qualified `\intdiv` among free function calls. Unqualified free function calls, forward references between free functions and later JSON patterns stay in Zend.
 - The scanner requires a declaration boundary and tracks both braces and PHP's alternative control syntax, including `if ... endif` and `switch ... endswitch`. It skips nested functions, closures, traits, anonymous classes, conditional declarations and attributed declarations. Token kinds distinguish literal string content from interpolation braces.
 - Discovery stays inside the first namespace and the initial PHP block. A subsequent `declare` ends discovery even inside a method. On PHP 8.3 and 8.4 a tick directive there can cause observable callbacks during later functions. Files with `__halt_compiler()` stay entirely in Zend.
 
 ## Methods of named classes
 
-An ordinary class can follow imports or statements. Zend resolves the call, checks visibility and binds the receiver. The compiler considers each method separately. Eligible methods can be static or instance methods, public, protected or private. They follow the strict integer rules above. Magic methods, array parameters, calls through `$this` or `static::`, and methods with observable effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
+An ordinary class can follow imports or statements. Zend resolves the call, checks visibility and binds the receiver. The compiler considers each method separately. Eligible methods can be static or instance methods, public, protected or private. They follow the strict integer rules above. Magic methods, array parameters, calls through `static::`, and methods with observable effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
 ## Typed property reads
 
@@ -47,6 +47,24 @@ The native helper takes the receiver from the calling Zend frame. It verifies th
 
 Each read site retains the checked integer for the remainder of that invocation. A skipped branch or a loop with zero trips never reads its property. The compiler allows no object writes or observable calls in the region. All retained values die on return or replay. Methods with property reads cannot be inlined into free functions. `PHPC_ANALYSIS=1` reports `reads_properties` for these methods.
 
+## Same-class method calls
+
+Within a strict instance method, phpc can expand a literal call such as `$this->line($quantity)`. A loop can then run in one native call, even when the line method calls a getter defined later in the class. See the [complete pricing class](../benchmarks/coverage/method_calls.php).
+
+~~~sh
+cargo build --release --locked
+PHPC_INSPECT_SKIPS=1 target/release/phpc inspect benchmarks/coverage/method_calls.php
+PHPC_ANALYSIS=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/method_calls.php 1
+~~~
+
+`rate` and `line` have no native entry points. `pair` expands four calls and `total` expands two, counting nested calls once per source site. The latter runs one native helper per invocation regardless of the trip count. The analysis field `effects.inlined_methods` counts these expansions. Runtime traces count native entries and fallback.
+
+The profitability rule is deliberately narrow. A single property fetch or a method with exactly one expanded call and no loop stays in Zend when called directly. Other methods can still use their summaries. Loops and bodies with several expanded calls can share the cost of checking the receiver. Empty loops can still lose to PHP. See the [matched experiment](../benchmarks/coverage/method-calls.md).
+
+- Only instance methods declared in that same class can supply a summary. They must accept positional integer arguments and return an integer. A getter may take no arguments. The compiler rejects callee loops, recursion, dynamic names, by-reference arguments and observable effects.
+- Four rounds resolve forward calls. A caller may expand at most 32 method calls within the existing instruction budget. An unresolved dependency leaves the caller in PHP.
+- The receiver must match the declaring class exactly, even for arithmetic without property access. On a subclass, Zend executes the original caller and chooses any overrides. Each expansion has fresh local slots and its own return target. Arguments run in order even if unused. Overflow or an invalid read replays the outer PHP body, preserving the original error location and frames.
+
 ## Explaining skips
 
 ~~~sh
@@ -65,6 +83,8 @@ Standard output keeps the usual array of selected kernels. The environment varia
 | `unsupported_header` | Missing or unrecognized strict file header |
 | `unsupported_signature` | Declaration outside the supported signatures |
 | `unsupported_body` | Body failed the arithmetic, control flow or resource checks |
+| `inline_only` | Direct calls stay in PHP under the method cost rule |
+| `unresolved_method` | No eligible same-class method summary is available |
 | `unresolved_call` | A call has no permitted target in this pass |
 | `nested_scope` | Declaration inside an unsupported block or alternative control body |
 | `unsupported_context` | No proven declaration boundary, for example after an attribute |
