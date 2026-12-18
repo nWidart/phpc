@@ -50,7 +50,7 @@ pub fn select(
     files: &[PathBuf],
     requirements: &BTreeMap<String, Vec<String>>,
     manual: &[&str],
-) -> Result<PathBuf> {
+) -> Result<BTreeSet<String>> {
     let input = serde_json::to_vec(&(files, requirements, manual))?;
     let mut child = Command::new(runtime.join("bin/php"))
         .args([
@@ -99,33 +99,62 @@ pub fn select(
     }
     source.push_str(&format!("PHPAPI int php_register_internal_extensions(void) {{\nzend_module_entry *modules[] = {{{}}};\nreturn php_register_extensions(modules, {});\n}}\n", entries.join(","), entries.len()));
     fs::write(root.join("selected.c"), source)?;
+    Ok(selected)
+}
+
+pub fn producer(
+    runtime: &Path,
+    root: &Path,
+    selected: Option<BTreeSet<String>>,
+    web: bool,
+) -> Result<PathBuf> {
+    if !web && selected.is_none() {
+        return Ok(runtime.join("bin/php"));
+    }
     let producer = root.join("producer");
     let mut cc = Command::new("cc");
-    cc.current_dir(root)
-        .args(includes()?)
-        .arg("selected.c")
-        .arg(runtime.join("producer.o"));
+    cc.current_dir(root).args(includes()?);
+    if selected.is_some() {
+        cc.arg("selected.c");
+    }
+    if web {
+        fs::write(root.join("profile.h"), include_str!("web/profile.h"))?;
+        fs::write(root.join("producer.c"), include_str!("web/producer.c"))?;
+        cc.arg("producer.c");
+    } else {
+        cc.arg(runtime.join("producer.o"));
+    }
     #[cfg(target_os = "linux")]
     cc.arg("-rdynamic");
     link(&mut cc, runtime);
     if !cc.arg("-o").arg(&producer).status()?.success() {
-        return Err("cannot link selected PHP producer".into());
+        return Err("cannot link embedded PHP producer".into());
     }
-    let probe = Command::new(&producer)
-        .args([
-            "-n",
-            "-r",
-            "echo json_encode(array_map('strtolower', get_loaded_extensions()));",
-        ])
-        .output()?;
-    if !probe.status.success() || !probe.stderr.is_empty() {
-        return Err(format!(
-            "selected PHP startup failed: {}",
-            String::from_utf8_lossy(&probe.stderr)
-        )
-        .into());
-    }
-    let mut loaded: BTreeSet<String> = serde_json::from_slice(&probe.stdout)?;
+    let loaded = |bin: &Path| -> Result<Vec<String>> {
+        let probe = Command::new(bin)
+            .args([
+                "-n",
+                "-r",
+                "echo json_encode(array_map('strtolower', get_loaded_extensions()));",
+            ])
+            .output()?;
+        if !probe.status.success() || !probe.stderr.is_empty() {
+            return Err(format!(
+                "embedded PHP startup failed: {}",
+                String::from_utf8_lossy(&probe.stderr)
+            )
+            .into());
+        }
+        Ok(serde_json::from_slice(&probe.stdout)?)
+    };
+    let modules = loaded(&producer)?;
+    let Some(selected) = selected else {
+        if modules != loaded(&runtime.join("bin/php"))? {
+            return Err("unexpected full PHP extension registry".into());
+        }
+        return Ok(producer);
+    };
+    let mut loaded: BTreeSet<String> = modules.into_iter().collect();
     loaded.remove("core");
     if loaded != selected {
         return Err(

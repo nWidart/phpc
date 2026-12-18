@@ -16,9 +16,33 @@ PHP registers the top-level `total` before executing the call, even with the int
 
 - The initial consecutive functions retain their existing same-namespace inlining and JSON rules.
 - After that prefix, discovery checks each named function independently, in source order. It retains the existing arithmetic, branch, loop and array guards. A later function cannot inline or be inlined by a caller in the same file. [Linked applications](linked-calls.md) can resolve explicitly qualified calls across files. A PHP caller can still dispatch to its compiled callee.
-- Imports can change the meaning of even `intdiv`. After the prefix, a single-file build recognizes only explicitly qualified `\intdiv` among free function calls. Unqualified free function calls, forward references between free functions and later JSON patterns stay in Zend.
+- Imports can change the meaning of even `intdiv`. After the prefix, spell that function with a leading backslash. String builtins follow the rules below. Forward references between free functions and later JSON patterns stay in Zend.
 - For named declarations the scanner requires a declaration boundary and tracks both braces and PHP's alternative control syntax, including `if ... endif` and `switch ... endswitch`. It skips nested named functions, traits, anonymous classes, conditional declarations and attributed declarations. Token kinds distinguish literal string content from interpolation braces.
 - Discovery stays inside the first namespace and the initial PHP block. A subsequent `declare` ends discovery even inside a method. On PHP 8.3 and 8.4 a tick directive there can cause observable callbacks during later functions. Files with `__halt_compiler()` stay entirely in Zend.
+
+## String lengths and byte scans
+
+~~~php
+<?php declare(strict_types=1);
+function checksum(string $s): int {
+    $sum = 0;
+    for ($i = 0; $i < strlen($s); ++$i) {
+        $sum += ord($s[$i]);
+    }
+    return $sum;
+}
+var_dump(checksum("A\0\xff")); // int(320)
+~~~
+
+Save the example as `scan.php` and run `PHPC_TRACE=1 target/release/phpc run scan.php`.
+The entire loop emits one `phpc_native_0 native` line. PHP strings are byte sequences.
+The length includes embedded NULs and each read yields an unsigned integer from 0 to 255.
+A multibyte character takes several positions.
+
+- Named functions and methods can pass a `string` parameter unchanged to a matching inlined helper. Only `strlen($s)` and `ord($s[$i])` read the string. The offset may be an integer expression. String writes, substrings and implicit operand conversions stay in PHP.
+- A counted loop can test the length directly or use a local integer bound that the loop never writes. Direct length tests read the immutable parameter once. A read from a different string always checks that string's own bounds.
+- In a namespace, use `\strlen` and `\ord`. After the initial global function prefix, any function import in the scanned region disables bare names, including grouped imports. Ordinary class imports are fine.
+- The extension checks that every required builtin is internal, including dependencies of inlined functions. A disabled or replaced builtin, a negative or out-of-range offset, or an arithmetic overflow returns control to the original PHP body. PHP then handles relative offsets, warnings and exceptions at their original locations. Untaken branches never read an offset.
 
 ## Integer closures and arrow functions
 
@@ -78,7 +102,7 @@ PHPC_ANALYSIS=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/method_
 
 The profitability rule is deliberately narrow. A single property fetch or a method with exactly one expanded call and no loop stays in Zend when called directly. Other methods can still use their summaries. Loops and bodies with several expanded calls can share the cost of checking the receiver. Empty loops can still lose to PHP. See the [matched experiment](../benchmarks/coverage/method-calls.md).
 
-- Only instance methods declared in that same class can supply a summary. They must accept positional integer arguments and return an integer. A getter may take no arguments. The compiler rejects callee loops, recursion, dynamic names, by-reference arguments and observable effects.
+- Only instance methods declared in that same class can supply a summary. They accept positional integer and string arguments and return an integer. A getter may take no arguments. The compiler rejects callee loops, recursion, dynamic names, by-reference arguments and observable effects.
 - Four rounds resolve forward calls. A caller may expand at most 32 method calls within the existing instruction budget. An unresolved dependency leaves the caller in PHP.
 - The receiver must match the declaring class exactly, even for arithmetic without property access. On a subclass, Zend executes the original caller and chooses any overrides. Each expansion has fresh local slots and its own return target. Arguments run in order even if unused. Overflow or an invalid read replays the outer PHP body, preserving the original error location and frames.
 
@@ -92,7 +116,7 @@ PHPC_ANALYSIS=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/static_
 
 `Basket::total` reports one `effects.inlined_static_calls` site and a `shop\tariff::line` binding. The outer wrapper tests the integer loop bound before entering C. For zero or one planned iteration it runs the original body. For two or more, the extension checks each distinct binding once per entry. A skipped branch or early return can still mean fewer actual calls. The [measurements](../benchmarks/coverage/static-calls.md) show a remaining cost for small loops. This rule applies with either setting of `PHPC_COST_MODEL`.
 
-- Only a fully qualified class name and a literal method name qualify. The callee must be a directly declared public static method with one to four positional integer parameters, an integer result and a complete loop-free summary. Its free-function dependencies also need live bindings. A caller can expand up to 32 static sites within the instruction budget.
+- Only a fully qualified class name and a literal method name qualify. The callee must be a directly declared public static method with one to four positional integer or string parameters, an integer result and a complete loop-free summary. Its free-function dependencies also need live bindings. A caller can expand up to 32 static sites within the instruction budget.
 - The loop limit must be an unconditionally typed integer parameter. Single calls outside the loop, imports used as class names, dynamic names, `self::`, `parent::` and `static::` stay in PHP. Zend still dispatches the outer method and handles overrides.
 - A missing class, incompatible method or overflow discards all native state. The original PHP body starts from its arguments, so only PHP can trigger an autoloader or throw a call error. A later invocation can use a newly loaded class.
 

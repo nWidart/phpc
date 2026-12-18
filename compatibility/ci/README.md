@@ -1,6 +1,6 @@
 # Continuous PHP compatibility checks
 
-The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job and two [macOS jobs](../../CONTRIBUTING.md#mac-ci) per PHP minor on relevant pull requests, pushes to `main` that match the same paths, and manual runs.
+The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job per PHP minor on relevant pull requests, matching pushes to `main` and manual runs. The separate [macOS workflow](../../CONTRIBUTING.md#mac-ci) checks standalone builds and relocation on selected pull requests, nightly, manually and before release.
 
 Each Linux job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
 locked Rust dependencies before running the offline check. The jobs use a
@@ -11,8 +11,8 @@ no upstream checkout, shared cache or secrets configured.
 
 On same-repository pull requests, open **Artifacts → PHP-compatibility**.
 The [publisher](../../.github/workflows/report.yml) updates the report for the
-PR head after the matrix finishes. It shows aggregate job outcomes for Linux
-and macOS and the Linux gate for each PHP version. Filter by gate verdict,
+PR head after the matrix finishes. It shows the Linux job outcome
+and the gate for each PHP version. Filter by gate verdict,
 sort by column or expand a suite and case to read the recorded verdict and
 execution modes. The reference details show dependency versions, the compiler
 binary hash and the checked-out GitHub Actions revision (the merge commit
@@ -101,8 +101,8 @@ report comparator.
 
 The [standalone smoke artifact](../../docs/extensions.md) uses the extracting
 standalone launcher and `/usr/bin/sandbox-exec`, which exist only on macOS.
-For each PHP minor, the `smoke-macos` job uses Homebrew PHP preinstalled on the disposable VM or installed on `macos-15`,
-builds the release compiler and the smoke artifact, and uploads the tool and
+For each PHP minor, the `smoke-macos` job installs Homebrew PHP on `macos-15`,
+builds the smoke artifact with a release-mode compiler and uploads the tool and
 manifest for one day. The `fresh-mac` job downloads only the matching minor's
 artifact on a new macOS runner of the same architecture. It checks out the
 same revision for the checker and installs no PHP or Rust.

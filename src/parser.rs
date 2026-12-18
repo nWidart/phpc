@@ -180,6 +180,7 @@ struct Parser<'a, 'scope> {
     effects: Effects,
     remaining: usize,
     class: Option<&'scope str>,
+    bare_string_builtins: bool,
     static_calls_allowed: bool,
     methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
@@ -187,6 +188,7 @@ struct Parser<'a, 'scope> {
     slots: usize,
     arity: usize,
     nullable: BTreeSet<usize>,
+    strings: BTreeSet<usize>,
     mixed: BTreeSet<usize>,
     tested: BTreeSet<usize>,
     // Params are immutable. Track which can still be non-integers on this path.
@@ -216,6 +218,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
             class: None,
+            bare_string_builtins: scope == Scope::Global,
             static_calls_allowed: false,
             methods: None,
             properties: None,
@@ -223,6 +226,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             slots: 0,
             arity: 0,
             nullable: BTreeSet::new(),
+            strings: BTreeSet::new(),
             mixed: BTreeSet::new(),
             tested: BTreeSet::new(),
             unproven: BTreeSet::new(),
@@ -376,7 +380,19 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         self.expect("(")?;
         if self.scope == Scope::Global && self.peek()? == "string" {
-            return self.json_function(name.text.clone(), line);
+            // Try the specialized decoder on a fresh cursor. A miss must
+            // leave the tokens and local slots intact for byte operations.
+            let mut decoder = Self::new(
+                self.tokens,
+                self.callees,
+                self.kernels,
+                self.scope,
+                self.imports,
+            );
+            if let Some(kernel) = decoder.json_function(name.text.clone(), line) {
+                self.tokens = decoder.tokens;
+                return Some(kernel);
+            }
         }
         let mut params = Vec::new();
         loop {
@@ -402,6 +418,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                     self.nullable.insert(params.len());
                 }
                 "int" => (),
+                "string" => {
+                    self.strings.insert(params.len());
+                }
                 "array" if self.scope != Scope::Method && self.array_param.is_none() => {
                     self.array_param = Some(params.len())
                 }
@@ -445,7 +464,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             match self.peek()? {
                 "for" if !loop_seen && self.array_param.is_none() => {
                     self.remaining = self.remaining.checked_sub(1)?;
-                    steps.push(self.counted_loop()?);
+                    let counted = self.counted_loop(&mut steps)?;
+                    steps.push(counted);
                     loop_seen = true;
                 }
                 "foreach" if !loop_seen => {
@@ -518,6 +538,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 closure,
                 public_static: false,
                 effects: std::mem::take(&mut self.effects),
+                strings: self.strings.clone(),
                 mixed: self.mixed.clone(),
                 nullable: self.nullable.clone(),
                 array_param: self.array_param,
@@ -533,7 +554,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         Some(kernel)
     }
 
-    fn counted_loop(&mut self) -> Option<Step> {
+    fn counted_loop(&mut self, steps: &mut Vec<Step>) -> Option<Step> {
         self.expect("for")?;
         self.expect("(")?;
         let var = self.variable()?;
@@ -553,11 +574,22 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             "<=" => true,
             _ => return None,
         };
-        let bound = self.variable()?;
-        let limit = *self.locals.get(bound)?;
-        if limit >= self.arity || self.unproven.contains(&limit) {
-            return None;
-        }
+        let limit = if self.tokens.first()?.kind == Kind::Variable {
+            let bound = self.variable()?;
+            let slot = *self.locals.get(bound)?;
+            if slot == index || self.strings.contains(&slot) || self.unproven.contains(&slot) {
+                return None;
+            }
+            slot
+        } else {
+            // strlen of an immutable parameter is invariant. Never hoist
+            // arbitrary calls or expressions out of the loop condition.
+            let name = self.take()?.text.to_ascii_lowercase();
+            if !self.is_string_builtin(&name, "strlen") {
+                return None;
+            }
+            self.string_read(steps, false, 0)?
+        };
         self.expect(";")?;
         if self.peek()? == "++" {
             self.expect("++")?;
@@ -569,10 +601,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.expect(")")?;
         // Static callers compare this parameter at wrapper entry, before
         // any type refinements in the PHP body. Never compare a mixed value.
-        self.static_calls_allowed = !self.mixed.contains(&limit) && !self.nullable.contains(&limit);
+        self.static_calls_allowed =
+            limit < self.arity && !self.mixed.contains(&limit) && !self.nullable.contains(&limit);
         let body = self.loop_block(Some(index))?;
         self.static_calls_allowed = false;
-        if body.is_empty() {
+        if body.is_empty() || body.iter().any(|s| s.writes_to(limit)) {
             return None;
         }
         // The loop can run zero times. Its initializer always defines the
@@ -811,8 +844,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let name = self.variable()?;
         if Some(name) != self.row {
             let slot = *self.locals.get(name)?;
-            return (Some(slot) != self.array_param && !self.unproven.contains(&slot))
-                .then_some(Value::Slot(slot));
+            return (Some(slot) != self.array_param
+                && !self.strings.contains(&slot)
+                && !self.unproven.contains(&slot))
+            .then_some(Value::Slot(slot));
         }
         let (kind, key) = match self.peek()? {
             "[" => {
@@ -930,10 +965,48 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         )
     }
 
+    fn is_string_builtin(&self, name: &str, builtin: &str) -> bool {
+        name.strip_prefix('\\') == Some(builtin) || (self.bare_string_builtins && name == builtin)
+    }
+
+    fn string_parameter(&mut self) -> Option<usize> {
+        let name = self.variable()?;
+        let slot = *self.locals.get(name)?;
+        self.strings.contains(&slot).then_some(slot)
+    }
+
+    fn string_read(&mut self, steps: &mut Vec<Step>, byte: bool, depth: u8) -> Option<usize> {
+        self.expect("(")?;
+        let source = self.string_parameter()?;
+        let offset = if byte {
+            self.effects.uses_ord = true;
+            self.expect("[")?;
+            let offset = self.expression(steps, 0, depth + 1)?;
+            self.expect("]")?;
+            Some(offset)
+        } else {
+            self.effects.uses_strlen = true;
+            None
+        };
+        self.expect(")")?;
+        self.remaining = self.remaining.checked_sub(1)?;
+        let dest = self.slot();
+        steps.push(Step::ReadString {
+            dest,
+            source,
+            offset,
+        });
+        Some(dest)
+    }
+
     fn call(&mut self, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
         let name = self.take()?.text.to_ascii_lowercase();
         if self.peek()? == "::" {
             return self.static_call(&name, steps, depth);
+        }
+        let byte = self.is_string_builtin(&name, "ord");
+        if byte || self.is_string_builtin(&name, "strlen") {
+            return Some(Value::Slot(self.string_read(steps, byte, depth)?));
         }
         if self.scope != Scope::Method
             && (name == "\\intdiv" || (self.scope == Scope::Global && name == "intdiv"))
@@ -985,7 +1058,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             if i != 0 {
                 self.expect(",")?;
             }
-            args.push(self.expression(steps, 0, depth + 1)?);
+            args.push(if callee.strings.contains(&i) {
+                Value::Slot(self.string_parameter()?)
+            } else {
+                self.expression(steps, 0, depth + 1)?
+            });
         }
         self.expect(")")?;
 
@@ -1069,7 +1146,7 @@ impl Inline<'_> {
         match value {
             Value::Slot(i) if i < self.args.len() => self.args[i],
             Value::Slot(i) => Value::Slot(self.local(i)),
-            // The expression grammar admits only proven integer arguments.
+            // Mixed and nullable parameters receive only proven integer arguments.
             // Retain the runtime builtin guard even when the test folds.
             Value::NonInt(_) => Value::Literal(0),
             literal => literal,
@@ -1083,6 +1160,20 @@ impl Inline<'_> {
         *self.remaining = self.remaining.checked_sub(source.len())?;
         for step in source {
             out.push(match *step {
+                Step::ReadString {
+                    dest,
+                    source,
+                    offset,
+                } => {
+                    let Value::Slot(source) = self.remap(Value::Slot(source)) else {
+                        return None;
+                    };
+                    Step::ReadString {
+                        dest: self.local(dest),
+                        source,
+                        offset: offset.map(|v| self.remap(v)),
+                    }
+                }
                 Step::Exit { dest, value } => Step::Exit {
                     dest: self.local(dest),
                     value: self.remap(value),

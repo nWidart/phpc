@@ -1,5 +1,6 @@
-// VM bundles for the pinned, statically linked CLI toolchain.
+// VM bundles for the pinned, statically linked PHP toolchain.
 mod extensions;
+mod web;
 use crate::{Result, digest, launch, vm};
 use std::collections::BTreeSet;
 use std::env;
@@ -128,7 +129,13 @@ fn read_trace(path: &Path) -> Result<BTreeSet<String>> {
     Ok(names)
 }
 
-fn images(root: &Path, app: &vm::Compiled, resources: &[String], storage: Storage) -> Result<()> {
+fn images(
+    root: &Path,
+    app: &vm::Compiled,
+    resources: &[String],
+    storage: Storage,
+    web: bool,
+) -> Result<()> {
     // Trace names select storage only. Never open a path from the trace or
     // remove an unobserved module from the compiled inventory.
     if let Storage::Selected(names) = &storage
@@ -140,6 +147,7 @@ fn images(root: &Path, app: &vm::Compiled, resources: &[String], storage: Storag
     let mut data = fs::File::create(root.join("images.bin"))?;
     let mut header = std::io::BufWriter::new(fs::File::create(root.join("images.h"))?);
     let mut offset = 0usize;
+    let mut integrity = web.then(|| web::Integrity::new(&app.entry));
     let mut files = std::collections::BTreeMap::new();
     for (name, hash) in &app.modules {
         files.insert(name, Some(hash));
@@ -157,6 +165,13 @@ fn images(root: &Path, app: &vm::Compiled, resources: &[String], storage: Storag
             let bytes = fs::read(cache.join(format!("{name}.bin")))?;
             if digest(&bytes) != *expected {
                 return Err(format!("changed VM module {name}").into());
+            }
+            if web
+                && !bytes
+                    .strip_prefix(b"OPCACHE\0")
+                    .is_some_and(|header| header.starts_with(app.system_id.as_bytes()))
+            {
+                return Err(format!("invalid web VM image header: {name}").into());
             }
             bytes
         } else {
@@ -180,10 +195,16 @@ fn images(root: &Path, app: &vm::Compiled, resources: &[String], storage: Storag
             bytes.len(),
             u8::from(hash.is_none())
         )?;
+        if let Some(integrity) = &mut integrity {
+            integrity.record(name, hash.is_none(), bytes.len(), stored);
+        }
         data.write_all(stored)?;
         offset += stored.len();
     }
     header.flush()?;
+    if let Some(integrity) = integrity {
+        integrity.finish(root, offset)?;
+    }
     println!(
         "{} VM modules, {} resources ({offset} bytes stored)",
         app.modules.len(),
@@ -230,13 +251,23 @@ fn valid_setting(key: &str, value: &str) -> bool {
         .is_ok_and(|n| range.contains(&n) && n.to_string() == digits)
 }
 
-pub fn build(mut args: &[OsString]) -> Result<()> {
+pub fn build(args: &[OsString]) -> Result<()> {
+    build_for(args, None)
+}
+
+pub fn build_web(args: &[OsString]) -> Result<()> {
+    build_for(args, Some(web::Host::Site))
+}
+
+fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
+    let web = web_host.is_some();
     let storage = Storage::parse(&mut args)?;
     if args
         .iter()
         .any(|arg| arg == "--raw-modules" || arg.as_bytes().starts_with(b"--raw-modules="))
     {
-        return Err("use --raw-modules[=TRACE] once, immediately after --embedded".into());
+        let mode = if web { "--web" } else { "--embedded" };
+        return Err(format!("use --raw-modules[=TRACE] once, immediately after {mode}").into());
     }
     let auto = args.first().is_some_and(|s| s == "--auto-extensions");
     let mut manual = Vec::new();
@@ -249,7 +280,7 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
             args = rest;
         }
     }
-    // Apply the same settings to the producer and the linked CLI, including
+    // Apply the same settings to the producer and the linked runtime, including
     // those that affect constant folding and assertion code generation.
     let mut settings = Vec::new();
     while let [flag, pair, rest @ ..] = args
@@ -270,20 +301,30 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
         [flag, rest @ ..] if flag == "--composer" => (true, None, rest),
         _ => (false, None, args),
     };
-    let [entry, output, modules @ ..] = args else {
-        return Err("--embedded requires an entry and output".into());
+    let server_build = matches!(web_host, Some(web::Host::Site));
+    let (entry, output, modules, composer) = if server_build {
+        web::inputs(args, composer)?
+    } else {
+        let [entry, output, modules @ ..] = args else {
+            return Err("--embedded requires an entry and output".into());
+        };
+        if (composer && !modules.is_empty()) || entry.to_string_lossy().starts_with("--") {
+            return Err("invalid --embedded arguments".into());
+        }
+        (Path::new(entry), Path::new(output), modules, composer)
     };
-    if (composer && !modules.is_empty()) || entry.to_string_lossy().starts_with("--") {
-        return Err("invalid --embedded arguments".into());
-    }
-    let entry = Path::new(entry);
-    let output = Path::new(output);
     if output.try_exists()? {
         return Err("output already exists".into());
     }
     let runtime = toolchain()?;
+    let server = if server_build {
+        Some(web::library(&runtime)?)
+    } else {
+        None
+    };
     let scratch = tempfile::tempdir()?;
     let root = scratch.path().canonicalize()?;
+    let producer = |selected| extensions::producer(&runtime, &root, selected, web);
     let loader = |producer: &Path| {
         let mut cmd = launch::loader(
             producer,
@@ -303,16 +344,23 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
         let namespace =
             project.stage(&root, crate::backend::Target::Vm, crate::laravel::Mode::Off)?;
         let plan = crate::packaging::strict_plan(&project, &root, policy)?;
-        let producer = if auto {
+        let selected = if auto {
             let files: Vec<_> = plan
                 .modules
                 .iter()
                 .map(|name| root.join("app").join(name))
                 .collect();
-            extensions::select(&runtime, &root, &files, &project.extensions, &manual)?
+            Some(extensions::select(
+                &runtime,
+                &root,
+                &files,
+                &project.extensions,
+                &manual,
+            )?)
         } else {
-            runtime.join("bin/php")
+            None
         };
+        let producer = producer(selected)?;
         let (system_id, names) =
             vm::project_modules(&root, &namespace, &project, Some(&plan), || {
                 loader(&producer)
@@ -332,7 +380,7 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
             plan.resources,
         )
     } else {
-        let producer = if auto {
+        let selected = if auto {
             // Only pass absolute filesystem paths to PHP. A relative path
             // containing :// must never select a stream wrapper while scanning.
             let mut files = vec![entry.canonicalize()?];
@@ -341,16 +389,23 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
                 let name = vm::module_name(module.to_str().ok_or("invalid module")?, true)?;
                 files.push(base.join(name).canonicalize()?);
             }
-            extensions::select(&runtime, &root, &files, &Default::default(), &manual)?
+            Some(extensions::select(
+                &runtime,
+                &root,
+                &files,
+                &Default::default(),
+                &manual,
+            )?)
         } else {
-            runtime.join("bin/php")
+            None
         };
+        let producer = producer(selected)?;
         (
             vm::compile(entry, modules, &root, None, None, || loader(&producer))?,
             Vec::new(),
         )
     };
-    images(&root, &app, &resources, storage)?;
+    images(&root, &app, &resources, storage, web)?;
     let mut ini = fs::File::create(root.join("settings.h"))?;
     for pair in settings {
         writeln!(ini, r#""-d", "{pair}","#)?;
@@ -362,6 +417,9 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
         .unwrap_or(Path::new("."));
     let pending = tempfile::NamedTempFile::new_in(destination.canonicalize()?)?.into_temp_path();
     let mut cc = Command::new("cc");
+    if let Some(host) = web_host {
+        web::link(&mut cc, &root, host)?;
+    }
     if auto {
         cc.arg("selected.c");
     }
@@ -376,13 +434,22 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
         .arg(format!(r#"-DPHPC_ID="{}""#, app.system_id))
         .args(extensions::includes()?)
         .args(["native.c", "embedded.c", "images.s"]);
+    if let Some(server) = server {
+        cc.arg(server);
+        #[cfg(target_os = "linux")]
+        cc.args(["-lrt", "-lutil"]);
+    }
     extensions::link(&mut cc, &runtime);
     let status = cc.arg("-o").arg(&pending).status()?;
     if !status.success() {
         return Err("cannot link embedded executable".into());
     }
     pending.persist_noclobber(output)?;
-    println!("Built embedded executable {}", output.display());
+    if server_build {
+        println!("Built web executable {}", output.display());
+    } else {
+        println!("Built embedded executable {}", output.display());
+    }
     Ok(())
 }
 
@@ -420,7 +487,7 @@ fn trace_only_changes_storage_of_selected_images() {
         ),
         (Storage::Raw, &a, &b),
     ] {
-        images(root, &app, &["data".into()], mode).unwrap();
+        images(root, &app, &["data".into()], mode, false).unwrap();
         assert_eq!(
             fs::read(root.join("images.bin")).unwrap(),
             [first, second, &resource].concat()

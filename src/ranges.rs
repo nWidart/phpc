@@ -123,6 +123,7 @@ impl State {
                 Step::Set { dest, .. }
                 | Step::Exit { dest, .. }
                 | Step::Binary { dest, .. }
+                | Step::ReadString { dest, .. }
                 | Step::Property { dest, .. }
                 | Step::Field { dest, .. }
                 | Step::Join { dest } => {
@@ -324,6 +325,9 @@ impl Analysis<'_> {
                     self.iterations(state, body, None, count);
                 }
                 Step::Property { dest, .. } => state.slots[dest] = Bounds::ANY,
+                Step::ReadString { dest, offset, .. } => {
+                    state.slots[dest] = Bounds(0, if offset.is_some() { 255 } else { MAX });
+                }
                 Step::Field { dest, ref key } => {
                     state.slots[dest] = self
                         .json

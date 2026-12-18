@@ -15,6 +15,7 @@ Each example runs from a clone.
 
 ## How-to guides
 
+- [Serve a compiled PHP application](web.md) with the Rust HTTP server.
 - [Build a Composer application](composer.md), including the experimental Laravel options.
 - [Ship an application without PHP source](source-free.md).
 - [Build one executable with the embedded runtime](embedded.md) on macOS or Linux.
