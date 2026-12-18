@@ -127,6 +127,17 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
             "ZEND_NS_FE(\"{}\", phpc_middleware, phpc_middleware_args)",
             program.helper_namespace
         )?;
+        if matches!(laravel, Mode::Http { pipeline: true, .. }) {
+            kernels.push_str(&include_str!("laravel/pipeline.c").replace(
+                "PHPC_PIPELINE_DEPTH",
+                &crate::laravel::PIPELINE_DEPTH.to_string(),
+            ));
+            writeln!(
+                entries,
+                "ZEND_NS_FE(\"{}\", phpc_pipeline, phpc_pipeline_args)",
+                program.helper_namespace
+            )?;
+        }
         template = template.replace("/* http startup */", "const char *trace = getenv(\"PHPC_HTTP_TRACE\"); phpc_http_trace = trace && strcmp(trace, \"1\") == 0;");
     }
     if program

@@ -1,0 +1,25 @@
+<?php
+if ($this::class === \Illuminate\Routing\Pipeline::class
+    && $this->withinTransaction === false && $this->method === 'handle'
+    && \PHPC_NAMESPACE\phpc_pipeline($this->pipes)) {
+    $pipes = $this->pipes;
+    static $phpcTrace;
+    if ($phpcTrace ??= \getenv('PHPC_PIPELINE_TRACE') === '1') {
+        \fprintf(\STDERR, "phpc_pipeline start %d\n", \count($pipes));
+    }
+    $passable = $this->passable;
+    $stack = PHPC_NEXT;
+    if ($phpcTrace) {
+        \fwrite(\STDERR, "phpc_pipeline next 0\n");
+    }
+    try {
+        PHPC_DISPATCH finally {
+            // Release middleware locals before the pipeline's finally callback.
+            unset($passable, $pipe, $next, $arg, $carry, $e);
+        }
+    } finally {
+        if ($this->finally) {
+            ($this->finally)($this->passable);
+        }
+    }
+}

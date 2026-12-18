@@ -55,6 +55,7 @@ pub enum Mode {
         cookies: bool,
         history: bool,
         transients: bool,
+        pipeline: bool,
     },
 }
 
@@ -64,7 +65,7 @@ impl Mode {
             return Some(Self::Di);
         }
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
-        let mut transients = false;
+        let (mut transients, mut pipeline) = (false, false);
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -73,6 +74,7 @@ impl Mode {
                     "cookies" => &mut cookies,
                     "history" => &mut history,
                     "transients" => &mut transients,
+                    "pipeline" => &mut pipeline,
                     _ => return None,
                 };
                 if *enabled {
@@ -87,6 +89,7 @@ impl Mode {
             cookies,
             history,
             transients,
+            pipeline,
         })
     }
 
@@ -142,6 +145,7 @@ impl Mode {
             cookies,
             history,
             transients,
+            pipeline,
             ..
         } = self
         {
@@ -175,7 +179,7 @@ impl Mode {
             if cookies {
                 cookies::specialize(root, namespace)?;
             }
-            specialize_http(root, namespace, actions)?;
+            specialize_http(root, namespace, actions, pipeline)?;
         }
         fs::write(root.join(APP), app)?;
         fs::write(root.join(CONTAINER), container)?;
@@ -184,7 +188,29 @@ impl Mode {
     }
 }
 
-fn specialize_http(root: &Path, namespace: &str, actions: &Actions) -> Result<()> {
+pub const PIPELINE_DEPTH: usize = 16;
+
+// Emit one lexical closure per possible depth. A short stack reaches the
+// destination early. No recursive closure or shared cursor is needed.
+fn lazy_pipeline(namespace: &str) -> String {
+    let destination = "$this->prepareDestination($destination)";
+    let mut next = destination.to_owned();
+    let dispatch = include_str!("laravel/dispatch.php.in");
+    for index in (1..PIPELINE_DEPTH).rev() {
+        let slice = include_str!("laravel/slice.php.in")
+            .replace("PHPC_DISPATCH", dispatch)
+            .replace("PHPC_INDEX", &index.to_string())
+            .replace("PHPC_NEXT", &next);
+        next = format!("isset($pipes[{index}]) ? {slice} : {destination}");
+    }
+    include_str!("laravel/pipeline.php.in")
+        .replace("PHPC_NAMESPACE", namespace)
+        .replace("PHPC_DISPATCH", dispatch)
+        .replace("PHPC_INDEX", "0")
+        .replace("PHPC_NEXT", &next)
+}
+
+fn specialize_http(root: &Path, namespace: &str, actions: &Actions, lazy: bool) -> Result<()> {
     const ROUTER: &str = "vendor/laravel/framework/src/Illuminate/Routing/Router.php";
     const PIPELINE: &str = "vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php";
     const KERNEL: &str = "vendor/laravel/framework/src/Illuminate/Foundation/Http/Kernel.php";
@@ -224,12 +250,20 @@ fn specialize_http(root: &Path, namespace: &str, actions: &Actions) -> Result<()
         "public function resolveMiddleware(array $middleware, array $excluded = [])\n    {",
         &include_str!("laravel/router.php.in").replace("PHPC_NAMESPACE", namespace),
     )?;
-    // Only skip parsing. Keep make(), handle(), handleCarry(), and terminate()
-    // at their original call sites, even for apparently stateless classes.
+    // The basic HTTP path only skips parsing. The optional lazy path below
+    // also specializes dispatch for short lists of plain names.
     pipeline = pipeline.replace("[$name, $parameters] = $this->parsePipeString($pipe);",
         r"if ($this::class === \Illuminate\Routing\Pipeline::class && \is_string($pipe) && !\str_contains($pipe, ':')) { $name = $pipe; $parameters = []; } else { [$name, $parameters] = $this->parsePipeString($pipe); }")
         .replace("= array_merge([$passable, $stack], $parameters);",
         "= $parameters === [] ? [$passable, $stack] : array_merge([$passable, $stack], $parameters);");
+    if lazy {
+        insert(
+            &mut pipeline,
+            "public function then(Closure $destination)\n    {",
+            &lazy_pipeline(namespace),
+        )?;
+        println!("Laravel lazy middleware pipeline enabled");
+    }
     kernel = kernel.replace("[$name] = $this->parseMiddleware($middleware);",
         r"if ($this::class === self::class && !\str_contains($middleware, ':')) { $name = $middleware; } else { [$name] = $this->parseMiddleware($middleware); }");
     if let Some(plan) = actions.template() {
@@ -317,6 +351,88 @@ mod tests {
             output.status.success() && output.stderr.is_empty() && output.stdout.is_empty(),
             "{output:?}"
         );
+    }
+
+    #[test]
+    fn lazy_pipeline_guards_depth_and_preserves_a_repeated_next() {
+        let out = tempfile::tempdir().unwrap();
+        let program = Program {
+            source: String::new(),
+            has_payload: false,
+            helper_namespace: "Fixture".to_owned(),
+            native: vec![],
+        };
+        backend::build_module(
+            &program,
+            out.path(),
+            backend::Target::Reusable,
+            super::Mode::parse("--laravel-http=pipeline").unwrap(),
+        )
+        .unwrap();
+        // Exercise the generated PHP even when the real framework is absent.
+        let mut source = r#"<?php
+namespace Illuminate\Routing;
+use function Fixture\phpc_pipeline as eligible;
+class Pipeline {
+    public $withinTransaction = false, $method = 'handle', $finally, $passable, $pipes;
+    public $container;
+    function __construct() { $this->container = $this; }
+    function make($name) { return new $name(); }
+    function prepareDestination($end) { return $end; }
+    function then($destination) { return 'fallback'; }
+}
+class Pipe {
+    static $calls = 0, $first = [];
+    function handle($value, $next) {
+        ++self::$calls;
+        if ($value === 1) self::$first[] = $next;
+        if ($value === 2 && array_shift(self::$first) !== $next) exit(4);
+        return $next($value);
+    }
+}
+class Stop {
+    static $next;
+    function handle($value, $next) { self::$next = $next; return 'stop'; }
+}
+$pipe = Pipe::class;
+foreach ([[], [1=>$pipe], [$pipe.':x'], [&$pipe], [new Pipe], ["x\0y"], [''], [null],
+          array_fill(0, 17, $pipe)] as $bad) {
+    if (eligible($bad)) exit(1);
+}
+$p = new Pipeline();
+$p->pipes = array_fill(0,16,$pipe);
+$p->pipes[0] = Stop::class;
+if ($p->then(fn($x)=>$x+5) !== 'stop' || Pipe::$calls !== 0) exit(2);
+$next = Stop::$next;
+$p->pipes = [$pipe];
+$p->passable = 9;
+if ($p->then(fn($x)=>$x) !== 9 || $next(1) !== 6 || $next(2) !== 7 || Pipe::$calls !== 31) exit(3);
+$p->withinTransaction = null;
+if ($p->then(fn()=>0) !== 'fallback') exit(5);
+"#
+        .to_owned();
+        super::insert(
+            &mut source,
+            "function then($destination) {",
+            &super::lazy_pipeline("Fixture"),
+        )
+        .unwrap();
+        std::fs::write(out.path().join("pipeline.php"), source).unwrap();
+        let output = Command::new("php")
+            .current_dir(out.path())
+            .env("PHPC_PIPELINE_TRACE", "1")
+            .args(["-n", "-d", "extension=./native.so", "pipeline.php"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stdout.is_empty(),
+            "{output:?}"
+        );
+        let mut expected = "phpc_pipeline start 16\nphpc_pipeline next 0\nphpc_pipeline start 1\nphpc_pipeline next 0\n".to_owned();
+        for index in 1..16 {
+            expected.push_str(&format!("phpc_pipeline next {index}\n"));
+        }
+        assert_eq!(output.stderr, expected.as_bytes());
     }
 
     // Exercise the generated extension even on hosts without Composer.

@@ -1,0 +1,12 @@
+function ($passable) use ($pipes, $destination, $phpcTrace) {
+    // Each closure owns one downstream continuation. Calls to it resolve
+    // the middleware again, even when the previous call threw.
+    static $stack;
+    if ($stack === null) {
+        $stack = PHPC_NEXT;
+        if ($phpcTrace) {
+            \fwrite(\STDERR, "phpc_pipeline next PHPC_INDEX\n");
+        }
+    }
+    PHPC_DISPATCH
+}

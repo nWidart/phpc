@@ -1,0 +1,21 @@
+try {
+    $pipe = $pipes[PHPC_INDEX];
+    $next = $stack;
+    if (\is_callable($pipe)) {
+        return $pipe($passable, $next);
+    }
+    $pipe = ($this->container ?? $this->getContainer())->make($pipe);
+    // Keep local copies in case a middleware takes arguments by reference.
+    $arg = $passable;
+    if (\method_exists($pipe, $this->method)) {
+        $carry = $this->method === 'handle'
+            ? $pipe->handle($arg, $next)
+            : $pipe->{$this->method}($arg, $next);
+    } else {
+        $carry = $pipe($arg, $next);
+    }
+    return $carry instanceof \Illuminate\Contracts\Support\Responsable
+        ? $this->handleCarry($carry) : $carry;
+} catch (Throwable $e) {
+    return $this->handleException($passable, $e);
+}

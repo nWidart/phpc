@@ -20,6 +20,17 @@ UNPACK = b"phpc_envelope unpack\n" * 2
 BODY = b'{"currency":"EUR","total":3699}\n'
 
 
+VARIANTS = ("base", "actions", "session", "both", "all", "transients", "pipeline")
+
+
+def pipeline_trace(depth, visited):
+    return (f"phpc_pipeline start {depth}\n" +
+            "".join(f"phpc_pipeline next {i}\n" for i in range(visited))).encode()
+
+
+QUOTE_PIPELINE = pipeline_trace(8, 8) + pipeline_trace(7, 7)
+
+
 def transient_trace(requests):
     # The first dispatch populates Laravel's scope map. Its termination and
     # every subsequent dispatch and termination can use the native check.
@@ -49,14 +60,14 @@ def bench(args, tmp, result):
     cases = {}
     probes = {"check_actions.php": 6, "check_middleware.php": 0, "check_cookies.php": 4,
               "check_session.php": 0, "check_history.php": 0, "check_signature.php": 0,
-              "check_termination.php": 0, "check.php": 0}
+              "check_termination.php": 0, "check.php": 0, "check_pipeline.php": 0}
     expected = {}
     for probe in probes:
         out, err, _ = launch(["php", "-n", HERE / probe, args.stock], tmp, env, PHPC_STATE_DIR=str(tmp / "stock"))
         if not out or err:
             raise ValueError(f"invalid stock {probe} result")
         expected[probe] = out
-    for label in ("base", "actions", "session", "both", "all", "transients"):
+    for label in VARIANTS:
         pair = getattr(args, label)
         if not pair:
             continue
@@ -66,7 +77,8 @@ def bench(args, tmp, result):
         cases[label] = {"php": cli + [app / "request.php", "json"], "vm": [vm, "json"],
                         "resolve": cli + [HERE / "parameters.php", app]}
         result["samples_ns"][label] = {k: [] for k in cases[label]}
-        complete = label in ("all", "transients")
+        transients = label in ("transients", "pipeline")
+        complete = transients or label == "all"
         planned = complete or label in ("actions", "both")
         session = complete or label in ("session", "both")
         state = dict(env, PHPC_STATE_DIR=str(tmp / label))
@@ -74,7 +86,7 @@ def bench(args, tmp, result):
             out, err, _ = launch(cli + [HERE / probe, app], tmp, state, PHPC_ACTION_TRACE="1")
             if expected[probe] != out or err != ACTION * (hits if planned else 0):
                 raise ValueError(f"{label} {probe} mismatch: {err[:160]!r}")
-        if label == "transients":
+        if transients:
             out, err, _ = launch(cli + [HERE / "check_termination.php", app], tmp, state,
                                  PHPC_DI_TRACE="1", PHPC_TRANSIENT_TRACE="1")
             # Warm factory, nested registration, then an instance. Throwing
@@ -91,7 +103,8 @@ def bench(args, tmp, result):
                                 ("PHPC_SESSION_TRACE", SESSION * 3 if session else b""),
                                 ("PHPC_HISTORY_TRACE", HISTORY * 3 if complete else b""),
                                 ("PHPC_ENVELOPE_TRACE", PACK * 3 if complete else b""),
-                                ("PHPC_TRANSIENT_TRACE", transient_trace(3) if label == "transients" else b"")):
+                                ("PHPC_TRANSIENT_TRACE", transient_trace(3) if transients else b""),
+                                ("PHPC_PIPELINE_TRACE", QUOTE_PIPELINE * 3 if label == "pipeline" else b"")):
                 out, err, _ = launch(cmd, tmp, state, **flags, **{flag: "1"})
                 if out != BODY or err != proof:
                     raise ValueError(f"{label} {kind} {flag} failed: {err[:160]!r}")
@@ -100,8 +113,10 @@ def bench(args, tmp, result):
                 required = [b"/Routing/ControllerDispatcher.php\n"]
                 if complete:
                     required += [b"/Session/Store.php\n", b"/Encryption/Encrypter.php\n"]
-                if label == "transients":
+                if transients:
                     required.append(b"/Container/Container.php\n")
+                if label == "pipeline":
+                    required += [b"/Pipeline/Pipeline.php\n", b"/Routing/Pipeline.php\n"]
                 if out != BODY or any(path not in err for path in required):
                     raise ValueError("Missing VM framework module")
     result["load_start"] = os.getloadavg()
@@ -145,7 +160,7 @@ def bench(args, tmp, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stock", type=lambda p: Path(p).resolve(), required=True)
-    for name in ("base", "actions", "session", "both", "all", "transients"):
+    for name in VARIANTS:
         parser.add_argument("--"+name, nargs=2, metavar=("REUSABLE", "VM"), type=lambda p: Path(p).resolve())
     parser.add_argument("--rounds", default=20, type=int)
     parser.add_argument("--requests", default=1000, type=int)
@@ -155,9 +170,11 @@ def main():
         parser.error("require positive sample sizes")
     if not args.base and (args.actions or args.session):
         parser.error("individual action or session comparisons require --base")
-    if sum(bool(pair) for pair in (args.base, args.actions, args.session, args.both, args.all, args.transients)) < 2:
+    if sum(bool(getattr(args, name)) for name in VARIANTS) < 2:
         parser.error("provide at least two builds")
-    if args.transients and not args.all:
+    if args.pipeline and not args.transients:
+        parser.error("--pipeline requires --transients as a control")
+    if args.transients and not (args.all or args.pipeline):
         parser.error("--transients requires --all as a control")
     result = dict(failed=True, cpus=os.cpu_count(), order=[], samples_ns={}, stats={},
                   requests=args.requests, resolutions=args.resolutions, rounds=args.rounds)

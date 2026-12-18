@@ -301,6 +301,87 @@ function checkPropagation(): void {
     }
 }
 
+final class ReferenceStep {
+    public static ?Closure $saved = null;
+
+    public function handle(&$value, &$next) {
+        if (self::$saved === null) {
+            self::$saved = $next;
+        }
+        Gate::$events[] = $next === self::$saved ? 'same' : 'different';
+        $invoke = $next;
+        $next = null;
+        return $invoke(++$value);
+    }
+    public function __destruct() {
+        Gate::$events[] = 'released';
+    }
+}
+
+function checkLifetime(Application $app): void {
+    Gate::$run = fn ($value, $next) => [$next($value), $next($value)];
+    $pipeline = (new Pipeline($app))->send(3)->through([Gate::class, ReferenceStep::class])
+        ->finally(fn ($value) => Gate::$events[] = 'finally '.$value);
+    check('reference arguments', $pipeline->thenReturn(),
+        ['gate 3', 'same', 'released', 'same', 'released', 'finally 3', [4, 4]]);
+    ReferenceStep::$saved = null;
+    check('first release', $pipeline->through([ReferenceStep::class])->thenReturn(),
+        ['same', 'released', 'finally 3', 4]);
+    ReferenceStep::$saved = null;
+
+    // A named function can become callable only after dispatch starts.
+    Gate::$run = function ($value, $next) {
+        function liveFunction($value, $next) {
+            Gate::$events[] = 'function';
+            return $next($value);
+        }
+        return $next($value);
+    };
+    check('late function', $pipeline->through([Gate::class, 'liveFunction'])->thenReturn(),
+        ['gate 3', 'function', 'finally 3', 3]);
+
+    $container = new Container();
+    $container->instance('db', new class {
+        public function connection($name) {
+            Gate::$events[] = $name;
+            return $this;
+        }
+        public function transaction($run) {
+            Gate::$events[] = 'begin';
+            $value = $run();
+            Gate::$events[] = 'commit';
+            return $value;
+        }
+    });
+    check('transaction', $pipeline->setContainer($container)->through([DualPipe::class])
+        ->withinTransaction('test')->thenReturn(), ['test', 'begin', ['handle'], 'commit', 'finally 3', 3]);
+}
+
+final class Forward {
+    public function handle($value, Closure $next) {
+        return $next($value);
+    }
+}
+
+function checkRelease(): void {
+    $container = new Container();
+    foreach ([1, 8, 16, 17] as $depth) {
+        $pipes = array_fill(0, $depth, Forward::class);
+        $payload = new stdClass();
+        $end = fn ($value) => $value === $payload;
+        $pipeline = (new Pipeline($container))->send($payload)->through($pipes);
+        $refs = array_map(fn ($value) => WeakReference::create($value), [$pipeline, $end, $payload]);
+        $result = $pipeline->then($end);
+        unset($pipeline, $end, $payload);
+        foreach ($refs as $ref) {
+            if ($ref->get() !== null) {
+                throw new AssertionError("Retained pipeline state at depth $depth");
+            }
+        }
+        check("release $depth", $result, [true]);
+    }
+}
+
 function checkOverrides(Application $app): void {
     $pipeline = new class($app) extends Pipeline {
         protected function pipes() {
@@ -347,9 +428,11 @@ try {
     checkContinuations($app);
     checkDispatch($app);
     checkLaterRequest($app);
+    checkLifetime($app);
     checkResponses($app);
     checkPropagation();
     checkOverrides($app);
+    checkRelease();
 } catch (Throwable $error) {
     // Framework messages and stack traces may include secrets.
     $detail = $error instanceof AssertionError && $error->getFile() === __FILE__

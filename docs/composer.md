@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history` and `transients`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients` and `pipeline`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -95,6 +95,16 @@ Use `--laravel-http=transients` alone or append `,transients` to the other HTTP 
 * A learned constructor plan may resolve its **last** required class dependency through the live container when all preceding arguments were available as instances. It pushes the enclosing class onto Laravel's build stack and pops it even on failure. Earlier misses use reflection. Once resolution starts there is no replay. The original constructor site remains in use, though nested exception traces can contain fewer resolution frames.
 * After construction, the compiler checks the current bindings, aliases, instances, extenders, cached scope decision and global callbacks. Only ordinary unbound classes already known to be transient qualify. A native helper tests the live resolving and after-resolving registrations against the actual class, parents, interfaces and aliases without autoloading. Callback maps above 64 entries each, numeric keys, applicable hooks and uncertain cases keep Laravel's normal finish with the same object. There is no cache of negative matches.
 * Every middleware still goes through `make`, including classes without a terminate method. Laravel keeps its resolved flag and parameter stack updates. `PHPC_TRANSIENT_TRACE=1` prints one `phpc_transient` line per successful post-construction shortcut. `PHPC_DI_TRACE=1` separately reports constructor plans.
+
+### Lazy routing pipeline
+
+Use `--laravel-http=pipeline` independently or append `,pipeline` to an HTTP option list. The [pipeline comparison](../benchmarks/laravel/pipeline.md) uses all six options. This version targets the exact Laravel 13.46.0 routing pipeline with the default `handle` method and no transaction. A native guard accepts lists of 1–16 plain string names. It rejects reference elements, objects, arrays, colon parameters and static callables. Other shapes and subclasses keep the previous HTTP path.
+
+The compiler emits bounded PHP dispatch code into the staged base Pipeline. It invokes the first step directly and builds each subsequent `$next` only when its predecessor runs. A continuation captures the names and destination for that run. It keeps its own downstream closure, so repeated calls reuse that closure while resolving middleware again through the live container. An escaped continuation keeps its pipeline alive just as an ordinary bound closure does. There is no shared cursor or cross-request closure cache.
+
+String callability is checked at invocation. Resolved middleware can still return a Responsable, change the pipeline method, throw or call the next closure repeatedly. Routing exception handling and the pipeline's finally callback remain active. The compiler does not change termination here. Generated closures have different frames, source locations and captured variables. Code that introspects or explicitly rebinds internal closures is outside the tested scope.
+
+`PHPC_PIPELINE_TRACE=1` writes `phpc_pipeline start N` on entry and `phpc_pipeline next I` as each zero-based step creates its downstream closure, including the final destination wrapper. A stopped middleware still needs its own continuation because it may save it for later. The trace counts pipeline closures only.
 
 ## State and limits
 

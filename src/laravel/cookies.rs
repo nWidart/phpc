@@ -40,7 +40,8 @@ mod tests {
                 history: true,
                 session: false,
                 actions: false,
-                transients: false
+                transients: false,
+                pipeline: false
             })
         ));
         for flags in [
