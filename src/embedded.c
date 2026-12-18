@@ -69,6 +69,7 @@ bool phpc_verify_images(void) {
     }
     const module *entry = find(PHPC_ENTRY);
     if (end != IMAGE_SIZE || !entry || entry->asset) return false;
+    PHP_SHA256Update(&hash, phpc_images + end, PUBLIC_SIZE);
     PHP_SHA256Final(actual, &hash);
     return !memcmp(actual, expected, sizeof(actual));
 }

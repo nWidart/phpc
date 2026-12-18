@@ -1,4 +1,6 @@
+mod assets;
 use crate::Result;
+pub(super) use assets::Assets;
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs;
@@ -22,12 +24,16 @@ impl Integrity {
         self.0.update(stored);
     }
 
-    pub fn finish(self, root: &Path, size: usize) -> Result<()> {
+    fn update(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+
+    pub fn finish(self, root: &Path, size: usize, public_size: usize) -> Result<()> {
         let bytes = self.0.finalize();
         fs::write(
             root.join("integrity.h"),
             format!(
-                "#define IMAGE_SIZE {size}\nstatic const unsigned char expected[] = {{ {} }};\n",
+                "#define IMAGE_SIZE {size}\n#define PUBLIC_SIZE {public_size}\nstatic const unsigned char expected[] = {{ {} }};\n",
                 bytes
                     .iter()
                     .map(u8::to_string)

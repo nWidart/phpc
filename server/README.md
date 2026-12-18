@@ -2,9 +2,9 @@
 
 This Unix static library owns the TCP listener and one reusable worker. Tokio
 runs Hyper HTTP/1.1 on a supervisor thread. Tower supplies connection metadata
-to a single Axum handler. Every accepted application request goes to the same
-worker entry point, including unknown paths and methods. The application owns
-routing. No PHP development server or external FastCGI service is involved.
+to a single Axum handler. Web executables answer public asset hits in Rust.
+All other accepted requests go to the same PHP entry point, which owns routing.
+No PHP development server or external FastCGI service is involved.
 
 [Build a web executable](../docs/web.md) to link the [site entry](src/site.rs)
 and [blocking worker bridge](src/site/bridge.rs) to the embedded PHP adapter.
@@ -48,6 +48,21 @@ to the optional error buffer. No worker starts if bind fails.
 Call `phpc_server_stop_v1` once per live handle. It cancels connections, kills
 and waits for the worker and joins the supervisor thread. The host must leave
 reaping this child to the library.
+
+## Public assets
+
+The private site entry `phpc_site_main_v2` receives only the public tail of
+the linked byte array. Each record contains a NUL-terminated UTF-8 URL path,
+a NUL-terminated media type, a big-endian u64 length and the raw payload.
+The [manifest parser](src/assets.rs) checks bounds and duplicate names before
+binding. The PHP worker verifies the digest of both the private images and
+the public range before sending READY. Rebuild the Rust archive with the
+compiler. The standalone C supervisor API remains v1 and has no asset table.
+
+After HTTP validation, exact `GET` and `HEAD` matches bypass worker admission.
+Request body limits and connection deadlines still apply. Response bodies
+borrow the immutable linked bytes. No request path is opened on disk.
+See [asset selection and routing](../docs/web.md#package-public-assets).
 
 ## Private stream v1
 
@@ -137,7 +152,7 @@ or zero process exit without RESPONSE_END never completes an exchange.
 | --- | --- | --- |
 | `timeout_ms` | 30,000 | Initial worker readiness, then a deadline per accepted connection |
 | `request_bytes` | 8 MiB | Total decoded request bytes |
-| `response_bytes` | 64 MiB | Total response data bytes, including suppressed HEAD data |
+| `response_bytes` | 64 MiB | Total worker response data bytes, including suppressed HEAD data |
 
 The listener admits up to 64 connections, one request per connection. A busy
 worker returns 503 without queuing a second exchange. The supervisor awaits

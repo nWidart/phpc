@@ -2,7 +2,7 @@
 
 `phpc build --web -o ./site` produces one executable. Run `./site` to serve the application over HTTP on `127.0.0.1:8000`. The destination needs compatible system libraries. It needs no PHP installation, Composer, application source or phpc.
 
-This is experimental. Use it for local testing. The server handles one application request at a time and sends every path to PHP. There is no TLS, static file handler or general Laravel deployment support yet.
+This is experimental. Use it for local testing. Rust serves packaged public assets directly. One PHP worker handles application requests. TLS and general Laravel deployment support are still in development.
 
 ## Prepare the builder
 
@@ -19,17 +19,25 @@ These settings are for the build machine. If `PHPC_SERVER_LIB` is unset, phpc lo
 
 ## Try a page
 
-Use a fresh directory. This example has no native functions. Zend executes its compiled PHP module on each request.
+Use a fresh directory. This example has no native functions. Zend renders the page and Rust serves its stylesheet.
 
 ```sh
 mkdir -p target/web-demo
 cd target/web-demo
-printf '%s\n' '<?php echo "Hello from PHP";' > index.php
+printf '%s\n' '<link rel="stylesheet" href="/app.css"><?php echo "Hello from PHP";' > index.php
+printf '%s\n' 'body { color: teal }' > app.css
 phpc build --web -o ./site
 ./site
 ```
 
-Wait for `Listening on http://127.0.0.1:8000`. In another terminal run `curl -i http://127.0.0.1:8000/hello`. Expect HTTP 200 and `Hello from PHP`. Stop with Ctrl-C. Copy just `site` to another directory or a compatible host and repeat. Use a fresh output name for each build.
+Wait for `Listening on http://127.0.0.1:8000`. Open [the page](http://127.0.0.1:8000/hello) or use another terminal to check both responses.
+
+```sh
+curl -i http://127.0.0.1:8000/hello
+curl -i 'http://127.0.0.1:8000/app.css?v=1'
+```
+
+Expect HTTP 200 for both requests, `Hello from PHP` in the HTML and a `text/css` response containing the rule above. Stop with Ctrl-C. Copy just `site` to another directory or a compatible host and repeat. Use a fresh output name for each build.
 
 ## Build an existing application
 
@@ -52,6 +60,19 @@ phpc build --web --auto-extensions index.php lib/helper.php -o ../demo
 
 Build options follow the embedded CLI order. Use `--raw-modules[=TRACE]` immediately after `--web`, then [extension selection](embedded.md#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then `--composer [--policy FILE]` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
 
+## Package public assets
+
+Run your frontend build before invoking phpc. The directory containing the chosen entry is the document root. For example, `public/build/assets/app-B7f5a.js` becomes `/build/assets/app-B7f5a.js` when the entry is `public/index.php`. **Use a dedicated public directory.** With a top-level `index.php`, the project root is scanned. Keep secrets and writable files outside it.
+
+- The compiler walks this directory recursively and packages CSS, JavaScript (`.js`, `.mjs`), images (PNG, JPEG, GIF, SVG, WebP, AVIF, ICO) and fonts (WOFF, WOFF2, TTF, OTF). Rebuild to change these bytes. Only `build --web` performs this scan.
+- Hidden paths, symbolic links, source maps, PHP files, credentials such as `auth.json`, and application or writable directories such as `vendor`, `node_modules`, `storage` and `uploads` are skipped. See the [complete selection rules](../src/embedded/web/assets.rs). These rules cannot identify secrets inside JavaScript or other public content.
+- A linked entry or document root, hard-linked asset, PHP tag in an asset or path collision fails the build. Public names must be distinct even after ASCII case folding and cannot shadow a private resource or PHP module.
+- PHP can read Vite metadata from `build/manifest.json`, `build/.vite/manifest.json`, `.vite/manifest.json` and `dist/.vite/manifest.json` relative to the document root. For example, use `file_get_contents(__DIR__.'/build/manifest.json')` in the front controller. These JSON files stay private. The public asset manifest is separate from PHP's virtual filesystem.
+
+Rust handles exact, case-sensitive `GET` and `HEAD` hits even while PHP is busy. It ignores the query and decodes the path once, so spaces can be written as `%20`. It never resolves traversal segments, collapses slashes or treats encoded separators as directories. A static response carries the media type, byte length and `X-Content-Type-Options: nosniff`. A `HEAD` response has the same length and no body.
+
+Other methods and unmatched paths, including missing images and dotted routes such as `/report.v2`, go to the configured entry. The application decides when to return 404. The server never looks for a file in its launch directory or chooses another PHP script from the URL.
+
 ## Run the executable
 
 | Flag | Environment | Default |
@@ -61,7 +82,7 @@ Build options follow the embedded CLI order. Use `--raw-modules[=TRACE]` immedia
 
 Flags take precedence over the environment. Use a numeric IPv4 or IPv6 address and a port from 0 to 65535. Port 0 asks the OS for a free port. Read the actual address from stdout. Binding or worker startup failures exit with a diagnostic on stderr before announcing readiness. SIGINT and SIGTERM stop the listener and reap the worker, interrupting active requests.
 
-For a **Linux** build, check `ldd ./site` on your own output. For the plain page above, rebuild on Debian 12 with `phpc build --web --auto-extensions -o ./site` in a fresh directory containing just `index.php`. Mount only the executable into a matching container. Bind to all interfaces inside the container and publish only to loopback on the host.
+For a **Linux** build, check `ldd ./site` on your own output. For the plain page above, rebuild on Debian 12 with `phpc build --web --auto-extensions -o ./site` in a fresh directory containing `index.php` and `app.css`. Mount only the executable into a matching container. Bind to all interfaces inside the container and publish only to loopback on the host.
 
 ```sh
 docker run --rm --read-only --user 65534:65534 \
@@ -75,9 +96,9 @@ Build on the same OS and architecture as the runtime. Other extension sets can r
 
 The [Rust supervisor](../server/README.md) owns the only TCP listener. It starts the same executable as one private [PHP worker](embedded.md#internal-web-worker) over an inherited Unix socket. Readiness includes PHP startup and image verification. PHP request startup and shutdown run for every exchange. An ordinary `exit` ends the request. If the worker dies, the supervisor discards it and starts another on the next request. It never retries a request that could already have written data.
 
-For a Composer entry at `public/index.php`, `SCRIPT_FILENAME` is `/__phpc__/public/index.php` and `SCRIPT_NAME` is `/index.php`. `REQUEST_URI` keeps the original escapes and query. The worker derives `PATH_INFO` and `PHP_SELF` from the decoded public path. A URL never selects another file.
+For a Composer entry at `public/index.php`, `SCRIPT_FILENAME` is `/__phpc__/public/index.php` and `SCRIPT_NAME` is `/index.php`. `REQUEST_URI` keeps the original escapes and query. The worker derives `PATH_INFO` and `PHP_SELF` from the decoded public path. All dynamic requests execute that same entry.
 
-The listener serves one HTTP/1.1 request per connection. A busy worker gives 503. The worker buffers up to 8 MiB of decoded request body before entering PHP and streams up to 64 MiB of response data. The startup and connection deadlines are each 30 seconds. A failed worker can yield 502 before headers or a closed connection during streaming. See the [failure behavior](../server/README.md#capacity-and-failure-behavior) for details.
+The listener serves one HTTP/1.1 request per connection. A busy worker gives 503 for a second application request. The worker buffers up to 8 MiB of decoded request body before entering PHP and streams up to 64 MiB of response data. The startup and connection deadlines are each 30 seconds. A failed worker can yield 502 before headers or a closed connection during streaming. See the [failure behavior](../server/README.md#capacity-and-failure-behavior) for details.
 
 ## Reproduce the HTTP checks
 
@@ -88,6 +109,6 @@ cargo test --locked --test web -- --nocapture
 cargo test --locked --test embedded embedded_cli_runs_in_process
 ```
 
-The [HTTP test](../tests/fixtures/web/verify.py) records stock PHP responses on loopback, builds a plain page and a Composer front controller, moves the executables and removes the application trees. It runs them with an empty PATH. It compares response status, selected headers and exact bodies, checks one worker PID across requests, traces native execution and overflow fallback, and kills a worker after a write to check recovery without replay. It also corrupts an unused module to verify that startup fails before readiness. The linked tests skip when `PHPC_EMBED_RUNTIME` is unset.
+The [HTTP test](../tests/fixtures/web/verify.py) records stock PHP responses on loopback, builds a plain page and a Composer front controller, moves the executables and removes the application trees. It runs them with an empty PATH. It compares response status, selected headers and exact bodies, checks one worker PID across requests, traces native execution and overflow fallback, and kills a worker after a write to check recovery without replay. It checks static responses during a blocked PHP request, private Vite reads and missing paths. Corrupting either an unused module or a public stylesheet must fail startup before readiness. The linked tests skip when `PHPC_EMBED_RUNTIME` is unset.
 
 These checks passed on macOS arm64 and Debian 12 arm64 with glibc. A read-only Debian container also served the relocated Composer executable as a non-root user with no PHP or Composer installed. Linux x86-64, a clean macOS installation, musl and other targets remain unverified for web builds.

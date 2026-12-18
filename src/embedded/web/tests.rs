@@ -228,7 +228,13 @@ fn web_images_require_the_producer_id() {
             entry: "index.php".into(),
             modules: [("index.php".into(), crate::digest(bytes.as_bytes()))].into(),
         };
-        let result = super::super::images(root, &app, &[], super::super::Storage::Compressed, true);
+        let result = super::super::images(
+            root,
+            &app,
+            &[],
+            super::super::Storage::Compressed,
+            Some(&super::Assets::default()),
+        );
         assert_eq!(result.is_ok(), valid, "{result:?}");
         assert_eq!(root.join("integrity.h").exists(), valid);
     }

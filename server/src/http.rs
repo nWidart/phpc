@@ -1,4 +1,5 @@
 use crate::Config;
+use crate::assets::Asset;
 use crate::protocol::{self, CHUNK, MAX_HEADERS, REQUEST, REQUEST_DATA, REQUEST_END};
 use crate::worker::{Exchange, Worker};
 use axum::Extension;
@@ -46,8 +47,8 @@ pub async fn serve(listener: TcpListener, config: Config, worker: Worker) {
         config,
         worker: Arc::new(tokio::sync::Mutex::new(Some(worker))),
     });
-    // PHP owns routing. A top-level Router would also synthesize a zero
-    // Content-Length on HEAD when the representation size is unknown.
+    // A top-level Router would synthesize a zero Content-Length on HEAD
+    // when the application's representation size is unknown.
     let app = dispatch.with_state(state);
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
     loop {
@@ -199,7 +200,12 @@ fn validate_headers(fields: &[httparse::Header<'_>], limit: u64) -> Result<(), S
     Ok(())
 }
 
-fn metadata(client: &Client, request: &Request, limit: u64) -> Result<Vec<u8>, Status> {
+enum Route<'a> {
+    Static(&'a Asset),
+    Application(Vec<u8>),
+}
+
+fn route<'a>(client: &Client, request: &Request, config: &'a Config) -> Result<Route<'a>, Status> {
     if request.version() != Version::HTTP_11 {
         return Err(Status::HTTP_VERSION_NOT_SUPPORTED);
     }
@@ -219,17 +225,22 @@ fn metadata(client: &Client, request: &Request, limit: u64) -> Result<Vec<u8>, S
         .path
         .filter(|s| valid_target(s))
         .ok_or(Status::BAD_REQUEST)?;
-    validate_headers(raw.headers, limit)?;
+    validate_headers(raw.headers, config.request_bytes)?;
     if raw.headers.len() != request.headers().len() {
         return Err(Status::BAD_REQUEST);
     }
-    Ok(protocol::request(
+    if matches!(*request.method(), Method::GET | Method::HEAD)
+        && let Some(asset) = config.assets.get(target)
+    {
+        return Ok(Route::Static(asset));
+    }
+    Ok(Route::Application(protocol::request(
         request.method().as_str(),
         target,
         client.local,
         client.peer,
         raw.headers,
-    ))
+    )))
 }
 
 async fn dispatch(
@@ -251,7 +262,13 @@ async fn forward(
 ) -> Result<Response, Status> {
     let config = &state.config;
     let head_only = request.method() == Method::HEAD;
-    let metadata = metadata(client, &request, config.request_bytes)?;
+    let metadata = match route(client, &request, config)? {
+        Route::Static(asset) => {
+            upload(request.into_body(), config.request_bytes, None).await?;
+            return Ok(asset.response(head_only));
+        }
+        Route::Application(metadata) => metadata,
+    };
     let slot = state
         .worker
         .clone()
@@ -261,23 +278,7 @@ async fn forward(
         .await
         .map_err(bad_gateway)?;
     worker.send(REQUEST, &metadata).await.map_err(bad_gateway)?;
-    let mut remaining = config.request_bytes;
-    let mut body = request.into_body();
-    while let Some(frame) = body.frame().await {
-        let data = frame
-            .map_err(|_| Status::BAD_REQUEST)?
-            .into_data()
-            .map_err(|_| Status::BAD_REQUEST)?;
-        remaining = remaining
-            .checked_sub(data.len() as u64)
-            .ok_or(Status::PAYLOAD_TOO_LARGE)?;
-        for chunk in data.chunks(CHUNK) {
-            worker
-                .send(REQUEST_DATA, chunk)
-                .await
-                .map_err(bad_gateway)?;
-        }
-    }
+    upload(request.into_body(), config.request_bytes, Some(&mut worker)).await?;
     worker.send(REQUEST_END, &[]).await.map_err(bad_gateway)?;
     let head = worker.response(head_only).await.map_err(bad_gateway)?;
     let suppressed = head_only || matches!(head.status.as_u16(), 204 | 205 | 304);
@@ -304,6 +305,33 @@ async fn forward(
         }
     }
     Ok(response)
+}
+
+// Validate the full decoded body on static requests too, even though no
+// worker needs its bytes. In particular a chunked GET can exceed the limit.
+async fn upload(
+    mut body: Body,
+    mut remaining: u64,
+    mut worker: Option<&mut Exchange>,
+) -> Result<(), Status> {
+    while let Some(frame) = body.frame().await {
+        let data = frame
+            .map_err(|_| Status::BAD_REQUEST)?
+            .into_data()
+            .map_err(|_| Status::BAD_REQUEST)?;
+        remaining = remaining
+            .checked_sub(data.len() as u64)
+            .ok_or(Status::PAYLOAD_TOO_LARGE)?;
+        if let Some(worker) = &mut worker {
+            for chunk in data.chunks(CHUNK) {
+                worker
+                    .send(REQUEST_DATA, chunk)
+                    .await
+                    .map_err(bad_gateway)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn bad_gateway(_: io::Error) -> Status {

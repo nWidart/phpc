@@ -1,4 +1,5 @@
 //! C entry points for the supervisor. See include/phpc_server.h and README.md.
+mod assets;
 mod http;
 mod protocol;
 mod site;
@@ -29,6 +30,7 @@ const RESPONSE_BYTES: u64 = 64 << 20;
 const TIMEOUT_MS: u64 = 30_000;
 
 struct Config {
+    assets: assets::Manifest,
     worker: PathBuf,
     bind: SocketAddr,
     timeout: Duration,
@@ -53,6 +55,7 @@ impl ServerConfig {
                 .ok_or_else(|| io::Error::other("expected a numeric IP address"))?
         };
         Ok(Config {
+            assets: assets::Manifest::default(),
             worker: OsStr::from_bytes(path.to_bytes()).into(),
             bind: SocketAddr::new(ip, self.port),
             timeout: Duration::from_millis(if self.timeout_ms == 0 {

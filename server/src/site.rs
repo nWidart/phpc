@@ -58,7 +58,7 @@ fn inherited_socket() -> io::Result<UnixStream> {
     }
 }
 
-fn site(args: &[&str], run: bridge::Run) -> io::Result<c_int> {
+fn site(args: &[&str], run: bridge::Run, public: &'static [u8]) -> io::Result<c_int> {
     let executable = env::current_exe()?;
     // Block termination before starting threads, so sigwait can shut down
     // the supervisor and reap its child. Undo the inherited mask on exec.
@@ -84,6 +84,7 @@ fn site(args: &[&str], run: bridge::Run) -> io::Result<c_int> {
     }
     let mut bind = address(args)?;
     let (server, port) = start(Config {
+        assets: crate::assets::Manifest::parse(public)?,
         worker: executable,
         bind,
         timeout: Duration::from_millis(TIMEOUT_MS),
@@ -105,13 +106,17 @@ fn site(args: &[&str], run: bridge::Run) -> io::Result<c_int> {
 
 /// # Safety
 /// Called once from site.c with main's argument vector and phpc_web_run.
+/// public points to public_len immutable bytes linked into the executable.
 /// The SAPI must follow the callback and lifetime contract in web.h.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn phpc_site_main_v1(
+pub unsafe extern "C" fn phpc_site_main_v2(
     argc: c_int,
     argv: *const *const c_char,
     run: bridge::Run,
+    public: *const u8,
+    public_len: usize,
 ) -> c_int {
+    let public = unsafe { std::slice::from_raw_parts(public, public_len) };
     let args = unsafe { std::slice::from_raw_parts(argv, argc as usize) };
     let parsed = args
         .iter()
@@ -120,7 +125,7 @@ pub unsafe extern "C" fn phpc_site_main_v1(
         .collect::<Result<Vec<_>, _>>();
     parsed
         .map_err(io::Error::other)
-        .and_then(|args| site(&args, run))
+        .and_then(|args| site(&args, run, public))
         .unwrap_or_else(|e| {
             eprintln!("phpc: {e}");
             1
