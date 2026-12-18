@@ -9,7 +9,7 @@ phpc pack path/to/main.php app.vm lib/math.php lib/messages.php
 phpc exec app.vm --flag "two words"
 ~~~
 
-The output directory must be new. List every supporting module relative to the entry's directory. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. The default bytecode-only format also rejects embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
+The output directory must be new. List every supporting module relative to the entry's directory. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. The default bytecode-only format also rejects embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. The default bytecode-only format supports [native kernels and guarded calls across modules](linked-calls.md). Local and file-backed bundles compile native kernels only for the entry.
 
 ## Choose the files to distribute
 

@@ -38,10 +38,54 @@ pub struct Token {
     kind: Kind,
 }
 
+// Only first-pass, loop-free, integer-only free functions are exportable.
+// Re-parsing callers against a frozen table bounds expansion and cannot
+// bootstrap a cycle. Ambiguous names are withheld even if signatures match.
+#[derive(Default)]
+pub struct Exports<'a>(HashMap<String, Option<(usize, &'a Kernel)>>);
+
+impl<'a> Exports<'a> {
+    pub fn add(&mut self, file: usize, kernels: &'a [Kernel]) {
+        for kernel in kernels {
+            if kernel.name.contains("::") {
+                continue;
+            }
+            let candidate = kernel.integer().filter(|body| {
+                body.nullable.is_empty() && body.mixed.is_empty() && !kernel.has_loop()
+            });
+            self.0
+                .entry(kernel.name.to_ascii_lowercase())
+                .and_modify(|v| *v = None)
+                .or_insert(candidate.map(|_| (file, kernel)));
+        }
+    }
+
+    pub fn imports(&self, file: usize) -> Imports<'_> {
+        Imports {
+            file,
+            exports: Some(self),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Imports<'a> {
+    file: usize,
+    exports: Option<&'a Exports<'a>>,
+}
+
+impl<'a> Imports<'a> {
+    fn lookup(self, name: &str) -> Option<&'a Kernel> {
+        let (file, target) = self.exports?.0.get(name).copied().flatten()?;
+        (self.file != file).then_some(target)
+    }
+}
+
 pub fn functions(
     namespace: &str,
     tokens: &[Token],
     mut skipped: Option<&mut Vec<Skipped>>,
+    imports: Imports,
 ) -> Vec<Kernel> {
     // Even a declare(ticks=1) inside an uncalled method can affect later
     // declarations. Cut the stream before any pass skips over that method.
@@ -58,13 +102,12 @@ pub fn functions(
         Scope::Namespaced
     };
     while !tokens.is_empty() {
-        let mut parser = Parser::new(tokens, &callees, &kernels, scope);
+        let mut parser = Parser::new(tokens, &callees, &kernels, scope, imports);
         let Some(mut kernel) = parser.function() else {
             break;
         };
         tokens = parser.tokens;
-        // Calls must be unqualified and refer to an earlier declaration in
-        // this namespace. No imports or namespace changes in the prefix.
+        // Earlier definitions in the prefix also permit local inlining.
         if !kernel.has_loop() {
             callees.insert(kernel.name.to_ascii_lowercase(), kernels.len());
         }
@@ -73,8 +116,14 @@ pub fn functions(
         }
         kernels.push(kernel);
     }
-    let rest = methods(namespace, tokens, &mut kernels);
-    discovery::independent(namespace, rest, &mut kernels, skipped.as_deref_mut());
+    let rest = methods(namespace, tokens, &mut kernels, imports);
+    discovery::independent(
+        namespace,
+        rest,
+        &mut kernels,
+        skipped.as_deref_mut(),
+        imports,
+    );
     if let (Some(report), Some(first)) = (skipped, excluded.first()) {
         let reason = if first.kind == Kind::Declare {
             "declare_directive"
@@ -86,8 +135,13 @@ pub fn functions(
     kernels
 }
 
-fn methods<'a>(namespace: &str, mut tokens: &'a [Token], kernels: &mut Vec<Kernel>) -> &'a [Token] {
-    // Imports are safe to skip here only because methods cannot lower calls.
+fn methods<'a>(
+    namespace: &str,
+    mut tokens: &'a [Token],
+    kernels: &mut Vec<Kernel>,
+    imports: Imports,
+) -> &'a [Token] {
+    // Methods can only reference fully qualified external functions.
     // The following independent pass also ignores unqualified calls.
     while tokens.first().is_some_and(|t| t.text == "use") {
         let Some(end) = tokens.iter().position(|t| t.kind == Kind::Semicolon) else {
@@ -115,7 +169,7 @@ fn methods<'a>(namespace: &str, mut tokens: &'a [Token], kernels: &mut Vec<Kerne
         while let Some((token, tail)) = tokens.split_first() {
             tokens = tail;
             if depth == 1 && member_start && token.kind == Kind::Public {
-                let mut parser = Parser::new(tail, &no_callees, &[], Scope::Method);
+                let mut parser = Parser::new(tail, &no_callees, &[], Scope::Method, imports);
                 if let Some(mut kernel) = parser.function() {
                     kernel.name = format!("{prefix}{}::{}", name.text, kernel.name);
                     kernels.push(kernel);
@@ -153,13 +207,17 @@ struct Parser<'a, 'scope> {
     tokens: &'a [Token],
     callees: &'scope HashMap<String, usize>,
     kernels: &'scope [Kernel],
+    imports: Imports<'scope>,
+    bindings: BTreeSet<String>,
     remaining: usize,
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
     arity: usize,
     nullable: BTreeSet<usize>,
-    // Params are immutable. Track which can still be null on this path.
-    may_null: BTreeSet<usize>,
+    mixed: BTreeSet<usize>,
+    tested: BTreeSet<usize>,
+    // Params are immutable. Track which can still be non-integers on this path.
+    unproven: BTreeSet<usize>,
     exit: Option<usize>,
     scope: Scope,
     rejection_reason: &'static str,
@@ -174,18 +232,23 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         callees: &'scope HashMap<String, usize>,
         kernels: &'scope [Kernel],
         scope: Scope,
+        imports: Imports<'scope>,
     ) -> Self {
         Self {
             tokens,
             callees,
             kernels,
+            imports,
+            bindings: BTreeSet::new(),
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
             locals: BTreeMap::new(),
             slots: 0,
             arity: 0,
             nullable: BTreeSet::new(),
-            may_null: BTreeSet::new(),
+            mixed: BTreeSet::new(),
+            tested: BTreeSet::new(),
+            unproven: BTreeSet::new(),
             exit: None,
             scope,
             rejection_reason: "unsupported_signature",
@@ -255,7 +318,15 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         let mut params = Vec::new();
         loop {
-            match self.take()?.text.as_str() {
+            let kind = if self.tokens.first()?.kind == Kind::Variable {
+                "mixed"
+            } else {
+                self.take()?.text.as_str()
+            };
+            match kind {
+                "mixed" => {
+                    self.mixed.insert(params.len());
+                }
                 "?" => {
                     self.expect("int")?;
                     self.nullable.insert(params.len());
@@ -283,7 +354,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect(",")?;
         }
         self.arity = params.len();
-        self.may_null.clone_from(&self.nullable);
+        self.unproven.clone_from(&self.nullable);
+        self.unproven.extend(&self.mixed);
         self.expect(")")?;
         self.expect(":")?;
         self.expect("int")?;
@@ -308,7 +380,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 _ => terminal = self.statement(&mut steps, None, 0)?,
             }
         }
-        if self.array_param.is_some() && !loop_seen {
+        if (self.array_param.is_some() && !loop_seen) || self.mixed != self.tested {
             return None;
         }
         let mut leaf_range = None;
@@ -328,6 +400,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         };
         self.expect("}")?;
         let result = if let Some(dest) = self.exit {
+            // Reserve the shared join and, for a fallthrough, its result copy.
+            self.remaining.checked_sub(if terminal { 1 } else { 2 })?;
             if !terminal {
                 steps.push(Step::Set {
                     dest,
@@ -344,6 +418,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             line,
             params,
             body: Body::Integer(IntegerBody {
+                bindings: std::mem::take(&mut self.bindings),
+                mixed: self.mixed.clone(),
                 nullable: self.nullable.clone(),
                 array_param: self.array_param,
                 slots: self.slots,
@@ -380,7 +456,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         };
         let bound = self.variable()?;
         let limit = *self.locals.get(bound)?;
-        if limit >= self.arity || self.may_null.contains(&limit) {
+        if limit >= self.arity || self.unproven.contains(&limit) {
             return None;
         }
         self.expect(";")?;
@@ -439,9 +515,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
 
     fn loop_block(&mut self, index: Option<usize>) -> Option<Vec<Step>> {
         // A loop may execute zero times. No refinement in its body survives.
-        let before = self.may_null.clone();
+        let before = self.unproven.clone();
         let (body, _) = self.block(index, 0)?;
-        self.may_null = before;
+        self.unproven = before;
         Some(body)
     }
 
@@ -454,6 +530,42 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         self.expect("}")?;
         Some((steps, terminal))
+    }
+
+    // Return the parameter slot and whether the true edge is non-integer.
+    // Do not consume any tokens on a miss. Imports can redirect bare names.
+    fn type_test(&mut self) -> Option<(usize, bool)> {
+        if let [var, op, null, rest @ ..] = self.tokens
+            && var.kind == Kind::Variable
+            && matches!(op.text.as_str(), "===" | "!==")
+            && (null.text == r"\null"
+                || (null.text == "null" && matches!(self.scope, Scope::Global | Scope::Namespaced)))
+        {
+            let slot = *self.locals.get(var.text.as_str())?;
+            if !self.nullable.contains(&slot) {
+                return None;
+            }
+            self.tokens = rest;
+            return Some((slot, op.text == "==="));
+        }
+        let negative = self.peek()? == "!";
+        let [name, open, var, close, rest @ ..] = &self.tokens[usize::from(negative)..] else {
+            return None;
+        };
+        if !(name.text == r"\is_int" || (name.text == "is_int" && self.scope == Scope::Global))
+            || open.kind != Kind::OpenParen
+            || var.kind != Kind::Variable
+            || close.kind != Kind::CloseParen
+        {
+            return None;
+        }
+        let slot = *self.locals.get(var.text.as_str())?;
+        if !self.mixed.contains(&slot) {
+            return None;
+        }
+        self.tested.insert(slot);
+        self.tokens = rest;
+        Some((slot, negative))
     }
 
     // True means there is no edge from this statement to the next statement.
@@ -483,62 +595,44 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.remaining = self.remaining.checked_sub(1)?;
         self.expect("if")?;
         self.expect("(")?;
-        // PHP comparisons bind more tightly than bitwise &. Parenthesized
-        // masks are fine, but an ungrouped mask is not an integer comparison.
-        let test = match self.tokens {
-            [var, op, null, close, ..]
-                if var.kind == Kind::Variable
-                    && matches!(op.text.as_str(), "===" | "!==")
-                    // A preceding "use const ... as null" can redirect the bare name.
-                    && (null.text == r"\null" || (null.text == "null"
-                        && matches!(self.scope, Scope::Global | Scope::Namespaced)))
-                    && close.kind == Kind::CloseParen =>
-            {
-                let slot = *self.locals.get(var.text.as_str())?;
-                if !self.nullable.contains(&slot) {
-                    return None;
-                }
-                Some(slot)
-            }
-            _ => None,
-        };
-        let left = if let Some(slot) = test {
-            self.take()?;
-            Value::IsNull(slot)
+        let (comparison, args) = if let Some((slot, non_int)) = self.type_test() {
+            let comparison = if non_int {
+                Comparison::Equal
+            } else {
+                Comparison::NotEqual
+            };
+            (comparison, [Value::NonInt(slot), Value::Literal(1)])
         } else {
-            self.expression(steps, 2, 0)?
-        };
-        let comparison = match self.take()?.text.as_str() {
-            "<" => Comparison::Less,
-            "<=" => Comparison::LessEqual,
-            ">" => Comparison::Greater,
-            ">=" => Comparison::GreaterEqual,
-            "===" => Comparison::Equal,
-            "!==" => Comparison::NotEqual,
-            _ => return None,
-        };
-        let right = if test.is_some() {
-            self.expect("null")?;
-            Value::Literal(1)
-        } else {
-            self.expression(steps, 2, 0)?
+            // PHP comparisons bind more tightly than bitwise &.
+            let left = self.expression(steps, 2, 0)?;
+            let comparison = match self.take()?.text.as_str() {
+                "<" => Comparison::Less,
+                "<=" => Comparison::LessEqual,
+                ">" => Comparison::Greater,
+                ">=" => Comparison::GreaterEqual,
+                "===" => Comparison::Equal,
+                "!==" => Comparison::NotEqual,
+                _ => return None,
+            };
+            let right = self.expression(steps, 2, 0)?;
+            (comparison, [left, right])
         };
         self.expect(")")?;
 
         let incoming = self.locals.clone();
-        let before = self.may_null.clone();
-        if let Some(slot) = test
+        let before = self.unproven.clone();
+        if let Value::NonInt(slot) = args[0]
             && matches!(comparison, Comparison::NotEqual)
         {
-            self.may_null.remove(&slot);
+            self.unproven.remove(&slot);
         }
         let (yes, yes_exits) = self.block(index, depth + 1)?;
         let yes_locals = std::mem::replace(&mut self.locals, incoming);
-        let yes_nulls = std::mem::replace(&mut self.may_null, before);
-        if let Some(slot) = test
+        let yes_unproven = std::mem::replace(&mut self.unproven, before);
+        if let Value::NonInt(slot) = args[0]
             && matches!(comparison, Comparison::Equal)
         {
-            self.may_null.remove(&slot);
+            self.unproven.remove(&slot);
         }
         let (mut no, no_exits) = if self.peek()? == "else" {
             self.expect("else")?;
@@ -548,12 +642,12 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         };
 
         // Merge only reachable predecessors. New locals need a definition
-        // on every incoming edge. Nullability survives if any edge allows it.
+        // on every incoming edge. A type is proven only if every edge agrees.
         if !yes_exits && no_exits {
             self.locals = yes_locals;
-            self.may_null = yes_nulls;
+            self.unproven = yes_unproven;
         } else if !yes_exits {
-            self.may_null.extend(yes_nulls);
+            self.unproven.extend(yes_unproven);
             self.locals.retain(|name, _| yes_locals.contains_key(name));
             for (name, slot) in &mut self.locals {
                 let dest = yes_locals[name];
@@ -569,7 +663,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         steps.push(Step::Branch {
             comparison,
-            args: [left, right],
+            args,
             yes,
             no,
         });
@@ -580,7 +674,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let name = self.variable()?;
         if Some(name) != self.row {
             let slot = *self.locals.get(name)?;
-            return (Some(slot) != self.array_param && !self.may_null.contains(&slot))
+            return (Some(slot) != self.array_param && !self.unproven.contains(&slot))
                 .then_some(Value::Slot(slot));
         }
         let (kind, key) = match self.peek()? {
@@ -672,11 +766,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
     }
 
     fn call(&mut self, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
-        if self.scope == Scope::Method {
-            return None;
-        }
         let name = self.take()?.text.to_ascii_lowercase();
-        if name == "\\intdiv" || (self.scope == Scope::Global && name == "intdiv") {
+        if self.scope != Scope::Method
+            && (name == "\\intdiv" || (self.scope == Scope::Global && name == "intdiv"))
+        {
             self.expect("(")?;
             let dividend = self.expression(steps, 0, depth + 1)?;
             self.expect(",")?;
@@ -684,11 +777,21 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect(")")?;
             return self.binary(steps, Op::IntDiv, [dividend, divisor]);
         }
-        let Some(&index) = self.callees.get(&name) else {
-            self.rejection_reason = "unresolved_call";
-            return None;
+        let callee = if let Some(&index) = self.callees.get(&name) {
+            &self.kernels[index]
+        } else {
+            // Imports and PHP's namespace-to-global fallback can change an
+            // unqualified call. Only the global prefix is unambiguous.
+            let absolute = name
+                .strip_prefix('\\')
+                .or_else(|| (self.scope == Scope::Global).then_some(name.as_str()));
+            let Some(target) = absolute.and_then(|key| self.imports.lookup(key)) else {
+                self.rejection_reason = "unresolved_call";
+                return None;
+            };
+            self.bindings.insert(target.name.to_ascii_lowercase());
+            target
         };
-        let callee = &self.kernels[index];
         self.expect("(")?;
         let mut args = Vec::new();
         for i in 0..callee.params.len() {
@@ -702,9 +805,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         // Parameters are read-only. Substitute the already evaluated values
         // and give all callee locals and intermediate results fresh slots.
         let callee = callee.integer()?;
-        if !callee.nullable.is_empty() {
+        if !callee.nullable.is_empty() || !callee.mixed.is_empty() {
             return None;
         }
+        self.bindings.extend(callee.bindings.iter().cloned());
         let mut inline = Inline {
             args: &args,
             offset: self.slots,
@@ -732,9 +836,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 Value::Literal(digits.parse().ok()?)
             }
             Kind::Name => self.call(steps, depth)?,
-            Kind::Other if token.text.eq_ignore_ascii_case("\\intdiv") => {
-                self.call(steps, depth)?
-            }
+            Kind::Other if token.text.starts_with('\\') => self.call(steps, depth)?,
             Kind::Other if token.text == "-" => {
                 self.expect("-")?;
                 let operand = self.expression(steps, 4, depth + 1)?;

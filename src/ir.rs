@@ -6,7 +6,7 @@ use std::ops::Range;
 pub enum Value {
     Slot(usize),
     Literal(i64),
-    IsNull(usize),
+    NonInt(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -113,7 +113,10 @@ pub struct JsonPlan {
 }
 
 pub struct IntegerBody {
-    // Only the foreach source is a HashTable. All other slots are integers.
+    // Lowercase PHP names whose generated wrappers must be live at dispatch.
+    pub bindings: std::collections::BTreeSet<String>,
+    // A parameter may be read as a long only on proven integer paths.
+    pub mixed: std::collections::BTreeSet<usize>,
     pub nullable: std::collections::BTreeSet<usize>,
     pub array_param: Option<usize>,
     pub slots: usize,

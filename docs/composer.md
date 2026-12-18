@@ -23,7 +23,7 @@ The entry may be nested or extensionless. The nearest enclosing `composer.json` 
 
 ## Native dispatch and filesystem behavior
 
-The compiler analyzes strict application files independently in sorted order. One extension supplies numbered helpers for all of them. The build log maps helper numbers to file, line and qualified name. The compiler remaps JSON decoder and consumer references as it combines files. It does not inline across files. The original autoloader, dependency injection container and PHP method lookup choose the call target at runtime. Checked arithmetic runs inside eligible methods and falls back to the original body on overflow. Set `PHPC_TRACE=1` to see actual dispatch.
+The compiler first analyzes strict application files independently, then resolves eligible calls across the application. One extension supplies numbered helpers for all of them. The build log maps helper numbers to file, line and qualified name. The compiler remaps JSON decoder and consumer references as it combines files. For [cross-file inlining](linked-calls.md), a runtime guard verifies that Zend loaded the expected wrapper before using its inlined arithmetic. The original autoloader, dependency injection container and PHP method lookup choose the call target at runtime. Checked arithmetic runs inside eligible methods and falls back to the original body on overflow. Set `PHPC_TRACE=1` to see actual dispatch.
 
 The default `--composer` mode stores **readable PHP source** for Zend, including the rewritten application methods. This allows physical file checks, directory iteration, reflection, Composer path resolution and Blade template reads. Paths point into the relocated tree.
 

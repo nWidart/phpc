@@ -80,7 +80,7 @@ fn declarations(tokens: &[Token]) -> Option<(&str, &[Token])> {
 }
 
 pub fn compile(source: String) -> Result<Program> {
-    compile_with(source, |_, _| {})
+    Ok(parse(source)?.lower())
 }
 
 // A tokenizer fatal has no reliable filename or CLI exit semantics. For run
@@ -90,19 +90,27 @@ pub fn compile_for_run(source: String) -> Result<Option<Program>> {
     if output.status.code() == Some(255) {
         return Ok(None);
     }
-    analyze(source, output, |_, _| {}).map(Some)
+    Ok(Some(parsed(source, output)?.lower()))
 }
 
-pub fn compile_with(source: String, inspect: impl FnOnce(&str, &[Token])) -> Result<Program> {
+pub struct Unit {
+    pub source: String,
+    tokens: Option<Vec<Token>>,
+}
+
+pub fn parse(source: String) -> Result<Unit> {
     let output = tokenize(&source)?;
-    analyze(source, output, inspect)
+    parsed(source, output)
 }
 
-fn analyze(
-    source: String,
-    output: Output,
-    inspect: impl FnOnce(&str, &[Token]),
-) -> Result<Program> {
+#[cfg(test)]
+pub fn compile_with(source: String, inspect: impl FnOnce(&str, &[Token])) -> Result<Program> {
+    let unit = parse(source)?;
+    unit.inspect(inspect);
+    Ok(unit.lower())
+}
+
+fn parsed(source: String, output: Output) -> Result<Unit> {
     if !output.status.success() {
         return Err(format!(
             "PHP parsing failed: {}",
@@ -110,27 +118,53 @@ fn analyze(
         )
         .into());
     }
-    let parsed: Option<Vec<Token>> = serde_json::from_slice(&output.stdout)?;
-    let tokens = parsed.as_deref().unwrap_or_default();
-    let digest = crate::digest(source.as_bytes());
-    let mut skipped =
-        (std::env::var_os("PHPC_INSPECT_SKIPS").as_deref() == Some("1".as_ref())).then(Vec::new);
-    let native = if let Some((namespace, body)) = declarations(tokens) {
-        inspect(namespace, body);
-        parser::functions(namespace, body, skipped.as_mut())
-    } else {
-        if let Some(report) = &mut skipped {
-            parser::report_skipped(tokens, "unsupported_header", report);
-        }
-        Vec::new()
-    };
-    if let Some(report) = skipped {
-        eprintln!("{}", serde_json::to_string(&report)?);
-    }
-    Ok(Program {
+    Ok(Unit {
         source,
-        has_payload: parsed.is_none(),
-        helper_namespace: format!("Phpc_{digest}"),
-        native,
+        tokens: serde_json::from_slice(&output.stdout)?,
     })
+}
+
+impl Unit {
+    pub fn inspect(&self, inspect: impl FnOnce(&str, &[Token])) {
+        if let Some((namespace, body)) = declarations(self.tokens.as_deref().unwrap_or_default()) {
+            inspect(namespace, body);
+        }
+    }
+
+    pub fn has_payload(&self) -> bool {
+        self.tokens.is_none()
+    }
+
+    fn lower(self) -> Program {
+        let native = self.functions(Default::default(), true);
+        let digest = crate::digest(self.source.as_bytes());
+        Program {
+            has_payload: self.has_payload(),
+            source: self.source,
+            helper_namespace: format!("Phpc_{digest}"),
+            native,
+        }
+    }
+
+    pub fn functions(&self, imports: parser::Imports, report: bool) -> Vec<crate::ir::Kernel> {
+        let tokens = self.tokens.as_deref().unwrap_or_default();
+        let mut skipped = (report
+            && std::env::var_os("PHPC_INSPECT_SKIPS").as_deref() == Some("1".as_ref()))
+        .then(Vec::new);
+        let native = if let Some((namespace, body)) = declarations(tokens) {
+            parser::functions(namespace, body, skipped.as_mut(), imports)
+        } else {
+            if let Some(report) = &mut skipped {
+                parser::report_skipped(tokens, "unsupported_header", report);
+            }
+            Vec::new()
+        };
+        if let Some(report) = skipped {
+            eprintln!(
+                "{}",
+                serde_json::to_string(&report).expect("serializable skip report")
+            );
+        }
+        native
+    }
 }

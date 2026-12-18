@@ -1,7 +1,8 @@
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Result;
@@ -58,6 +59,61 @@ pub fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
     Ok(())
 }
 
+// Keep source offsets file-local while assigning one stable helper namespace
+// and contiguous IDs to every wrapper in the linked application.
+pub fn link_units(
+    units: Vec<(&str, PathBuf, crate::frontend::Unit)>,
+    report: bool,
+) -> Result<Program> {
+    let mut digest = Sha256::new();
+    digest.update(b"phpc-linked-v1");
+    let mut first = Vec::new();
+    for (name, _, unit) in &units {
+        digest.update(name.as_bytes());
+        digest.update([0]);
+        digest.update(Sha256::digest(unit.source.as_bytes()));
+        first.push(unit.functions(Default::default(), false));
+    }
+    let mut exports = crate::parser::Exports::default();
+    for (index, kernels) in first.iter().enumerate() {
+        exports.add(index, kernels);
+    }
+    let mut merged = Program {
+        source: String::new(),
+        has_payload: false,
+        helper_namespace: format!("Phpc_{:x}", digest.finalize()),
+        native: Vec::new(),
+    };
+    for (index, (file, dest, unit)) in units.into_iter().enumerate() {
+        let offset = merged.native.len();
+        let program = Program {
+            native: unit.functions(exports.imports(index), true),
+            has_payload: unit.has_payload(),
+            source: unit.source,
+            helper_namespace: merged.helper_namespace.clone(),
+        };
+        fs::write(dest, rewrite(&program, offset))?;
+        for mut kernel in program.native {
+            match &mut kernel.body {
+                Body::Json(plan) => plan.consumer += offset,
+                Body::JsonResponse { decoder, .. } => *decoder += offset,
+                Body::Integer(_) => {}
+            }
+            if report {
+                println!(
+                    "phpc_native_{} {} ({}:{})",
+                    merged.native.len(),
+                    kernel.name,
+                    file,
+                    kernel.line
+                );
+            }
+            merged.native.push(kernel);
+        }
+    }
+    Ok(merged)
+}
+
 pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode) -> Result<()> {
     let mut fields = BTreeMap::new();
     let mut kernels = String::new();
@@ -68,9 +124,32 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
             responses.entry(decoder).or_default().push(&kernel.name);
         }
     }
+    // A second definition can become eligible only during linking. Never
+    // validate an inline expansion against a different same-named wrapper.
+    let mut ids = BTreeMap::new();
+    for (id, kernel) in program.native.iter().enumerate() {
+        ids.entry(kernel.name.to_ascii_lowercase())
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(id));
+    }
     for (i, kernel) in program.native.iter().enumerate() {
         match &kernel.body {
-            Body::Integer(body) => emit_kernel(&mut kernels, i, kernel, body, &mut fields)?,
+            Body::Integer(body) => {
+                let mut guards = String::new();
+                for name in &body.bindings {
+                    let Some(id) = ids.get(name).ok_or("lost linked PHP function")? else {
+                        guards.push_str("    goto fallback;\n");
+                        break;
+                    };
+                    let bytes: String = name.bytes().map(|b| format!("\\x{b:02x}")).collect();
+                    let namespace = program.helper_namespace.to_ascii_lowercase();
+                    writeln!(
+                        guards,
+                        r#"    if (!phpc_bound(ZEND_STRL("{bytes}"), ZEND_STRL("{namespace}\\phpc_native_{id}"))) goto fallback;"#
+                    )?;
+                }
+                emit_kernel(&mut kernels, i, kernel, body, &guards, &mut fields)?;
+            }
             Body::Json(plan) => {
                 let consumer = program.native[plan.consumer]
                     .integer()
@@ -240,7 +319,7 @@ fn value(v: Value) -> String {
     match v {
         Value::Literal(n) => format!("((zend_long){n})"),
         Value::Slot(i) => format!("v{i}"),
-        Value::IsNull(i) => format!("null{i}"),
+        Value::NonInt(i) => format!("nonint{i}"),
     }
 }
 
@@ -404,6 +483,7 @@ fn emit_kernel(
     i: usize,
     kernel: &Kernel,
     body: &IntegerBody,
+    guards: &str,
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
     let n = kernel.params.len();
@@ -412,6 +492,10 @@ fn emit_kernel(
         "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, IS_LONG, 1)"
     )?;
     for p in 0..n {
+        if body.mixed.contains(&p) {
+            writeln!(c, "    ZEND_ARG_INFO(0, arg{p})")?;
+            continue;
+        }
         let kind = if body.array_param == Some(p) {
             "IS_ARRAY"
         } else {
@@ -429,13 +513,20 @@ fn emit_kernel(
         };
         writeln!(c, "    {ty}v{slot};")?;
     }
-    for p in &body.nullable {
-        writeln!(c, "    bool null{p};")?;
+    for p in &body.mixed {
+        writeln!(c, "    zval *raw{p};")?;
+    }
+    for p in body.nullable.iter().chain(&body.mixed) {
+        writeln!(c, "    bool nonint{p};")?;
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
     for p in 0..n {
+        if body.mixed.contains(&p) {
+            writeln!(c, "        Z_PARAM_ZVAL(raw{p})")?;
+            continue;
+        }
         if body.nullable.contains(&p) {
-            writeln!(c, "        Z_PARAM_LONG_OR_NULL(v{p}, null{p})")?;
+            writeln!(c, "        Z_PARAM_LONG_OR_NULL(v{p}, nonint{p})")?;
             continue;
         }
         let parse = if body.array_param == Some(p) {
@@ -446,6 +537,15 @@ fn emit_kernel(
         writeln!(c, "        {parse}(v{p})")?;
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
+    if !body.mixed.is_empty() {
+        writeln!(c, "    if (!phpc_has_is_int()) goto fallback;")?;
+    }
+    for p in &body.mixed {
+        writeln!(c, "    if (Z_ISREF_P(raw{p})) goto fallback;")?;
+        writeln!(c, "    nonint{p} = Z_TYPE_P(raw{p}) != IS_LONG;")?;
+        writeln!(c, "    if (!nonint{p}) v{p} = Z_LVAL_P(raw{p});")?;
+    }
+    c.push_str(guards);
     emit_steps(c, &body.steps, "    ", None, fields)?;
     writeln!(
         c,

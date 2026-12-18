@@ -71,19 +71,19 @@ The default `--composer` build keeps PHP sources and templates on disk. The expe
 
 ## What gets compiled
 
-PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](docs/function-discovery.md) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline through a gap. Use `PHPC_INSPECT_SKIPS=1 phpc inspect file.php` for skip reasons on stderr.
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](docs/function-discovery.md) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline same-file calls through a gap. Use `PHPC_INSPECT_SKIPS=1 phpc inspect file.php` for skip reasons on stderr.
 
-After that prefix and optional imports, the compiler also considers simple `final class` declarations without inheritance or interfaces. Eligible public instance methods accept integers and return an integer. The compiler skips other members independently. Methods using calls, `$this`, arrays, magic names or side effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
+After that prefix and optional imports, the compiler also considers simple `final class` declarations without inheritance or interfaces. Eligible public instance methods return an integer and can use the scalar guards below. The compiler skips other members independently. Methods using dynamic calls, `$this`, arrays, magic names or side effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
-Eligible arithmetic functions take one to four parameters, return `int` and finish with one `return`. Parameters are plain `int` except for an optional read-only `array` used by `foreach`. The compiler handles the following constructs.
+Eligible arithmetic functions take one to four parameters and return `int` on every path. In addition to `int` and an optional read-only `array`, the compiler can [infer integer paths](docs/linked-calls.md) for nullable, mixed and untyped parameters after explicit guards.
 
 - Decimal integer literals, parentheses, unary minus, `+`, `-`, `*` and bitwise `&`, with PHP precedence.
 - Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
 - Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
-- Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Both arms must initialize a new local before it can be read after the branch. Only the chosen arm executes.
+- Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Early returns work inside branches and loops. Every path that continues must initialize a local before it can be read.
 - At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
 - Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use [integer values](docs/integer-reductions.md) directly, array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
-- Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
+- Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. In a multi-file build, [guarded cross-file inlining](docs/linked-calls.md) also handles eligible free functions in other modules.
 
 A separate [JSON pattern](examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
 
@@ -91,7 +91,7 @@ A string-returning wrapper can encode that integer as a single JSON property fol
 
 The reader matches escaped JSON keys and uses the last occurrence of each decoded name, just like PHP. Earlier values must still be valid JSON. If the final values fail validation, Zend runs the original PHP body to preserve error order and exception details. See the [checkout traces](examples/checkout/README.md#native-dispatch) and [duplicate key measurements](benchmarks/checkout/duplicates.md).
 
-Array writes, by-reference iteration, superglobals, early returns, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
+Array writes, by-reference iteration, superglobals, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
 
 ~~~sh
 target/release/phpc inspect examples/loops.php
@@ -102,7 +102,7 @@ The [order example](examples/loops.php) computes 28,625,000 cents with one nativ
 
 The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop` and `checked_foreach`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
 
-The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the entry's SHA-256 digest. This example shortens the generated namespace for display.
+The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the build inputs. This example shortens the generated namespace for display.
 
 ~~~php
 return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;
@@ -154,4 +154,4 @@ The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` an
 
 ## Performance and roadmap
 
-Outside Composer mode, only the entry script receives native kernels. The [whole-loop measurements](benchmarks/loops.md) show where compiling a larger function pays off. The arithmetic loop entered C once per batch and nearly matched hand-inlined PHP with tracing JIT. The [earlier wrappers](benchmarks/dispatch/README.md) crossed the PHP boundary twice per iteration and were slower than stock PHP. Empty orders and fresh CLI launches still cost more in the measured builds. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.
+The [inventory example](docs/linked-calls.md) compiles a loop and a helper in a second file into one native region. The [whole-loop measurements](benchmarks/loops.md) show where compiling a larger function pays off. The arithmetic loop entered C once per batch and nearly matched hand-inlined PHP with tracing JIT. The [earlier wrappers](benchmarks/dispatch/README.md) crossed the PHP boundary twice per iteration and were slower than stock PHP. Empty orders and fresh CLI launches still cost more in the measured builds. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.

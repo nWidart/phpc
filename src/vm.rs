@@ -178,6 +178,38 @@ fn cache_module(
     Ok(())
 }
 
+fn compile_entry(entry: &Path, diagnostic: &Path, root: &Path, physical: bool) -> Result<String> {
+    let bytes = fs::read(entry)?;
+    // PHP accepts binary strings and non-UTF-8 encodings. With a physical
+    // file available, Zend can compile those bytes without any Rust rewrite.
+    let (program, opaque) = match String::from_utf8(bytes) {
+        Ok(source) => (
+            frontend::compile(source).map_err(|e| module_error(diagnostic, e))?,
+            None,
+        ),
+        Err(error) if physical => {
+            let bytes = error.into_bytes();
+            let program = crate::ir::Program {
+                source: String::new(),
+                has_payload: true,
+                native: Vec::new(),
+                helper_namespace: format!("Phpc_{}", digest(&bytes)),
+            };
+            (program, Some(bytes))
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !physical && program.has_payload {
+        return Err("cannot pack __halt_compiler() payloads".into());
+    }
+    let namespace = program.helper_namespace.clone();
+    backend::emit(program, root, Target::Vm)?;
+    if let Some(bytes) = opaque {
+        fs::write(root.join("main.php"), bytes)?;
+    }
+    Ok(namespace)
+}
+
 pub fn compile(
     entry: &Path,
     modules: &[OsString],
@@ -211,48 +243,40 @@ pub fn compile(
     }
 
     let diagnostic_dir = original_dir.unwrap_or(base);
-    let bytes = fs::read(entry)?;
-    // PHP accepts binary strings and non-UTF-8 encodings. With a physical
-    // file available, Zend can compile those bytes without any Rust rewrite.
-    let (program, opaque) = match String::from_utf8(bytes) {
-        Ok(source) => (
-            frontend::compile(source).map_err(|e| module_error(&diagnostic_dir.join(name), e))?,
-            None,
-        ),
-        Err(error) if local.is_some() => {
-            let bytes = error.into_bytes();
-            let program = crate::ir::Program {
-                source: String::new(),
-                has_payload: true,
-                native: Vec::new(),
-                helper_namespace: format!("Phpc_{}", digest(&bytes)),
+    let namespace = if local.is_some() || modules.is_empty() {
+        // Physical bundles keep dependencies intact for reading and relocation.
+        compile_entry(entry, &diagnostic_dir.join(name), root, local.is_some())?
+    } else {
+        let mut units = Vec::new();
+        // Keep entry IDs first regardless of dependency ordering.
+        let order: Vec<_> = std::iter::once(name)
+            .chain(sources.keys().copied().filter(|m| *m != name))
+            .collect();
+        for module in order {
+            let path = if module == name {
+                entry
+            } else {
+                &sources[module]
             };
-            (program, Some(bytes))
+            let unit =
+                frontend::parse(fs::read_to_string(path)?).map_err(|e| module_error(path, e))?;
+            if unit.has_payload() {
+                return Err("cannot pack __halt_compiler() payloads".into());
+            }
+            let dest = root.join(format!("unit-{}.php", units.len()));
+            units.push((module, dest.clone(), unit));
+            sources.insert(module, dest);
         }
-        Err(error) => return Err(error.into()),
+        let program = backend::link_units(units, false)?;
+        backend::build_module(&program, root, Target::Vm, crate::laravel::Mode::Off)?;
+        program.helper_namespace
     };
-    if local.is_none() && program.has_payload {
-        return Err("cannot pack __halt_compiler() payloads".into());
-    }
-    let namespace = program.helper_namespace.clone();
-    backend::emit(program, root, Target::Vm)?;
-    if let Some(bytes) = opaque {
-        fs::write(root.join("main.php"), bytes)?;
-    }
     let system_id = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system_id)?;
     let cache = root.join(&system_id).join(&prefix[1..]);
     let mut hashes = BTreeMap::new();
     for (module, source) in sources {
         let input = diagnostic_dir.join(module);
-        if local.is_none()
-            && module != name
-            && frontend::compile(fs::read_to_string(&source)?)
-                .map_err(|e| module_error(&input, e))?
-                .has_payload
-        {
-            return Err("cannot pack __halt_compiler() payloads".into());
-        }
         let artifact = cache.join(format!("{module}.bin"));
         if artifact.exists() {
             return Err(format!("module path collision: {module}").into());

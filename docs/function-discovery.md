@@ -15,8 +15,8 @@ PHP registers the top-level `total` before executing the call, even with the int
 ## Scope and name resolution
 
 - The initial consecutive functions retain their existing same-namespace inlining and JSON rules. The existing final-class method pass still runs only at its original position after optional imports.
-- After that prefix, discovery checks each named function independently, in source order. It retains the existing arithmetic, branch, loop and array guards. A later function neither supplies nor consumes an inline target. A PHP caller can still dispatch to its compiled callee.
-- Imports can change the meaning of even `intdiv`. After the prefix, only explicitly qualified `\intdiv` can lower as a call. Unqualified calls, forward references inside callers and JSON patterns stay in Zend.
+- After that prefix, discovery checks each named function independently, in source order. It retains the existing arithmetic, branch, loop and array guards. A later function cannot inline or be inlined by a caller in the same file. [Linked applications](linked-calls.md) can resolve explicitly qualified calls across files. A PHP caller can still dispatch to its compiled callee.
+- Imports can change the meaning of even `intdiv`. After the prefix, a single-file build recognizes only explicitly qualified `\intdiv` as a call. Unqualified calls, forward references inside callers and JSON patterns stay in Zend.
 - The scanner requires a declaration boundary and tracks both braces and PHP's alternative control syntax, including `if ... endif` and `switch ... endswitch`. It skips nested functions, closures, class bodies, conditional declarations and attributed declarations. Token kinds distinguish literal string content from interpolation braces.
 - Discovery stays inside the first namespace and the initial PHP block. A subsequent `declare` ends discovery even inside a method. On PHP 8.3 and 8.4 a tick directive there can cause observable callbacks during later functions. Files with `__halt_compiler()` stay entirely in Zend.
 
