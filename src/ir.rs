@@ -43,6 +43,7 @@ pub enum ArrayKey {
 }
 
 pub enum Step {
+    Append(Value),
     Lookup {
         dest: usize,
         array: usize,
@@ -206,6 +207,12 @@ pub struct Closure {
     pub captures: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RegionResult {
+    Integer(Value),
+    Array,
+}
+
 pub struct IntegerBody {
     pub closure: Option<Closure>,
     pub public_static: bool,
@@ -217,7 +224,7 @@ pub struct IntegerBody {
     pub array_param: Option<usize>,
     pub slots: usize,
     pub steps: Vec<Step>,
-    pub result: Value,
+    pub result: RegionResult,
 }
 
 impl Kernel {
@@ -264,7 +271,7 @@ impl Kernel {
             ] if self.params.len() == 2
                 && *a < 2
                 && *b < 2
-                && body.result == Value::Slot(*dest) =>
+                && body.result == RegionResult::Integer(Value::Slot(*dest)) =>
             {
                 Some((*op, [*a, *b]))
             }

@@ -5,7 +5,8 @@ mod json;
 pub use discovery::{Skipped, report_skipped};
 
 use crate::ir::{
-    ArrayKey, Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RowKind, Step, Value,
+    ArrayKey, Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RegionResult, RowKind,
+    Step, Value,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -197,6 +198,9 @@ struct Parser<'a, 'scope> {
     scope: Scope,
     rejection_reason: &'static str,
     array_param: Option<usize>,
+    // A fresh output is never a scalar local or readable by an expression.
+    output: Option<&'a str>,
+    appended: bool,
     row: Option<&'a str>,
     row_kind: Option<RowKind>,
 }
@@ -234,6 +238,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             scope,
             rejection_reason: "unsupported_signature",
             array_param: None,
+            output: None,
+            appended: false,
             row: None,
             row_kind: None,
         }
@@ -253,9 +259,17 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         (self.take()?.text == text).then_some(())
     }
 
+    fn sequence(&mut self, tokens: &[&str]) -> Option<()> {
+        for token in tokens {
+            self.expect(token)?;
+        }
+        Some(())
+    }
+
     fn variable(&mut self) -> Option<&'a str> {
         let token = self.take()?;
         if token.kind != Kind::Variable
+            || self.output == Some(token.text.as_str())
             || matches!(
                 token.text.as_str(),
                 "$this"
@@ -368,6 +382,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             keyword.line,
             params,
             Some(Closure { arrow, captures }),
+            false,
         )
     }
 
@@ -439,9 +454,13 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.unproven.extend(&self.mixed);
         self.expect(")")?;
         self.expect(":")?;
-        self.expect("int")?;
+        let array = match self.take()?.text.as_str() {
+            "int" => false,
+            "array" => true,
+            _ => return None,
+        };
         self.expect("{")?;
-        self.integer_body(name.text.clone(), line, params, None)
+        self.integer_body(name.text.clone(), line, params, None, array)
     }
 
     fn integer_body(
@@ -450,12 +469,21 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         line: usize,
         params: Vec<String>,
         closure: Option<Closure>,
+        array: bool,
     ) -> Option<Kernel> {
         self.arity = params.len();
         let arrow = closure.is_some_and(|c| c.arrow);
         self.rejection_reason = "unsupported_body";
         let start = self.tokens.first()?.pos;
         let mut steps = Vec::new();
+        if array {
+            let output = self.variable()?;
+            if self.locals.contains_key(output) {
+                return None;
+            }
+            self.sequence(&["=", "[", "]", ";"])?;
+            self.output = Some(output);
+        }
         let mut loop_seen = false;
         let mut terminal = false;
         while !arrow && !terminal && self.peek()? != "return" {
@@ -466,7 +494,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                     steps.push(counted);
                     loop_seen = true;
                 }
-                "foreach" if !loop_seen && self.scope != Scope::Method => {
+                "foreach" if !loop_seen && (array || self.scope != Scope::Method) => {
                     self.effects.reads_rows = true;
                     self.remaining = self.remaining.checked_sub(1)?;
                     steps.push(self.foreach()?);
@@ -479,8 +507,17 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             return None;
         }
         let mut leaf_range = None;
-        let (result, end) = if terminal {
-            (Value::Slot(self.exit?), self.tokens.first()?.pos)
+        let (result, end) = if let Some(output) = self.output {
+            if !loop_seen || !self.appended || self.exit.is_some() {
+                return None;
+            }
+            self.sequence(&["return", output, ";"])?;
+            (RegionResult::Array, self.tokens.first()?.pos)
+        } else if terminal {
+            (
+                RegionResult::Integer(Value::Slot(self.exit?)),
+                self.tokens.first()?.pos,
+            )
         } else {
             if !arrow {
                 self.expect("return")?;
@@ -497,13 +534,13 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 if !matches!(self.peek()?, ";" | "," | ")" | "]") {
                     return None;
                 }
-                (result, end)
+                (RegionResult::Integer(result), end)
             } else {
                 let semi = self.take()?;
                 if semi.kind != Kind::Semicolon {
                     return None;
                 }
-                (result, semi.pos + 1)
+                (RegionResult::Integer(result), semi.pos + 1)
             }
         };
         if !arrow {
@@ -513,13 +550,13 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             // Reserve the shared join and, for a fallthrough, its result copy.
             self.remaining.checked_sub(if terminal { 1 } else { 2 })?;
             if !terminal {
-                steps.push(Step::Set {
-                    dest,
-                    value: result,
-                });
+                let RegionResult::Integer(value) = result else {
+                    return None;
+                };
+                steps.push(Step::Set { dest, value });
             }
             steps.push(Step::Join { dest });
-            Value::Slot(dest)
+            RegionResult::Integer(Value::Slot(dest))
         } else {
             result
         };
@@ -716,6 +753,20 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         index: Option<usize>,
         depth: u8,
     ) -> Option<bool> {
+        if self.output == Some(self.peek()?) {
+            // Only a loop can append. Keep the output private until return.
+            if index.is_none() && self.row.is_none() {
+                return None;
+            }
+            self.take()?;
+            self.sequence(&["[", "]", "="])?;
+            let value = self.expression(steps, 0, 0)?;
+            self.expect(";")?;
+            self.remaining = self.remaining.checked_sub(1)?;
+            steps.push(Step::Append(value));
+            self.appended = true;
+            return Some(false);
+        }
         if self.peek()? == "return" {
             self.expect("return")?;
             let value = self.expression(steps, 0, 0)?;
@@ -1146,7 +1197,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         };
         self.slots += callee.slots - args.len();
         inline.copy(&callee.steps, steps, 0)?;
-        Some(inline.remap(callee.result))
+        let RegionResult::Integer(result) = callee.result else {
+            return None;
+        };
+        Some(inline.remap(result))
     }
 
     // Precedence climbing, with left-associative PHP operators. Flat steps
@@ -1275,7 +1329,8 @@ impl Inline<'_> {
                     dest: self.local(dest),
                     name: name.clone(),
                 },
-                Step::Loop { .. }
+                Step::Append(_)
+                | Step::Loop { .. }
                 | Step::Each { .. }
                 | Step::Field { .. }
                 | Step::Lookup { .. } => return None,

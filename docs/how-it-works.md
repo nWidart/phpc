@@ -23,22 +23,24 @@ Eligible arithmetic functions take one to four parameters and return `int` on ev
 
 The compiler [tracks integer ranges after inlining](linked-calls.md#integer-range-analysis). It removes an overflow check only when the entire result range fits a signed 64-bit integer. Set `PHPC_ANALYSIS=1` during a build to see the inferred bounds, remaining checks and required function bindings. The [parcel example](../examples/parcels/main.php) shows how a guard in a loop can prove arithmetic in other files safe.
 
+A function or method returning `array` can [build a fresh list](integer-reductions.md#returning-a-list) of integer results in a single loop. The compiler discards a partial list before replaying the original body.
+
 A separate [JSON pattern](../examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
 
 A string-returning wrapper can encode that integer as a single JSON property followed by LF. The `checked_json_response` operation reports the decoder index and literal key under `response`. It returns a complete string to PHP before any output is written.
 
 The reader matches escaped JSON keys and uses the last occurrence of each decoded name, just like PHP. Earlier values must still be valid JSON. If the final values fail validation, Zend runs the original PHP body to preserve error order and exception details. See the [checkout traces](../examples/checkout/README.md#native-dispatch) and [duplicate key measurements](../benchmarks/checkout/duplicates.md).
 
-Array writes, by-reference iteration, superglobals, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
+Writes to existing arrays, by-reference iteration, superglobals, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
 
 ~~~sh
 target/release/phpc inspect examples/loops.php
 PHPC_TRACE=1 target/release/phpc run examples/loops.php 50000
 ~~~
 
-The [order example](../examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Only private integer state can be discarded this way. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
+The [order example](../examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Replay discards private integers and any unfinished output array. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
 
-The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop` and `checked_foreach`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
+The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop`, `checked_foreach` and `checked_array`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
 
 The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the build inputs. This example shortens the generated namespace for display.
 
