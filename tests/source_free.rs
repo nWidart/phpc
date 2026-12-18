@@ -31,6 +31,13 @@ fn fixture(root: &Path) {
 declare(strict_types=1);
 function quantity() { return nextQuantity(6); }
 function nextQuantity(int $n): int { return $n + 1; }
+function sumOrder(array $numbers): int {
+    $sum = 0;
+    foreach ($numbers as $number) {
+        $sum += $number;
+    }
+    return $sum;
+}
 "#,
     );
     write(
@@ -61,6 +68,9 @@ return [Shop\Pricing::class, 'total', 6];
         r#"<?php
 $loader = require __DIR__ . '/vendor/autoload.php';
 $loads = 0;
+if (sumOrder([7=>2, 'last'=>3]) !== 5 || sumOrder([2, '3']) !== 5) {
+    throw new Exception('Expected integer reduction and numeric string replay');
+}
 [$class, $method, $unit] = include __DIR__ . '/config/order.php';
 require_once __DIR__ . '/config/order.php';
 if (isset($loader->getClassMap()[$class]) || class_exists($class, false)) {
@@ -196,8 +206,11 @@ fn moved_composer_vm_runs_without_readable_php() {
         // The eager helper follows an unsupported declaration and replays overflow.
         ("phpc_native_0 native", 1),
         ("phpc_native_0 fallback", 1),
+        // Array reduction and a late numeric string, both from a compiled eager module.
+        ("phpc_native_1 native", 1),
+        ("phpc_native_1 fallback", 1),
         // Pricing::total is invoked dynamically and via reflection.
-        ("phpc_native_1 native", 2),
+        ("phpc_native_2 native", 2),
     ] {
         assert_eq!(
             trace.lines().filter(|s| *s == line).count(),

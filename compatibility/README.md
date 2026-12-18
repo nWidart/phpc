@@ -1,6 +1,6 @@
 # PHP language parity
 
-Run the 27 original CLI cases from the repository root. The driver uses Python
+Run the 28 original CLI cases from the repository root. The driver uses Python
 3.9+ (standard library), a Unix host, and the same PHP CLI, matching
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](../docs/bundles.md).
 With Cargo dependencies cached, the whole check runs offline.
@@ -30,7 +30,7 @@ done
 ~~~
 
 The fixtures exercise strict arithmetic and overflow replay, counted loops,
-array reductions, instance methods, reflection and source locations, weak and
+integer and array-field reductions, instance methods, reflection and source locations, weak and
 compound types, references, array keys, destructuring, closures, named and
 variadic calls, control flow, generators, fibers, traits, enums, attributes,
 magic methods, hooks, exception unwinding, error handlers, strings, JSON and
