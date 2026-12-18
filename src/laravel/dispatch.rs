@@ -1,12 +1,12 @@
+use super::Sources;
 use super::{Result, checked, insert};
 use std::fs;
-use std::path::Path;
 
 const DEPENDENCIES: &str =
     "vendor/laravel/framework/src/Illuminate/Routing/ResolvesRouteDependencies.php";
 const REQUEST: &str = "vendor/laravel/framework/src/Illuminate/Http/Request.php";
 
-pub(super) fn specialize(root: &Path) -> Result<()> {
+pub(super) fn specialize(root: Sources<'_>) -> Result<()> {
     for (path, hash) in [
         (
             "Routing/CallableDispatcher",
@@ -55,8 +55,8 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
     )?;
     rewrite_dependencies(&mut dependencies)?;
     rewrite_patterns(&mut request)?;
-    fs::write(root.join(DEPENDENCIES), dependencies)?;
-    fs::write(root.join(REQUEST), request)?;
+    fs::write(root.path.join(DEPENDENCIES), dependencies)?;
+    fs::write(root.path.join(REQUEST), request)?;
     println!("Laravel callable dependencies and request patterns enabled");
     Ok(())
 }

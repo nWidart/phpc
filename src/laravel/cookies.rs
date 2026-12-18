@@ -1,8 +1,8 @@
+use super::Sources;
 use super::{Result, checked};
 use std::fs;
-use std::path::Path;
 
-pub(super) fn specialize(root: &Path, namespace: &str) -> Result<()> {
+pub(super) fn specialize(root: Sources<'_>, namespace: &str) -> Result<()> {
     const FILE: &str = "vendor/laravel/framework/src/Illuminate/Encryption/Encrypter.php";
     let mut source = checked(
         root,
@@ -21,7 +21,7 @@ pub(super) fn specialize(root: &Path, namespace: &str) -> Result<()> {
     )).replace(encode, &format!(
         r"($this::class === self::class && JSON_UNESCAPED_SLASHES === \JSON_UNESCAPED_SLASHES ? \{namespace}\phpc_pack($iv, $value, $mac, $tag) : null) ?? {encode}"
     ));
-    fs::write(root.join(FILE), source)?;
+    fs::write(root.path.join(FILE), source)?;
     println!("Laravel encrypted envelope codec enabled");
     Ok(())
 }

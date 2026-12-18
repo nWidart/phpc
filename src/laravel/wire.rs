@@ -1,8 +1,8 @@
+use super::Sources;
 use super::{Result, checked, insert};
 use std::fs;
-use std::path::Path;
 
-pub(super) fn specialize(root: &Path, namespace: &str) -> Result<()> {
+pub(super) fn specialize(root: Sources<'_>, namespace: &str) -> Result<()> {
     const SERVER: &str = "vendor/symfony/http-foundation/ServerBag.php";
     const BAG: &str = "vendor/symfony/http-foundation/HeaderBag.php";
     let mut server = checked(
@@ -43,8 +43,8 @@ pub(super) fn specialize(root: &Path, namespace: &str) -> Result<()> {
             r"<?php if (($this::class === self::class || $this::class === ResponseHeaderBag::class) && ($phpc = \{namespace}\phpc_header_lines($headers)) !== null) return $phpc;"
         ),
     )?;
-    fs::write(root.join(SERVER), server)?;
-    fs::write(root.join(BAG), bag)?;
+    fs::write(root.path.join(SERVER), server)?;
+    fs::write(root.path.join(BAG), bag)?;
     println!("Symfony native HTTP headers enabled");
     Ok(())
 }

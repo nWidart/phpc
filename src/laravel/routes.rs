@@ -1,13 +1,19 @@
+use super::Sources;
 use super::{Result, checked, insert};
 use std::fs;
-use std::path::Path;
 
 const ROUTE: &str = "laravel/framework/src/Illuminate/Routing/Route.php";
 const ROUTE_HASH: &str = "09c9362619252a9f8cde31dc5ded6fd19fc0e38dafae711903aa17bb71169f2b";
 
-pub(super) fn specialize_gather(root: &Path) -> Result<()> {
+pub(super) fn specialize_gather(root: Sources<'_>) -> Result<()> {
     let path = format!("vendor/{ROUTE}");
     let mut route = checked(root, &path, ROUTE_HASH)?;
+    if matches!(root.revision, super::Revision::Eight | super::Revision::Ten) {
+        println!(
+            "Laravel middleware priority ordering enabled, retaining framework controller exclusions"
+        );
+        return Ok(());
+    }
     // Run the original attribute lookups, including parents and autoloading.
     // Avoid the collection chain only when there is nothing to instantiate.
     let lookup = "$reflectionMethod->getAttributes(WithoutMiddleware::class, ReflectionAttribute::IS_INSTANCEOF)";
@@ -19,12 +25,12 @@ pub(super) fn specialize_gather(root: &Path) -> Result<()> {
         "$phpcExcluded = {lookup}; if ($this::class === self::class && $phpcExcluded === [] && $attributes->isEmpty()) return [];\n        return $attributes->merge($phpcExcluded"
     );
     route.replace_range(start..start + site.len(), &code);
-    fs::write(root.join(path), route)?;
+    fs::write(root.path.join(path), route)?;
     println!("Laravel middleware priority ordering and controller exclusions enabled");
     Ok(())
 }
 
-pub(super) fn specialize(root: &Path) -> Result<()> {
+pub(super) fn specialize(root: Sources<'_>) -> Result<()> {
     const ABSTRACT: &str =
         "vendor/laravel/framework/src/Illuminate/Routing/AbstractRouteCollection.php";
     const COLLECTION: &str = "vendor/laravel/framework/src/Illuminate/Routing/RouteCollection.php";
@@ -78,9 +84,9 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
         include_str!("compiled-routes.php.in"),
     )?;
     insert_scan(&mut abstract_routes)?;
-    fs::write(root.join(COMPILED), compiled)?;
-    fs::write(root.join(ABSTRACT), abstract_routes)?;
-    fs::write(root.join(COLLECTION), routes)?;
+    fs::write(root.path.join(COMPILED), compiled)?;
+    fs::write(root.path.join(ABSTRACT), abstract_routes)?;
+    fs::write(root.path.join(COLLECTION), routes)?;
     println!("Laravel route scan enabled");
     Ok(())
 }

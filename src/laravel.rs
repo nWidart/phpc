@@ -1,9 +1,10 @@
-// Opt-in specialization of audited Laravel 13.46.0 framework paths.
+// Opt-in specialization of audited Laravel framework paths.
 // Only the staged copies change. Preserve source line numbers for exceptions.
 mod actions;
 mod cookies;
 mod dispatch;
 mod injected;
+mod pins;
 mod routes;
 mod session;
 mod wire;
@@ -17,18 +18,93 @@ const CONTAINER: &str = "vendor/laravel/framework/src/Illuminate/Container/Conta
 const APP_HASH: &str = "3f630d948d1b57220bfdc3e1f034ba331016d3e33f59762e4b2cd51d35f6d17f";
 const CONTAINER_HASH: &str = "f9d84127dfb36836a5b54c6c1620f12cfb8a794e516e3c2b2f9c06999c9c359f";
 
-fn checked(root: &Path, file: &str, hash: &str) -> Result<String> {
-    let source = fs::read_to_string(root.join(file))
+const ILLUMINATE: &str = "vendor/laravel/framework/src/Illuminate/";
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Revision {
+    Original,
+    Release,
+    Base,
+    Eight,
+    Ten,
+}
+
+impl Revision {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Original => "13.46.0",
+            Self::Release => "13.48.0",
+            Self::Base => "13.48.0 (3add6c500f)",
+            Self::Eight => "13.48.0 (fc7f156e5c)",
+            Self::Ten => "13.48.0 (45ae7ca5a6)",
+        }
+    }
+
+    // All four 13.48 trees declare the same version. Select one coherent
+    // set of pins before changing any staged files.
+    fn detect(path: &Path) -> Result<Self> {
+        let hash = digest(
+            &fs::read(path.join(APP))
+                .map_err(|e| format!("Laravel specialization requires {APP}: {e}"))?,
+        );
+        if hash == APP_HASH {
+            return Ok(Self::Original);
+        }
+        if pins::expected(Self::Release, "Foundation/Application.php") != Some(hash.as_str()) {
+            return Err(format!("Laravel specialization requires the original Laravel 13.46.0 or audited 13.48.0 {APP}").into());
+        }
+        Self::identify(|file| {
+            Ok(digest(
+                &fs::read(path.join(ILLUMINATE).join(file))
+                    .map_err(|e| format!("Laravel specialization requires {file}: {e}"))?,
+            ))
+        })
+    }
+
+    fn identify(hash_file: impl Fn(&str) -> Result<String>) -> Result<Self> {
+        let mut candidates = vec![Self::Release, Self::Base, Self::Eight, Self::Ten];
+        for file in [
+            "Collections/Arr.php",
+            "Routing/Route.php",
+            "Pipeline/Pipeline.php",
+        ] {
+            let hash = hash_file(file)?;
+            candidates.retain(|&rev| pins::expected(rev, file) == Some(hash.as_str()));
+            if candidates.is_empty() {
+                return Err(
+                    format!("Unrecognized or mixed Laravel 13.48.0 sources at {file}").into(),
+                );
+            }
+        }
+        match candidates.as_slice() {
+            [revision] => Ok(*revision),
+            _ => Err("Ambiguous Laravel source revision".into()),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Sources<'a> {
+    path: &'a Path,
+    revision: Revision,
+}
+
+fn checked(root: Sources<'_>, file: &str, hash: &str) -> Result<String> {
+    let source = fs::read_to_string(root.path.join(file))
         .map_err(|e| format!("Laravel specialization requires {file}: {e}"))?;
-    if digest(source.as_bytes()) != hash {
+    let expected = file
+        .strip_prefix(ILLUMINATE)
+        .and_then(|path| pins::expected(root.revision, path))
+        .unwrap_or(hash);
+    if digest(source.as_bytes()) != expected {
         let package = if file.starts_with("vendor/nesbot/carbon/") {
-            "Carbon 3.15.2"
+            "Carbon 3.15.2".to_owned()
         } else if file.starts_with("vendor/fruitcake/php-cors/") {
-            "fruitcake/php-cors 1.4.0"
+            "fruitcake/php-cors 1.4.0".to_owned()
         } else if file.starts_with("vendor/symfony/") {
-            "Symfony 8.2.1"
+            "Symfony 8.2.1".to_owned()
         } else {
-            "Laravel 13.46.0"
+            format!("Laravel {}", root.revision.label())
         };
         return Err(
             format!("Laravel specialization requires the original {package} {file}").into(),
@@ -133,6 +209,10 @@ impl Mode {
             return Ok(());
         }
 
+        let root = Sources {
+            path: root,
+            revision: Revision::detect(root)?,
+        };
         let mut app = checked(root, APP, APP_HASH)?;
         let mut container = checked(root, CONTAINER, CONTAINER_HASH)?;
         let make_site = "public function make($abstract, array $parameters = [])\n    {";
@@ -258,7 +338,7 @@ impl Mode {
                     "$guard->setDispatcher($this->app['events']);",
                     include_str!("laravel/guards.php.in"),
                 )?;
-                fs::write(root.join(MANAGER), manager)?;
+                fs::write(root.path.join(MANAGER), manager)?;
                 println!("Laravel weak session guard refresh enabled");
             }
             specialize_http(root, namespace, actions, pipeline)?;
@@ -267,9 +347,9 @@ impl Mode {
                 dispatch::specialize(root)?;
             }
         }
-        fs::write(root.join(APP), app)?;
-        fs::write(root.join(CONTAINER), container)?;
-        println!("Laravel DI enabled for 13.46.0");
+        fs::write(root.path.join(APP), app)?;
+        fs::write(root.path.join(CONTAINER), container)?;
+        println!("Laravel DI enabled for {}", root.revision.label());
         Ok(())
     }
 }
@@ -296,7 +376,12 @@ fn lazy_pipeline(namespace: &str) -> String {
         .replace("PHPC_NEXT", &next)
 }
 
-fn specialize_http(root: &Path, namespace: &str, actions: &Actions, lazy: bool) -> Result<()> {
+fn specialize_http(
+    root: Sources<'_>,
+    namespace: &str,
+    actions: &Actions,
+    lazy: bool,
+) -> Result<()> {
     const ROUTER: &str = "vendor/laravel/framework/src/Illuminate/Routing/Router.php";
     const PIPELINE: &str = "vendor/laravel/framework/src/Illuminate/Pipeline/Pipeline.php";
     const KERNEL: &str = "vendor/laravel/framework/src/Illuminate/Foundation/Http/Kernel.php";
@@ -371,13 +456,13 @@ fn specialize_http(root: &Path, namespace: &str, actions: &Actions, lazy: bool) 
             "protected function resolveParameters(Route $route, $controller, $method)\n    {",
             &plan,
         )?;
-        fs::write(root.join(DISPATCHER), dispatcher)?;
+        fs::write(root.path.join(DISPATCHER), dispatcher)?;
         println!("Laravel controller argument plans enabled");
     }
-    fs::write(root.join(ROUTER), router)?;
-    fs::write(root.join(PIPELINE), pipeline)?;
-    fs::write(root.join(KERNEL), kernel)?;
-    println!("Laravel HTTP enabled for 13.46.0");
+    fs::write(root.path.join(ROUTER), router)?;
+    fs::write(root.path.join(PIPELINE), pipeline)?;
+    fs::write(root.path.join(KERNEL), kernel)?;
+    println!("Laravel HTTP enabled for {}", root.revision.label());
     Ok(())
 }
 
@@ -385,6 +470,64 @@ fn specialize_http(root: &Path, namespace: &str, actions: &Actions, lazy: bool) 
 mod tests {
     use crate::{backend, ir::Program};
     use std::process::Command;
+
+    #[test]
+    fn revisions_require_matching_source_sets() {
+        use super::{
+            Revision::{self, *},
+            pins,
+        };
+        for version in [Release, Base, Eight, Ten] {
+            let detected =
+                Revision::identify(|file| Ok(pins::expected(version, file).unwrap().to_owned()));
+            assert_eq!(detected.unwrap(), version);
+        }
+        let mixed = Revision::identify(|file| {
+            let version = if file == "Collections/Arr.php" {
+                Release
+            } else {
+                Ten
+            };
+            Ok(pins::expected(version, file).unwrap().to_owned())
+        });
+        assert!(mixed.is_err());
+        assert!(Revision::identify(|_| Ok("unknown".to_owned())).is_err());
+    }
+
+    #[test]
+    fn flash_aging_needs_no_store_imports() {
+        let mut source = r#"
+namespace Illuminate\Support { class Arr {} class Collection {} }
+namespace Illuminate\Session {
+    class Store {
+        public $attributes = [];
+        public function ageFlashData() {
+            echo "original\n";
+        }
+    }
+    $store = new Store;
+    $store->ageFlashData();
+    $store->ageFlashData();
+    $store->attributes['_flash']['new'][] = 'key';
+    $store->ageFlashData();
+}
+"#
+        .to_owned();
+        super::insert(
+            &mut source,
+            "public function ageFlashData() {",
+            include_str!("laravel/flash.php.in"),
+        )
+        .unwrap();
+        let out = Command::new("php")
+            .args(["-n", "-r", &source])
+            .env("PHPC_SESSION_TRACE", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"original\n");
+        assert_eq!(out.stderr, b"phpc_session flash\nphpc_session flash\n");
+    }
 
     #[test]
     fn only_discarded_session_guard_registrations_are_removed() {

@@ -6,7 +6,7 @@ if ($this::class === self::class && \is_array($this->attributes)
     && !\array_key_exists('_flash.new', $this->attributes)
     && (!\array_key_exists('_flash', $this->attributes)
         || $this->attributes['_flash'] === ['old' => [], 'new' => []])
-    && \class_exists(Arr::class, false) && \class_exists(Collection::class, false)) {
+    && \class_exists(\Illuminate\Support\Arr::class, false) && \class_exists(\Illuminate\Support\Collection::class, false)) {
     static $phpcTrace;
     if ($phpcTrace ??= \getenv('PHPC_SESSION_TRACE') === '1') {
         \fwrite(\STDERR, "phpc_session flash\n");

@@ -1,6 +1,6 @@
+use super::Sources;
 use super::{Result, checked};
 use std::fmt::Write;
-use std::path::Path;
 
 // Each audited constructor only stores its required services in ordinary,
 // untyped properties. No observers, calls, defaults or parameter attributes.
@@ -42,7 +42,12 @@ const PLANS: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
-pub(super) fn template(root: &Path, namespace: &str, injected: bool, cors: bool) -> Result<String> {
+pub(super) fn template(
+    root: Sources<'_>,
+    namespace: &str,
+    injected: bool,
+    cors: bool,
+) -> Result<String> {
     let source = include_str!("factories.php.in").replace("PHPC_NAMESPACE", namespace);
     if !injected {
         return Ok(source

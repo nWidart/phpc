@@ -1,6 +1,6 @@
+use super::Sources;
 use super::{Result, checked, insert};
 use std::fs;
-use std::path::Path;
 
 fn expiry(delay: &str, label: &str, result: &str) -> String {
     include_str!("expiry.php.in")
@@ -9,7 +9,7 @@ fn expiry(delay: &str, label: &str, result: &str) -> String {
         .replace("PHPC_RESULT", result)
 }
 
-pub(super) fn specialize(root: &Path) -> Result<()> {
+pub(super) fn specialize(root: Sources<'_>) -> Result<()> {
     const START: &str =
         "vendor/laravel/framework/src/Illuminate/Session/Middleware/StartSession.php";
     const TIME: &str = "vendor/laravel/framework/src/Illuminate/Support/InteractsWithTime.php";
@@ -79,13 +79,13 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
             &body[5..]
         ),
     )?;
-    fs::write(root.join(START), start)?;
-    fs::write(root.join(TIME), time)?;
+    fs::write(root.path.join(START), start)?;
+    fs::write(root.path.join(TIME), time)?;
     println!("Laravel session shortcuts enabled");
     Ok(())
 }
 
-pub(super) fn specialize_store(root: &Path, session: bool, history: bool) -> Result<()> {
+pub(super) fn specialize_store(root: Sources<'_>, session: bool, history: bool) -> Result<()> {
     const STORE: &str = "vendor/laravel/framework/src/Illuminate/Session/Store.php";
     let mut store = checked(
         root,
@@ -114,6 +114,6 @@ pub(super) fn specialize_store(root: &Path, session: bool, history: bool) -> Res
         }
         println!("Laravel session history writes enabled");
     }
-    fs::write(root.join(STORE), store)?;
+    fs::write(root.path.join(STORE), store)?;
     Ok(())
 }

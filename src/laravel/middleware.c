@@ -1,5 +1,5 @@
 static bool phpc_http_trace;
-// Laravel 13.46.0 Router::resolveMiddleware, restricted to short, flat,
+// Source-checked Laravel Router::resolveMiddleware, restricted to short, flat,
 // plain stacks. PHPC_GATHER also handles priority moves. Never call an autoloader or a user callback here.
 // A NULL result lets Laravel start from its original inputs.
 #define PHPC_STACK_LIMIT 64
