@@ -25,11 +25,11 @@ Choose one [Diátaxis](https://diataxis.fr/) section in [src/content/docs](src/c
 
 Register new pages in [the sidebar](astro.config.mjs). Use relative links with trailing slashes for the deployed site. Keep benchmark numbers tied to the linked reports and label each chart with units and direction.
 
-## Publish manually
+## Publish to GitHub Pages
 
-Pages is optional. Before enabling it, review site visibility and access to linked repository files. A public site can expose content from a private repository. Readers need repository access to open private links.
+The [Documentation workflow](../.github/workflows/docs.yml) builds pull requests that change the website, benchmark Markdown or the workflow itself. Edits to this README alone skip the build.
 
-When ready, select GitHub Actions under Settings → Pages. Run the [Documentation workflow](../.github/workflows/docs.yml) manually from main. The configured URL is <https://nwidart.github.io/phpc/>. Pull requests only build the site.
+Merging those changes into `main` automatically publishes [the site](https://nwidart.github.io/phpc/). To rebuild without a commit, run **Documentation** from `main` in GitHub Actions. Other branches can only preview the build.
 
 ## Add a benchmark
 

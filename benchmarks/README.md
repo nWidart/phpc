@@ -96,4 +96,4 @@ These pages measure older builds. Each one names the page that replaces it.
 
 - [Methodology](methodology.md) explains the default runner, what it times and how to read its JSON.
 - Each page has its own reproduce section.
-- [PR benchmarks](ci/README.md) compare a pull request with its base on every PR.
+- [PR benchmarks](ci/README.md) compare compiler, harness and fixture changes with the PR base.

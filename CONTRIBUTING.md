@@ -14,7 +14,13 @@ cargo build --release --locked
 
 ## Check your change
 
-Pull requests, pushes to `main` and manual runs test Linux and macOS arm64. Run these checks locally before pushing.
+Commit subjects are checked on all pull requests and pushes to `main`. Other workflows use the changed files to select checks. Mixed changes run every applicable workflow.
+
+- Compiler and Cargo changes run Rust tests on Linux and macOS, PHP compatibility checks and PR benchmarks.
+- Tests, examples, compatibility fixtures and benchmark scripts trigger the workflows that use them. Each workflow also checks changes to its own configuration.
+- Documentation changes skip compiler tests and benchmarks. Site sources and Markdown reports under `benchmarks/` trigger the [documentation build](website/README.md).
+
+Run these checks locally before pushing code.
 
 ```sh
 cargo fmt --check
@@ -57,7 +63,7 @@ logs from checks that ran and failed.
 
 ## Performance changes
 
-Each pull request runs the [PR benchmarks](benchmarks/ci/README.md), which compare your branch with its base. The results appear in the job summary and, for branches in this repository, in a PR comment. Shared runners are noisy, so treat small differences as no change.
+Changes to the compiler, benchmark harness or benchmark fixtures run the [PR benchmarks](benchmarks/ci/README.md), which compare your branch with its base. The results appear in the job summary and, for branches in this repository, in a PR comment. Shared runners are noisy, so treat small differences as no change.
 
 For a claim about performance, add or update a page under [benchmarks](benchmarks/README.md). Open it with the same **Result**, **Setup** and **Status** lines as the other pages. State losses as plainly as wins.
 

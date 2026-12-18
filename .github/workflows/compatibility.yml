@@ -1,6 +1,30 @@
 name: PHP compatibility
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  pull_request:
+    paths: &inputs
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'build.rs'
+      - 'src/**'
+      - 'compatibility/**'
+      - 'tests/extensions.rs'
+      - 'tests/extensions/**'
+      - 'tests/fixtures/**'
+      - 'tests/standalone.rs'
+      - 'tests/vm.rs'
+      - '!**/*.md'
+      - '!**/*.mdx'
+      - '.github/workflows/mac-runner.yml'
+      - '.github/mac-runner.sh'
+      - '.github/test-mac-runner.sh'
+      - '.github/workflows/compatibility.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
 
 permissions:
   contents: read
