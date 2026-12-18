@@ -34,10 +34,10 @@ def check_clean(p):
     return p.stdout
 
 
-def compile_observer(path):
+def compile_observer(path, source=HERE / "observer.c"):
     flags = shlex.split(check_clean(run(["php-config", "--includes"])).decode())
     link = ["-bundle", "-undefined", "dynamic_lookup"] if sys.platform == "darwin" else ["-shared"]
-    check_clean(run(["cc", "-O2", "-fPIC", *flags, *link, HERE / "observer.c", "-o", path]))
+    check_clean(run(["cc", "-O2", "-fPIC", *flags, *link, source, "-o", path]))
 
 
 def extensions(*modules):
