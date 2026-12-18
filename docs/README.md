@@ -33,6 +33,7 @@ Each example runs from a clone.
 - [How phpc works](how-it-works.md): what gets compiled and how fallback to PHP works.
 - [Function discovery](function-discovery.md): how phpc finds functions after unsupported code.
 - [Branches, type inference and linked functions](linked-calls.md): cross-file inlining and integer range analysis.
+- [Guarded integer unions](guarded-unions.md) explains how `is_int` narrows `int|string` parameters.
 - [Integer reductions](integer-reductions.md): `foreach` loops over integers, arrays and objects.
 - [Roadmap](plan.md): design notes and what comes next.
 

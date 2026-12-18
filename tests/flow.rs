@@ -338,7 +338,11 @@ function checked(mixed $x): int {
     if (!\is_int($x)) { return -1; }
     return $x + 2;
 }
-var_dump(checked(9));
+function checkedUnion(int|string $x): int {
+    if (!\is_int($x)) { return -1; }
+    return $x + 2;
+}
+var_dump(checked(9), checkedUnion(9));
 "#,
     )
     .unwrap();
@@ -374,7 +378,10 @@ require $argv[1];
     );
     assert_eq!(native.stdout, stock.stdout);
     assert_eq!(native.status, stock.status);
-    assert_eq!(native.stderr, b"phpc_native_0 fallback\n");
+    assert_eq!(
+        native.stderr,
+        b"phpc_native_0 fallback\nphpc_native_1 fallback\n"
+    );
 }
 
 #[test]
@@ -393,5 +400,63 @@ $r = new Result;
 var_dump($r->score(null, 1), $r->score(2, 0), $r->score(2, '0'));
 "#,
         &"phpc_native_0 native\n".repeat(3),
+    );
+}
+
+#[test]
+fn guarded_unions_keep_zend_validation_and_replay_overflow() {
+    compare(
+        r#"<?php declare(strict_types=1);
+function price(int|string $n, string|int $fee): int {
+    if (!is_int($n)) { return -1; }
+    if (\is_int($fee)) { $extra = $fee * 2; } else { $extra = 10; }
+    return $n + $extra;
+}
+var_dump(price(3, 2), price('3', 2), price(3, '2'), price('abc', 0));
+foreach ([false, null, 3.0, [], new stdClass, PHP_INT_MAX] as $n) {
+    try { var_dump(price($n, 1)); }
+    catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+}
+"#,
+        &("phpc_native_0 native\n".repeat(4) + "phpc_native_0 fallback\n"),
+    );
+}
+
+#[test]
+fn namespaced_union_requires_the_global_predicate() {
+    compare(
+        r#"<?php declare(strict_types=1);
+namespace App;
+function qualified(string|int $x): int {
+    if (\is_int($x)) { return $x + 1; }
+    return 0;
+}
+function local(int|string $x): int {
+    if (is_int($x)) { return $x + 1; }
+    return 0;
+}
+function is_int($x) { echo 'local'; return false; }
+var_dump(qualified(2), qualified('2'), local(2));
+"#,
+        &"phpc_native_0 native\n".repeat(2),
+    );
+}
+
+#[test]
+fn union_arithmetic_requires_proof_on_every_incoming_edge() {
+    compare(
+        r#"<?php declare(strict_types=1);
+function unchecked(int|string $x): int { return $x + 1; }
+function joined(int|string $x): int {
+    if (\is_int($x)) { $n = 1; } else { $n = 2; }
+    return $x + $n;
+}
+function wider(int|string|bool $x): int {
+    if (!\is_int($x)) { return 0; }
+    return $x + 1;
+}
+var_dump(unchecked('2'), joined('2'), wider(false));
+"#,
+        "",
     );
 }
