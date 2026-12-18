@@ -252,7 +252,7 @@ Print the entry path
 
     def test_zend_test_declaration_and_other_requirements(self):
         opts = SimpleNamespace(root=self.root, phpc=self.tool, files=False, local=True, timeout=3,
-                               allow_unlimited_memory=False, allow_large_memory=False,
+                               allow_unlimited_memory=False, allow_large_memory=False, runtime_includes=False,
                                zend_test=self.base / "zend_test.so")
         path = self.root / "example.phpt"
         path.write_text(CASE + "--EXTENSIONS--\nZend_Test\nother\n")
