@@ -23,6 +23,7 @@ The [same-class method comparison](coverage/method-calls.md) measures direct get
 
 | Page | Measures |
 |---|---|
+| [Free-function wrappers](coverage/free-calls.md) | Direct arithmetic, inlined helpers and the cost of entering native code. |
 | [Whole-loop results](loops.md) | Loops compiled as one native call, loop size crossover, CLI startup. |
 | [Integer reductions](../docs/integer-reductions.md#measure-warm-execution) | Native loops over prebuilt PHP arrays and a late fallback to PHP. |
 
