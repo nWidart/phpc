@@ -102,13 +102,14 @@ It writes JSON to stdout and returns one of the following exit codes.
 
 - **0** means no regression. Existing failures may remain. New passes are allowed.
 - **1** identifies dropped cases, new failures, skips or unsupported results,
-  lost run or VM passes, changed stock exits, or lost matching diagnostics
+  lost run, VM or embedded passes, changed stock exits, or lost matching diagnostics
   without successful VM execution. Driver-reported signals and timeouts in
   the candidate fail even for previously failing cases. A nonzero exit alone
   cannot establish a signal. Classification relies on the driver's reason
   text and the visible portion of any child diagnostic.
 - **2** rejects invalid or incomparable reports. PHP path and full version,
-  mode flags, include compilation strategy, worker count, deadline, memory
+  mode flags, automatic extension selection, include compilation strategy,
+  worker count, deadline, memory
   policy, optional zend_test module digest and per-test selection, and common case hashes
   (including external sources and staged dependencies) must match. Gate
   reports also compare platform, architecture, PHP and OPcache hashes and

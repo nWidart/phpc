@@ -35,6 +35,31 @@ def report(*rows):
 
 
 class Comparisons(unittest.TestCase):
+    def test_embedded_is_an_independent_required_result(self):
+        baseline = report(case(embedded="PASS"))
+        with self.assertRaises(ValueError):
+            validate(baseline)
+        baseline["modes"]["embedded"] = {"PASS": 1, "FAIL": 0}
+        self.assertEqual(compare(baseline, report(case()))["changed"], ["modes"])
+        reduced = dict(baseline, auto_extensions=True)
+        self.assertEqual(compare(baseline, reduced)["changed"], ["auto_extensions"])
+        for invalid in (dict(baseline, local=True), dict(baseline, results=[case()]),
+                        dict(report(case()), auto_extensions=True)):
+            with self.assertRaises(ValueError):
+                validate(invalid)
+        for message, stage in (("link timed out after 2s", "link"),
+                               ("embedded signal 9, stderr b''", "embedded")):
+            broken = report(case(status="FAIL", stock_exit=0, run="PASS", vm="PASS",
+                                 embedded="FAIL", reason="embedded " + message))
+            broken["modes"]["embedded"] = {"PASS": 0, "FAIL": 1}
+            changes = compare(baseline, broken)["regressions"][0]["issues"]
+            self.assertEqual(changes[0]["stage"], stage)
+            self.assertIn({"kind": "embedded"}, changes)
+            self.assertEqual(compare(broken, baseline)["status"], "ok")
+            broken["results"][0]["status"] = "PASS"
+            with self.assertRaisesRegex(ValueError, "inconsistent execution status"):
+                validate(broken)
+
     def test_equal_counts_hide_replacements_and_new_failures(self):
         old = report(case(), case("b.phpt", "FAIL"))
         new = report(case("b.phpt"), case("c.phpt", "FAIL"))
