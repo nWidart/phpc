@@ -71,3 +71,19 @@ At build time `PHPC_ANALYSIS=1` adds a JSON line on stderr for each emitted inte
 ## Verification
 
 The [flow tests](../tests/flow.rs) compare outputs, errors and dispatch traces. The [linking tests](../tests/linked_calls.rs) cover deferred includes, alternate definitions, duplicate names, recursion, imported aliases, method callers and source removal. The [deep-call tests](../tests/deep_calls.rs) cover five-file loops, shared callees, missing or replaced functions, side effects and exception frames. The [accumulator tests](../tests/accumulators.rs) cover multiple updates, masked values, conditional writes, early returns and overflow on the last iteration. The [range tests](../tests/ranges.rs) check generated C, late overflow, schema bounds, builtin replacement, depth limits and relocated execution. To include embedded execution, export `PHPC_EMBED_RUNTIME` before running `cargo test --test flow --test linked_calls --test deep_calls --test ranges --test accumulators`.
+
+### Native execution after relocation
+
+Run the [dispatch tests](../tests/native_evidence.rs) to check which calls reached native code. Set `PHPC_EMBED_RUNTIME` to an [embedded SDK](embedded.md) to include both executable builds.
+
+~~~sh
+cargo test --locked --test native_evidence -- --show-output
+~~~
+
+The tests build a [two-file application](../tests/fixtures/native/main.php), move the artifact, and remove the source directory and any training profile. Packed runs use stock `php -n` from PATH as the reference. Embedded runs use the SDK's own CLI. Without the SDK, look for the two explicit `SKIP` lines in the output. Cargo counts those early returns as successful tests.
+
+Each case runs twice. The first run compares exit status and both output streams with PHP, including exception messages, source basenames, lines and call frames. The second also requires the exact sequence of native helper IDs and outcomes. The reported counts measure helper calls. An inlined call has no separate event, and replay can enter another helper.
+
+- `property` reads a changed property, dispatches an override, then recovers after an unset property and overflow.
+- `linked` exercises the missing function guard, loads [the dependency](../tests/fixtures/native/pricing.php), then overflows inside the callee. The linked target must survive even when training never loaded it.
+- `cold` calls a tiny function and an unobserved one. The cost rule drops the tiny wrapper. Adding the training profile drops the other wrapper too. That case must then produce zero helper events while preserving the PHP error and exit status 23.
