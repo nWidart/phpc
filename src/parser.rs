@@ -473,8 +473,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             let slot = *self.locals.get(name)?;
             return (Some(slot) != self.array_param).then_some(Value::Slot(slot));
         }
-        let (kind, key) = match self.take()?.text.as_str() {
+        let (kind, key) = match self.peek()? {
             "[" => {
+                self.take()?;
                 let literal = &self.take()?.text;
                 self.expect("]")?;
                 (
@@ -483,13 +484,24 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 )
             }
             "->" => {
+                self.take()?;
                 let property = self.take()?;
                 if property.kind != Kind::Name {
                     return None;
                 }
                 (RowKind::StdClass, property.text.as_str())
             }
-            _ => return None,
+            _ => {
+                // A bare read leaves the next operator or delimiter untouched.
+                // Keep the iteration value out of the writable locals map.
+                let slot = match self.row_kind {
+                    Some(RowKind::Integer { slot }) => slot,
+                    Some(_) => return None,
+                    None => self.slot(),
+                };
+                self.row_kind = Some(RowKind::Integer { slot });
+                return Some(Value::Slot(slot));
+            }
         };
         // One representation per loop. An array offset and an object property
         // with the same spelling need not read the same value.
