@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-pub fn link(cmd: &mut Command, runtime: &Path) {
+pub fn link(cmd: &mut Command, runtime: &Path) -> Result<()> {
     cmd.arg(runtime.join("libphpc.a"));
     #[cfg(target_os = "macos")]
     cmd.args([
@@ -31,6 +31,16 @@ pub fn link(cmd: &mut Command, runtime: &Path) {
         "-ldl",
         "-lpthread",
     ]);
+    // Keep old CLI-only installs usable without libcurl headers/link inputs.
+    let registry = runtime.join("modules.tsv");
+    if registry.try_exists()?
+        && fs::read_to_string(registry)?
+            .lines()
+            .any(|line| line.starts_with("curl\t"))
+    {
+        cmd.arg("-lcurl");
+    }
+    Ok(())
 }
 
 pub fn includes() -> Result<Vec<String>> {
@@ -50,7 +60,8 @@ pub fn select(
     files: &[PathBuf],
     requirements: &BTreeMap<String, Vec<String>>,
     manual: &[&str],
-) -> Result<BTreeSet<String>> {
+    auto: bool,
+) -> Result<Option<BTreeSet<String>>> {
     let input = serde_json::to_vec(&(files, requirements, manual))?;
     let mut child = Command::new(runtime.join("bin/php"))
         .args([
@@ -76,7 +87,20 @@ pub fn select(
         .into());
     }
     written?;
-    let selected: BTreeSet<String> = serde_json::from_slice(&output.stdout)?;
+    let (selected, dynamic_pdo): (BTreeSet<String>, Option<Vec<String>>) =
+        serde_json::from_slice(&output.stdout)?;
+    if let Some(drivers) = dynamic_pdo {
+        let linked: Vec<_> = drivers
+            .iter()
+            .filter(|driver| !auto || selected.contains(&format!("pdo_{driver}")))
+            .collect();
+        eprintln!(
+            "phpc: dynamic PDO driver, SDK has {drivers:?}, linking {linked:?}. Verify the deployment DSN and use --auto-extensions --extension pdo_<driver> to pin a driver"
+        );
+    }
+    if !auto {
+        return Ok(None);
+    }
     let table = fs::read_to_string(runtime.join("modules.tsv"))
         .map_err(|e| format!("rebuild the SDK with extension selection support: {e}"))?;
     let mut source = String::from("#include <php.h>\n#include <php_main.h>\n");
@@ -99,7 +123,7 @@ pub fn select(
     }
     source.push_str(&format!("PHPAPI int php_register_internal_extensions(void) {{\nzend_module_entry *modules[] = {{{}}};\nreturn php_register_extensions(modules, {});\n}}\n", entries.join(","), entries.len()));
     fs::write(root.join("selected.c"), source)?;
-    Ok(selected)
+    Ok(Some(selected))
 }
 
 pub fn producer(
@@ -126,27 +150,10 @@ pub fn producer(
     }
     #[cfg(target_os = "linux")]
     cc.arg("-rdynamic");
-    link(&mut cc, runtime);
+    link(&mut cc, runtime)?;
     if !cc.arg("-o").arg(&producer).status()?.success() {
         return Err("cannot link embedded PHP producer".into());
     }
-    let loaded = |bin: &Path| -> Result<Vec<String>> {
-        let probe = Command::new(bin)
-            .args([
-                "-n",
-                "-r",
-                "echo json_encode(array_map('strtolower', get_loaded_extensions()));",
-            ])
-            .output()?;
-        if !probe.status.success() || !probe.stderr.is_empty() {
-            return Err(format!(
-                "embedded PHP startup failed: {}",
-                String::from_utf8_lossy(&probe.stderr)
-            )
-            .into());
-        }
-        Ok(serde_json::from_slice(&probe.stdout)?)
-    };
     let modules = loaded(&producer)?;
     let Some(selected) = selected else {
         if modules != loaded(&runtime.join("bin/php"))? {
@@ -166,4 +173,25 @@ pub fn producer(
         selected.into_iter().collect::<Vec<_>>().join(", ")
     );
     Ok(producer)
+}
+
+pub(super) fn loaded(bin: &Path) -> Result<Vec<String>> {
+    let probe = Command::new(bin)
+        .args([
+            "-n",
+            "-r",
+            r#"
+if (PHP_VERSION !== '8.4.29' || PHP_ZTS || PHP_DEBUG) exit(1);
+echo json_encode(array_map('strtolower', get_loaded_extensions()));
+"#,
+        ])
+        .output()?;
+    if !probe.status.success() || !probe.stderr.is_empty() {
+        return Err(format!(
+            "embedded PHP startup failed, check PHP 8.4.29 NTS and system libraries: {}",
+            String::from_utf8_lossy(&probe.stderr)
+        )
+        .into());
+    }
+    Ok(serde_json::from_slice(&probe.stdout)?)
 }

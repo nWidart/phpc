@@ -1,0 +1,16 @@
+#!/bin/sh
+# Only expose the SDK paths and PHP identity used by phpc. The upstream
+# script's linker flags and configure command refer to the packaging host.
+set -eu
+prefix=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
+inc="$prefix/include/php"
+case "${1:-}" in
+    --includes) echo "-I$inc -I$inc/main -I$inc/TSRM -I$inc/Zend -I$inc/ext -I$inc/ext/date/lib" ;;
+    --include-dir) echo "$inc" ;;
+    --prefix) echo "$prefix" ;;
+    --php-binary) echo "$prefix/bin/php" ;;
+    --extension-dir) echo "$prefix/lib/php/extensions/no-debug-non-zts-20240924" ;;
+    --version) echo 8.4.29 ;;
+    --vernum) echo 80429 ;;
+    *) echo "Unsupported web SDK php-config option: ${1:-}" >&2; exit 1 ;;
+esac

@@ -1,0 +1,129 @@
+name: Web SDK
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/web-sdk.yml'
+      - '.github/workflows/release.yml'
+      - 'experiments/embedded/**'
+      - 'src/embedded.rs'
+      - 'src/embedded/**'
+      - 'src/embedded.c'
+      - 'server/src/site/**'
+      - 'server/Cargo.*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy: &targets
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            builder: &rust rust:1.99-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c
+            clean: &debian debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            builder: *rust
+            clean: *debian
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            builder: ''
+            clean: ''
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.builder }}
+    timeout-minutes: 45
+    env:
+      PHPC_JOBS: 3
+      CARGO_BUILD_JOBS: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Linux PHP build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config autoconf bison re2c git \
+            ca-certificates python3 libcurl4-openssl-dev libxml2-dev libonig-dev libssl-dev libsqlite3-dev zlib1g-dev
+      - name: Install Apple Silicon PHP build prerequisites
+        if: runner.os == 'macOS'
+        run: |
+          brew install autoconf bison re2c pkgconf openssl@3 oniguruma
+          rustup toolchain install 1.99.0 --profile minimal
+          echo "RUSTUP_TOOLCHAIN=1.99.0" >> "$GITHUB_ENV"
+      - name: Build the pinned PHP sources and package this checkout
+        run: |
+          rev="$(python3 -B -c 'from experiments.embedded.build import REV; print(REV)')"
+          git init -q php-src
+          git -C php-src fetch --depth=1 https://github.com/php/php-src.git "$rev"
+          test "$(git -C php-src rev-parse FETCH_HEAD)" = "$rev"
+          python3 -B experiments/embedded/build.py --web php-src php-build
+          python3 -B experiments/embedded/package.py php-build dist
+          test -f dist/phpc-web-sdk-v*-${{ matrix.target }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phpc-web-sdk-${{ matrix.target }}
+          path: dist/*.tar.gz*
+          if-no-files-found: error
+          compression-level: 0
+
+  consume:
+    needs: package
+    strategy: *targets
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.clean }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: experiments/embedded/smoke.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phpc-web-sdk-${{ matrix.target }}
+          path: dist
+      - name: Install application build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential python3 libcurl4-openssl-dev libxml2-dev libonig-dev libssl-dev libsqlite3-dev zlib1g-dev
+      - name: Verify the archive and compile without the original SDK or PHP sources
+        run: python3 -B experiments/embedded/smoke.py apps --build-from dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-apps-${{ matrix.target }}
+          path: apps/
+          if-no-files-found: error
+          retention-days: 1
+
+  relocate:
+    needs: consume
+    strategy: *targets
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.clean }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: experiments/embedded/smoke.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-apps-${{ matrix.target }}
+          path: apps
+      - name: Install runtime dependencies and Python for the test driver
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 ca-certificates libcurl4 libxml2 libonig5 libssl3 libsqlite3-0 zlib1g
+          if command -v php || command -v cc; then exit 1; fi
+      - name: Verify runtime libraries and exercise relocated HTTP and CLI executables
+        run: python3 -B experiments/embedded/smoke.py apps
