@@ -6,6 +6,10 @@ permissions:
   contents: read
 
 jobs:
+  mac:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/mac-runner.yml
+
   test:
     runs-on: ubuntu-24.04-arm
     # The official image builds the tokenizer into the CLI, so `php -n` keeps
@@ -32,15 +36,19 @@ jobs:
   # macOS-only code (the extracting launcher, standalone and template tests)
   # compiles and runs only here.
   test-macos:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: macos-15
+    needs: mac
+    runs-on: ${{ github.run_attempt == 1 && needs.mac.outputs.runner || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
+      - name: Select preinstalled PHP
+        if: runner.environment == 'self-hosted'
+        run: echo "$(brew --prefix php@8.4)/bin" >> "$GITHUB_PATH"
       - uses: shivammathur/setup-php@v2
+        if: runner.environment == 'github-hosted'
         with:
           php-version: '8.4'
           coverage: none

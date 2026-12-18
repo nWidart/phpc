@@ -1,6 +1,6 @@
 # Continuous PHP compatibility checks
 
-The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job per PHP minor on pushes, pull requests and manual dispatch. Pushes to `main` and manual runs also run two macOS smoke jobs per minor.
+The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job per PHP minor on pushes, pull requests and manual dispatch. Pull requests, pushes to `main` and manual runs also run two [macOS jobs](../../CONTRIBUTING.md#mac-ci) per minor.
 
 Each Linux job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
 locked Rust dependencies before running the offline check. The jobs use a
@@ -78,7 +78,7 @@ validation failed. CI uploads these files even after a failure.
 
 The [standalone smoke artifact](../../docs/extensions.md) uses the extracting
 standalone launcher and `/usr/bin/sandbox-exec`, which exist only on macOS.
-For each PHP minor, the `smoke-macos` job installs Homebrew PHP on `macos-15`,
+For each PHP minor, the `smoke-macos` job uses Homebrew PHP preinstalled on the disposable VM or installed on `macos-15`,
 builds the release compiler and the smoke artifact, and uploads the tool and
 manifest for one day. The `fresh-mac` job downloads only the matching minor's
 artifact on a new macOS runner of the same architecture. It checks out the
