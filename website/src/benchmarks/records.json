@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/zend-dispatch",
+    "published": "2026-12-19T00:33:57+01:00",
+    "measured": "2026-12-19",
+    "commit": "472d906",
+    "group": "runtime",
+    "outcome": "gain",
+    "metric": "Index 46 PSR-7 files with one parser · warm median ms per pass · lower is better",
+    "rows": [["GCC CLI CALL", 63.09], ["GCC CLI HYBRID", 41.30], ["GCC embedded CALL", 58.40], ["GCC embedded HYBRID", 38.49], ["Clang embedded CALL", 62.61], ["Homebrew PHP", 41.08]],
+    "note": "HYBRID dispatch with global registers cut warm standalone indexing time by 34% in matched GCC builds. Fresh indexing also improved. Launching just to create a parser showed no clear gain."
+  },
+  {
     "source": "coverage/parser-app",
     "published": "2026-12-19T00:05:56+01:00",
     "measured": "2026-12-19",
