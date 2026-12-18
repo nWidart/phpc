@@ -120,7 +120,15 @@ impl State {
     fn forget_writes(&mut self, steps: &[Step], writes: &mut [usize]) {
         for step in steps {
             match step {
-                Step::Set { dest, .. }
+                Step::Table { .. }
+                | Step::NextTable { .. }
+                | Step::Continue
+                | Step::Append(_)
+                | Step::StoreKey(_)
+                | Step::StoreIndex { .. } => {}
+                Step::Constant { dest, .. }
+                | Step::FirstByte { dest }
+                | Step::Set { dest, .. }
                 | Step::Exit { dest, .. }
                 | Step::Binary { dest, .. }
                 | Step::Lookup { dest, .. }
@@ -154,6 +162,10 @@ struct Analysis<'a> {
 }
 
 pub fn prove(body: &IntegerBody, json: Option<&JsonPlan>) -> Proofs {
+    // Cross-loop state and continue edges need their own range proofs.
+    if body.effects.complex_loop {
+        return Proofs::new();
+    }
     let mut state = State {
         slots: vec![Bounds::ANY; body.slots],
         live: true,
@@ -262,6 +274,12 @@ impl Analysis<'_> {
                 continue;
             }
             match *step {
+                Step::Table { .. }
+                | Step::NextTable { .. }
+                | Step::Continue
+                | Step::Append(_)
+                | Step::StoreKey(_)
+                | Step::StoreIndex { .. } => {}
                 Step::Join { .. } => unreachable!(),
                 Step::Exit { dest, value } => {
                     state.slots[dest] = state.get(value);
@@ -325,9 +343,10 @@ impl Analysis<'_> {
                         .map_or(i128::from(u32::MAX), |p| p.max_rows as i128);
                     self.iterations(state, body, None, count);
                 }
-                Step::Property { dest, .. } | Step::Lookup { dest, .. } => {
-                    state.slots[dest] = Bounds::ANY
-                }
+                Step::FirstByte { dest } => state.slots[dest] = Bounds(0, 255),
+                Step::Constant { dest, .. }
+                | Step::Property { dest, .. }
+                | Step::Lookup { dest, .. } => state.slots[dest] = Bounds::ANY,
                 Step::ReadString { dest, offset, .. } => {
                     state.slots[dest] = Bounds(0, if offset.is_some() { 255 } else { MAX });
                 }

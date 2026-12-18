@@ -32,6 +32,8 @@ pub enum Comparison {
 pub enum RowKind {
     // Loaded once per iteration, before any branches in the body.
     Integer { slot: usize },
+    Tested { slot: usize },
+    String,
     Array,
     StdClass,
 }
@@ -42,7 +44,35 @@ pub enum ArrayKey {
     Index(Value),
 }
 
+pub enum ConstantName {
+    Literal(String),
+    Row,
+    Parameter(usize),
+}
+
 pub enum Step {
+    Table {
+        dest: usize,
+        name: String,
+    },
+    NextTable {
+        dest: usize,
+    },
+    Continue,
+    Constant {
+        dest: usize,
+        name: ConstantName,
+        late: bool,
+    },
+    FirstByte {
+        dest: usize,
+    },
+    StoreIndex {
+        index: Value,
+        value: Value,
+    },
+    Append(Value),
+    StoreKey(Value),
     Lookup {
         dest: usize,
         array: usize,
@@ -78,6 +108,7 @@ pub enum Step {
     },
     Each {
         array: usize,
+        keyed: bool,
         kind: RowKind,
         body: Vec<Step>,
     },
@@ -123,7 +154,7 @@ pub struct Kernel {
 }
 
 pub enum Body {
-    Integer(IntegerBody),
+    Integer(Box<IntegerBody>),
     Json(Box<JsonPlan>),
     JsonResponse { decoder: usize, key: String },
 }
@@ -160,6 +191,20 @@ pub struct Effects {
     pub uses_ord: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reads_properties: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uses_constant: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_constant: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub late_static: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_ord: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reads_tables: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub intermediate_array: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub complex_loop: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub inlined_methods: usize,
     #[serde(skip_serializing_if = "is_zero")]
@@ -180,6 +225,7 @@ fn is_zero(value: &usize) -> bool {
 impl Effects {
     pub fn can_inline(&self) -> bool {
         self.inlined_methods == 0
+            && !self.uses_constant
             && !self.reads_properties
             && !self.iterates
             && !self.reads_rows
@@ -206,18 +252,26 @@ pub struct Closure {
     pub captures: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RegionResult {
+    Integer(Value),
+    Array,
+}
+
 pub struct IntegerBody {
     pub closure: Option<Closure>,
     pub public_static: bool,
     pub effects: Effects,
     pub strings: std::collections::BTreeSet<usize>,
     // A parameter may be read as a long only on proven integer paths.
+    // A mixed array_param is passed as a raw zval and guarded at entry.
     pub mixed: std::collections::BTreeSet<usize>,
     pub nullable: std::collections::BTreeSet<usize>,
     pub array_param: Option<usize>,
+    pub tables: std::collections::BTreeSet<usize>,
     pub slots: usize,
     pub steps: Vec<Step>,
-    pub result: Value,
+    pub result: RegionResult,
 }
 
 impl Kernel {
@@ -264,7 +318,7 @@ impl Kernel {
             ] if self.params.len() == 2
                 && *a < 2
                 && *b < 2
-                && body.result == Value::Slot(*dest) =>
+                && body.result == RegionResult::Integer(Value::Slot(*dest)) =>
             {
                 Some((*op, [*a, *b]))
             }

@@ -78,7 +78,7 @@ fn boundary(prefix: &[Token], modifiers: &[&str], member: bool) -> bool {
 
 // A syntax filter only. The live class entry remains authoritative for
 // ownership, type, hooks and layout, including promoted properties.
-fn integer_properties(header: &[Token]) -> BTreeSet<&str> {
+fn typed_properties<'a>(header: &'a [Token], ty: &str) -> BTreeSet<&'a str> {
     let mut fields = BTreeSet::new();
     let mut depth = 0;
     for (i, token) in header.iter().enumerate() {
@@ -87,7 +87,7 @@ fn integer_properties(header: &[Token]) -> BTreeSet<&str> {
             Kind::CloseBrace if depth <= 1 => break,
             Kind::CloseBrace => depth -= 1,
             Kind::Variable
-                if depth == 1 && i >= 2 && header[i - 1].text.eq_ignore_ascii_case("int") =>
+                if depth == 1 && i >= 2 && header[i - 1].text.eq_ignore_ascii_case(ty) =>
             {
                 let mut visible = false;
                 for modifier in header[..i - 1].iter().rev() {
@@ -131,7 +131,7 @@ fn instance(prefix: &[Token]) -> bool {
 fn method_summaries(
     header: &[Token],
     fields: &BTreeSet<&str>,
-    bare_string_builtins: bool,
+    bare_builtins: bool,
     imports: super::Imports,
 ) -> HashMap<String, Kernel> {
     let mut depth = 0;
@@ -173,11 +173,12 @@ fn method_summaries(
                 continue;
             }
             let mut parser = Parser::new(rest, &no_callees, &[], Scope::Method, imports);
-            parser.bare_string_builtins = bare_string_builtins;
+            parser.bare_builtins = bare_builtins;
             parser.properties = Some(fields);
             parser.methods = Some(&methods);
             if let Some(kernel) = parser.function()
                 && let Some(body) = kernel.integer()
+                && !body.effects.uses_constant
                 && !body.effects.iterates
                 && body.array_param.is_none()
                 && body.mixed.is_empty()
@@ -213,23 +214,24 @@ pub(super) fn independent(
 ) {
     let no_callees = HashMap::new();
     // A class import alone cannot redirect a function call. Reject bare
-    // byte builtins for the whole suffix if it includes any function import,
+    // builtins for the whole suffix if it includes any function import,
     // including mixed groups such as use Lib\{Thing, function size as strlen}.
     let mut in_use = false;
-    let bare_string_builtins = namespace.is_empty()
-        && !tokens.iter().any(|token| {
-            if token.text.eq_ignore_ascii_case("use") {
-                in_use = true;
-            } else if token.kind == Kind::Semicolon {
-                in_use = false;
-            }
-            in_use && token.kind == Kind::Function
-        });
+    let allow_unqualified = !tokens.iter().any(|token| {
+        if token.text.eq_ignore_ascii_case("use") {
+            in_use = true;
+        } else if token.kind == Kind::Semicolon {
+            in_use = false;
+        }
+        in_use && token.kind == Kind::Function
+    });
+    let bare_builtins = namespace.is_empty() && allow_unqualified;
     let mut braces = 0usize;
     let mut controls = 0usize;
     let mut class = None;
     let mut methods = HashMap::new();
     let mut fields = BTreeSet::new();
+    let mut arrays = BTreeSet::new();
     for (i, token) in tokens.iter().enumerate() {
         let rest = &tokens[i..];
         match token.kind {
@@ -264,8 +266,9 @@ pub(super) fn independent(
                     }
                 });
                 if class.is_some() {
-                    fields = integer_properties(rest);
-                    methods = method_summaries(rest, &fields, bare_string_builtins, imports);
+                    fields = typed_properties(rest, "int");
+                    arrays = typed_properties(rest, "array");
+                    methods = method_summaries(rest, &fields, bare_builtins, imports);
                 }
             }
             Kind::Function | Kind::Arrow
@@ -294,12 +297,14 @@ pub(super) fn independent(
                         Scope::Independent
                     };
                     let mut parser = Parser::new(rest, &no_callees, &[], scope, imports);
-                    parser.bare_string_builtins = bare_string_builtins;
+                    parser.bare_builtins = bare_builtins;
+                    parser.allow_unqualified = allow_unqualified;
                     parser.class = member;
                     let is_instance = instance(&tokens[..i]);
                     if member.is_some() && is_instance {
                         parser.methods = Some(&methods);
                         parser.properties = Some(&fields);
+                        parser.array_properties = Some(&arrays);
                     }
                     if let Some(mut kernel) = parser.function() {
                         if member.is_some() && inline_only(&kernel) {

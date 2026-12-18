@@ -1,11 +1,14 @@
 // PHP validates the grammar. Only complete bodies may be lowered.
+mod constants;
 mod discovery;
 mod json;
+mod tables;
 
 pub use discovery::{Skipped, report_skipped};
 
 use crate::ir::{
-    ArrayKey, Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RowKind, Step, Value,
+    ArrayKey, Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RegionResult, RowKind,
+    Step, Value,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -180,10 +183,15 @@ struct Parser<'a, 'scope> {
     effects: Effects,
     remaining: usize,
     class: Option<&'scope str>,
-    bare_string_builtins: bool,
+    bare_builtins: bool,
+    allow_unqualified: bool,
     static_calls_allowed: bool,
     methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
+    array_properties: Option<&'scope BTreeSet<&'a str>>,
+    tables: BTreeSet<usize>,
+    previous: Option<(&'a str, usize)>,
+    used_previous: bool,
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
     arity: usize,
@@ -197,6 +205,12 @@ struct Parser<'a, 'scope> {
     scope: Scope,
     rejection_reason: &'static str,
     array_param: Option<usize>,
+    // A fresh output is never a scalar local or readable by an expression.
+    output: Option<&'a str>,
+    wrote_output: bool,
+    // Keys may only flow directly from a foreach binding into an output key.
+    row_key: Option<&'a str>,
+    row_slot: Option<usize>,
     row: Option<&'a str>,
     row_kind: Option<RowKind>,
 }
@@ -218,10 +232,15 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
             class: None,
-            bare_string_builtins: scope == Scope::Global,
+            bare_builtins: scope == Scope::Global,
+            allow_unqualified: matches!(scope, Scope::Global | Scope::Namespaced),
             static_calls_allowed: false,
             methods: None,
             properties: None,
+            array_properties: None,
+            tables: BTreeSet::new(),
+            previous: None,
+            used_previous: false,
             locals: BTreeMap::new(),
             slots: 0,
             arity: 0,
@@ -234,6 +253,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             scope,
             rejection_reason: "unsupported_signature",
             array_param: None,
+            output: None,
+            wrote_output: false,
+            row_key: None,
+            row_slot: None,
             row: None,
             row_kind: None,
         }
@@ -253,9 +276,19 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         (self.take()?.text == text).then_some(())
     }
 
+    fn sequence(&mut self, tokens: &[&str]) -> Option<()> {
+        for token in tokens {
+            self.expect(token)?;
+        }
+        Some(())
+    }
+
     fn variable(&mut self) -> Option<&'a str> {
         let token = self.take()?;
         if token.kind != Kind::Variable
+            || self.output == Some(token.text.as_str())
+            || self.row_key == Some(token.text.as_str())
+            || self.previous.is_some_and(|(name, _)| name == token.text)
             || matches!(
                 token.text.as_str(),
                 "$this"
@@ -368,6 +401,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             keyword.line,
             params,
             Some(Closure { arrow, captures }),
+            false,
         )
     }
 
@@ -412,16 +446,29 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                     self.expect("int")?;
                     self.nullable.insert(params.len());
                 }
-                "int" if self.peek()? == "|" => {
+                "int" | "string" if self.peek()? == "|" => {
                     self.expect("|")?;
-                    self.expect("null")?;
-                    self.nullable.insert(params.len());
+                    match (kind, self.take()?.text.as_str()) {
+                        ("int", "null") => {
+                            self.nullable.insert(params.len());
+                        }
+                        ("int", "string") | ("string", "int") if self.scope != Scope::Method => {
+                            // Zend validates the union. As with mixed, only an
+                            // explicit is_int edge proves the slot is an integer.
+                            self.mixed.insert(params.len());
+                        }
+                        _ => return None,
+                    }
                 }
                 "int" => (),
                 "string" => {
                     self.strings.insert(params.len());
                 }
                 "array" if self.array_param.is_none() => self.array_param = Some(params.len()),
+                "iterable" if self.array_param.is_none() => {
+                    self.array_param = Some(params.len());
+                    self.mixed.insert(params.len());
+                }
                 _ => return None,
             }
             let param = self.variable()?;
@@ -439,9 +486,13 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.unproven.extend(&self.mixed);
         self.expect(")")?;
         self.expect(":")?;
-        self.expect("int")?;
+        let array = match self.take()?.text.as_str() {
+            "int" => false,
+            "array" => true,
+            _ => return None,
+        };
         self.expect("{")?;
-        self.integer_body(name.text.clone(), line, params, None)
+        self.integer_body(name.text.clone(), line, params, None, array)
     }
 
     fn integer_body(
@@ -450,37 +501,70 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         line: usize,
         params: Vec<String>,
         closure: Option<Closure>,
+        array: bool,
     ) -> Option<Kernel> {
         self.arity = params.len();
         let arrow = closure.is_some_and(|c| c.arrow);
         self.rejection_reason = "unsupported_body";
         let start = self.tokens.first()?.pos;
         let mut steps = Vec::new();
+        if array {
+            let output = self.variable()?;
+            if self.locals.contains_key(output) {
+                return None;
+            }
+            self.sequence(&["=", "[", "]", ";"])?;
+            self.output = Some(output);
+        }
         let mut loop_seen = false;
         let mut terminal = false;
         while !arrow && !terminal && self.peek()? != "return" {
             match self.peek()? {
-                "for" if !loop_seen => {
+                "for" if !loop_seen || array => {
+                    self.effects.complex_loop |= loop_seen;
                     self.remaining = self.remaining.checked_sub(1)?;
                     let counted = self.counted_loop(&mut steps)?;
                     steps.push(counted);
                     loop_seen = true;
                 }
-                "foreach" if !loop_seen && self.scope != Scope::Method => {
+                "foreach" if array || (!loop_seen && self.scope != Scope::Method) => {
+                    self.effects.complex_loop |= loop_seen;
                     self.effects.reads_rows = true;
                     self.remaining = self.remaining.checked_sub(1)?;
-                    steps.push(self.foreach()?);
+                    let each = self.foreach(&mut steps)?;
+                    steps.push(each);
                     loop_seen = true;
+                }
+                _ if array
+                    && loop_seen
+                    && self.tokens.get(1..5).is_some_and(|t| {
+                        t.iter().map(|t| t.text.as_str()).eq(["=", "[", "]", ";"])
+                    }) =>
+                {
+                    self.next_table(&mut steps)?;
                 }
                 _ => terminal = self.statement(&mut steps, None, 0)?,
             }
         }
-        if self.mixed != self.tested {
+        // An iterable that did not feed an array builder cannot be lowered.
+        if self.mixed != self.tested
+            || self.previous.is_some() != self.used_previous
+            || (self.effects.complex_loop && self.effects.inlined_static_calls != 0)
+        {
             return None;
         }
         let mut leaf_range = None;
-        let (result, end) = if terminal {
-            (Value::Slot(self.exit?), self.tokens.first()?.pos)
+        let (result, end) = if let Some(output) = self.output {
+            if !loop_seen || !self.wrote_output || self.exit.is_some() {
+                return None;
+            }
+            self.sequence(&["return", output, ";"])?;
+            (RegionResult::Array, self.tokens.first()?.pos)
+        } else if terminal {
+            (
+                RegionResult::Integer(Value::Slot(self.exit?)),
+                self.tokens.first()?.pos,
+            )
         } else {
             if !arrow {
                 self.expect("return")?;
@@ -497,13 +581,13 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 if !matches!(self.peek()?, ";" | "," | ")" | "]") {
                     return None;
                 }
-                (result, end)
+                (RegionResult::Integer(result), end)
             } else {
                 let semi = self.take()?;
                 if semi.kind != Kind::Semicolon {
                     return None;
                 }
-                (result, semi.pos + 1)
+                (RegionResult::Integer(result), semi.pos + 1)
             }
         };
         if !arrow {
@@ -513,20 +597,20 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             // Reserve the shared join and, for a fallthrough, its result copy.
             self.remaining.checked_sub(if terminal { 1 } else { 2 })?;
             if !terminal {
-                steps.push(Step::Set {
-                    dest,
-                    value: result,
-                });
+                let RegionResult::Integer(value) = result else {
+                    return None;
+                };
+                steps.push(Step::Set { dest, value });
             }
             steps.push(Step::Join { dest });
-            Value::Slot(dest)
+            RegionResult::Integer(Value::Slot(dest))
         } else {
             result
         };
         if self.arity == 0 && !self.effects.reads_properties {
             return None;
         }
-        self.effects.requires_is_int |= !self.mixed.is_empty();
+        self.effects.requires_is_int |= self.mixed.iter().any(|&p| Some(p) != self.array_param);
         self.effects.iterates = loop_seen;
         if self.array_param.is_some() && !self.effects.reads_rows && !self.effects.reads_keys {
             return None;
@@ -535,7 +619,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             name,
             line,
             params,
-            body: Body::Integer(IntegerBody {
+            body: Body::Integer(Box::new(IntegerBody {
                 closure,
                 public_static: false,
                 effects: std::mem::take(&mut self.effects),
@@ -543,10 +627,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 mixed: self.mixed.clone(),
                 nullable: self.nullable.clone(),
                 array_param: self.array_param,
+                tables: std::mem::take(&mut self.tables),
                 slots: self.slots,
                 steps,
                 result,
-            }),
+            })),
             on_overflow: start..end,
         };
         if kernel.leaf().is_some() {
@@ -575,7 +660,16 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             "<=" => true,
             _ => return None,
         };
-        let limit = if self.tokens.first()?.kind == Kind::Variable {
+        let limit = if self.output.is_some() && self.tokens.first()?.kind == Kind::Integer {
+            let n = self.decimal()?;
+            self.remaining = self.remaining.checked_sub(1)?;
+            let dest = self.slot();
+            steps.push(Step::Set {
+                dest,
+                value: Value::Literal(n),
+            });
+            dest
+        } else if self.tokens.first()?.kind == Kind::Variable {
             let bound = self.variable()?;
             let slot = *self.locals.get(bound)?;
             if slot == index
@@ -625,31 +719,45 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         })
     }
 
-    fn foreach(&mut self) -> Option<Step> {
-        self.expect("foreach")?;
-        self.expect("(")?;
-        let name = self.variable()?;
-        let array = *self.locals.get(name)?;
-        if Some(array) != self.array_param {
-            return None;
-        }
+    fn foreach(&mut self, steps: &mut Vec<Step>) -> Option<Step> {
+        self.sequence(&["foreach", "("])?;
+        let array = self.iteration_source(steps)?;
         self.expect("as")?;
-        let row = self.variable()?;
+        let mut row = self.variable()?;
+        if self.peek()? == "=>" {
+            if self.output.is_none() || self.locals.contains_key(row) {
+                return None;
+            }
+            self.take()?;
+            self.row_key = Some(row);
+            row = self.variable()?;
+        }
         if self.locals.contains_key(row) {
             return None;
         }
         self.expect(")")?;
         self.row = Some(row);
         let before = self.slots;
+        if self.output.is_some() {
+            // Reserve before entering any branch. A nested type test cannot
+            // make a row look proven on the other side of a join.
+            let slot = self.slot();
+            self.row_slot = Some(slot);
+            self.unproven.insert(slot);
+        }
         let body = self.loop_block(None)?;
         self.row = None;
+        if let Some(slot) = self.row_slot.take() {
+            self.unproven.remove(&slot);
+        }
         self.locals.retain(|_, slot| *slot < before);
         if body.is_empty() {
             return None;
         }
         Some(Step::Each {
             array,
-            kind: self.row_kind.unwrap_or(RowKind::Array),
+            keyed: self.row_key.take().is_some(),
+            kind: self.row_kind.take().unwrap_or(RowKind::Array),
             body,
         })
     }
@@ -693,15 +801,32 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let [name, open, var, close, rest @ ..] = &self.tokens[usize::from(negative)..] else {
             return None;
         };
-        if !(name.text == r"\is_int" || (name.text == "is_int" && self.scope == Scope::Global))
+        let row = Some(var.text.as_str()) == self.row && self.row_slot.is_some();
+        let bare = if row {
+            self.bare_builtins
+        } else {
+            self.scope == Scope::Global
+        };
+        if !(name.text == r"\is_int" || (name.text == "is_int" && bare))
             || open.kind != Kind::OpenParen
             || var.kind != Kind::Variable
             || close.kind != Kind::CloseParen
         {
             return None;
         }
+        if row {
+            let slot = self.row_slot?;
+            let kind = RowKind::Tested { slot };
+            if self.row_kind.is_some_and(|prev| prev != kind) {
+                return None;
+            }
+            self.row_kind = Some(kind);
+            self.effects.requires_is_int = true;
+            self.tokens = rest;
+            return Some((slot, negative));
+        }
         let slot = *self.locals.get(var.text.as_str())?;
-        if !self.mixed.contains(&slot) {
+        if !self.mixed.contains(&slot) || Some(slot) == self.array_param {
             return None;
         }
         self.tested.insert(slot);
@@ -716,6 +841,17 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         index: Option<usize>,
         depth: u8,
     ) -> Option<bool> {
+        if self.output == Some(self.peek()?) {
+            self.write_output(steps, index)?;
+            return Some(false);
+        }
+        if self.output.is_some() && self.row.is_some() && self.peek()? == "continue" {
+            self.sequence(&["continue", ";"])?;
+            self.effects.complex_loop = true;
+            self.remaining = self.remaining.checked_sub(1)?;
+            steps.push(Step::Continue);
+            return Some(true);
+        }
         if self.peek()? == "return" {
             self.expect("return")?;
             let value = self.expression(steps, 0, 0)?;
@@ -736,7 +872,12 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.remaining = self.remaining.checked_sub(1)?;
         self.expect("if")?;
         self.expect("(")?;
-        let (comparison, args) = if let Some((slot, non_int)) = self.type_test() {
+        let (comparison, args) = if Some(self.peek()?) == self.row
+            && self.tokens.get(2).is_some_and(|token| token.text == "0")
+            && self.tokens.get(1).is_some_and(|token| token.text == "[")
+        {
+            (Comparison::Equal, self.row_prefix(steps)?)
+        } else if let Some((slot, non_int)) = self.type_test() {
             let comparison = if non_int {
                 Comparison::Equal
             } else {
@@ -898,6 +1039,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 self.effects.reads_properties |= body.effects.reads_properties;
                 return self.expand(steps, depth, body, target.params.len(), false);
             }
+            if self.peek()? == "[" {
+                let table = self.table_property(&field.text, steps)?;
+                return self.lookup(steps, table, min, depth);
+            }
             if !self.properties?.contains(field.text.as_str()) {
                 return None;
             }
@@ -942,8 +1087,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 // Keep the iteration value out of the writable locals map.
                 let slot = match self.row_kind {
                     Some(RowKind::Integer { slot }) => slot,
+                    Some(RowKind::Tested { slot }) => {
+                        return (!self.unproven.contains(&slot)).then_some(Value::Slot(slot));
+                    }
                     Some(_) => return None,
-                    None => self.slot(),
+                    None => self.row_slot.unwrap_or_else(|| self.slot()),
                 };
                 self.row_kind = Some(RowKind::Integer { slot });
                 return Some(Value::Slot(slot));
@@ -1036,7 +1184,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
     }
 
     fn is_string_builtin(&self, name: &str, builtin: &str) -> bool {
-        name.strip_prefix('\\') == Some(builtin) || (self.bare_string_builtins && name == builtin)
+        name.strip_prefix('\\') == Some(builtin) || (self.bare_builtins && name == builtin)
     }
 
     fn string_parameter(&mut self) -> Option<usize> {
@@ -1073,6 +1221,25 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let name = self.take()?.text.to_ascii_lowercase();
         if self.peek()? == "::" {
             return self.static_call(&name, steps, depth);
+        }
+        if matches!(name.as_str(), "constant" | r"\constant") {
+            return self.constant_call(steps, name == "constant");
+        }
+        if self.output.is_some()
+            && (name == r"\ord" || (name == "ord" && self.allow_unqualified))
+            && self.tokens.get(1).is_some_and(|t| t.kind == Kind::Quoted)
+        {
+            self.expect("(")?;
+            let [b'\'', byte, b'\''] = self.take()?.text.as_bytes() else {
+                return None;
+            };
+            if !byte.is_ascii() {
+                return None;
+            }
+            self.expect(")")?;
+            self.effects.uses_ord = true;
+            self.effects.bare_ord |= name == "ord";
+            return Some(Value::Literal(i64::from(*byte)));
         }
         let byte = self.is_string_builtin(&name, "ord");
         if byte || self.is_string_builtin(&name, "strlen") {
@@ -1146,7 +1313,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         };
         self.slots += callee.slots - args.len();
         inline.copy(&callee.steps, steps, 0)?;
-        Some(inline.remap(callee.result))
+        let RegionResult::Integer(result) = callee.result else {
+            return None;
+        };
+        Some(inline.remap(result))
     }
 
     // Precedence climbing, with left-associative PHP operators. Flat steps
@@ -1275,7 +1445,15 @@ impl Inline<'_> {
                     dest: self.local(dest),
                     name: name.clone(),
                 },
-                Step::Loop { .. }
+                Step::Continue
+                | Step::NextTable { .. }
+                | Step::Table { .. }
+                | Step::Constant { .. }
+                | Step::FirstByte { .. }
+                | Step::StoreIndex { .. }
+                | Step::Append(_)
+                | Step::StoreKey(_)
+                | Step::Loop { .. }
                 | Step::Each { .. }
                 | Step::Field { .. }
                 | Step::Lookup { .. } => return None,

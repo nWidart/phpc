@@ -4,6 +4,8 @@
 **Setup:** Apple M3 Max, 16 cores, Darwin 27.2 arm64, PHP 8.4.29 on both sides, FrankenPHP 1.14.2, phpc standalone release build at `0d72791`. Busy host.\
 **Status:** Current.
 
+A [later re-run](rerun-2026-12-18.md) repeated the headline measurements on this page at `b94f892`.
+
 This measures [embedded php-cli](https://frankenphp.dev/docs/embed/)
 and a standalone phpc release build. It says nothing about HTTP workers.
 

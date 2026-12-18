@@ -106,3 +106,31 @@ and summaries under `groups`.
   or extra dispatches and any change in observed PHP calls. A workload that
   inlines nested calls or bypasses selected wrappers needs separate accounting
   before it can join this matrix.
+
+## Check the token maps
+
+After the installation above, run this from the repository root. Compile
+the unmodified PHP-Parser class separately and replace only its copy in
+a temporary vendor tree. This leaves Composer's default selection unchanged.
+
+```sh
+set -eu
+work=$(mktemp -d)
+cp -R benchmarks/coverage/apps/vendor "$work/vendor"
+file="$work/vendor/nikic/php-parser/lib/PhpParser/ParserAbstract.php"
+probe=benchmarks/coverage/check_token_map.php
+php -n "$probe" "$work/vendor/autoload.php" > "$work/stock"
+target/release/phpc inspect "$file"
+target/release/phpc build "$file" "$work/build"
+cp "$work/build/main.php" "$file"
+PHPC_TRACE=1 php -n -d extension="$work/build/native.so" "$probe" \
+  "$work/vendor/autoload.php" > "$work/result" 2> "$work/trace"
+cmp "$work/stock" "$work/result"
+printf 'phpc_native_0 native\nphpc_native_0 native\n' | cmp - "$work/trace"
+```
+
+The pinned PHP 7 and PHP 8 grammars build 174 and 175 entries respectively.
+Each constructor calls `ParserAbstract::createTokenMap()` once. The probe
+checks the maps in iteration order, a valid parse, a syntax error and recovery
+on the same parser. Compare within one PHP runtime because token IDs can
+change between versions. This check measures correctness and dispatch only.

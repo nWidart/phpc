@@ -68,7 +68,7 @@ fn inspect(project: &Project, root: &Path, policy: Option<&Path>) -> Result<Inve
     }
     let mut resources = Vec::new();
     let assets = Assets::collect(
-        &project.root.join(&project.entry),
+        &project.root.join("public"),
         root,
         "public/",
         project.files.iter(),
@@ -84,13 +84,21 @@ fn inspect(project: &Project, root: &Path, policy: Option<&Path>) -> Result<Inve
     Ok(inventory)
 }
 
+pub(in crate::embedded) fn preflight(
+    project: &Project,
+    root: &Path,
+    policy: Option<&Path>,
+) -> Result<source::Plan> {
+    Ok(inspect(project, root, policy)?.plan)
+}
+
 pub fn audit(args: &[OsString]) -> Result<()> {
     let (entry, policy) = match args {
         [entry] => (entry, None),
         [flag, file, entry] if flag == "--policy" => (entry, Some(Path::new(file))),
         _ => return Err("expected phpc audit --laravel [--policy FILE] public/index.php".into()),
     };
-    let project = project::discover(entry.as_ref())?;
+    let project = project::discover_web(entry.as_ref())?;
     let scratch = tempfile::tempdir()?;
     let inventory = inspect(&project, scratch.path(), policy)?;
     println!(
