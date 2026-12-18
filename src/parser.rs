@@ -1,4 +1,5 @@
 // PHP validates the grammar. Only complete bodies may be lowered.
+mod constants;
 mod discovery;
 mod json;
 
@@ -182,6 +183,7 @@ struct Parser<'a, 'scope> {
     remaining: usize,
     class: Option<&'scope str>,
     bare_builtins: bool,
+    allow_unqualified: bool,
     static_calls_allowed: bool,
     methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
@@ -226,6 +228,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             remaining: 512,
             class: None,
             bare_builtins: scope == Scope::Global,
+            allow_unqualified: matches!(scope, Scope::Global | Scope::Namespaced),
             static_calls_allowed: false,
             methods: None,
             properties: None,
@@ -819,14 +822,22 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.take()?;
             self.expect("[")?;
             let keyed = self.peek()? != "]";
-            if keyed {
-                self.expect(self.row_key?)?;
-            }
+            let computed = if matches!(self.peek()?, "constant" | r"\constant") {
+                let bare = self.take()?.text == "constant";
+                Some(self.constant_call(steps, bare)?)
+            } else {
+                if keyed {
+                    self.expect(self.row_key?)?;
+                }
+                None
+            };
             self.sequence(&["]", "="])?;
             let value = self.expression(steps, 0, 0)?;
             self.expect(";")?;
             self.remaining = self.remaining.checked_sub(1)?;
-            steps.push(if keyed {
+            steps.push(if let Some(index) = computed {
+                Step::StoreIndex { index, value }
+            } else if keyed {
                 Step::StoreKey(value)
             } else {
                 Step::Append(value)
@@ -854,7 +865,12 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.remaining = self.remaining.checked_sub(1)?;
         self.expect("if")?;
         self.expect("(")?;
-        let (comparison, args) = if let Some((slot, non_int)) = self.type_test() {
+        let (comparison, args) = if Some(self.peek()?) == self.row
+            && self.tokens.get(2).is_some_and(|token| token.text == "0")
+            && self.tokens.get(1).is_some_and(|token| token.text == "[")
+        {
+            (Comparison::Equal, self.row_prefix(steps)?)
+        } else if let Some((slot, non_int)) = self.type_test() {
             let comparison = if non_int {
                 Comparison::Equal
             } else {
@@ -1195,6 +1211,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         if self.peek()? == "::" {
             return self.static_call(&name, steps, depth);
         }
+        if matches!(name.as_str(), "constant" | r"\constant") {
+            return self.constant_call(steps, name == "constant");
+        }
         let byte = self.is_string_builtin(&name, "ord");
         if byte || self.is_string_builtin(&name, "strlen") {
             return Some(Value::Slot(self.string_read(steps, byte, depth)?));
@@ -1399,7 +1418,10 @@ impl Inline<'_> {
                     dest: self.local(dest),
                     name: name.clone(),
                 },
-                Step::Append(_)
+                Step::Constant { .. }
+                | Step::FirstByte { .. }
+                | Step::StoreIndex { .. }
+                | Step::Append(_)
                 | Step::StoreKey(_)
                 | Step::Loop { .. }
                 | Step::Each { .. }

@@ -59,7 +59,7 @@ Save this as `lines.php` and run the inspection and trace commands above with th
 
 The list grows with each append. Empty inputs and filtered rows require no preallocation based on the input size. A successful call transfers the private array to PHP. A failed guard releases the entire partial array before replay, so even a late overflow can produce the float PHP would put in the list. Inputs keep their original keys and values. Appends assign consecutive integer keys starting at zero.
 
-Reading or aliasing the output, computed keys, early returns, arbitrary callbacks and nested loops keep the body in Zend. The compiler cannot yet build a general token map or return arbitrary arrays of objects.
+Reading or aliasing the output, arbitrary computed keys, early returns, arbitrary callbacks and nested loops keep the body in Zend. The compiler cannot yet build a general token map or return arbitrary arrays of objects.
 
 ## Preserving keys and filtering mixed values
 
@@ -84,9 +84,37 @@ var_dump(scores($rows), scores(new ArrayIterator($rows)));
 
 Both calls return `['08' => 6, -2 => 10]`. The first traces `native`. The iterator traces `fallback` and runs once in Zend. Use `$out[]` instead for consecutive integer keys. Both forms use PHP's insertion order, overwrite and next-index rules.
 
-- Bind the key to a fresh variable and use it only as the direct output index. Changing or computing a key keeps the loop in PHP.
+- Bind the key to a fresh variable and use it only as the direct output index. Changing the key keeps the loop in PHP. A separate form below can derive a new integer key from a constant.
 - A braced `if` can test the row with `\is_int` or its negation. Read it as an integer only on the proven branch. A numeric string fails this test. Bare `is_int` is eligible in global code when function imports cannot redirect it. Disabled or replaced predicates replay through PHP.
 - A reference element triggers replay even inside a filter. A failed operation anywhere in the loop releases the partial output. This also covers appending when the largest possible integer key is already in use.
+
+## Runtime integer constants
+
+A strict function can return `\constant($name)` from a string parameter. A method can also use `constant(static::class . '::' . $name)` to read a public integer constant on the class that received the call. The compiler looks up the current values on each call. It does not record build-machine values or cache misses.
+
+~~~php
+<?php declare(strict_types=1);
+
+class Symbols {
+    public const T_PLUS = 9;
+    public function ids(array $names): array {
+        $out = [];
+        foreach ($names as $name) {
+            if ($name[0] === 'T') {
+                $out[\constant($name)] = constant(static::class . '::' . $name);
+            }
+        }
+        return $out;
+    }
+}
+
+define('T_PLUS', 43);
+var_dump((new Symbols)->ids(['+', 'T_PLUS']));
+~~~
+
+This prints an array with key 43 and value 9. A first-byte test requires a nonempty string and a single ASCII byte in single quotes. Repeated integer keys keep their insertion position and take the last value.
+
+Use simple ASCII identifiers. A missing, non-integer, deprecated or inaccessible constant, an unresolved class expression, a reference or a name containing `::` triggers replay. This leaves autoloading, warnings and exceptions to Zend. A bare call in a namespace checks for a local override. Function imports can prevent selection. Global `\constant` still checks that PHP provides the builtin.
 
 ## Replay in PHP
 

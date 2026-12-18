@@ -7,8 +7,8 @@ use std::process::Command;
 
 use crate::Result;
 use crate::ir::{
-    ArrayKey, Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program,
-    RegionResult, RowKind, Step, Value,
+    ArrayKey, Body, Comparison, ConstantName, IntegerBody, JsonField, JsonPlan, Kernel, Op,
+    Program, RegionResult, RowKind, Step, Value,
 };
 use crate::laravel::Mode;
 use crate::ranges::{self, Proofs};
@@ -386,6 +386,28 @@ fn emit_region(
     json: Option<&JsonPlan>,
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
+    if body.effects.bare_constant
+        && let Some((namespace, _)) = name.rsplit_once('\\')
+    {
+        let id = key_id(
+            fields,
+            &format!("{namespace}\\constant").to_ascii_lowercase(),
+        );
+        writeln!(
+            c,
+            "    if (zend_hash_exists(EG(function_table), phpc_keys[{id}])) goto fallback;"
+        )?;
+    }
+    if body.effects.late_static {
+        writeln!(
+            c,
+            "    zend_class_entry *called = zend_get_called_scope(execute_data->prev_execute_data);"
+        )?;
+        writeln!(
+            c,
+            "    if (!called || (called->ce_flags & ZEND_ACC_ANON_CLASS) || !(called->ce_flags & ZEND_ACC_CONSTANTS_UPDATED)) goto fallback;"
+        )?;
+    }
     if body.effects.reads_properties || body.effects.inlined_methods != 0 {
         let class = name.split_once("::").expect("property in method").0;
         let id = key_id(fields, class);
@@ -430,6 +452,33 @@ fn emit_steps(
     let mut checked = 0;
     for step in steps {
         match *step {
+            Step::FirstByte { dest } => {
+                writeln!(c, "{indent}if (!Z_STRLEN_P(row)) goto fallback;")?;
+                writeln!(c, "{indent}v{dest} = (unsigned char)Z_STRVAL_P(row)[0];")?;
+            }
+            Step::Constant {
+                dest,
+                ref name,
+                late,
+            } => {
+                let ce = if late { "called" } else { "NULL" };
+                let symbol = match name {
+                    ConstantName::Row => "Z_STR_P(row)".to_owned(),
+                    ConstantName::Parameter(p) => format!("v{p}"),
+                };
+                writeln!(
+                    c,
+                    "{indent}if (!phpc_constant({ce}, {symbol}, &v{dest})) goto fallback;"
+                )?;
+            }
+            Step::StoreIndex { index, value: src } => {
+                writeln!(
+                    c,
+                    "{indent}add_index_long(&output, (zend_ulong){}, {});",
+                    value(index),
+                    value(src)
+                )?;
+            }
             Step::StoreKey(src) => {
                 // Use the ordinary PHP dimension-write rules, including the
                 // next automatic index after a negative or sparse key.
@@ -538,6 +587,10 @@ fn emit_steps(
                     writeln!(c, "{indent}ZEND_HASH_FOREACH_VAL(v{array}, row) {{")?;
                 }
                 match kind {
+                    RowKind::String => writeln!(
+                        c,
+                        "{indent}    if (Z_TYPE_P(row) != IS_STRING) goto fallback;"
+                    )?,
                     RowKind::Integer { slot } => {
                         writeln!(
                             c,
@@ -775,6 +828,7 @@ fn emit_kernel(
         writeln!(c, "    v{p} = Z_LVAL_P(raw{p});")?;
     }
     for (used, name) in [
+        (body.effects.uses_constant, "constant"),
         (body.effects.requires_is_int, "is_int"),
         (body.effects.uses_strlen, "strlen"),
         (body.effects.uses_ord, "ord"),

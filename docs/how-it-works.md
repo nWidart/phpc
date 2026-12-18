@@ -13,6 +13,7 @@ The compiler considers methods of named top-level classes independently. Zend ha
 Eligible arithmetic functions take one to four parameters and return `int` on every path. In addition to `int` and an optional read-only `array`, the compiler can [infer integer paths](linked-calls.md) for nullable, mixed and untyped parameters after explicit guards.
 
 - Decimal integer literals, parentheses, unary minus, `+`, `-`, `*` and bitwise `&`, with PHP precedence.
+- [Runtime integer constants](integer-reductions.md#runtime-integer-constants) from simple names, including public constants of the called class.
 - [Array key reads](function-discovery.md#array-key-reads) such as `$counts[$key] ?? 0` with integer results.
 - Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
 - Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.

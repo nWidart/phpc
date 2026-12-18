@@ -178,6 +178,7 @@ fn method_summaries(
             parser.methods = Some(&methods);
             if let Some(kernel) = parser.function()
                 && let Some(body) = kernel.integer()
+                && !body.effects.uses_constant
                 && !body.effects.iterates
                 && body.array_param.is_none()
                 && body.mixed.is_empty()
@@ -216,15 +217,15 @@ pub(super) fn independent(
     // builtins for the whole suffix if it includes any function import,
     // including mixed groups such as use Lib\{Thing, function size as strlen}.
     let mut in_use = false;
-    let bare_builtins = namespace.is_empty()
-        && !tokens.iter().any(|token| {
-            if token.text.eq_ignore_ascii_case("use") {
-                in_use = true;
-            } else if token.kind == Kind::Semicolon {
-                in_use = false;
-            }
-            in_use && token.kind == Kind::Function
-        });
+    let allow_unqualified = !tokens.iter().any(|token| {
+        if token.text.eq_ignore_ascii_case("use") {
+            in_use = true;
+        } else if token.kind == Kind::Semicolon {
+            in_use = false;
+        }
+        in_use && token.kind == Kind::Function
+    });
+    let bare_builtins = namespace.is_empty() && allow_unqualified;
     let mut braces = 0usize;
     let mut controls = 0usize;
     let mut class = None;
@@ -295,6 +296,7 @@ pub(super) fn independent(
                     };
                     let mut parser = Parser::new(rest, &no_callees, &[], scope, imports);
                     parser.bare_builtins = bare_builtins;
+                    parser.allow_unqualified = allow_unqualified;
                     parser.class = member;
                     let is_instance = instance(&tokens[..i]);
                     if member.is_some() && is_instance {

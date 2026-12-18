@@ -45,6 +45,30 @@ static inline bool phpc_internal(const char *name, size_t length) {
     return fn && fn->type == ZEND_INTERNAL_FUNCTION;
 }
 
+// Reading table entries directly avoids autoload, AST evaluation, visibility
+// errors and deprecation callbacks before a possible replay.
+static inline bool phpc_constant(zend_class_entry *ce, zend_string *name, zend_long *out) {
+    if (!ZSTR_LEN(name)) return false;
+    for (size_t i = 0; i < ZSTR_LEN(name); ++i) {
+        unsigned char ch = ZSTR_VAL(name)[i];
+        if (ch != '_' && !(ch >= 'A' && ch <= 'Z') && !(ch >= 'a' && ch <= 'z') &&
+            !(i && ch >= '0' && ch <= '9')) return false;
+    }
+    if (ce) {
+        zend_class_constant *c = zend_hash_find_ptr(&ce->constants_table, name);
+        if (!c || !(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) ||
+            (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_DEPRECATED) ||
+            Z_TYPE(c->value) != IS_LONG) return false;
+        *out = Z_LVAL(c->value);
+    } else {
+        zend_constant *c = zend_hash_find_ptr(EG(zend_constants), name);
+        if (!c || (ZEND_CONSTANT_FLAGS(c) & CONST_DEPRECATED) ||
+            Z_TYPE(c->value) != IS_LONG) return false;
+        *out = Z_LVAL(c->value);
+    }
+    return true;
+}
+
 // C integer division truncates toward zero. Leave both exceptional cases
 // and installations with the builtin disabled to PHP.
 static inline bool phpc_divide(zend_long a, zend_long b, zend_long *out) {
