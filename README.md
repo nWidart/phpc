@@ -22,6 +22,17 @@ phpc_native_1 native
 phpc_native_0 fallback
 ~~~
 
+## Package a Composer application without PHP source
+
+On macOS, inspect the installed project and build the entry, Composer loader, application and vendor PHP as compiled Zend modules. The executable also contains native code for eligible functions, the CLI runtime and resources. Run the [source-free guide](docs/source-free.md) with the Symfony Console fixture or your own installed application.
+
+~~~sh
+target/release/phpc audit path/to/console.php
+target/release/phpc standalone --composer-vm --no-source path/to/console.php target/my-command
+~~~
+
+The strict build rejects unsupported source-bearing files and templates. Inspect the audit warnings too. Dynamic resource discovery and source inspection have limits. The launcher extracts a private cache on startup.
+
 ## Try a JSON checkout
 
 The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. For orders matching the inferred schema, one native call reads JSON, checks the order, prices the cart and encodes a JSON line containing the total in cents. The reader validates and skips unused properties, including nested metadata. Other inputs run the original PHP body, including its validation and error handling.

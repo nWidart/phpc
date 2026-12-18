@@ -9,6 +9,10 @@ static zend_op_array *(*previous_compile)(zend_file_handle *, int);
 static zend_result (*previous_open)(zend_file_handle *);
 static zend_string *(*previous_resolve)(zend_string *);
 
+static bool paths_active;
+static bool vm_known(zend_string *name);
+static zend_string *vm_sibling(zend_string *name);
+
 static zend_string *vm_resolve(zend_string *name)
 {
     if (zend_string_starts_with_literal(name, VM_ROOT)) {
@@ -21,13 +25,20 @@ static zend_string *vm_resolve(zend_string *name)
         }
         return zend_string_init(path, strlen(path), 0);
     }
-    return previous_resolve(name);
+    zend_string *resolved = previous_resolve(name);
+    if (!resolved && paths_active) return vm_sibling(name);
+    return resolved;
 }
 
 static zend_result vm_open(zend_file_handle *file)
 {
     if (zend_string_starts_with_literal(file->filename, VM_ROOT) && !file->opened_path) {
         file->opened_path = vm_resolve(file->filename);
+        if (paths_active && !vm_known(file->opened_path)) {
+            zend_string_release(file->opened_path);
+            file->opened_path = NULL;
+            return previous_open(file);
+        }
         // The cache must supply the module. Never silently parse a local file
         // or execute an empty module on a miss.
         static const char miss[] = "<?php throw new \\Error('phpc: VM module unavailable');";
@@ -84,6 +95,20 @@ static void vm_check_system_id(void)
     }
 }
 
+// Zend may call the compile hook without first calling zend_resolve_path.
+static void vm_lookup(zend_file_handle *file) {
+    if (!paths_active || file->opened_path || !ZSTR_LEN(file->filename) ||
+        ZSTR_VAL(file->filename)[0] == '/' || strstr(ZSTR_VAL(file->filename), "://")) return;
+    zend_string *name = vm_resolve(file->filename);
+    if (!name) return;
+    if (zend_string_starts_with_literal(name, VM_ROOT)) {
+        zend_string_release(file->filename);
+        file->filename = name;
+    } else {
+        zend_string_release(name);
+    }
+}
+
 static zend_op_array *vm_compile(zend_file_handle *file, int type)
 {
     if (file->primary_script) {
@@ -94,8 +119,9 @@ static zend_op_array *vm_compile(zend_file_handle *file, int type)
             zend_error(E_ERROR, "phpc: missing VM entry");
         }
         vm_set_entry(file, entry);
-    }
+    } else { vm_lookup(file); }
     if (zend_string_starts_with_literal(file->filename, VM_ROOT) && !file->opened_path) {
+        if (paths_active && !vm_known(file->filename)) return compile_file(file, type);
         vm_open(file);
     }
     return previous_compile(file, type);
@@ -142,6 +168,7 @@ PHP_FUNCTION(phpc_compile_module)
 
 static void vm_start(void)
 {
+    paths_init();
     previous_open = zend_stream_open_function;
     zend_stream_open_function = vm_open;
     previous_compile = zend_compile_file;

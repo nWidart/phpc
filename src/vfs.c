@@ -1,0 +1,225 @@
+// A request-local view of the paths verified by the launcher. Files have no
+// source stream. Only non-code resources can be read from the project cache.
+static HashTable paths;
+static php_stream_wrapper overlay;
+static php_stream_wrapper_ops overlay_ops;
+#define VROOT "/__phpc__"
+
+static const char *local_path(const char *url) {
+    return strncasecmp(url, "file://", 7) == 0 ? url + 7 : url;
+}
+
+static bool virtual_path(const char *path) {
+    size_t n = sizeof(VROOT) - 1;
+    return !strncmp(path, VROOT, n) && (path[n] == '/' || path[n] == '\0');
+}
+
+// A directory contains its child basenames. A file maps to true.
+static zval *path_node(const char *path, char *relative) {
+    char canonical[MAXPATHLEN];
+    if (strlen(path) >= sizeof(canonical) ||
+        !expand_filepath_with_mode(path, canonical, NULL, 0, CWD_EXPAND) ||
+        !virtual_path(canonical)) return NULL;
+    const char *name = canonical + sizeof(VROOT) - 1;
+    if (*name) ++name;
+    size_t len = strlen(name);
+    if (len && name[len-1] == '/') canonical[strlen(canonical)-1] = 0;
+    strcpy(relative, name);
+    zval *node = zend_hash_str_find(&paths, name, strlen(name));
+    if (node && Z_TYPE_P(node) != IS_ARRAY && path[strlen(path)-1] == '/') return NULL;
+    return node;
+}
+
+static bool vm_known(zend_string *name) {
+    char relative[MAXPATHLEN];
+    zval *node = path_node(ZSTR_VAL(name), relative);
+    return node && Z_TYPE_P(node) == IS_TRUE &&
+        (!project_archive || zend_hash_str_exists(&project_index, relative, strlen(relative)));
+}
+
+// PHP searches include_path before falling back to the executing script's
+// directory. Dot-relative paths explicitly address the caller's working directory.
+static zend_string *vm_sibling(zend_string *name) {
+    const char *path = ZSTR_VAL(name);
+    if (!*path || *path == '/' || !strncmp(path, "./", 2) ||
+        !strncmp(path, "../", 3) || strstr(path, "://")) return NULL;
+    zend_string *caller = zend_get_executed_filename_ex();
+    if (!caller || !zend_string_starts_with_literal(caller, VM_ROOT)) return NULL;
+    const char *base = ZSTR_VAL(caller);
+    zend_string *candidate = strpprintf(0, "%.*s/%s", (int)(strrchr(base, '/') - base), base, path);
+    zend_string *result = vm_known(candidate) ? vm_resolve(candidate) : NULL;
+    zend_string_release(candidate);
+    return result;
+}
+
+static bool asset_path(const char *name, char *physical) {
+    return project_archive && !zend_hash_str_exists(&project_index, name, strlen(name))
+        && snprintf(physical, MAXPATHLEN, "%s/app/%s", project_root, name) < MAXPATHLEN;
+}
+
+static int path_stat(php_stream_wrapper *wrapper, const char *url, int flags,
+                     php_stream_statbuf *ssb, php_stream_context *ctx) {
+    php_stream_wrapper *plain = &php_plain_files_wrapper;
+    const char *path = local_path(url);
+    if (!paths_active || !virtual_path(path)) return plain->wops->url_stat(plain, url, flags, ssb, ctx);
+    char name[MAXPATHLEN], physical[MAXPATHLEN];
+    zval *node = path_node(path, name);
+    if (!node) return -1;
+    bool dir = Z_TYPE_P(node) == IS_ARRAY;
+    if (!dir && asset_path(name, physical)) {
+        return plain->wops->url_stat(plain, physical, flags, ssb, ctx);
+    }
+    memset(ssb, 0, sizeof(*ssb));
+    ssb->sb.st_mode = dir ? (S_IFDIR | 0555) : (S_IFREG | 0444);
+    ssb->sb.st_nlink = 1;
+    ssb->sb.st_ino = zend_hash_func(name, strlen(name));
+    return 0;
+}
+
+static php_stream *path_open(php_stream_wrapper *wrapper, const char *url, const char *mode,
+        int options, zend_string **opened, php_stream_context *ctx STREAMS_DC) {
+    php_stream_wrapper *plain = &php_plain_files_wrapper;
+    const char *path = local_path(url);
+    if (!paths_active || !virtual_path(path)) {
+        return plain->wops->stream_opener(plain, url, mode, options, opened, ctx STREAMS_CC);
+    }
+    char name[MAXPATHLEN], physical[MAXPATHLEN];
+    zval *node = path_node(path, name);
+    if (!node || Z_TYPE_P(node) == IS_ARRAY || !asset_path(name, physical) ||
+        mode[0] != 'r' || strchr(mode, '+')) return NULL;
+    return plain->wops->stream_opener(plain, physical, mode, options, opened, ctx STREAMS_CC);
+}
+
+typedef struct { zend_array *names; size_t position; } path_iter;
+static ssize_t path_read(php_stream *stream, char *buffer, size_t count) {
+    path_iter *it = stream->abstract;
+    if (count != sizeof(php_stream_dirent)) return -1;
+    zval *child = zend_hash_index_find(it->names, it->position);
+    if (!child) return 0;
+    php_stream_dirent *entry = (php_stream_dirent *)buffer;
+    if (Z_STRLEN_P(child) >= sizeof(entry->d_name)) return -1;
+    memset(entry, 0, sizeof(*entry));
+    memcpy(entry->d_name, Z_STRVAL_P(child), Z_STRLEN_P(child));
+    ++it->position;
+    return sizeof(*entry);
+}
+static int path_close(php_stream *stream, int close_handle) {
+    path_iter *it = stream->abstract;
+    zend_array_release(it->names);
+    efree(it);
+    return 0;
+}
+static int path_seek(php_stream *stream, zend_off_t offset, int whence, zend_off_t *pos) {
+    if (offset || whence != SEEK_SET) return -1;
+    ((path_iter *)stream->abstract)->position = 0;
+    *pos = 0;
+    return 0;
+}
+static const php_stream_ops path_ops = {
+    .read = path_read, .close = path_close, .seek = path_seek, .label = "phpc directory"
+};
+static php_stream *path_dir(php_stream_wrapper *wrapper, const char *url, const char *mode,
+        int options, zend_string **opened, php_stream_context *ctx STREAMS_DC) {
+    php_stream_wrapper *plain = &php_plain_files_wrapper;
+    const char *path = local_path(url);
+    if (!paths_active || !virtual_path(path)) {
+        return plain->wops->dir_opener(plain, url, mode, options, opened, ctx STREAMS_CC);
+    }
+    char name[MAXPATHLEN];
+    zval *node = path_node(path, name);
+    if (!node || Z_TYPE_P(node) != IS_ARRAY) return NULL;
+    path_iter *it = ecalloc(1, sizeof(*it));
+    it->names = Z_ARR_P(node);
+    GC_ADDREF(it->names);
+    return php_stream_alloc(&path_ops, it, NULL, "r");
+}
+
+static void add_path(char *path) {
+    size_t parent_len = 0;
+    for (char *child = path; ; ) {
+        char *end = strchr(child, '/');
+        size_t length = end ? (size_t)(end-path) : strlen(path);
+        if (!zend_hash_str_exists(&paths, path, length)) {
+            zval *parent = zend_hash_str_find(&paths, path, parent_len);
+            if (!parent || Z_TYPE_P(parent) != IS_ARRAY) zend_error(E_ERROR, "phpc: invalid path index");
+            add_next_index_stringl(parent, child, length - (child-path));
+            zval node;
+            if (end) {
+                array_init(&node);
+                add_next_index_string(&node, ".");
+                add_next_index_string(&node, "..");
+            } else {
+                ZVAL_TRUE(&node);
+            }
+            zend_hash_str_add_new(&paths, path, length, &node);
+        }
+        if (!end) break;
+        child = end + 1;
+        parent_len = length;
+    }
+}
+
+// realpath() bypasses streams. Keep non-virtual calls and argument
+// handling in the original implementation. Only active in the private CLI.
+static zend_internal_function *realpath_fn;
+static zif_handler host_realpath;
+static ZEND_NAMED_FUNCTION(phpc_realpath) {
+    if (ZEND_NUM_ARGS() == 1) {
+        zval *arg = ZEND_CALL_ARG(execute_data, 1);
+        ZVAL_DEREF(arg);
+        if (Z_TYPE_P(arg) == IS_STRING && !memchr(Z_STRVAL_P(arg), 0, Z_STRLEN_P(arg))
+            && virtual_path(Z_STRVAL_P(arg))) {
+            char relative[MAXPATHLEN];
+            if (!path_node(Z_STRVAL_P(arg), relative)) RETURN_FALSE;
+            if (!*relative) RETURN_STRING(VROOT);
+            RETURN_STR(strpprintf(0, VM_ROOT "%s", relative));
+        }
+    }
+    host_realpath(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+static void paths_shutdown(void) {
+    if (!paths_active) return;
+    if (realpath_fn && realpath_fn->handler == phpc_realpath) realpath_fn->handler = host_realpath;
+    paths_active = false;
+    zend_hash_destroy(&paths);
+}
+
+static void paths_init(void) {
+    char *index, line[1026];
+    if (cfg_get_string("phpc.paths", &index) == FAILURE) return;
+    FILE *input = fopen(index, "rb");
+    if (!input) zend_error(E_ERROR, "phpc: missing path index");
+    zend_hash_init(&paths, 128, NULL, ZVAL_PTR_DTOR, 0);
+    zval root;
+    array_init(&root);
+    add_next_index_string(&root, ".");
+    add_next_index_string(&root, "..");
+    zend_hash_str_add_new(&paths, "", 0, &root);
+    while (fgets(line, sizeof(line), input)) {
+        line[strcspn(line, "\n")] = 0;
+        if (!*line || strlen(line) >= 1024) zend_error(E_ERROR, "phpc: invalid virtual path");
+        add_path(line);
+    }
+    if (ferror(input)) zend_error(E_ERROR, "phpc: cannot read path index");
+    fclose(input);
+    overlay = php_plain_files_wrapper;
+    overlay_ops = *overlay.wops;
+    overlay_ops.url_stat = path_stat;
+    overlay_ops.stream_opener = path_open;
+    overlay_ops.dir_opener = path_dir;
+    overlay.wops = &overlay_ops;
+    zend_string *protocol = zend_string_init("file", 4, 0);
+    if (php_unregister_url_stream_wrapper_volatile(protocol) == FAILURE ||
+        php_register_url_stream_wrapper_volatile(protocol, &overlay) == FAILURE) {
+        zend_error(E_ERROR, "phpc: cannot install virtual paths");
+    }
+    zend_string_release(protocol);
+    zend_function *fn = zend_hash_str_find_ptr(EG(function_table), ZEND_STRL("realpath"));
+    if (fn && fn->type == ZEND_INTERNAL_FUNCTION) {
+        realpath_fn = &fn->internal_function;
+        host_realpath = realpath_fn->handler;
+        realpath_fn->handler = phpc_realpath;
+    }
+    paths_active = true;
+}

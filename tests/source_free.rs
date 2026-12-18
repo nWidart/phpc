@@ -224,3 +224,74 @@ fn rejects_halt_compiler_without_publishing() {
 fn rejects_blade_template_without_publishing() {
     assert_rejected("resources/views/order.blade.php", "Total: {{ $total }}");
 }
+
+#[test]
+fn audit_lists_modules_resources_and_source_blockers_without_execution() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fixture(root);
+    let app = root.join("original");
+    write(
+        &app,
+        "config/hook.php",
+        "<?php file_put_contents('executed', 'no');",
+    );
+    write(&app, "lang/sample.txt", "<?= 123 ?>");
+    write(&app, "src/A@B.php", "<?php return 1;");
+    write(&app, "src/invalid.php", "<?php function bad( {");
+    write(&app, "src/a b.php", "<?php return 2;");
+    write(
+        &app,
+        "resources/views/order.blade.php",
+        "Total: {{ $total }}",
+    );
+    let report = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .current_dir(root)
+        .args(["audit", "original/main.php"])
+        .output()
+        .unwrap();
+    assert!(
+        report.status.success() && report.stderr.is_empty(),
+        "{report:?}"
+    );
+    let json: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+    let plan = &json["plan"];
+    for name in [
+        "main.php",
+        "config/hook.php",
+        "src/A@B.php",
+        "helpers.php",
+        "vendor/autoload.php",
+    ] {
+        assert!(
+            plan["modules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f == name),
+            "{name}"
+        );
+    }
+    assert!(
+        plan["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f == "lang/label.txt")
+    );
+    for file in [
+        "lang/sample.txt",
+        "src/invalid.php",
+        "src/a b.php",
+        "resources/views/order.blade.php",
+    ] {
+        assert!(plan["blocked"][file].is_string(), "{file}");
+    }
+    assert!(!app.join("executed").exists());
+    assert!(!root.join("executed").exists());
+}
+
+#[test]
+fn rejects_php_in_assets_without_publishing() {
+    assert_rejected("lang/message.txt", "<?= 'Hello' ?>");
+}

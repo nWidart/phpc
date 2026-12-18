@@ -26,16 +26,28 @@ pub fn loader(php: &Path, opcache: &Path, root: &Path, native: &Path) -> Command
     cmd
 }
 
+pub fn paths<'a>(
+    root: &Path,
+    names: impl Iterator<Item = &'a str>,
+) -> std::io::Result<std::path::PathBuf> {
+    let path = root.join("paths.idx");
+    std::fs::write(&path, names.collect::<Vec<_>>().join("\n"))?;
+    Ok(path)
+}
+
 pub fn application(
     mut cmd: Command,
     root: &Path,
     id: &str,
     entry: &str,
+    paths: &Path,
 ) -> std::io::Result<Command> {
     let stub = root.join("entry");
     std::fs::write(&stub, "<?php throw new Error('VM loader unavailable');")?;
     cmd.arg("-d")
         .arg(format!("phpc.system_id={id}"))
+        .arg("-d")
+        .arg(format!("phpc.paths={}", paths.display()))
         .arg("-d")
         .arg(format!("phpc.entry=/__phpc__/{entry}"))
         .arg("-f")

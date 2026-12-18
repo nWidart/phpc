@@ -1,6 +1,6 @@
 # Experimental compiled bundles
 
-For automatic dependency discovery, filesystem reads and Blade views, see [Composer builds](composer.md). Those builds use physical files and readable PHP. This page covers the separate compiled VM format.
+For automatic dependency discovery, filesystem reads and Blade views, see [Composer builds](composer.md). The [strict Composer option](source-free.md) also supports compiled application and autoload files. This page covers the separate compiled VM format.
 
 A bundle holds native kernels and Zend opcodes for a specific local PHP build. Use the same CLI toolchain that built it. The current loader targets a Unix PHP CLI with OPcache available through `-n -d zend_extension=opcache` and an `opcache.so` file in the extension directory.
 
@@ -15,7 +15,7 @@ The output directory must be new. List every supporting module relative to the e
 
 The entry above sees `/__phpc__/main.php` as its filename and first argument. Use `require __DIR__ . '/lib/math.php';` for a bundled module. The loader normalizes dot segments under `/__phpc__/` and preserves include-once identity. A private launcher file satisfies the CLI's initial open. Zend compiles the virtual entry as the primary script so there is no extra require frame in backtraces.
 
-These virtual paths support loading PHP code. They do not form a general filesystem. Ordinary file reads, stat checks, bare relative includes, resources and writable paths still depend on the host. Use an authoritative Composer class map to avoid filesystem discovery. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
+The [virtual path index](source-free.md#logical-paths) supports file checks, directory iteration and sibling module lookup. PHP source reads, arbitrary resources and writable paths still require physical files. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
 
 ## Runtime checks
 

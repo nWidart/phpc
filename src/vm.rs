@@ -223,33 +223,38 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
         &root,
         &manifest.system_id,
         &manifest.entry,
+        &launch::paths(&root, manifest.modules.keys().map(String::as_str))?,
     )?
     .args(args)
     .status()?;
     Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
 }
 
-// Only class-map entries with no source-relative operations are candidates.
-// Leave path-sensitive modules and all application resources on disk.
+// Mixed builds select path-independent vendor classes. Strict builds supply all PHP paths.
 #[cfg(target_os = "macos")]
-pub fn compile_vendor(
+pub fn compile_project(
     root: &Path,
     namespace: &str,
     project: &crate::project::Project,
+    plan: Option<&crate::source::Plan>,
 ) -> Result<(String, std::collections::BTreeSet<String>)> {
     use std::collections::BTreeSet;
     use std::io::Write;
-    let candidates: Vec<_> = project
-        .vendor_classes
-        .iter()
-        .filter(|path| {
-            module_name(path).is_ok()
-                && path.len() < 1024
-                && !path.ends_with(".blade.php")
-                && *path != &project.entry
-                && project.files.binary_search(path).is_ok()
-        })
-        .collect();
+    let candidates: Vec<_> = if let Some(plan) = plan {
+        plan.modules.iter().collect()
+    } else {
+        project
+            .vendor_classes
+            .iter()
+            .filter(|path| {
+                module_name(path).is_ok()
+                    && path.len() < 1024
+                    && !path.ends_with(".blade.php")
+                    && *path != &project.entry
+                    && project.files.binary_search(path).is_ok()
+            })
+            .collect()
+    };
     let mut modules = BTreeSet::new();
     let runtime = root.join("runtime");
     let loader = || {
@@ -262,12 +267,13 @@ pub fn compile_vendor(
     };
     let system = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system)?;
+    let mixed = if plan.is_some() { "false" } else { "true" };
     let compile = format!(
         r#"
 $physical = [T_FILE, T_DIR, T_HALT_COMPILER, T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE];
 foreach (array_slice($argv, 1) as $path) {{
     $file = getcwd().'/app/'.$path;
-    foreach (PhpToken::tokenize(file_get_contents($file)) as $token) {{
+    if ({mixed}) foreach (PhpToken::tokenize(file_get_contents($file)) as $token) {{
         if ($token->is($physical)) continue 2;
     }}
     if (!\{namespace}\phpc_compile_module($file, '/__phpc__/'.$path)) {{
@@ -294,6 +300,11 @@ foreach (array_slice($argv, 1) as $path) {{
     if modules.is_empty() {
         return Err("no eligible vendor classes, generate an optimized Composer class map".into());
     }
+    if let Some(plan) = plan
+        && modules.len() != plan.modules.len()
+    {
+        return Err("incomplete source-free VM compilation".into());
+    }
     let cache = root.join(&system).join("__phpc__");
     let mut data = fs::File::create(root.join("modules.bin"))?;
     let mut index = fs::File::create(root.join("modules.idx"))?;
@@ -313,8 +324,13 @@ foreach (array_slice($argv, 1) as $path) {{
         total += bytes.len();
     }
     println!(
-        "{} vendor VM modules ({total} bytes, {offset} stored)",
-        modules.len()
+        "{} {} VM modules ({total} bytes, {offset} stored)",
+        modules.len(),
+        if plan.is_some() {
+            "source-free"
+        } else {
+            "vendor"
+        }
     );
     Ok((system, modules))
 }

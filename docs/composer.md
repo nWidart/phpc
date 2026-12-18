@@ -27,6 +27,10 @@ The compiler analyzes strict application files independently in sorted order. On
 
 The default `--composer` mode stores **readable PHP source** for Zend, including the rewritten application methods. This allows physical file checks, directory iteration, reflection, Composer path resolution and Blade template reads. Paths point into the relocated tree.
 
+## Source-free applications
+
+Use [the strict builder](source-free.md) to compile the entire discovered PHP inventory, including Composer bootstrap files and the entry. Run `phpc audit path/to/entry` first. The vendor-only mode below remains available for applications requiring original files.
+
 ## Compiled vendor modules on macOS
 
 Use `--composer-vm` to compile eligible vendor classes ahead of time. Generate an optimized class map during a trusted production install, for example with `composer install --no-dev --classmap-authoritative`. The [framework fixtures](../examples/frameworks/README.md) already do this.

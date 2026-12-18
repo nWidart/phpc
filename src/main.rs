@@ -7,6 +7,7 @@ mod launch;
 mod macos_runtime;
 mod parser;
 mod project;
+mod source;
 #[cfg(target_os = "macos")]
 mod standalone;
 mod vm;
@@ -82,6 +83,13 @@ fn inspect(program: &ir::Program) -> Result<()> {
 
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
+    let strict = args.len() >= 3
+        && args[0] == "standalone"
+        && args[1] == "--composer-vm"
+        && args[2] == "--no-source";
+    if strict {
+        args.remove(2);
+    }
     let laravel = match args.as_slice() {
         [cmd, flag, option, _, _]
             if (cmd == "build" && flag == "--composer")
@@ -97,6 +105,10 @@ fn cli() -> Result<ExitCode> {
         _ => laravel::Mode::Off,
     };
     match args.as_slice() {
+        [cmd, input] if cmd == "audit" => {
+            source::audit(input.as_ref())?;
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd, input] if cmd == "discover" => {
             println!(
                 "{}",
@@ -111,7 +123,7 @@ fn cli() -> Result<ExitCode> {
         [cmd, flag, input, out] if cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm") => {
             #[cfg(target_os = "macos")]
             {
-                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel)?;
+                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel, strict)?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -174,10 +186,11 @@ fn cli() -> Result<ExitCode> {
         _ => Err("usage: phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
+             phpc audit <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone [--composer|--composer-vm] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone [--composer|--composer-vm [--no-source]] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }

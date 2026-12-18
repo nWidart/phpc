@@ -157,6 +157,7 @@ pub fn composer(
     output: &Path,
     project_vm: bool,
     laravel: crate::laravel::Mode,
+    strict: bool,
 ) -> Result<()> {
     let project = crate::project::discover(entry)?;
     executable(output, |root| {
@@ -166,6 +167,21 @@ pub fn composer(
             Target::Reusable
         };
         let namespace = project.stage(root, target, laravel)?;
+        let plan = if strict {
+            let plan = crate::source::plan(&project, &root.join("app"))?;
+            if !plan.blocked.is_empty() {
+                let reasons = plan
+                    .blocked
+                    .iter()
+                    .map(|(path, why)| format!("{path}: {why}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return Err(format!("cannot build without source:\n{reasons}").into());
+            }
+            Some(plan)
+        } else {
+            None
+        };
         stage_runtime(&root.join("runtime"))?;
         let mut files = project
             .files
@@ -174,9 +190,15 @@ pub fn composer(
             .collect::<Vec<_>>();
         let mut id = None;
         if project_vm {
-            let (system, modules) = vm::compile_vendor(root, &namespace, &project)?;
+            let (system, modules) = vm::compile_project(root, &namespace, &project, plan.as_ref())?;
+            if strict {
+                fs::write(root.join("paths.idx"), project.files.join("\n"))?;
+            }
             files.retain(|file| !modules.contains(&file[4..]));
             files.extend(["modules.bin".into(), "modules.idx".into()]);
+            if strict {
+                files.push("paths.idx".into());
+            }
             id = Some(system);
         }
         payload(

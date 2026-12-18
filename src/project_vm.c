@@ -38,8 +38,11 @@ static void project_init(void)
         !(project_archive = fopen(path, "rb"))) zend_error(E_ERROR, "phpc: missing VM archive");
 }
 
+/* virtual paths */
+
 PHP_RSHUTDOWN_FUNCTION(phpc_vm)
 {
+    paths_shutdown();
     if (project_archive) {
         fclose(project_archive);
         project_archive = NULL;
@@ -109,12 +112,22 @@ static void project_stage(const char *name, project_range *range)
 
 static zend_op_array *project_compile(zend_file_handle *file, int type)
 {
+    if (file->primary_script && paths_active) {
+        char *entry;
+        if (cfg_get_string("phpc.entry", &entry) == FAILURE ||
+            strncmp(entry, VM_ROOT, sizeof(VM_ROOT) - 1)) zend_error(E_ERROR, "phpc: missing entry");
+        vm_set_entry(file, entry);
+    } else { vm_lookup(file); }
     zend_string *mapped = project_name(file->filename);
     // Do not populate the file cache from dynamic PHP, such as generated Blade.
     if (!mapped) return compile_file(file, type);
     const char *name = ZSTR_VAL(mapped) + sizeof(VM_ROOT) - 1;
     project_range *range = zend_hash_str_find_ptr(&project_index, name, strlen(name));
-    if (!range) zend_error(E_ERROR, "phpc: unknown VM module");
+    if (!range) {
+        zend_string_release(mapped);
+        if (paths_active) return compile_file(file, type);
+        zend_error(E_ERROR, "phpc: unknown VM module");
+    }
     project_stage(name, range);
     zend_string_release(file->filename);
     file->filename = zend_string_copy(mapped);
