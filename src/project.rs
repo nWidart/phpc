@@ -28,7 +28,9 @@ pub fn discover(entry: &Path) -> Result<Project> {
 }
 
 pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
-    let entry = entry.canonicalize()?;
+    let entry = entry
+        .canonicalize()
+        .map_err(|e| format!("cannot read {}: {e}", entry.display()))?;
     let root = entry
         .ancestors()
         .skip(1)
@@ -69,7 +71,7 @@ pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) ->
 
 pub fn build(entry: &Path, out: &Path, laravel: crate::laravel::Mode) -> Result<()> {
     let project = discover(entry)?;
-    fs::create_dir(out)?;
+    crate::create_output(out)?;
     project
         .stage(out, backend::Target::Reusable, laravel)
         .map(|_| ())

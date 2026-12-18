@@ -357,7 +357,7 @@ fn write_bundle(
     };
     let prefix = module_root(manifest.local_root.as_deref())?;
     let cache = root.join(&manifest.system_id).join(&prefix[1..]);
-    fs::create_dir(out)?;
+    crate::create_output(out)?;
     if let Some(files) = &manifest.files {
         files.write(root, out)?;
     }
