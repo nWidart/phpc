@@ -64,6 +64,13 @@ Explicit builds require paths relative to the entry directory for each additiona
 
 The CLI runs with `-n`. Optional build settings follow `--embedded` and any extension options, for example `-d precision=5 -d zend.assertions=1`. Use canonical integers for `precision` and `serialize_precision` from -1 to 100 and `zend.assertions` from -1 to 1. For `memory_limit`, use positive decimal bytes up to 268435456 or whole MiB up to 256 with an M or m suffix, such as `-d memory_limit=16M`. A limit must also accommodate PHP startup and compilation. Both compilation and execution use these settings.
 
+The linked CLI also accepts `0` or `1` for `zend.enable_gc`, `assert.exception`
+and `zend.exception_ignore_args`. Set `zend.exception_string_param_max_len`
+to a decimal integer from 0 to 1000000 to control the length of strings
+shown in traces. For `error_reporting`, use a decimal mask from -1 to
+2147483647. Expressions such as `E_ALL & ~E_NOTICE` are outside the profile.
+The PHPT driver reports unsupported values before linking.
+
 ## Select extensions per application
 
 The default keeps all SDK extensions to preserve availability for dynamic programs. Place `--auto-extensions` immediately after `--embedded` to generate a smaller PHP module table for each application. Optional repeated `--extension NAME` arguments follow it, before any `-d` or `--composer` arguments.

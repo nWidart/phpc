@@ -20,8 +20,8 @@ def reviewed_paths(root):
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"SHA-256 mismatch: {name}")
         paths.append(name)
-    if len(paths) != 84 or len(set(paths)) != len(paths):
-        raise ValueError("expected 84 distinct reviewed PHPTs")
+    if len(paths) != 90 or len(set(paths)) != len(paths):
+        raise ValueError("expected 90 distinct reviewed PHPTs")
     return paths
 
 

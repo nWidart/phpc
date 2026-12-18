@@ -3,6 +3,7 @@
 #include <Zend/zend_system_id.h>
 #include <Zend/Optimizer/zend_optimizer.h>
 #include <main/fopen_wrappers.h>
+#include <main/SAPI.h>
 #define PHPC_VM_LOADER
 #define VM_ROOT "/__phpc__/"
 
@@ -90,6 +91,13 @@ static zend_result vm_open(zend_file_handle *file)
 // callback. A prefilled compiler buffer is not a successful stream open.
 static zend_result vm_stream_open(zend_file_handle *file)
 {
+    // CGI opens the primary script through PHP's stream wrapper, which
+    // reinitializes the handle. Preserve its identity for vm_compile().
+    if (file->primary_script && cfg_get_entry(ZEND_STRL("phpc.entry"))) {
+        zend_result result = previous_open(file);
+        if (result == SUCCESS) file->primary_script = 1;
+        return result;
+    }
     zend_execute_data *frame = EG(current_execute_data);
     if (frame && frame->func && ZEND_USER_CODE(frame->func->common.type) && frame->opline &&
         frame->opline->opcode == ZEND_INCLUDE_OR_EVAL &&
@@ -126,11 +134,15 @@ static void vm_set_entry(zend_file_handle *file, const char *entry)
         SEPARATE_ARRAY(server);
         HashTable *vars = Z_ARRVAL_P(server);
         vm_set_argv(zend_hash_str_find(vars, ZEND_STRL("argv")), file->filename);
-        const char *keys[] = {"SCRIPT_FILENAME", "SCRIPT_NAME", "PHP_SELF"};
-        for (size_t i = 0; i < 3; i++) {
+        // The CLI omits these fields when variables_order excludes S.
+        // Replace the launcher's identity only where the SAPI supplied it.
+        const char *keys[] = {"SCRIPT_FILENAME", "SCRIPT_NAME", "PHP_SELF", "PATH_TRANSLATED"};
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+            size_t len = strlen(keys[i]);
+            if (!zend_hash_str_exists(vars, keys[i], len)) continue;
             zval value;
             ZVAL_STR_COPY(&value, file->filename);
-            zend_hash_str_update(vars, keys[i], strlen(keys[i]), &value);
+            zend_hash_str_update(vars, keys[i], len, &value);
         }
     }
 }
@@ -172,6 +184,14 @@ static zend_op_array *vm_compile(zend_file_handle *file, int type)
         }
         vm_set_entry(file, entry);
     } else {
+        // phpdbg opens and reads the script for its source listing, then
+        // compiles the registered filename as an include, without a CLI stub.
+        if (local_modules && file->buf && file->opened_path &&
+            strcmp(sapi_module.name, "phpdbg") == 0 &&
+            cfg_get_entry(ZEND_STRL("phpc.entry")) &&
+            zend_hash_exists(local_modules, file->opened_path)) {
+            vm_check_system_id();
+        }
         vm_lookup(file);
     }
     // Files outside the packed set should compile with normal Zend error
@@ -233,7 +253,18 @@ PHP_FUNCTION(phpc_compile_module)
     if (file.opened_path) zend_string_release(file.opened_path);
     file.filename = zend_string_copy(name);
     file.opened_path = zend_string_copy(name);
-    zend_op_array *op = previous_compile(&file, ZEND_INCLUDE);
+    zend_op_array *op;
+    if (strcmp(sapi_module.name, "phpdbg") == 0) {
+        // phpdbg installs a second hook after RINIT. It retains the op_array
+        // for its source listing. Bypassing it leaves an uninitialized entry
+        // for phpdbg to destroy at shutdown. Match its pre-read file handle.
+        char *buf;
+        size_t len;
+        op = zend_stream_fixup(&file, &buf, &len) == SUCCESS
+            ? zend_compile_file(&file, ZEND_INCLUDE) : NULL;
+    } else {
+        op = previous_compile(&file, ZEND_INCLUDE);
+    }
     zend_destroy_file_handle(&file);
     if (!op) RETURN_FALSE;
     destroy_op_array(op);
