@@ -2,6 +2,8 @@
 import hashlib
 import io
 import json
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -40,6 +42,7 @@ case "$1" in
         if test "$3" = "--auto-extensions"; then
             test "$4 $5 $6 $7" = "--extension json --extension spl"
             echo selected >> "$0.log"
+            echo "Selected PHP extensions: json, spl"
             shift 5
         fi
         test "$3" = "-d"
@@ -116,11 +119,19 @@ class Controls(unittest.TestCase):
         self.tool = self.base / "phpc"
         self.tool.write_text(FAKE)
         self.tool.chmod(0o700)
+        self.sdk = self.base / "sdk"
+        (self.sdk / "bin").mkdir(parents=True)
+        for name in ("php", "php-config"):
+            (self.sdk / "bin" / name).symlink_to(shutil.which(name))
+        for name in ("modules.tsv", "libphpc.a", "producer.o"):
+            (self.sdk / name).write_bytes(name.encode())
+        (self.sdk / "embedded.version").write_text("phpc-test-v2\n")
 
     def cli(self, *args):
         return subprocess.run(
             [sys.executable, phpt.__file__, "--phpc", self.tool, "--json",
              "--php-src", self.root, *args],
+            env=dict(os.environ, PHPC_EMBED_RUNTIME=str(self.sdk)),
             capture_output=True, timeout=15,
         )
 
@@ -139,6 +150,46 @@ class Controls(unittest.TestCase):
         self.assertEqual(list(rows), sorted(cases))
         return report["summary"], rows
 
+    def test_fingerprints_are_bound_to_actual_inputs(self):
+        (self.root / "ok.phpt").write_text(CASE + "--INI--\nprecision=5\n")
+        raw = json.loads(self.cli("ok.phpt").stdout)
+        self.assertNotIn("sdk", raw)
+        runtime = raw["runtime"]
+        self.assertEqual(runtime["php_sha256"], hashlib.sha256(Path(raw["php"]).read_bytes()).hexdigest())
+        self.assertEqual(runtime["libraries"]["pcre"], subprocess.check_output(
+            ["php", "-n", "-r", "echo PCRE_VERSION;"], text=True))
+        self.assertIn("json", runtime["modules"])
+        self.assertNotIn("php", runtime)
+        self.assertEqual(raw["baseline"], "host")
+        self.assertEqual(self.cli("--baseline", "sdk", "ok.phpt").returncode, 2)
+        with patch.dict(os.environ, PHPC_COMPILER_REVISION="a" * 40):
+            sdk = json.loads(self.cli("--embedded", "--baseline", "sdk", "ok.phpt").stdout)
+        self.assertEqual(sdk["baseline"], "sdk")
+        self.assertEqual(sdk["compiler_revision"], "a" * 40)
+        self.assertEqual(sdk["runtime"], sdk["sdk"]["runtime"])
+        with patch.dict(os.environ, PHPC_COMPILER_REVISION="not-a-commit"):
+            self.assertEqual(self.cli("ok.phpt").returncode, 2)
+        linked = json.loads(self.cli("--embedded", "ok.phpt").stdout)
+        self.assertEqual(linked["sdk"]["runtime"], runtime)
+        self.assertEqual(linked["sdk"]["version"], "phpc-test-v2")
+        for key, name in (("registry", "modules.tsv"), ("libphpc", "libphpc.a"), ("producer", "producer.o")):
+            self.assertEqual(linked["sdk"][key + "_sha256"], hashlib.sha256(name.encode()).hexdigest())
+        self.assertNotIn("selected_extensions", linked["results"][0])
+        (self.sdk / "libphpc.a").unlink()
+        self.assertEqual(self.cli("--embedded", "ok.phpt").returncode, 2)
+
+    def test_sdk_baseline_really_uses_the_sdk_cli_for_stock(self):
+        (self.root / "ok.phpt").write_text(CASE + "--INI--\nprecision=5\n")
+        wrapper = self.sdk / "bin/php"
+        wrapper.unlink()
+        wrapper.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "$0.log"\nexec "{phpt.php_executable()}" "$@"\n')
+        wrapper.chmod(0o700)
+        log = wrapper.with_suffix(".log")
+        self.assertEqual(self.cli("--embedded", "ok.phpt").returncode, 0)
+        self.assertNotIn("-f", log.read_text().splitlines())
+        self.assertEqual(self.cli("--embedded", "--baseline", "sdk", "ok.phpt").returncode, 0)
+        self.assertIn("-f", log.read_text().splitlines())
+
     def test_embedded_is_separate_and_runs_after_input_removal(self):
         (self.root / "helper.inc").write_text("<?php return 1;")
         case = CASE.replace("echo", "require __DIR__.'/helper.inc'; echo") + "--INI--\nprecision=5\n"
@@ -151,8 +202,13 @@ class Controls(unittest.TestCase):
         case = CASE + "--EXTENSIONS--\nSPL\njson\nspl\n--INI--\nprecision=5\n"
         _, rows = self.suite({"ok.phpt": case}, 0, "--embedded", "--auto-extensions")
         self.assertEqual(rows["ok.phpt"]["embedded"], "PASS")
+        self.assertEqual(rows["ok.phpt"]["selected_extensions"], ["json", "spl"])
         self.assertIn("selected", (self.base / "phpc.log").read_text().splitlines())
         self.assertEqual(self.cli("--auto-extensions", "ok.phpt").returncode, 2)
+        self.tool.write_text(FAKE.replace("Selected PHP extensions:", "no registry:"))
+        _, broken = self.suite({"ok.phpt": case}, 1, "--embedded", "--auto-extensions")
+        self.assertEqual(broken["ok.phpt"]["embedded"], "FAIL")
+        self.assertIn("extension selection", broken["ok.phpt"]["reason"])
 
     def test_embedded_limits_do_not_inherit_large_or_unlimited_opt_ins(self):
         cases = {f"limit{i}.phpt": CASE + f"--INI--\nmemory_limit={size}\n"
@@ -388,8 +444,6 @@ Print the entry path
             (self.root / f"{name}.phpt").write_text(case)
 
         def check(stage, cmd, cwd, *args):
-            if stage == "PHP probe":
-                return b'["php","8.4",[]]'
             if stage == "opcache probe":
                 self.assertIn("zend_extension=opcache", cmd)
                 return bytes(opcache)
@@ -405,6 +459,7 @@ Print the entry path
         argv = ["phpt.py", "--phpc", str(self.tool), "--local", "--php-src", str(self.root),
                 "--json", "--opcache", "--intl", str(intl), *(f"{name}.phpt" for name in names)]
         with patch.object(sys, "argv", argv), patch.object(sys, "stdout", io.StringIO()) as output, \
+                patch.object(phpt.fingerprint, "runtime", return_value=dict(php="php", version="8.4", modules={})), \
                 patch.object(phpt, "checked", side_effect=check) as helpers, \
                 patch.object(phpt, "invoke", return_value=(0, b"answer=42\n", b"")), \
                 patch.object(phpt, "php_path", return_value=None) as wrappers:

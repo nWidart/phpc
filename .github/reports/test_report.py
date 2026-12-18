@@ -50,6 +50,18 @@ class Reports(unittest.TestCase):
         self.assertNotIn('</pre><script>', page)
         self.assertIn('8.4 · missing gate report', page)
 
+    def test_runtime_evidence_and_detailed_verdict(self):
+        folder = 'compatibility-php-8.4/'
+        self.write(folder + 'gate.json', dict(status='regression', checks={},
+                   suites=dict(relocatable=dict(regressions=[]))))
+        self.write(folder + 'relocatable.json', dict(summary={'FAIL': 1}, baseline='host',
+                   runtime={'libraries': {'pcre': '10.49'}}, compiler_revision='a' * 40,
+                   verdicts={'EXPECTATION_MATCH': 1},
+                   results=[dict(test='warning.phpt', status='FAIL', verdict='EXPECTATION_MATCH')]))
+        page = render('compatibility', self.root, 'success')
+        for label in ('10.49', 'a' * 40, 'Verdict totals', 'EXPECTATION_MATCH · warning.phpt', 'Raw fail'):
+            self.assertIn(label, page)
+
     def test_incomplete_runs(self):
         self.assertIn('unavailable', render('benchmarks', self.root, 'failure'))
         self.write('compatibility-php-8.4/gate.json',

@@ -64,18 +64,25 @@ jobs:
         run: cargo fetch --locked
       - name: Check offline parity and controls
         shell: bash
+        env:
+          PHPC_COMPILER_REVISION: ${{ github.sha }}
+        run: python3 -B compatibility/ci/run.py ${{ matrix.php }} --jobs 2
+      - name: Prepare path-free compatibility reports
+        if: always()
+        shell: bash
         run: |
           dir=target/compatibility/${{ matrix.php }}
-          mkdir -p "$dir"
-          python3 -B compatibility/ci/run.py ${{ matrix.php }} --jobs 2 2>&1 | tee "$dir/check.log"
+          mkdir -p "$dir/public"
+          for file in "$dir"/*.json; do
+            python3 -B compatibility/ci/public.py "$file" > "$dir/summary.tmp"
+            mv "$dir/summary.tmp" "$dir/public/${file##*/}"
+          done
       - name: Preserve compatibility reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: compatibility-php-${{ matrix.php }}
-          path: |
-            target/compatibility/${{ matrix.php }}/*.json
-            target/compatibility/${{ matrix.php }}/check.log
+          path: target/compatibility/${{ matrix.php }}/public/*.json
           retention-days: 30
           if-no-files-found: error
 

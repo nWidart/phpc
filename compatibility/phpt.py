@@ -18,8 +18,10 @@ import sys
 import tempfile
 
 if __package__:
+    from . import fingerprint
     from .verdicts import totals, verdict
 else:
+    import fingerprint
     from verdicts import totals, verdict
 
 HERE = Path(__file__).resolve().parent
@@ -616,6 +618,15 @@ def run_case(path, options, extensions, result, observations=None):
                     code, out, err = invoke("link", command, root, timeout)
                     if code or err:
                         raise Failure(f"link exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
+                    if getattr(options, "auto_extensions", False):
+                        # phpc prints the producer's verified module set before linking.
+                        selected = re.findall(rb"^Selected PHP extensions: (.*)$", out, re.M)
+                        if len(selected) != 1 or not re.fullmatch(rb"[a-z0-9_]+(?:, [a-z0-9_]+)*", selected[0]):
+                            raise Failure("missing or invalid embedded extension selection")
+                        names = selected[0].decode().split(", ")
+                        if names != sorted(set(names)) or not set(names) <= options.sdk_modules:
+                            raise Failure("unexpected embedded extension selection")
+                        result["selected_extensions"] = names
                     entry.unlink()
                     for name in modules:
                         (root / name).unlink()
@@ -717,6 +728,8 @@ def main():
                         help="enable CLI OPcache for declaring tests and allow file_update_protection=1")
     mode.add_argument("--embedded", action="store_true",
                       help="also link and run an application using PHPC_EMBED_RUNTIME")
+    parser.add_argument("--baseline", choices=("host", "sdk"), default="host",
+                        help="use PATH or the embedded SDK for stock PHP, run and VM")
     parser.add_argument("--auto-extensions", action="store_true",
                         help="select the embedded extension set and include PHPT EXTENSIONS")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
@@ -736,6 +749,13 @@ def main():
         parser.error("--auto-extensions requires --embedded")
     if options.embedded and os.environ.get("PHPC_EMBED_RUNTIME"):
         os.environ["PHPC_EMBED_RUNTIME"] = str(Path(os.environ["PHPC_EMBED_RUNTIME"]).resolve())
+    if options.baseline == "sdk":
+        if not (options.embedded and os.environ.get("PHPC_EMBED_RUNTIME")):
+            parser.error("--baseline sdk requires --embedded and PHPC_EMBED_RUNTIME")
+        os.environ["PATH"] = os.environ["PHPC_EMBED_RUNTIME"] + "/bin" + os.pathsep + os.environ["PATH"]
+    revision = os.environ.get("PHPC_COMPILER_REVISION")
+    if revision is not None and not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", revision):
+        parser.error("PHPC_COMPILER_REVISION must be a full Git commit hash")
     if options.jobs < 1:
         parser.error("jobs must be positive")
     if options.resource_heavy:
@@ -761,9 +781,15 @@ def main():
         options.phpc = options.phpc.resolve(strict=True)
         if not options.phpc.is_file() or not os.access(options.phpc, os.X_OK):
             raise ValueError(f"not executable: {options.phpc}")
-        probe = 'echo json_encode([PHP_BINARY, PHP_VERSION, get_loaded_extensions()]);'
-        php, version, modules = json.loads(checked("PHP probe", PHP + ["-r", probe], HERE, options.timeout))
-        extensions = {name.lower().encode() for name in modules}
+        runtime = fingerprint.runtime(checked, HERE, options.timeout)
+        php, version = runtime.pop("php"), runtime["version"]
+        extensions = {name.encode() for name in runtime["modules"]}
+        if options.embedded:
+            sdk = fingerprint.embedded(checked, HERE, options.timeout,
+                                       os.environ.get("PHPC_EMBED_RUNTIME"), options.auto_extensions)
+            if options.baseline == "sdk" and runtime != sdk["runtime"]:
+                raise ValueError("stock PHP does not match SDK baseline")
+            options.sdk_modules = set(sdk["runtime"]["modules"]) - {"core"}
         if options.opcache:
             opcache_path, opcache_hash = probe_opcache(extensions, options.timeout)
             extensions.add(b"opcache")
@@ -777,9 +803,12 @@ def main():
         parser.error(str(exc))
 
     report = dict(local=options.local, files=options.files, auto_extensions=options.auto_extensions,
-                  php=php, version=version, phpc=str(options.phpc),
+                  php=php, version=version, runtime=runtime, baseline=options.baseline,
+                  phpc=str(options.phpc), compiler_revision=revision,
                   phpc_sha256=hashlib.sha256(options.phpc.read_bytes()).hexdigest(),
                   root=str(options.root), timeout=options.timeout, results=[])
+    if options.embedded:
+        report["sdk"] = sdk
     if options.zend_test:
         report["zend_test"] = str(options.zend_test)
         report["zend_test_sha256"] = module_hash

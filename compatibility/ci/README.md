@@ -13,7 +13,10 @@ On same-repository pull requests, open **Artifacts → PHP-compatibility**.
 The [publisher](../../.github/workflows/report.yml) updates the report for the
 PR head after the matrix finishes. It shows aggregate job outcomes for Linux
 and macOS and the Linux gate for each PHP version. Filter by gate verdict,
-sort by column or expand a suite and case to read the recorded diagnostics.
+sort by column or expand a suite and case to read the recorded verdict and
+execution modes. The reference details show dependency versions, the compiler
+binary hash and the checked-out GitHub Actions revision (the merge commit
+for pull requests).
 Raw PHPT failures include intentional controls. The gate checks reviewed
 expectations, so a regression means an unexpected result against those
 expectations. CI does not run the base branch for this check.
@@ -87,7 +90,10 @@ diagnostic counts, [detailed verdicts](../README.md#strict-results-and-detailed-
 and regression details. Its `checks` field records the
 standard library, application and extension results. Exit 0 means the policy passed,
 1 means a regression and 2 means setup, build, harness tests or report
-validation failed. CI uploads these files even after a failure.
+validation failed. CI exports [path-free summaries](public.py) for upload even after a failure.
+Local files retain raw diagnostics. The Actions job log remains available
+for troubleshooting. Public summaries omit the inputs required by the raw
+report comparator.
 
 ## macOS standalone smoke check
 
@@ -139,15 +145,17 @@ It writes JSON to stdout and returns one of the following exit codes.
   the candidate fail even for previously failing cases. A nonzero exit alone
   cannot establish a signal. Classification relies on the driver's reason
   text and the visible portion of any child diagnostic.
-- **2** rejects invalid or incomparable reports. PHP path and full version,
-  mode flags, automatic extension selection, include compilation strategy,
+- **2** rejects invalid or incomparable reports. The [runtime fingerprints](../README.md#runtime-identity-and-sharing-results),
+  baseline choice, full PHP version, mode flags, automatic extension selection, include compilation strategy,
   worker count, deadline, memory
   policy, resource environment, optional module digests and per-test selections,
   and common case hashes
-  (including external sources and staged dependencies) must match. Gate
-  reports also compare platform, architecture, PHP and OPcache hashes and
-  `php-config` path. Compiler paths and hashes may differ. The driver stages
-  relative test paths, so checkout locations can change.
+  (including external sources and staged dependencies) must match. Automatic
+  registries must agree when both applications linked. A lost link remains a
+  regression. Fingerprinted PHP installations can move without invalidating
+  comparisons. Compare legacy reports only with other legacy reports using
+  the same PHP path. Compiler paths, revisions and hashes can differ.
+  The `changed` list names differences such as `sdk.runtime.libraries.pcre`.
 
 ### Optional trusted upstream evidence
 
@@ -159,7 +167,6 @@ suites in pull request jobs. Neither CI nor the offline entry point fetches,
 discovers or runs external suites.
 
 The same comparator accepts two saved raw `phpt.py --json` reports from
-these runs, including reports with known failures. Raw reports lack the
-extra environment fingerprint. Retain the checkout revision and toolchain
-details separately and use the same host and runtime for both. Keep these
+these runs, including reports with known failures. Retain the upstream checkout revision
+separately. Use the same host and runtime for both. Keep these
 reports private since diagnostic samples can contain paths or program data.

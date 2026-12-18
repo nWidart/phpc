@@ -58,8 +58,8 @@ logs from checks that ran and failed.
   PR comment link directly to the download.
 - **CI** – `checks-linux` and `checks-macos` contain test output. Linux also
   includes the formatting check.
-- **PHP compatibility** – `compatibility-php-<version>` includes the check log
-  and JSON reports. `relocation-php-<version>` contains the fresh Mac smoke log.
+- **PHP compatibility** – `compatibility-php-<version>` includes path-free JSON
+  summaries. See the Actions job log for diagnostics. `relocation-php-<version>` contains the fresh Mac smoke log.
 
 ## Performance changes
 
