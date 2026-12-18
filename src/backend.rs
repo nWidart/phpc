@@ -386,17 +386,20 @@ fn emit_region(
     json: Option<&JsonPlan>,
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
-    if body.effects.bare_constant
-        && let Some((namespace, _)) = name.rsplit_once('\\')
-    {
-        let id = key_id(
-            fields,
-            &format!("{namespace}\\constant").to_ascii_lowercase(),
-        );
-        writeln!(
-            c,
-            "    if (zend_hash_exists(EG(function_table), phpc_keys[{id}])) goto fallback;"
-        )?;
+    for (bare, function) in [
+        (body.effects.bare_constant, "constant"),
+        (body.effects.bare_ord, "ord"),
+    ] {
+        if bare && let Some((namespace, _)) = name.rsplit_once('\\') {
+            let id = key_id(
+                fields,
+                &format!("{namespace}\\{function}").to_ascii_lowercase(),
+            );
+            writeln!(
+                c,
+                "    if (zend_hash_exists(EG(function_table), phpc_keys[{id}])) goto fallback;"
+            )?;
+        }
     }
     if body.effects.late_static {
         writeln!(
@@ -411,11 +414,16 @@ fn emit_region(
     if body.effects.reads_properties || body.effects.inlined_methods != 0 {
         let class = name.split_once("::").expect("property in method").0;
         let id = key_id(fields, class);
+        let child = body.effects.reads_tables && body.effects.inlined_methods == 0;
         writeln!(
             c,
-            "    zend_object *receiver = phpc_receiver(execute_data, phpc_keys[{id}]);"
+            "    zend_object *receiver = phpc_receiver(execute_data, phpc_keys[{id}], {child});"
         )?;
         writeln!(c, "    if (!receiver) goto fallback;")?;
+        writeln!(
+            c,
+            "    zend_class_entry *scope = execute_data->prev_execute_data->func->common.scope;"
+        )?;
     }
     if body.effects.reads_properties {
         // A Property instruction owns a fresh, immutable destination. Reuse
@@ -452,6 +460,12 @@ fn emit_steps(
     let mut checked = 0;
     for step in steps {
         match *step {
+            Step::Continue => writeln!(c, "{indent}continue;")?,
+            Step::NextTable { dest } => {
+                writeln!(c, "{indent}ZVAL_COPY_VALUE(&scratch, &output);")?;
+                writeln!(c, "{indent}v{dest} = Z_ARRVAL(scratch);")?;
+                writeln!(c, "{indent}array_init(&output);")?;
+            }
             Step::FirstByte { dest } => {
                 writeln!(c, "{indent}if (!Z_STRLEN_P(row)) goto fallback;")?;
                 writeln!(c, "{indent}v{dest} = (unsigned char)Z_STRVAL_P(row)[0];")?;
@@ -463,6 +477,7 @@ fn emit_steps(
             } => {
                 let ce = if late { "called" } else { "NULL" };
                 let symbol = match name {
+                    ConstantName::Literal(name) => format!("phpc_keys[{}]", key_id(fields, name)),
                     ConstantName::Row => "Z_STR_P(row)".to_owned(),
                     ConstantName::Parameter(p) => format!("v{p}"),
                 };
@@ -576,6 +591,7 @@ fn emit_steps(
                 }
                 // Raw, read-only zvals. Never dereference references, invoke
                 // handlers, or convert data before deciding to replay.
+                writeln!(c, "{indent}{{")?;
                 writeln!(c, "{indent}zval *row;\n{indent}uint32_t visited = 0;")?;
                 if keyed {
                     writeln!(c, "{indent}zend_ulong index; zend_string *key;")?;
@@ -625,6 +641,7 @@ fn emit_steps(
                 )?;
                 checked += emit_steps(c, body, &format!("{indent}    "), json, proofs, fields)?;
                 writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
+                writeln!(c, "{indent}}}")?;
             }
             Step::ReadString {
                 dest,
@@ -647,15 +664,25 @@ fn emit_steps(
                     writeln!(c, "{indent}v{dest} = (zend_long)ZSTR_LEN(v{source});")?;
                 }
             }
-            Step::Property { dest, ref name } => {
+            Step::Property { dest, ref name } | Step::Table { dest, ref name } => {
                 let id = key_id(fields, name);
+                let (kind, read) = if matches!(step, Step::Table { .. }) {
+                    ("ARRAY", "Z_ARRVAL_P")
+                } else {
+                    ("LONG", "Z_LVAL_P")
+                };
+                writeln!(c, "{indent}if (!loaded[{dest}]) {{")?;
                 writeln!(
                     c,
-                    "{indent}if (!loaded[{dest}]) {{\n\
-                     {indent}    if (!phpc_integer_property(receiver, phpc_keys[{id}], &v{dest})) goto fallback;\n\
-                     {indent}    loaded[{dest}] = true;\n\
-                     {indent}}}"
+                    "{indent}    zval *slot = phpc_slot(receiver, scope, phpc_keys[{id}], MAY_BE_{kind});"
                 )?;
+                writeln!(
+                    c,
+                    "{indent}    if (!slot || Z_TYPE_P(slot) != IS_{kind}) goto fallback;"
+                )?;
+                writeln!(c, "{indent}    v{dest} = {read}(slot);")?;
+                writeln!(c, "{indent}    loaded[{dest}] = true;")?;
+                writeln!(c, "{indent}}}")?;
             }
             Step::Lookup {
                 dest,
@@ -777,7 +804,7 @@ fn emit_kernel(
     }
     writeln!(c, "ZEND_END_ARG_INFO()\nPHP_FUNCTION(phpc_native_{i}) {{")?;
     for slot in 0..body.slots {
-        let ty = if body.array_param == Some(slot) {
+        let ty = if body.array_param == Some(slot) || body.tables.contains(&slot) {
             "HashTable *"
         } else if body.strings.contains(&slot) {
             "zend_string *"
@@ -822,6 +849,9 @@ fn emit_kernel(
     if body.result == RegionResult::Array {
         writeln!(c, "    zval output; ZVAL_UNDEF(&output);")?;
     }
+    if body.effects.intermediate_array {
+        writeln!(c, "    zval scratch; ZVAL_UNDEF(&scratch);")?;
+    }
     // Never let parameter parsing coerce a captured value into an integer.
     for p in formal..n {
         writeln!(c, "    if (Z_TYPE_P(raw{p}) != IS_LONG) goto fallback;")?;
@@ -860,6 +890,9 @@ fn emit_kernel(
         c,
         "    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} native\\n\");"
     )?;
+    if body.effects.intermediate_array {
+        writeln!(c, "    zval_ptr_dtor(&scratch);")?;
+    }
     match body.result {
         RegionResult::Integer(src) => writeln!(c, "    RETURN_LONG({});", value(src))?,
         RegionResult::Array => writeln!(c, "    RETURN_COPY_VALUE(&output);")?,
@@ -868,6 +901,9 @@ fn emit_kernel(
         c,
         "fallback:\n    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} fallback\\n\");"
     )?;
+    if body.effects.intermediate_array {
+        writeln!(c, "    if (!Z_ISUNDEF(scratch)) zval_ptr_dtor(&scratch);")?;
+    }
     if body.result == RegionResult::Array {
         writeln!(c, "    if (!Z_ISUNDEF(output)) zval_ptr_dtor(&output);")?;
     }

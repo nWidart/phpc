@@ -36,7 +36,7 @@ The iteration variable must be fresh and read-only. Key bindings, by-reference i
 
 ## Returning a list
 
-A strict function or method that returns `array` can build a new list with a single counted loop or a by-value `foreach`. Start with a fresh local initialized to `[]`, append integer expressions inside the loop and finish with `return` of that local.
+A strict function or method that returns `array` can build a new list with counted loops or by-value `foreach` loops. Start with a fresh local initialized to `[]`, append integer expressions inside the loop and finish with `return` of that local.
 
 ~~~php
 <?php declare(strict_types=1);
@@ -59,7 +59,7 @@ Save this as `lines.php` and run the inspection and trace commands above with th
 
 The list grows with each append. Empty inputs and filtered rows require no preallocation based on the input size. A successful call transfers the private array to PHP. A failed guard releases the entire partial array before replay, so even a late overflow can produce the float PHP would put in the list. Inputs keep their original keys and values. Appends assign consecutive integer keys starting at zero.
 
-Reading or aliasing the output, arbitrary computed keys, early returns, arbitrary callbacks and nested loops keep the body in Zend. The compiler cannot yet build a general token map or return arbitrary arrays of objects.
+Reading or aliasing the output, arbitrary computed keys, early returns, arbitrary callbacks and nested loops keep the body in Zend. Only integer elements can enter the output.
 
 ## Preserving keys and filtering mixed values
 
@@ -115,6 +115,57 @@ var_dump((new Symbols)->ids(['+', 'T_PLUS']));
 This prints an array with key 43 and value 9. A first-byte test requires a nonempty string and a single ASCII byte in single quotes. Repeated integer keys keep their insertion position and take the last value.
 
 Use simple ASCII identifiers. A missing, non-integer, deprecated or inaccessible constant, an unresolved class expression, a reference or a name containing `::` triggers replay. This leaves autoloading, warnings and exceptions to Zend. A bare call in a namespace checks for a local override. Function imports can prevent selection. Global `\constant` still checks that PHP provides the builtin.
+
+## Sequential loops and property tables
+
+An array builder can fill one table, then iterate it to produce its result.
+For example, the first loop below preserves the input keys and the second
+drops IDs whose translation is negative.
+
+~~~php
+<?php declare(strict_types=1);
+class Dictionary {
+    protected array $ids = ['a' => 1, 'b' => 0];
+    protected array $translation = [-1, 42];
+
+    public function entries(): array {
+        $table = [];
+        foreach ($this->ids as $key => $id) { $table[$key] = $id; }
+        $out = [];
+        foreach ($table as $key => $id) {
+            $value = $this->translation[$id];
+            if ($value < 0) { continue; }
+            $out[$key] = $value;
+        }
+        return $out;
+    }
+}
+var_dump((new Dictionary)->entries());
+~~~
+
+The result is `['a' => 42]`. The second `[]` initializer makes the first
+local read-only. It can only supply a later by-value `foreach`. The two
+arrays are private until return. A failed lookup or overflow discards both
+and lets Zend rerun the original method, including any warnings. A loop
+can run zero times, so its row and new temporaries cannot be read after it.
+
+- Use sequential top-level loops. A counted loop can also use a decimal
+  literal bound and write at the current counter. A by-value `foreach` can
+  skip the rest of an iteration with plain `continue;`. Arithmetic stays
+  checked across multiple loops and paths with `continue`.
+- Array properties require an explicit `array` declaration in the method's
+  class. The helper checks each reached slot once per call. Child objects
+  must share the same public or protected slot, type and offset. A private
+  slot on a child, a hook, a lazy object, a reference or an uninitialized
+  slot triggers replay. Inlining an instance method still requires the
+  exact class. Property writes and nested loops stay in PHP.
+- A builder can write at a fully qualified integer constant key and use
+  a public late-static integer constant or `ord(';')` as a value. The
+  literal form of `ord` accepts one single-quoted ASCII byte. The helper
+  checks builtin availability and namespace overrides.
+
+The [PHP-Parser probe](../benchmarks/coverage/apps/README.md#check-the-token-maps)
+checks an unmodified method that combines all three loops.
 
 ## Replay in PHP
 

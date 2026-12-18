@@ -78,7 +78,7 @@ fn boundary(prefix: &[Token], modifiers: &[&str], member: bool) -> bool {
 
 // A syntax filter only. The live class entry remains authoritative for
 // ownership, type, hooks and layout, including promoted properties.
-fn integer_properties(header: &[Token]) -> BTreeSet<&str> {
+fn typed_properties<'a>(header: &'a [Token], ty: &str) -> BTreeSet<&'a str> {
     let mut fields = BTreeSet::new();
     let mut depth = 0;
     for (i, token) in header.iter().enumerate() {
@@ -87,7 +87,7 @@ fn integer_properties(header: &[Token]) -> BTreeSet<&str> {
             Kind::CloseBrace if depth <= 1 => break,
             Kind::CloseBrace => depth -= 1,
             Kind::Variable
-                if depth == 1 && i >= 2 && header[i - 1].text.eq_ignore_ascii_case("int") =>
+                if depth == 1 && i >= 2 && header[i - 1].text.eq_ignore_ascii_case(ty) =>
             {
                 let mut visible = false;
                 for modifier in header[..i - 1].iter().rev() {
@@ -231,6 +231,7 @@ pub(super) fn independent(
     let mut class = None;
     let mut methods = HashMap::new();
     let mut fields = BTreeSet::new();
+    let mut arrays = BTreeSet::new();
     for (i, token) in tokens.iter().enumerate() {
         let rest = &tokens[i..];
         match token.kind {
@@ -265,7 +266,8 @@ pub(super) fn independent(
                     }
                 });
                 if class.is_some() {
-                    fields = integer_properties(rest);
+                    fields = typed_properties(rest, "int");
+                    arrays = typed_properties(rest, "array");
                     methods = method_summaries(rest, &fields, bare_builtins, imports);
                 }
             }
@@ -302,6 +304,7 @@ pub(super) fn independent(
                     if member.is_some() && is_instance {
                         parser.methods = Some(&methods);
                         parser.properties = Some(&fields);
+                        parser.array_properties = Some(&arrays);
                     }
                     if let Some(mut kernel) = parser.function() {
                         if member.is_some() && inline_only(&kernel) {
