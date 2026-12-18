@@ -21,7 +21,7 @@ def patch(path, edits):
     path.write_text(code)
 
 
-def instrument(app, clear_sessions):
+def instrument(app, clear_sessions, middleware):
     entry = app / "auth.php"
     shutil.copyfile(Path(__file__).with_name("auth.php"), entry)
     patch(entry, [
@@ -77,17 +77,43 @@ def instrument(app, clear_sessions):
         }"""),
     ])
 
+    if middleware:
+        # Time the exact make calls in the standard pipeline and kernel.
+        # Leave routes, constructors, callbacks and terminators unchanged.
+        patch(entry, [
+            ("$t0 = hrtime(true);", """
+            $GLOBALS['dispatchNs'] = $GLOBALS['terminateNs'] = 0;
+            $GLOBALS['dispatchCount'] = $GLOBALS['terminateCount'] = 0;
+            $t0 = hrtime(true);"""),
+            ("'case' =>", """'dispatch_make_ns' => $GLOBALS['dispatchNs'],
+            'terminate_make_ns' => $GLOBALS['terminateNs'],
+            'dispatch_count' => $GLOBALS['dispatchCount'],
+            'terminate_count' => $GLOBALS['terminateCount'],
+            'case' =>"""),
+        ])
+        root = app / "vendor/laravel/framework/src/Illuminate"
+        if "phpc_pipeline(" in (root / "Pipeline/Pipeline.php").read_text():
+            raise ValueError("--middleware requires a build without the lazy pipeline option")
+        for file, call, phase in (
+            ("Pipeline/Pipeline.php", "$pipe = $this->getContainer()->make($name);", "dispatch"),
+            ("Foundation/Http/Kernel.php", "$instance = $this->app->make($name);", "terminate"),
+        ):
+            patch(root / file, [(call, f"""$started = hrtime(true);
+                        {call}
+                        $GLOBALS['{phase}Ns'] += hrtime(true) - $started;
+                        ++$GLOBALS['{phase}Count'];""")])
+
 
 def summary(rows):
     fields = [k for k in rows[0] if k.endswith("_ns")]
     return {k: statistics.median(r[k] for r in rows) for k in fields}
 
 
-def profile(build, cycles, clear_sessions):
+def profile(build, cycles, clear_sessions, middleware):
     with tempfile.TemporaryDirectory() as tmp:
         app = Path(tmp) / "app"
         shutil.copytree(build / "app", app)
-        instrument(app, clear_sessions)
+        instrument(app, clear_sessions, middleware)
         command = [shutil.which("php"), "-n", "-d", f"extension={build.resolve()}/native.so",
                    app / "auth.php"]
         with worker(build.name, command) as client:
@@ -97,11 +123,15 @@ def profile(build, cycles, clear_sessions):
     if len(rows) != (cycles + 1) * 18 or not all(r["rebinds"] for r in rows):
         raise ValueError("incomplete profile")
     rows = rows[18:]
+    if middleware and not all(r["dispatch_count"] and r["terminate_count"] for r in rows):
+        raise ValueError("missing middleware samples, use the standard pipeline")
     by_case = collections.defaultdict(list)
     for row in rows:
         by_case[row["case"]].append(row)
     width = 18 * min(10, cycles // 2)
     return dict(build=str(build), requests=len(rows),
+                overall=summary(rows),
+                calls={k: sorted(set(r[k] for r in rows)) for k in rows[0] if k.endswith("_count")},
                 first=summary(rows[:width]), last=summary(rows[-width:]),
                 callbacks=[rows[0]["callbacks"], rows[-1]["callbacks"]],
                 rebinds=sorted(set(r["rebinds"] for r in rows)),
@@ -117,7 +147,8 @@ if __name__ == "__main__":
     parser.add_argument("--cycles", type=int, default=200)
     parser.add_argument("--clear-sessions", action="store_true",
                         help="diagnostic only: empty the private array store after each complete 18-request scenario")
+    parser.add_argument("--middleware", action="store_true", help="time middleware resolution in dispatch and termination")
     args = parser.parse_args()
     if not 2 <= args.cycles <= 1000:
         parser.error("use 2 to 1000 cycles")
-    print(json.dumps([profile(build, args.cycles, args.clear_sessions) for build in args.build]))
+    print(json.dumps([profile(build, args.cycles, args.clear_sessions, args.middleware) for build in args.build]))

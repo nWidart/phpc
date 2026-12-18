@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire` and `guards`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards` and `factories`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -95,6 +95,14 @@ Use `--laravel-http=transients` alone or append `,transients` to the other HTTP 
 * A learned constructor plan may resolve its **last** required class dependency through the live container when all preceding arguments were available as instances. It pushes the enclosing class onto Laravel's build stack and pops it even on failure. Earlier misses use reflection. Once resolution starts there is no replay. The original constructor site remains in use, though nested exception traces can contain fewer resolution frames.
 * After construction, the compiler checks the current bindings, aliases, instances, extenders, cached scope decision and global callbacks. Only ordinary unbound classes already known to be transient qualify. A native helper tests the live resolving and after-resolving registrations against the actual class, parents, interfaces and aliases without autoloading. Callback maps above 64 entries each, numeric keys, applicable hooks and uncertain cases keep Laravel's normal finish with the same object. There is no cache of negative matches.
 * Every middleware still goes through `make`, including classes without a terminate method. Laravel keeps its resolved flag and parameter stack updates. `PHPC_TRANSIENT_TRACE=1` prints one `phpc_transient` line per successful post-construction shortcut. `PHPC_DI_TRACE=1` separately reports constructor plans.
+
+### Fresh middleware factories
+
+Use `--laravel-http=factories` or append `,factories` to an HTTP option list. This specializes `Application::make` on the checked Laravel 13.46.0 sources. It applies to any qualifying class with a `handle` method, including direct container calls outside the HTTP kernel. Existing instances keep their usual lookup. The first regular resolution teaches Laravel the binding and scope information.
+
+On subsequent calls, the native guard checks the canonical name of an already loaded concrete PHP class. Constructors, destructors, class attributes, custom object creation, unresolved class constants and `SelfBuilding` use the ordinary path. The guard checks live callback types without autoloading, including parents and interfaces. It shares the 64-entry limit per callback map with `transients`. The two options work independently.
+
+The staged PHP code requires the exact application class, no arguments or contextual bindings, and a resolved, unbound transient. Aliases, deferred providers, extenders, before hooks, global hooks and applicable resolving or after-resolving callbacks rule out direct creation. On a hit, PHP runs `new $abstract` inside `make`. No middleware object is cached. Termination still resolves every middleware in Laravel's order and checks for a `terminate` method. `PHPC_FACTORY_TRACE=1` prints one `phpc_factory ClassName` line per hit. See [measurements and callback tests](../benchmarks/laravel/factories.md).
 
 ### Lazy routing pipeline
 

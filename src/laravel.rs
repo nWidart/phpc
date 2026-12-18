@@ -63,6 +63,7 @@ pub enum Mode {
         routes: bool,
         wire: bool,
         guards: bool,
+        factories: bool,
     },
 }
 
@@ -73,7 +74,7 @@ impl Mode {
         }
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
         let (mut transients, mut pipeline, mut routes, mut wire) = (false, false, false, false);
-        let mut guards = false;
+        let (mut guards, mut factories) = (false, false);
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -86,6 +87,7 @@ impl Mode {
                     "routes" => &mut routes,
                     "wire" => &mut wire,
                     "guards" => &mut guards,
+                    "factories" => &mut factories,
                     _ => return None,
                 };
                 if *enabled {
@@ -104,6 +106,7 @@ impl Mode {
             routes,
             wire,
             guards,
+            factories,
         })
     }
 
@@ -114,11 +117,23 @@ impl Mode {
 
         let mut app = checked(root, APP, APP_HASH)?;
         let mut container = checked(root, CONTAINER, CONTAINER_HASH)?;
-        insert(
-            &mut app,
-            "public function make($abstract, array $parameters = [])\n    {",
-            include_str!("laravel/make.php.in"),
-        )?;
+        let make_site = "public function make($abstract, array $parameters = [])\n    {";
+        // Prepend in reverse order so existing instances are always checked first.
+        if matches!(
+            self,
+            Mode::Http {
+                factories: true,
+                ..
+            }
+        ) {
+            insert(
+                &mut app,
+                make_site,
+                &include_str!("laravel/factories.php.in").replace("PHPC_NAMESPACE", namespace),
+            )?;
+            println!("Laravel constructorless middleware factories enabled");
+        }
+        insert(&mut app, make_site, include_str!("laravel/make.php.in"))?;
         let load = "$this->loadDeferredProviderIfNeeded($abstract = $this->getAlias($abstract));";
         let guard = r"if ($this::class !== self::class || !\is_string($abstract) || isset($this->aliases[$abstract]) || isset($this->deferredServices[$abstract])) ";
         app = app.replace(load, &format!("{guard}{load}"));
@@ -435,6 +450,71 @@ namespace Illuminate\Auth {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stdout, b"ok");
         assert!(output.stderr.is_empty());
+    }
+
+    #[test]
+    fn plain_factory_requires_a_loaded_unobserved_middleware_class() {
+        let out = tempfile::tempdir().unwrap();
+        let program = Program {
+            source: String::new(),
+            has_payload: false,
+            helper_namespace: "Fixture".to_owned(),
+            native: vec![],
+        };
+        backend::build_module(
+            &program,
+            out.path(),
+            backend::Target::Reusable,
+            super::Mode::parse("--laravel-http=factories").unwrap(),
+        )
+        .unwrap();
+        let output = Command::new("php")
+            .current_dir(out.path())
+            .args([
+                "-n",
+                "-d",
+                "extension=./native.so",
+                "-r",
+                r#"
+                namespace Illuminate\Contracts\Container { interface SelfBuilding {} }
+                namespace {
+                    use function Fixture\phpc_plain_factory as plain;
+                    interface Tagged {}
+                    class Layer { function handle() {} }
+                    class Child extends Layer implements Tagged {}
+                    class Factory extends Layer implements Illuminate\Contracts\Container\SelfBuilding {}
+                    class Constructed extends Layer { function __construct() {} }
+                    class Inherited extends Constructed {}
+                    class Finalized extends Layer { function __destruct() {} }
+                    #[Example] class Annotated extends Layer {}
+                    abstract class AbstractLayer extends Layer {}
+                    class NoHandle {}
+                    class_alias(Child::class, 'Alias');
+                    spl_autoload_register(function () { throw new Exception("autoload"); });
+                    new Child;
+                    $map = ['Unknown'=>[], 'Late'=>[]];
+                    if (!plain('Child', $map, []) || !plain('Layer', [], [])) exit(1);
+                    foreach (['Factory', 'Constructed', 'Inherited', 'Finalized', 'Annotated',
+                              'AbstractLayer', 'NoHandle', 'Tagged', 'Alias', 'child',
+                              'Missing', 'stdClass', '', [], null] as $name) {
+                        if (plain($name, [], [])) exit(2);
+                    }
+                    class_alias(Tagged::class, 'Late');
+                    foreach (['Child', 'LAYER', 'Tagged', 'Late', 'Alias', '', 3] as $type) {
+                        if (plain('Child', [$type=>[]], []) || plain('Child', [], [$type=>[]])) exit(3);
+                    }
+                    $many = [];
+                    for ($i=0; $i<65; ++$i) $many["Other$i"] = [];
+                    if (plain('Child', $many, []) || plain('Child', null, [])) exit(4);
+                }
+            "#,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty() && output.stdout.is_empty(),
+            "{output:?}"
+        );
     }
 
     #[test]

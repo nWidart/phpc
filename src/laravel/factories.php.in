@@ -1,0 +1,19 @@
+<?php
+// The first resolution must populate Laravel's attribute and scope caches.
+// Return a new instance only when no user code can run during construction.
+if ($this::class === self::class && $parameters === [] && \is_string($abstract)
+    && \PHPC_NAMESPACE\phpc_plain_factory($abstract, $this->resolvingCallbacks, $this->afterResolvingCallbacks)
+    && isset($this->resolved[$abstract]) && ($this->checkedForAttributeBindings[$abstract] ?? false)
+    && !isset($this->bindings[$abstract]) && !isset($this->instances[$abstract])
+    && !isset($this->aliases[$abstract]) && !isset($this->deferredServices[$abstract])
+    && !isset($this->extenders[$abstract]) && $this->contextual === []
+    && $this->globalBeforeResolvingCallbacks === [] && $this->beforeResolvingCallbacks === []
+    && $this->globalResolvingCallbacks === [] && $this->globalAfterResolvingCallbacks === []
+    && \array_key_exists($abstract, $this->checkedForSingletonOrScopedAttributes)
+    && $this->checkedForSingletonOrScopedAttributes[$abstract] === null) {
+    static $phpcFactoryTrace;
+    if ($phpcFactoryTrace ??= \getenv('PHPC_FACTORY_TRACE') === '1') {
+        \fprintf(\STDERR, "phpc_factory %s\n", $abstract);
+    }
+    return new $abstract;
+}

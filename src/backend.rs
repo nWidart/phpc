@@ -121,21 +121,31 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
         }
         template = template.replace("/* envelope startup */", "phpc_envelope_startup();");
     }
-    if matches!(
-        laravel,
-        Mode::Http {
-            transients: true,
-            ..
+    if let Mode::Http {
+        transients,
+        factories,
+        ..
+    } = laravel
+    {
+        if transients || factories {
+            kernels.push_str(include_str!("laravel/callbacks.c"));
         }
-    ) {
-        kernels.push_str(include_str!("laravel/transients.c"));
-        writeln!(
-            entries,
-            "ZEND_NS_FE(\"{}\", phpc_unobserved, phpc_unobserved_args)",
-            program.helper_namespace
-        )?;
-    }
-    if matches!(laravel, Mode::Http { .. }) {
+        if factories {
+            kernels.push_str(include_str!("laravel/factories.c"));
+            writeln!(
+                entries,
+                "ZEND_NS_FE(\"{}\", phpc_plain_factory, phpc_plain_factory_args)",
+                program.helper_namespace
+            )?;
+        }
+        if transients {
+            kernels.push_str(include_str!("laravel/transients.c"));
+            writeln!(
+                entries,
+                "ZEND_NS_FE(\"{}\", phpc_unobserved, phpc_unobserved_args)",
+                program.helper_namespace
+            )?;
+        }
         kernels.push_str(include_str!("laravel/middleware.c"));
         writeln!(
             entries,
