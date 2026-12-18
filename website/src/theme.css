@@ -1,0 +1,61 @@
+@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/ibm-plex-sans';
+
+:root {
+  --sl-font: 'IBM Plex Sans Variable', sans-serif;
+  --sl-color-accent-low: #292550;
+  --sl-color-accent: #6962ee;
+  --sl-color-accent-high: #bbbaff;
+  --sl-content-width: 46rem;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #edecff;
+  --sl-color-accent: #5044ce;
+  --sl-color-accent-high: #393391;
+}
+h1, h2, h3, .site-title, .sl-link-card .title {
+  font-family: 'Manrope Variable', sans-serif;
+  letter-spacing: -.035em;
+  font-weight: 800;
+}
+.site-title { color: var(--sl-color-white); letter-spacing: -.05em; }
+.site-title::before {
+  content: '';
+  width: 1.45em;
+  height: 1.45em;
+  background: url('/mark.svg') center / contain no-repeat;
+}
+[data-has-hero] main {
+  background: radial-gradient(ellipse at 75% 15%, color-mix(in srgb, var(--sl-color-accent) 11%, transparent), transparent 49%);
+}
+.hero h1 { line-height: 1.06; letter-spacing: -.06em; }
+.hero h1 span { color: var(--sl-color-text-accent); }
+.hero .tagline { max-width: 42ch; }
+.hero .sl-link-button { border-radius: .65rem; font-weight: 600; }
+.hero .hero-html { width: min(100%, 27rem); }
+.terminal {
+  width: 100%;
+  color: #eef0ff;
+  background: #171830;
+  border: 1px solid #383a60;
+  border-radius: 1rem;
+  overflow: hidden;
+  box-shadow: 0 18px 48px -16px #211a6e66;
+}
+.terminal pre, .terminal .tab {
+  padding: 1.25rem;
+  font: clamp(.72rem, 1.25vw, .93rem)/1.8 var(--sl-font-system-mono);
+  overflow-x: auto;
+}
+.terminal .tab { padding-block: .6rem; color: #c3c4ec; background: #232443; }
+.terminal pre + pre { border-top: 1px solid #393957; background: #111226; }
+.terminal b { color: #b7adff; }
+.terminal em { color: #91f2d2; font-style: normal; }
+.sl-link-card { padding: 1.5rem; border-radius: .9rem; }
+.sl-link-card .icon { color: var(--sl-color-text-accent); }
+@media (min-width: 50rem) {
+  .hero { grid-template-columns: 1.15fr 1fr; padding-block: 4rem; }
+}
+@media (max-width: 49.99rem) {
+  .hero .hero-html { order: 2; margin-top: 1rem; }
+}

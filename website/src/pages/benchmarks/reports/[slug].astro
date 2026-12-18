@@ -1,0 +1,28 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { createMarkdownProcessor } from '@astrojs/markdown-remark';
+import { reports, groups, outcomes, repo, dateLabel, base } from '../../../benchmarks/catalog';
+import Benchmark from '../../../Benchmark.astro';
+
+export function getStaticPaths() {
+  return reports.map(r => ({ params: { slug: r.slug }, props: { r } }));
+}
+const { r } = Astro.props;
+const processor = await createMarkdownProcessor({ syntaxHighlight: false });
+const { code, metadata } = await processor.render(r.text.slice(r.text.indexOf('\n')));
+const source = repo + '/blob/main/benchmarks/' + r.source + '.md';
+// Keep report-to-report navigation local. Source files and runners live on GitHub.
+const html = code.replace(/href="([^"]+)"/g, (attr, href) => {
+  if (/^(#|https?:|mailto:)/.test(href)) return attr;
+  const url = new URL(href, source);
+  const match = reports.find(other => url.pathname.endsWith('/benchmarks/' + other.source + '.md'));
+  return 'href="' + (match ? match.url + url.hash : url.href) + '"';
+});
+---
+<StarlightPage frontmatter={{title: r.title, description: r.note}} headings={metadata.headings}>
+  <p><a href={base+'timeline/'}>Timeline</a> · <a href={base+r.group+'/'}>{groups[r.group]}</a> · {outcomes[r.outcome]}</p>
+  <p>First published <a href={repo+'/commit/'+r.commit}>{dateLabel(r.published)} ({r.commit})</a>
+    {r.measured && ' · Measured ' + dateLabel(r.measured)} · <a href={source}>Source report</a></p>
+  <Benchmark caption={r.metric} rows={r.rows} />
+  <Fragment set:html={html} />
+</StarlightPage>

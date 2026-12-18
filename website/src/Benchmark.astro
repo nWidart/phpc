@@ -1,0 +1,50 @@
+---
+interface Props {
+  caption: string;
+  rows: [string, number][];
+  decimals?: number;
+}
+const { caption, rows, decimals = 0 } = Astro.props;
+const max = Math.max(...rows.map(([, value]) => value));
+const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: 3 });
+---
+<figure>
+  <figcaption>{caption}</figcaption>
+  <ul>
+    {rows.map(([name, value]) => (
+      <li>
+        <span>{name}</span>
+        <span aria-hidden="true" class="track">
+          <span class="bar" style={{ width: value / max * 100 + '%' }}></span>
+        </span>
+        <strong>{format.format(value)}</strong>
+      </li>
+    ))}
+  </ul>
+</figure>
+<style>
+  figure {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: .85rem;
+    padding: clamp(.85rem, 3vw, 1.5rem);
+    font-size: .95rem;
+  }
+  figcaption { font-weight: 600; color: var(--sl-color-white); }
+  ul { padding: 0; list-style: none; }
+  li {
+    display: grid;
+    grid-template-columns: 8rem 1fr 4rem;
+    gap: .75rem;
+    align-items: center;
+    margin-block-start: .8rem;
+  }
+  li * { margin: 0; }
+  strong { text-align: right; font-variant-numeric: tabular-nums; }
+  .track, .bar { display: block; height: .85rem; border-radius: .2rem; }
+  .track { background: var(--sl-color-gray-6); }
+  .bar { background: var(--sl-color-text-accent); }
+  @media (max-width: 32rem) {
+    li { grid-template-columns: 1fr auto; gap: .25rem; }
+    .track { grid-area: 2 / 1 / 3 / -1; }
+  }
+</style>

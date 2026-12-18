@@ -1,0 +1,38 @@
+---
+title: phpc documentation
+description: Compile PHP functions to native code and package PHP applications with phpc.
+template: splash
+hero:
+  title: 'Compile PHP.<br/><span>Keep Zend.</span>'
+  tagline: phpc compiles eligible functions to native code. The PHP engine runs the rest, including your framework.
+  actions:
+    - text: Compile your first script
+      link: ./tutorials/first-compile/
+      icon: right-arrow
+    - text: Benchmarks
+      link: ./reference/benchmarks/
+      variant: secondary
+  image:
+    html: |
+      <div class="terminal">
+        <div class="tab">sum.php</div>
+        <pre>&lt;?php declare(strict_types=1);
+      <b>function</b> <em>add</em>(int $a, int $b): int {
+          <b>return</b> $a + $b;
+      }
+      <b>echo</b> <em>add</em>(40, 2), PHP_EOL;</pre>
+        <pre><em>$</em> PHPC_TRACE=1 phpc run sum.php
+      phpc_native_0 <em>native</em>
+      42</pre>
+      </div>
+---
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+**Experimental** · PHP 8.3 and 8.4 NTS on macOS and Linux. Avoid production use.
+
+<CardGrid>
+  <LinkCard title="Package an application" description="Build a Composer project, Laravel app or Symfony console." href="./guides/composer/" />
+  <LinkCard title="Choose a build format" description="Compare directories, bytecode bundles and executables." href="./reference/builds/" />
+  <LinkCard title="Look up a command" description="Find CLI syntax, Laravel flags and trace variables." href="./reference/commands/" />
+  <LinkCard title="Understand native calls" description="See which functions compile and why Zend takes over." href="./explanation/compiler/" />
+</CardGrid>
