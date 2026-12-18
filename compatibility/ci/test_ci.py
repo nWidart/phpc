@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from compare import compare, validate
 import run
+from verdicts import totals, verdict
 
 
 def case(name="a.phpt", status="PASS", **values):
@@ -35,6 +36,46 @@ def report(*rows):
 
 
 class Comparisons(unittest.TestCase):
+    def test_verdicts_partition_the_strict_denominator(self):
+        rejected = case("parse.phpt", "FAIL", stock_exit=255, run="PASS", vm="FAIL",
+                        pack_diagnostic="MATCH", reason="vm pack exit 255, ...")
+        various = case("var.phpt", "FAIL", stock_exit=0, run="PASS", vm="FAIL",
+                       expectations={"vm": "MATCH"}, reason="vm stdout byte 3, ...")
+        rows = [case(), rejected, various, case("skip.phpt", "SKIP"), case("web.phpt", "UNSUPPORTED")]
+        data = report(*(dict(r, verdict=verdict(r)) for r in rows))
+        data["verdicts"] = totals(rows)
+        validate(data)
+        self.assertEqual(data["summary"]["FAIL"], 2)
+        self.assertEqual(data["verdicts"], dict(selected=5, PASS=1, EXPECTED_REJECTION=1,
+                         EXPECTATION_MATCH=1, XFAIL=0, XPASS=0, FAIL=0, SKIP=1, UNSUPPORTED=1))
+        for invalid in (dict(data, verdicts={}), dict(data, results=rows)):
+            with self.assertRaises(ValueError):
+                validate(invalid)
+        for index, update in [(1, dict(verdict="PASS")), (1, dict(expectations={"vm": "MATCH"})),
+                              (2, dict(expectations={"run": "MATCH"})), (2, dict(reason="vm exec signal 9, stderr ..."))]:
+            invalid = deepcopy(data)
+            invalid["results"][index].update(update)
+            with self.assertRaises(ValueError):
+                validate(invalid)
+        new = deepcopy(data)
+        new["results"][2].update(verdict="FAIL", expectations={"vm": "DIFFER"})
+        new["verdicts"] = totals(new["results"])
+        self.assertEqual(compare(data, new)["regressions"][0]["issues"],
+                         [{"kind": "expectation", "mode": "vm"}])
+
+    def test_xfail_cannot_hide_a_new_candidate_failure(self):
+        known = case(status="FAIL", stock_exit=0, run="PASS", vm="PASS", xfail="upstream issue",
+                     stock_expectation="DIFFER", verdict="XFAIL")
+        def detailed(row):
+            return dict(report(row), verdicts=totals([row]))
+        for current in (dict(known, vm="FAIL", verdict="FAIL"),
+                        dict(known, verdict="XPASS", stock_expectation="MATCH")):
+            self.assertEqual(compare(detailed(known), detailed(current))["status"], "regression")
+        with self.assertRaises(ValueError):
+            validate(detailed(dict(known, verdict="XPASS")))
+        with self.assertRaises(ValueError):
+            validate(report(known))
+
     def test_embedded_is_an_independent_required_result(self):
         baseline = report(case(embedded="PASS"))
         with self.assertRaises(ValueError):
@@ -129,6 +170,29 @@ class Comparisons(unittest.TestCase):
         physical = dict(original, files=True)
         runtime = dict(physical, runtime_includes=True)
         self.assertEqual(compare(physical, runtime)["status"], "incomparable")
+
+    def test_resource_profile_is_part_of_report_identity(self):
+        regular = report(case())
+        heavy = dict(regular, resource_heavy=True,
+                     resource_env={"USE_ZEND_ALLOC": "1", "RUN_RESOURCE_HEAVY_TESTS": "1"})
+        self.assertEqual(compare(regular, heavy)["status"], "incomparable")
+        for invalid in (dict(heavy, jobs=2), dict(heavy, resource_env={}),
+                        dict(regular, resource_env={"USE_ZEND_ALLOC": True})):
+            with self.assertRaises(ValueError):
+                validate(invalid)
+
+    def test_optional_extension_identity_and_declaration_scope(self):
+        for module in ("intl", "opcache"):
+            marker = {module: True}
+            config = {module: f"/trusted/{module}.so", module + "_sha256": "1" * 64}
+            enabled = dict(report(case(**marker)), **config)
+            for other in (dict(enabled, **{module + "_sha256": "2" * 64}),
+                          dict(report(case()), **config), report(case())):
+                self.assertEqual(compare(enabled, other)["status"], "incomparable")
+            for invalid in (report(case(**marker)), dict(enabled, **{module: "relative.so"}),
+                            dict(enabled, **{module + "_sha256": ""})):
+                with self.assertRaises(ValueError):
+                    validate(invalid)
 
     def test_real_process_faults_are_not_ordinary_known_failures(self):
         with tempfile.TemporaryDirectory() as tmp:

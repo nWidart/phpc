@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+import fcntl
 import hashlib
 import json
 import math
@@ -16,12 +17,17 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .verdicts import totals, verdict
+else:
+    from verdicts import totals, verdict
+
 HERE = Path(__file__).resolve().parent
 PHP = ["php", "-n"]
 EXPECTATIONS = {"EXPECT", "EXPECTF", "EXPECTREGEX"}
 SUPPORTED = {"TEST", "FILE", "FILEEOF", "SKIPIF", "EXTENSIONS", "DESCRIPTION",
              "CREDITS", "INI", "ARGS", "STDIN", "CLEAN", "FILE_EXTERNAL",
-             "WHITESPACE_SENSITIVE", "FLAKY", "ENV"} | EXPECTATIONS
+             "WHITESPACE_SENSITIVE", "FLAKY", "ENV", "XFAIL"} | EXPECTATIONS
 INI_KEYS = {
     "precision", "serialize_precision", "memory_limit", "error_reporting",
     "zend.enable_gc", "zend.assertions", "assert.exception", "short_open_tag",
@@ -52,8 +58,21 @@ class Failure(Exception):
     pass
 
 
-def parse(data, path=None):
+class ExpectationMismatch(Failure):
+    """The matcher ran successfully and rejected the transcript."""
+
+
+def parse(data, path=None, *, extra=frozenset()):
     headers = list(HEADER.finditer(data))
+    if "POST_RAW" in extra:
+        # A multipart closing delimiter has the same shape as a PHPT header.
+        for i, header in enumerate(headers):
+            if header[1] == b"POST_RAW" and i + 1 < len(headers):
+                boundary = re.match(rb"\r?\nContent-type: multipart/form-data, boundary=(\w+)\r?\n",
+                                    data[header.end():])
+                if boundary and headers[i + 1][1] == boundary[1]:
+                    del headers[i + 1]
+                break
     if not headers or headers[0].start() or headers[0][1] != b"TEST":
         raise Unsupported("expected --TEST-- first")
     sections = {}
@@ -63,9 +82,11 @@ def parse(data, path=None):
             raise Unsupported(f"duplicate --{name}--")
         end = headers[i + 1].start() if i + 1 < len(headers) else len(data)
         sections[name] = data[header.end() + 1:end]
-    unknown = sections.keys() - SUPPORTED
+    unknown = sections.keys() - SUPPORTED - extra
     if unknown:
         raise Unsupported("sections " + ", ".join(sorted(unknown)))
+    if "XFAIL" in sections and not sections["XFAIL"].strip():
+        raise Unsupported("XFAIL requires a reason")
     if "FILE_EXTERNAL" in sections:
         if path is None or {"FILE", "FILEEOF"} & sections.keys():
             raise Unsupported("conflicting or unresolved FILE_EXTERNAL")
@@ -90,7 +111,8 @@ def parse(data, path=None):
     return sections
 
 
-def ini_flags(data, root=None, allow_unlimited=False, *, zend_test=False, allow_large=False):
+def ini_flags(data, root=None, allow_unlimited=False, *, zend_test=False, allow_large=False,
+              resource_heavy=False, opcache=False):
     flags = []
     keys = INI_KEYS | ZEND_TEST_INI_KEYS if zend_test else INI_KEYS
     for line in data.decode(errors="replace").splitlines():
@@ -109,6 +131,8 @@ def ini_flags(data, root=None, allow_unlimited=False, *, zend_test=False, allow_
             value = str(root / Path(value).name)
         elif key == "error_log" and not value:
             pass
+        elif opcache and key == "opcache.file_update_protection" and value == "1":
+            pass
         elif key not in keys or not re.fullmatch(r"[a-zA-Z0-9_&|~+(),./# -]+", value):
             raise Unsupported(f"INI directive {key}")
         if key in {"opcache.enable", "opcache.enable_cli"} and value != "1":
@@ -116,7 +140,8 @@ def ini_flags(data, root=None, allow_unlimited=False, *, zend_test=False, allow_
         if key == "opcache.jit" and value not in {"disable", "0"}:
             raise Unsupported("JIT conflicts with file cache mode")
         if (key == "memory_limit" and not (allow_unlimited and value == "-1")
-                and not (allow_large and value in {"1G", "2G"})):
+                and not (allow_large and value in {"1G", "2G"})
+                and not (resource_heavy and allow_large and value == "2100M")):
             limit = re.fullmatch(r"([0-9]{1,9})([Mm]?)", value)
             if not limit or not 0 < int(limit[1]) <= (256 if limit[2] else 256 << 20):
                 raise Unsupported("INI memory_limit outside 1 byte to 256 MiB")
@@ -124,6 +149,27 @@ def ini_flags(data, root=None, allow_unlimited=False, *, zend_test=False, allow_
             flags.extend(["-d", "docref_ext=.html"])
         flags.extend(["-d", f"{key}={value}"])
     return flags
+
+
+def check_embedded_setting(key, value):
+    # Keep unsupported PHP expressions out of the numeric linked CLI profile.
+    # ini_flags already bounds numeric memory limits, with explicit opt-ins
+    # for larger and unlimited values that the linked runtime cannot use.
+    if key == "memory_limit":
+        if not re.fullmatch(r"[1-9][0-9]*[mM]?", value):
+            raise Unsupported("memory_limit outside embedded runtime profile")
+        return
+    ranges = {
+        "precision": (-1, 100), "serialize_precision": (-1, 100),
+        "zend.assertions": (-1, 1), "assert.exception": (0, 1), "zend.enable_gc": (0, 1),
+        "zend.exception_ignore_args": (0, 1), "zend.exception_string_param_max_len": (0, 1000000),
+        "error_reporting": (-1, 2147483647),
+    }
+    if key in ranges and re.fullmatch(r"-1|0|[1-9][0-9]{0,9}", value):
+        low, high = ranges[key]
+        if low <= int(value) <= high:
+            return
+    raise Unsupported(f"INI directive {key} outside embedded runtime profile")
 
 
 def case_environment(data):
@@ -148,6 +194,39 @@ def php_executable():
     return str(Path(binary).resolve())
 
 
+def opcache_wrapper(flags):
+    preamble = ""
+    if "zend_extension=opcache" in flags[1::2]:
+        # Both VM setup and exec already request this Zend extension.
+        index = flags.index("zend_extension=opcache")
+        flags = flags[:index - 1] + flags[index + 1:]
+        preamble = '''load_opcache=yes
+for arg in "$@"; do
+    case "$arg" in
+        zend_extension=opcache) load_opcache=no ;;
+        -r|-f|--) break ;;
+    esac
+done
+if [ "$load_opcache" = yes ]; then set -- -d zend_extension=opcache "$@"; fi
+'''
+    if "opcache.file_update_protection=1" in flags[1::2]:
+        # Packing fresh files needs the loader's 0. For the application,
+        # place the PHPT override last, preserving all script arguments.
+        preamble += '''options=yes
+for arg in "$@"; do
+    shift
+    if [ "$options" = yes ]; then
+        case "$arg" in
+            -f) set -- "$@" -d opcache.file_update_protection=1; options=no ;;
+            -r|--) options=no ;;
+        esac
+    fi
+    set -- "$@" "$arg"
+done
+'''
+    return preamble, flags
+
+
 def php_path(base, flags):
     # phpc resolves php via PATH. Scope the same -d arguments to all child
     # interpreters without changing the environment of concurrent cases.
@@ -157,6 +236,7 @@ def php_path(base, flags):
     directory.mkdir()
     wrapper = directory / "php"
     php = [php_executable(), "-d", f"opcache.lockfile_path={base}"]
+    preamble, flags = opcache_wrapper(flags)
     command = shlex.join([*php, *flags])
     # Probes need access to PHP and OPcache. Keep observers registered for
     # the Zend system ID, but keep traces out of machine-readable output.
@@ -169,7 +249,7 @@ def php_path(base, flags):
     # Startup diagnostics belong to the CLI application. Setup probes and
     # compiler processes use -r and must not also print them at pack time.
     wrapper.write_text(f'''#!/bin/sh
-for arg in "$@"; do
+{preamble}for arg in "$@"; do
     case "$arg" in
         -r) exec {setup} -d error_reporting=0 "$@" ;;
         -f|--) break ;;
@@ -251,6 +331,11 @@ def invoke(stage, command, cwd, timeout, stdin=b"", path_env=None, case_env=None
         env.pop(name, None)
     env.update(LC_ALL="C", TZ="UTC", PWD=str(cwd))
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        # proc_open() can rewind inherited regular files between children.
+        # Preserve every write as a pipe would, without buffering in RAM.
+        for stream in (out, err):
+            flags = fcntl.fcntl(stream, fcntl.F_GETFL)
+            fcntl.fcntl(stream, fcntl.F_SETFL, flags | os.O_APPEND)
         try:
             process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                        stdout=out, stderr=err, start_new_session=True)
@@ -286,17 +371,42 @@ def checked(stage, command, cwd, timeout, stdin=b"", path_env=None):
     return out
 
 
-def probe_zend_test(path, extensions, timeout):
+def probe_module(name, path, extensions, timeout):
     path = path.resolve(strict=True)
     if not path.is_file() or not re.fullmatch(r"[/A-Za-z0-9_. @-]+", str(path)):
-        raise ValueError(f"invalid zend_test module path: {path}")
-    if b"zend_test" in extensions:
-        raise ValueError("zend_test is already loaded by php -n")
+        raise ValueError(f"invalid {name} module path: {path}")
+    if name.encode() in extensions:
+        raise ValueError(f"{name} is already loaded by php -n")
     # PHP can report an ABI mismatch as a startup warning with exit code 0.
-    probe = 'if (extension_loaded("zend_test")) echo "ok";'
+    probe = f'if (extension_loaded("{name}")) echo "ok";'
     command = PHP + ["-d", "display_errors=stderr", "-d", f"extension={path}", "-r", probe]
-    if checked("zend_test probe", command, HERE, timeout) != b"ok":
-        raise Failure(f"module did not load zend_test cleanly: {path}")
+    if checked(f"{name} probe", command, HERE, timeout) != b"ok":
+        raise Failure(f"module did not load {name} cleanly: {path}")
+    return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def probe_zend_test(path, extensions, timeout):
+    return probe_module("zend_test", path, extensions, timeout)
+
+
+OPCACHE_FLAGS = ["-d", "zend_extension=opcache", "-d", "opcache.enable_cli=1",
+                 "-d", "opcache.file_update_protection=0"]
+
+
+def probe_opcache(extensions, timeout):
+    if {b"zend opcache", b"opcache"} & extensions:
+        raise ValueError("Zend OPcache is already loaded by php -n")
+    # Match the VM loader and the path used by its runtime fingerprint.
+    probe = '''if (extension_loaded("Zend OPcache") && opcache_get_status(false)["opcache_enabled"])
+        echo ini_get("extension_dir") . "/opcache.so";'''
+    with tempfile.TemporaryDirectory(prefix="phpt-probe-") as tmp:
+        command = PHP + ["-d", "display_errors=stderr", "-d", f"opcache.lockfile_path={tmp}",
+                         *OPCACHE_FLAGS, "-r", probe]
+        output = checked("opcache probe", command, HERE, timeout)
+    path = Path(os.fsdecode(output))
+    if not path.is_absolute() or path.name != "opcache.so" or not path.is_file():
+        raise Failure("failed to enable Zend OPcache for CLI")
+    path = path.resolve(strict=True)
     return path, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -312,7 +422,7 @@ def check_expectation(sections, stdout, cwd, timeout):
                          cwd, timeout, expected + actual)
         matches = result == b"1"
     if not matches:
-        raise Failure(f"stock {kind} mismatch, expected {expected[:300]!r}, got {actual[:300]!r}")
+        raise ExpectationMismatch(f"stock {kind} mismatch, expected {expected[:300]!r}, got {actual[:300]!r}")
 
 
 VM_ROOT = re.compile(rb"""(?<![\w./-])/__phpc__(?=$|[/\s:'"\]\)])""")
@@ -332,6 +442,15 @@ def compare(stock, candidate, root, vm):
             differences.append(f"{name} byte {offset}, stock {want[sample]!r}, got {got[sample]!r}")
     if differences:
         raise Failure(", ".join(differences))
+
+
+def check_transcript(sections, outcome, root, timeout):
+    # PHP's CLI transcript uses stderr only when stdout is empty.
+    code, stdout, stderr = outcome
+    transcript = stdout or stderr
+    if 128 < code < 160:
+        transcript += f"\nTermsig={code - 128}\n".encode()
+    check_expectation(sections, transcript, root, timeout)
 
 
 def run_case(path, options, extensions, result, observations=None):
@@ -361,12 +480,22 @@ def run_case(path, options, extensions, result, observations=None):
     if missing:
         return "SKIP", f"missing extensions {sorted(missing)!r}"
     module_flags = []
+    opcache = getattr(options, "opcache", False)
+    if opcache and b"opcache" in needed:
+        module_flags.extend(OPCACHE_FLAGS)
+        result["opcache"] = True
+    if getattr(options, "intl", None) and b"intl" in needed:
+        module_flags.extend(["-d", f"extension={options.intl}"])
+        result["intl"] = True
     if options.zend_test and b"zend_test" in needed:
-        module_flags = ["-d", f"extension={options.zend_test}"]
+        module_flags.extend(["-d", f"extension={options.zend_test}"])
         result["zend_test"] = True
 
     with tempfile.TemporaryDirectory(prefix="phpt-") as tmp:
         base = Path(tmp).resolve()
+        helper_flags = module_flags
+        if result.get("opcache"):
+            helper_flags = module_flags + ["-d", f"opcache.lockfile_path={base}"]
         moved = base / "moved"
         root = moved / "files" if options.files else base / "work" / path.parent.relative_to(options.root)
         entry = root / path.with_suffix(".php").name
@@ -388,6 +517,7 @@ def run_case(path, options, extensions, result, observations=None):
         def execute(stage, cmd, reference=None):
             # Validate before CLEAN so a second failure cannot hide the first.
             failed = None
+            match = None
             try:
                 outcome = invoke(stage, cmd + args, root, timeout, sections.get("STDIN", b""), path_env, env)
                 # Optional in-process evidence for the pinned runtime audit.
@@ -395,28 +525,49 @@ def run_case(path, options, extensions, result, observations=None):
                 if observations is not None:
                     observations[stage] = outcome
                 if reference is None:
-                    # Upstream checks the CLI transcript. If the only output
-                    # is on stderr its ordering is unambiguous. Still compare
-                    # both candidate channels independently below.
-                    transcript = outcome[1] or outcome[2]
-                    if 128 < outcome[0] < 160:
-                        transcript += f"\nTermsig={outcome[0] - 128}\n".encode()
-                    check_expectation(sections, transcript, root, timeout)
+                    try:
+                        check_transcript(sections, outcome, root, timeout)
+                        match = "MATCH"
+                    except ExpectationMismatch:
+                        if "XFAIL" not in sections:
+                            raise
+                        match = "DIFFER"
                 else:
-                    compare(reference, outcome, root, stage in ("exec", "embedded") and not (options.local or options.files))
+                    virtual = stage in ("exec", "embedded") and not (options.local or options.files)
+                    try:
+                        compare(reference, outcome, root, virtual)
+                    except Failure as difference:
+                        failed = difference
+                        # Do not let a permissive EXPECTF hide an exit, stderr,
+                        # cleanup or infrastructure failure. Preserve the diff.
+                        if (outcome[0] == reference[0] and outcome[2] == reference[2]
+                                and "XFAIL" not in sections):
+                            try:
+                                check_transcript(sections, outcome, root, timeout)
+                                match = "MATCH"
+                            except ExpectationMismatch:
+                                match = "DIFFER"
+                            except (Failure, OSError) as exc:
+                                raise Failure(f"{difference} | {exc}") from exc
             except (Failure, OSError) as exc:
                 failed = exc
             if sections.get("CLEAN"):
                 try:
                     clean = entry.with_suffix(".clean.php")
                     clean.write_bytes(sections["CLEAN"])
-                    output = checked("CLEAN", PHP + module_flags + [clean], root, timeout)
+                    output = checked("CLEAN", PHP + helper_flags + [clean], root, timeout)
                     if output.strip():
                         raise Failure(f"CLEAN output {output[:300]!r}")
                 except (Failure, OSError) as exc:
                     if failed:
                         raise Failure(f"{failed} | {exc}") from exc
                     raise
+            if reference is None and match and "XFAIL" in sections:
+                result["xfail"] = sections["XFAIL"].strip().decode(errors="replace")[:300]
+                result["stock_expectation"] = match
+            if reference is not None and match:
+                mode = "vm" if stage == "exec" else stage
+                result.setdefault("expectations", {})[mode] = match
             if failed:
                 raise failed
             return outcome
@@ -425,24 +576,19 @@ def run_case(path, options, extensions, result, observations=None):
             reset()
             skip = entry.with_suffix(".skip.php")
             skip.write_bytes(sections["SKIPIF"])
-            message = checked("SKIPIF", PHP + module_flags + [skip], root, timeout).strip()
+            message = checked("SKIPIF", PHP + helper_flags + [skip], root, timeout).strip()
             if re.match(rb"skip\b", message, re.I):
                 return "SKIP", message[:300].decode(errors="replace")
             if message:
                 raise Failure(f"unexpected SKIPIF output {message[:300]!r}")
 
         flags = ini_flags(sections.get("INI", b""), root, options.allow_unlimited_memory,
-                          zend_test=bool(module_flags), allow_large=options.allow_large_memory)
+                          zend_test=result.get("zend_test", False), allow_large=options.allow_large_memory,
+                          resource_heavy=getattr(options, "resource_heavy", False), opcache=opcache)
         for setting in flags[1::2]:
             key, _, value = setting.partition("=")
             if embedded:
-                # The shared driver can opt into larger limits. The linked
-                # runtime accepts only bounded canonical byte or MiB values.
-                if key == "memory_limit":
-                    if not re.fullmatch(r"[1-9][0-9]*[mM]?", value):
-                        raise Unsupported("memory_limit outside embedded runtime profile")
-                elif key not in {"precision", "serialize_precision", "zend.assertions"}:
-                    raise Unsupported("INI directive outside embedded runtime profile")
+                check_embedded_setting(key, value)
             if key == "auto_prepend_file":
                 name = Path(value).name
                 target = path.parent / name
@@ -486,7 +632,7 @@ def run_case(path, options, extensions, result, observations=None):
                     code, out, err = packed
                     if code or err:
                         # Keep a matching rejection separate from an executed VM pass.
-                        if code == 255 and (out or err) and not bundle.exists():
+                        if code == 255 and (out or err) and not os.path.lexists(bundle):
                             result["pack_diagnostic"] = "MATCH" if packed == stock else "DIFFER"
                         raise Failure(f"pack exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
                     if options.files:
@@ -505,6 +651,9 @@ def run_case(path, options, extensions, result, observations=None):
             except (Failure, OSError) as exc:
                 result[mode] = "FAIL"
                 errors.append(f"{mode} {exc}")
+        if not errors and "xfail" in result:
+            kind = "XFAIL" if result["stock_expectation"] == "DIFFER" else "XPASS"
+            return "FAIL", f"{kind} {result['xfail']}"
         return ("FAIL", " | ".join(errors)) if errors else ("PASS", "")
 
 
@@ -521,6 +670,7 @@ def evaluate(path, options, extensions):
     except (Failure, OSError) as exc:
         status, reason = "FAIL", str(exc)
     result["status"] = status
+    result["verdict"] = verdict(result)
     if reason:
         result["reason"] = reason
     return result
@@ -557,8 +707,14 @@ def main():
                         help="honor memory_limit=-1 in reviewed tests")
     parser.add_argument("--allow-large-memory", action="store_true",
                         help="honor memory_limit=1G or 2G in reviewed tests")
+    parser.add_argument("--resource-heavy", action="store_true",
+                        help="enable upstream resource-heavy tests and Zend MM for a serial CLI run")
     parser.add_argument("--zend-test", type=Path, metavar="MODULE",
                         help="load a trusted zend_test shared module for tests declaring it")
+    parser.add_argument("--intl", type=Path, metavar="PATH",
+                        help="load a trusted intl shared module for tests declaring it")
+    parser.add_argument("--opcache", action="store_true",
+                        help="enable CLI OPcache for declaring tests and allow file_update_protection=1")
     mode.add_argument("--embedded", action="store_true",
                       help="also link and run an application using PHPC_EMBED_RUNTIME")
     parser.add_argument("--auto-extensions", action="store_true",
@@ -574,12 +730,18 @@ def main():
         parser.error("--runtime-includes requires --local or --files")
     if options.zend_test and options.embedded:
         parser.error("--zend-test cannot load a shared module into the statically linked runtime")
+    if options.embedded and (options.intl or options.opcache):
+        parser.error("--intl and --opcache cannot load shared modules into the statically linked runtime")
     if options.auto_extensions and not options.embedded:
         parser.error("--auto-extensions requires --embedded")
     if options.embedded and os.environ.get("PHPC_EMBED_RUNTIME"):
         os.environ["PHPC_EMBED_RUNTIME"] = str(Path(os.environ["PHPC_EMBED_RUNTIME"]).resolve())
     if options.jobs < 1:
         parser.error("jobs must be positive")
+    if options.resource_heavy:
+        if options.embedded or options.jobs != 1:
+            parser.error("--resource-heavy requires one worker and a non-embedded run")
+        os.environ.update(RUN_RESOURCE_HEAVY_TESTS="1", USE_ZEND_ALLOC="1")
     if not math.isfinite(options.timeout) or options.timeout <= 0:
         parser.error("timeout must be positive and finite")
     try:
@@ -602,6 +764,12 @@ def main():
         probe = 'echo json_encode([PHP_BINARY, PHP_VERSION, get_loaded_extensions()]);'
         php, version, modules = json.loads(checked("PHP probe", PHP + ["-r", probe], HERE, options.timeout))
         extensions = {name.lower().encode() for name in modules}
+        if options.opcache:
+            opcache_path, opcache_hash = probe_opcache(extensions, options.timeout)
+            extensions.add(b"opcache")
+        if options.intl:
+            options.intl, intl_hash = probe_module("intl", options.intl, extensions, options.timeout)
+            extensions.add(b"intl")
         if options.zend_test:
             options.zend_test, module_hash = probe_zend_test(options.zend_test, extensions, options.timeout)
             extensions.add(b"zend_test")
@@ -615,8 +783,19 @@ def main():
     if options.zend_test:
         report["zend_test"] = str(options.zend_test)
         report["zend_test_sha256"] = module_hash
+    if options.intl:
+        report["intl"] = str(options.intl)
+        report["intl_sha256"] = intl_hash
+    if options.opcache:
+        report["opcache"] = str(opcache_path)
+        report["opcache_sha256"] = opcache_hash
     if options.allow_large_memory:
         report["allow_large_memory"] = True
+    for key in ("RUN_RESOURCE_HEAVY_TESTS", "USE_ZEND_ALLOC"):
+        if key in os.environ:
+            report.setdefault("resource_env", {})[key] = os.environ[key]
+    if options.resource_heavy:
+        report["resource_heavy"] = True
     if options.runtime_includes:
         report["runtime_includes"] = True
     if not options.json:
@@ -632,11 +811,13 @@ def main():
                 print(f"{version} {done}/{len(paths)} {dict(counts)}", file=sys.stderr, flush=True)
             if not options.json:
                 outcomes = " ".join(f"{m}={row[m]}" for m in modes(options.embedded) if m in row)
-                fields = (row["status"], row["test"], outcomes, row.get("reason"))
+                detail = row["verdict"] if row["verdict"] != row["status"] else ""
+                fields = (row["status"], detail, row["test"], outcomes, row.get("reason"))
                 print(" ".join(filter(None, fields)), flush=True)
 
     counts = Counter(row["status"] for row in report["results"])
     report["summary"] = {"selected": len(paths), **{s: counts[s] for s in STATUSES}}
+    report["verdicts"] = totals(report["results"])
     report["jobs"] = options.jobs
     report["allow_unlimited_memory"] = options.allow_unlimited_memory
     report["pack_diagnostics"] = {
@@ -652,6 +833,7 @@ def main():
         print(json.dumps(report, indent=2))
     else:
         print(" ".join(f"{k}={v}" for k, v in report["summary"].items()))
+        print("Verdicts", " ".join(f"{k}={v}" for k, v in report["verdicts"].items()))
     return int(bool(counts["FAIL"] or not counts["PASS"]))
 
 
