@@ -13,6 +13,11 @@ try {
 } catch (DivisionByZeroError $e) {
     echo $e->getFile(), ':', $e->getLine();
 }
+foreach (['PHP_SELF', 'SCRIPT_NAME', 'SCRIPT_FILENAME', 'PATH_TRANSLATED'] as $name) {
+    if (($_SERVER[$name] ?? null) !== __FILE__) {
+        throw new RuntimeException("unexpected $name");
+    }
+}
 ?>
 --EXPECTF--
 %s

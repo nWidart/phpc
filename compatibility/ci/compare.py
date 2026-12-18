@@ -7,9 +7,13 @@ from pathlib import Path
 import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from verdicts import totals, verdict
+
 
 STATUSES = ("PASS", "FAIL", "SKIP", "UNSUPPORTED")
 MODES = ("run", "vm")
+MODULES = ("zend_test", "opcache", "intl")
 DIGEST = re.compile("[0-9a-f]{64}")
 # The driver reports process failures at stage boundaries. A PHP program
 # printing "signal 9" or deliberately returning 137 is not a killed process.
@@ -28,16 +32,38 @@ def digest(value):
     return isinstance(value, str) and DIGEST.fullmatch(value)
 
 
+def validate_verdict(row, modes):
+    name = row["test"]
+    checks = row.get("expectations", {})
+    require(isinstance(checks, dict), f"{name}: invalid expectations")
+    for mode, match in checks.items():
+        require(mode in modes and row.get(mode) == "FAIL" and match in ("MATCH", "DIFFER")
+                and "xfail" not in row and not (mode == "vm" and "pack_diagnostic" in row)
+                and any(part.startswith(f"{mode} stdout byte ") for part in row["reason"].split(" | ")),
+                f"{name}: unexpected {mode} expectation")
+    if "xfail" in row or "stock_expectation" in row:
+        require("stock_exit" in row and isinstance(row.get("xfail"), str) and row["xfail"].strip()
+                and row.get("stock_expectation") in ("MATCH", "DIFFER"),
+                f"{name}: invalid XFAIL evidence")
+    require(row.get("verdict") == verdict(row), f"{name}: inconsistent verdict")
+
+
 def validate(report):
     """Check the driver's denominator and case invariants before comparing."""
     require(isinstance(report, dict), "expected a report")
     for key in ("php", "version", "phpc", "root"):
         require(isinstance(report.get(key), str) and report[key], f"invalid {key}")
     require(digest(report.get("phpc_sha256")), "invalid compiler hash")
-    if "zend_test" in report or "zend_test_sha256" in report:
-        require(isinstance(report.get("zend_test"), str) and report["zend_test"]
-                and digest(report.get("zend_test_sha256")), "invalid zend_test identity")
+    for module in MODULES:
+        key = module + "_sha256"
+        if module in report or key in report:
+            require(isinstance(report.get(module), str) and Path(report[module]).is_absolute()
+                    and digest(report.get(key)), f"invalid {module} identity")
     require(type(report.get("allow_large_memory", False)) is bool, "invalid large memory policy")
+    resource_keys = {"RUN_RESOURCE_HEAVY_TESTS", "USE_ZEND_ALLOC"}
+    resource_env = report.get("resource_env", {})
+    require(isinstance(resource_env, dict) and resource_env.keys() <= resource_keys
+            and all(isinstance(value, str) for value in resource_env.values()), "invalid resource environment")
     for key in ("local", "files", "allow_unlimited_memory"):
         require(type(report.get(key)) is bool, f"invalid {key}")
     require(not (report["local"] and report["files"]), "conflicting modes")
@@ -47,7 +73,7 @@ def validate(report):
     require(type(report.get("auto_extensions", False)) is bool, "invalid extension policy")
     require(embedded or not report.get("auto_extensions"), "automatic extensions require embedded mode")
     if embedded:
-        require(not (report["local"] or report["files"] or "zend_test" in report),
+        require(not (report["local"] or report["files"] or any(m in report for m in MODULES)),
                 "incompatible embedded configuration")
     if "runtime_includes" in report:
         require(report["runtime_includes"] is True and (report["local"] or report["files"]),
@@ -56,6 +82,9 @@ def validate(report):
     require(type(timeout) in (float, int) and math.isfinite(timeout) and timeout > 0,
             "invalid timeout")
     require(type(report.get("jobs")) is int and report["jobs"] > 0, "invalid jobs")
+    if "resource_heavy" in report:
+        require(report["resource_heavy"] is True and not embedded and report["jobs"] == 1
+                and resource_env == dict.fromkeys(resource_keys, "1"), "invalid resource-heavy profile")
     rows = report.get("results")
     require(isinstance(rows, list) and rows, "empty or missing results")
     cases = {}
@@ -71,9 +100,10 @@ def validate(report):
                 f"{name}: invalid fixture hashes")
         if "source_sha256" in row:
             require(digest(row["source_sha256"]), f"{name}: invalid source hash")
-        if "zend_test" in row:
-            require(row["zend_test"] is True and "zend_test" in report,
-                    f"{name}: unexpected zend_test selection")
+        for module in MODULES:
+            if module in row:
+                require(row[module] is True and module in report,
+                        f"{name}: unexpected {module} selection")
         status = row.get("status")
         require(status in STATUSES, f"{name}: invalid status")
         if status != "PASS":
@@ -83,7 +113,7 @@ def validate(report):
             require(type(row.get("stock_exit")) is int and 0 <= row["stock_exit"] <= 255
                     and all(row.get(mode) in ("PASS", "FAIL") for mode in modes),
                     f"{name}: incomplete comparison")
-            expected = "PASS" if all(row[m] == "PASS" for m in modes) else "FAIL"
+            expected = "PASS" if "xfail" not in row and all(row[m] == "PASS" for m in modes) else "FAIL"
             require(status == expected, f"{name}: inconsistent execution status")
             if "pack_diagnostic" in row:
                 require(row["vm"] == "FAIL" and row["pack_diagnostic"] in ("MATCH", "DIFFER")
@@ -91,14 +121,21 @@ def validate(report):
                         f"{name}: inconsistent diagnostic")
         else:
             require(status != "PASS", f"{name}: no execution")
+        if "verdicts" in report:
+            validate_verdict(row, modes)
+        else:
+            require(not ({"verdict", "expectations", "xfail", "stock_expectation"} & row.keys()),
+                    f"{name}: missing verdict totals")
+    if "verdicts" in report:
+        require(report["verdicts"] == totals(rows), "inconsistent verdict totals")
     counts = Counter(row["status"] for row in rows)
     require(report.get("summary") == dict(selected=len(rows), **{s: counts[s] for s in STATUSES}),
             "inconsistent summary")
     for key, fields, states in (("modes", modes, ("PASS", "FAIL")),
                                 ("pack_diagnostics", ("pack_diagnostic",), ("MATCH", "DIFFER"))):
-        totals = {field: {s: sum(r.get(field) == s for r in rows) for s in states}
-                  for field in fields}
-        require(report.get(key) == (totals if key == "modes" else totals["pack_diagnostic"]),
+        observed = {field: {s: sum(r.get(field) == s for r in rows) for s in states}
+                    for field in fields}
+        require(report.get(key) == (observed if key == "modes" else observed["pack_diagnostic"]),
                 f"inconsistent {key}")
     return cases
 
@@ -125,14 +162,16 @@ def compare(before, after):
     old, new = validate(before), validate(after)
     changed = [key for key in ("php", "version", "local", "files", "timeout", "jobs",
                                "allow_unlimited_memory", "allow_large_memory",
-                               "zend_test_sha256", "runtime_includes", "environment")
+                               "zend_test_sha256", "opcache_sha256", "intl_sha256",
+                               "runtime_includes", "environment",
+                               "resource_env", "resource_heavy")
                if before.get(key) != after.get(key)]
     if before["modes"].keys() != after["modes"].keys():
         changed.append("modes")
     if before.get("auto_extensions", False) != after.get("auto_extensions", False):
         changed.append("auto_extensions")
     for name in sorted(old.keys() & new.keys()):
-        for key in ("sha256", "fixtures", "source_sha256", "zend_test"):
+        for key in ("sha256", "fixtures", "source_sha256", *MODULES):
             if old[name].get(key) != new[name].get(key):
                 changed.append(f"{name}: {key}")
     if changed:
@@ -156,6 +195,12 @@ def compare(before, after):
             if (previous.get("pack_diagnostic") == "MATCH" and current.get("vm") != "PASS"
                     and current.get("pack_diagnostic") != "MATCH"):
                 issues.append({"kind": "diagnostic"})
+            for mode, check in previous.get("expectations", {}).items():
+                if (check == "MATCH" and current.get(mode) != "PASS"
+                        and current.get("expectations", {}).get(mode) != "MATCH"):
+                    issues.append({"kind": "expectation", "mode": mode})
+            if previous.get("verdict") == "XFAIL" and current.get("verdict") != "XFAIL":
+                issues.append({"kind": "xfail"})
         if issues:
             regressions.append({"test": name, "issues": issues, "before": previous, "after": current})
     return {"status": "regression" if regressions else "ok", "regressions": regressions,
