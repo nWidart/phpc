@@ -293,3 +293,44 @@ fn cli_reports_terminated_php_processes() {
         assert_eq!(out.stderr, b"phpc: PHP terminated by signal 15\n");
     }
 }
+
+#[test]
+fn pack_reports_original_compile_errors_without_running_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let script = cwd.join("bad.php");
+    for invalid in [
+        "function broken( {",
+        "function broken(): never { return; }",
+        r#"echo "\542"; function broken(): never { return; }"#,
+    ] {
+        fs::write(
+            &script,
+            format!("<?php\nfile_put_contents('ran','yes');\n{invalid}\n"),
+        )
+        .unwrap();
+        let stock = Command::new("php")
+            .current_dir(&cwd)
+            .arg("-n")
+            .arg(&script)
+            .output()
+            .unwrap();
+        assert_eq!(stock.status.code(), Some(255), "{stock:?}");
+        assert!(!stock.stdout.is_empty());
+        let result = run(&cwd, &["pack", "bad.php", "bundle"]);
+        assert_eq!(result.status, stock.status, "{result:?}");
+        assert_eq!(result.stdout, stock.stdout);
+        assert_eq!(result.stderr, stock.stderr);
+        assert!(!cwd.join("bundle").exists());
+    }
+    fs::write(
+        cwd.join("main.php"),
+        "<?php file_put_contents('ran','yes');",
+    )
+    .unwrap();
+    let result = run(&cwd, &["pack", "main.php", "bundle", "bad.php"]);
+    assert_eq!(result.status.code(), Some(255), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("bad.php on line 3"));
+    assert!(!cwd.join("ran").exists());
+    assert!(!cwd.join("bundle").exists());
+}

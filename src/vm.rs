@@ -63,6 +63,36 @@ fn capture(cmd: &mut Command) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+// The tokenizer lacks a filename and the cache compiler sees a rewritten
+// script. On rejection ask the CLI to compile (never execute) the original.
+#[derive(Debug)]
+pub struct CompileError(pub std::process::Output);
+
+impl std::fmt::Display for CompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PHP compilation failed")
+    }
+}
+
+impl std::error::Error for CompileError {}
+
+fn module_error(path: &Path, original: Box<dyn std::error::Error>) -> Box<dyn std::error::Error> {
+    let Ok(path) = path.canonicalize() else {
+        return original;
+    };
+    let Ok(mut output) = Command::new("php").args(["-n", "-l"]).arg(&path).output() else {
+        return original;
+    };
+    // Only strip the exact lint trailer. Never relabel a setup, rewrite,
+    // cache or tool failure as a source error.
+    let trailer = format!("Errors parsing {}\n", path.display());
+    if output.status.code() != Some(255) || !output.stdout.ends_with(trailer.as_bytes()) {
+        return original;
+    }
+    output.stdout.truncate(output.stdout.len() - trailer.len());
+    Box::new(CompileError(output))
+}
+
 // Check the host before loading any bundled native code.
 fn runtime() -> Result<String> {
     capture(php().args([
@@ -117,7 +147,8 @@ pub fn compile(
         }
     }
 
-    let program = frontend::compile(fs::read_to_string(entry)?)?;
+    let program =
+        frontend::compile(fs::read_to_string(entry)?).map_err(|e| module_error(entry, e))?;
     if program.has_payload {
         return Err("cannot pack __halt_compiler() payloads".into());
     }
@@ -133,7 +164,12 @@ pub fn compile(
     let cache = root.join(&system_id).join("__phpc__");
     let mut hashes = BTreeMap::new();
     for (module, source) in sources {
-        if module != name && frontend::compile(fs::read_to_string(&source)?)?.has_payload {
+        let input = if module == name { entry } else { &source };
+        if module != name
+            && frontend::compile(fs::read_to_string(&source)?)
+                .map_err(|e| module_error(input, e))?
+                .has_payload
+        {
             return Err("cannot pack __halt_compiler() payloads".into());
         }
         let artifact = cache.join(format!("{module}.bin"));
@@ -143,9 +179,10 @@ pub fn compile(
         capture(
             loader()
                 .args(["-d", "opcache.record_warnings=1", "-r", &compile, "--"])
-                .arg(source)
+                .arg(&source)
                 .arg(format!("/__phpc__/{module}")),
-        )?;
+        )
+        .map_err(|e| module_error(input, e))?;
         let bytes =
             fs::read(artifact).map_err(|e| format!("missing compiled module {module}: {e}"))?;
         hashes.insert(module.to_owned(), digest(&bytes));

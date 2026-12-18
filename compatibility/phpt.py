@@ -304,8 +304,14 @@ def run_case(path, options, extensions, result):
             try:
                 reset()
                 if mode == "vm":
-                    checked("pack", [options.phpc, "pack", entry, bundle, *modules],
-                            root, timeout, path_env=path_env)
+                    packed = invoke("pack", [options.phpc, "pack", entry, bundle, *modules],
+                                    root, timeout, path_env=path_env)
+                    code, out, err = packed
+                    if code or err:
+                        # Keep a matching rejection separate from an executed VM pass.
+                        if code == 255 and (out or err) and not bundle.exists():
+                            result["pack_diagnostic"] = "MATCH" if packed == stock else "DIFFER"
+                        raise Failure(f"pack exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
                     entry.unlink()
                     cmd = [options.phpc, "exec", bundle]
                 else:
@@ -392,6 +398,10 @@ def main():
     counts = Counter(row["status"] for row in report["results"])
     report["summary"] = {"selected": len(paths), **{s: counts[s] for s in STATUSES}}
     report["jobs"] = options.jobs
+    report["pack_diagnostics"] = {
+        key: sum(row.get("pack_diagnostic") == key for row in report["results"])
+        for key in ("MATCH", "DIFFER")
+    }
     report["modes"] = {
         mode: {status: sum(row.get(mode) == status for row in report["results"])
                for status in ("PASS", "FAIL")}

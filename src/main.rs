@@ -196,6 +196,12 @@ fn cli() -> Result<ExitCode> {
 
 fn main() -> ExitCode {
     cli().unwrap_or_else(|e| {
+        if let Some(vm::CompileError(output)) = e.downcast_ref() {
+            use std::io::{self, Write};
+            let _ = io::stdout().write_all(&output.stdout);
+            let _ = io::stderr().write_all(&output.stderr);
+            return php_exit(output.status);
+        }
         eprintln!("phpc: {e}");
         ExitCode::FAILURE
     })
