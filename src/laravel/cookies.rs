@@ -47,7 +47,17 @@ mod tests {
                 factories: false,
                 injected: false,
                 gather: false,
+                cors: false,
                 wire: false
+            })
+        ));
+        assert!(matches!(
+            Mode::parse("--laravel-http=cors"),
+            Some(Mode::Http {
+                factories: true,
+                injected: true,
+                cors: true,
+                ..
             })
         ));
         for flags in [
@@ -58,6 +68,7 @@ mod tests {
             "factories,factories",
             "injected,injected",
             "gather,gather",
+            "cors,cors",
             "session,unknown",
             "actions,,history",
         ] {

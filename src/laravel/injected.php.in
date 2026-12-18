@@ -11,6 +11,7 @@ if (isset($phpcPlans[$abstract])) {
         unset($phpcFirst);
         goto phpcRegular;
     }
+    PHPC_CORS
     if (isset($phpcPlan[2])) {
         $phpcType = $phpcPlan[2];
         $phpcKey = $this->aliases[$phpcType] ?? $phpcType;

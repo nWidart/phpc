@@ -1,0 +1,21 @@
+<?php
+// HandleCors needs a fresh, mutable CorsService. Only its default constructor
+// is inert. The enclosing guard already ruled out contextual and global hooks.
+if (isset($phpcPlan[3])) {
+    $phpcService = $phpcPlan[2];
+    if (!isset($this->resolved[$phpcService]) || !($this->checkedForAttributeBindings[$phpcService] ?? false)
+        || isset($this->bindings[$phpcService]) || isset($this->instances[$phpcService])
+        || isset($this->aliases[$phpcService]) || isset($this->deferredServices[$phpcService])
+        || isset($this->extenders[$phpcService])
+        || !\array_key_exists($phpcService, $this->checkedForSingletonOrScopedAttributes)
+        || $this->checkedForSingletonOrScopedAttributes[$phpcService] !== null
+        || !\PHPC_NAMESPACE\phpc_plain_factory($phpcService, $this->resolvingCallbacks,
+            $this->afterResolvingCallbacks, $phpcPlan[3])) {
+        unset($phpcFirst);
+        goto phpcRegular;
+    }
+    if ($phpcFactoryTrace ??= \getenv('PHPC_FACTORY_TRACE') === '1') {
+        \fprintf(\STDERR, "phpc_cors %s\n", $abstract);
+    }
+    return new $abstract($phpcFirst, new $phpcService());
+}

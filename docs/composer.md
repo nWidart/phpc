@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards`, `factories`, `injected` and `gather`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards`, `factories`, `injected`, `gather` and `cors`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -113,6 +113,12 @@ Each call checks the same container conditions as `factories`. It reads current 
 `--laravel-http=gather` extends the baseline HTTP resolver to inherited priorities and moves. An exact class match wins. Otherwise the first matching interface in declaration order wins, followed by the nearest matching parent. For each inversion, the helper inserts the item immediately before the earliest higher-ranked predecessor, moving intervening unranked entries as Laravel does. The original size limits, autoload and unsupported-input fallbacks still apply. The router gathers separately in dispatch and termination, reading live aliases, groups, exclusions and priorities both times. On the exact Route class a source-checked shortcut skips an empty collection transformation after Laravel has read all class and method exclusion attributes.
 
 The two options can run independently or together. See [measurements and differential tests](../benchmarks/laravel/injected.md).
+
+### CORS service resolution
+
+Use `--laravel-http=cors` or append `,cors` to an HTTP option list. It includes `injected` and `factories`. The compiler verifies the original Laravel 13.46.0 HandleCors and fruitcake/php-cors 1.4.0 CorsService sources. Once the regular container has resolved both types, the staged application can call both constructors directly. The service receives its empty default options and the middleware receives the live container instance and a **fresh service**. Neither object is reused across calls. Standalone VM builds check both loaded classes against their logical source paths.
+
+The optimization requires both classes to be unbound transients without applicable callbacks or extenders. Missing services, changed bindings, contextual arguments, aliases on either class, deferred providers and unexpected source paths take the existing container path. Each normal direct call to resolve CorsService still uses Laravel. The middleware continues to run its original skip callbacks, host and path checks, option loading, preflight handling and response header logic. `PHPC_FACTORY_TRACE=1` prints one `phpc_cors` line per direct construction of the pair. See [policy checks and worker measurements](../benchmarks/laravel/cors.md).
 
 ### Lazy routing pipeline
 

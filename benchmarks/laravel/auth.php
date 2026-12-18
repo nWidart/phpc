@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Facade;
 use Symfony\Component\HttpFoundation\Response;
 
-if ($argv !== [$argv[0], '--auth'] || !getenv('APP_KEY') || !getenv('PHPC_STATE_DIR')) {
+$timed = $argv === [$argv[0], '--auth-timed'];
+if ((!$timed && $argv !== [$argv[0], '--auth']) || !getenv('APP_KEY') || !getenv('PHPC_STATE_DIR')) {
     exit(2);
 }
 define('LARAVEL_START', microtime(true));
@@ -103,10 +104,23 @@ try {
     $router->get('fail', $action)->middleware(['web', 'auth']);
     $router->post('logout', $action)->middleware(['web', 'auth']);
 
+    // Keep diagnostic I/O off the response path. No headers or client data
+    // are recorded. The paced driver caps each worker at 1,000 scenarios.
+    $timings = '';
     while (($line = fgets(STDIN, 128)) !== false) {
+        if ($timed) {
+            $usage = getrusage();
+            $start = hrtime(true);
+        }
         $request = readRequest($line);
         $response = $kernel->handle($request);
+        if ($timed) {
+            $handled = hrtime(true);
+        }
         $kernel->terminate($request, $response);
+        if ($timed) {
+            $terminated = hrtime(true);
+        }
 
         // StartSession saved the array backend. Discard the live attributes,
         // both caches of the session guard, and per-request resolutions.
@@ -129,6 +143,21 @@ try {
             }
             $bytes = substr($bytes, $n);
         }
+        if ($timed) {
+            $done = hrtime(true);
+            $end = getrusage();
+            $cpuUs = 1000000 * ($end['ru_utime.tv_sec'] + $end['ru_stime.tv_sec']
+                - $usage['ru_utime.tv_sec'] - $usage['ru_stime.tv_sec'])
+                + $end['ru_utime.tv_usec'] + $end['ru_stime.tv_usec']
+                - $usage['ru_utime.tv_usec'] - $usage['ru_stime.tv_usec'];
+            $timings .= pack('P*', $handled - $start, $terminated - $handled, $done - $terminated, $cpuUs * 1000);
+            if (strlen($timings) > 32 * 18 * 1001) {
+                throw new RuntimeException();
+            }
+        }
+    }
+    if ($timed && file_put_contents(getenv('PHPC_STATE_DIR').'/timings.bin', $timings) !== strlen($timings)) {
+        throw new RuntimeException();
     }
     if (!feof(STDIN)) {
         throw new RuntimeException();

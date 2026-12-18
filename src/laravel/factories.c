@@ -27,7 +27,8 @@ PHP_FUNCTION(phpc_plain_factory)
         || !(ce->ce_flags & ZEND_ACC_CONSTANTS_UPDATED)
         || (ce->ce_flags & (ZEND_ACC_INTERFACE | ZEND_ACC_TRAIT | ZEND_ACC_ABSTRACT | ZEND_ACC_ENUM))
         || !zend_string_equals(ce->name, Z_STR_P(name))
-        || !zend_hash_str_exists(&ce->function_table, ZEND_STRL("handle"))) RETURN_FALSE;
+        || (!zend_hash_str_exists(&ce->function_table, ZEND_STRL("handle"))
+            && !(file && zend_string_equals_literal(ce->name, "Fruitcake\\Cors\\CorsService")))) RETURN_FALSE;
     // An application may define a class with the expected name before Composer.
     // Only the audited class in this staged framework can use injected arguments.
     if (file) {

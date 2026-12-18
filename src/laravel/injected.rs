@@ -42,7 +42,7 @@ const PLANS: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
-pub(super) fn template(root: &Path, namespace: &str, injected: bool) -> Result<String> {
+pub(super) fn template(root: &Path, namespace: &str, injected: bool, cors: bool) -> Result<String> {
     let source = include_str!("factories.php.in").replace("PHPC_NAMESPACE", namespace);
     if !injected {
         return Ok(source
@@ -73,11 +73,33 @@ pub(super) fn template(root: &Path, namespace: &str, injected: bool) -> Result<S
         }
         plans.push_str("],");
     }
+    let service = if cors {
+        checked(
+            root,
+            "vendor/laravel/framework/src/Illuminate/Http/Middleware/HandleCors.php",
+            "1aa053b7750a5d54e33256ee3a29d2053f255f75689a7520ed1409885bcd18cb",
+        )?;
+        checked(
+            root,
+            "vendor/fruitcake/php-cors/src/CorsService.php",
+            "6b55820c5b6835dab71bd5238dae0b7fde0686635594d4dcc47794f6b6af78fd",
+        )?;
+        plans.push_str(r"\Illuminate\Http\Middleware\HandleCors::class => [
+            $phpcRoot.'/Http/Middleware/HandleCors.php', \Illuminate\Contracts\Container\Container::class,
+            \Fruitcake\Cors\CorsService::class, \dirname($phpcRoot, 4).'/fruitcake/php-cors/src/CorsService.php'],");
+        println!("Laravel fresh CORS service construction enabled");
+        include_str!("cors.php.in")[5..].replace("PHPC_NAMESPACE", namespace)
+    } else {
+        String::new()
+    };
     plans.push_str("]; }");
     println!("Laravel injected middleware factories enabled");
     Ok(source
         .replace("PHPC_PLANS", &plans)
         .replace("PHPC_FILE", ", $phpcPlans[$abstract][0] ?? null")
-        .replace("PHPC_INJECT", &include_str!("injected.php.in")[5..])
+        .replace(
+            "PHPC_INJECT",
+            &include_str!("injected.php.in")[5..].replace("PHPC_CORS", &service),
+        )
         + " phpcRegular: ")
 }

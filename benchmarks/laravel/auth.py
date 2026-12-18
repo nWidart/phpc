@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -80,7 +81,7 @@ def scenario(client, send=request):
 
 
 @contextmanager
-def worker(label, command, cache=None, key=None):
+def worker(label, command, cache=None, key=None, *, timings=None):
     with tempfile.TemporaryDirectory() as state:
         # Keep CSRF enabled. Laravel skips verification under APP_ENV=testing.
         env = dict(PATH="", TMPDIR=cache or state, PHPC_STATE_DIR=state,
@@ -89,7 +90,7 @@ def worker(label, command, cache=None, key=None):
         client, server = connected()
         client.settimeout(60)
         with client, server, tempfile.TemporaryFile(dir=state) as log, subprocess.Popen(
-            command + ["--auth"], stdin=server, stdout=server, stderr=log, cwd=state, env=env,
+            command + ["--auth-timed" if timings is not None else "--auth"], stdin=server, stdout=server, stderr=log, cwd=state, env=env,
             start_new_session=True,
         ) as proc:
             server.close()
@@ -98,6 +99,8 @@ def worker(label, command, cache=None, key=None):
                 client.shutdown(socket.SHUT_WR)
                 if proc.wait(timeout=10) or log.tell() or client.recv(1):
                     raise RuntimeError(f"{label}: worker exit, stderr or framing failure")
+                if timings is not None:
+                    timings.extend(struct.iter_unpack("<4Q", (Path(state) / "timings.bin").read_bytes()))
             finally:
                 if proc.poll() is None:
                     try:

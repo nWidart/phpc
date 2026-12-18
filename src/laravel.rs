@@ -22,6 +22,8 @@ fn checked(root: &Path, file: &str, hash: &str) -> Result<String> {
     if digest(source.as_bytes()) != hash {
         let package = if file.starts_with("vendor/nesbot/carbon/") {
             "Carbon 3.15.2"
+        } else if file.starts_with("vendor/fruitcake/php-cors/") {
+            "fruitcake/php-cors 1.4.0"
         } else if file.starts_with("vendor/symfony/") {
             "Symfony 8.2.1"
         } else {
@@ -67,6 +69,7 @@ pub enum Mode {
         factories: bool,
         injected: bool,
         gather: bool,
+        cors: bool,
     },
 }
 
@@ -78,7 +81,7 @@ impl Mode {
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
         let (mut transients, mut pipeline, mut routes, mut wire) = (false, false, false, false);
         let (mut guards, mut factories) = (false, false);
-        let (mut injected, mut gather) = (false, false);
+        let (mut injected, mut gather, mut cors) = (false, false, false);
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -94,6 +97,7 @@ impl Mode {
                     "factories" => &mut factories,
                     "injected" => &mut injected,
                     "gather" => &mut gather,
+                    "cors" => &mut cors,
                     _ => return None,
                 };
                 if *enabled {
@@ -112,8 +116,9 @@ impl Mode {
             routes,
             wire,
             guards,
-            factories: factories || injected,
-            injected,
+            factories: factories || injected || cors,
+            injected: injected || cors,
+            cors,
             gather,
         })
     }
@@ -130,13 +135,14 @@ impl Mode {
         if let Mode::Http {
             factories: true,
             injected,
+            cors,
             ..
         } = self
         {
             insert(
                 &mut app,
                 make_site,
-                &injected::template(root, namespace, injected)?,
+                &injected::template(root, namespace, injected, cors)?,
             )?;
             println!("Laravel constructorless middleware factories enabled");
         }
@@ -488,8 +494,17 @@ namespace Illuminate\Auth {
                 "-r",
                 r#"
                 namespace Illuminate\Contracts\Container { interface SelfBuilding {} }
+                namespace Fruitcake\Cors {
+                    class CorsService { function __construct(array $options = []) {} }
+                    class Other { function __construct() {} }
+                }
                 namespace {
                     use function Fixture\phpc_plain_factory as plain;
+                    $cors = Fruitcake\Cors\CorsService::class;
+                    if (!plain($cors, [], [], __FILE__) || plain($cors, [], []) ||
+                        plain($cors, [], [], 'different.php') || plain($cors, [$cors=>[]], [], __FILE__) ||
+                        plain($cors, [], [$cors=>[]], __FILE__) ||
+                        plain(Fruitcake\Cors\Other::class, [], [], __FILE__)) exit(7);
                     interface Tagged {}
                     class Layer { function handle() {} }
                     class Child extends Layer implements Tagged {}

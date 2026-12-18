@@ -82,11 +82,13 @@ def instrument(app, clear_sessions, middleware):
         # Leave routes, constructors, callbacks and terminators unchanged.
         patch(entry, [
             ("$t0 = hrtime(true);", """
+            $GLOBALS['corsNs'] = $GLOBALS['corsCount'] = 0;
             $GLOBALS['gatherNs'] = $GLOBALS['gatherCount'] = 0;
             $GLOBALS['dispatchNs'] = $GLOBALS['terminateNs'] = 0;
             $GLOBALS['dispatchCount'] = $GLOBALS['terminateCount'] = 0;
             $t0 = hrtime(true);"""),
-            ("'case' =>", """'gather_ns' => $GLOBALS['gatherNs'],
+            ("'case' =>", """'cors_ns' => $GLOBALS['corsNs'], 'cors_count' => $GLOBALS['corsCount'],
+            'gather_ns' => $GLOBALS['gatherNs'],
             'gather_count' => $GLOBALS['gatherCount'],
             'dispatch_make_ns' => $GLOBALS['dispatchNs'],
             'terminate_make_ns' => $GLOBALS['terminateNs'],
@@ -112,7 +114,12 @@ def instrument(app, clear_sessions, middleware):
         ):
             patch(root / file, [(call, f"""$started = hrtime(true);
                         {call}
-                        $GLOBALS['{phase}Ns'] += hrtime(true) - $started;
+                        $elapsed = hrtime(true) - $started;
+                        $GLOBALS['{phase}Ns'] += $elapsed;
+                        if ($name === \\Illuminate\\Http\\Middleware\\HandleCors::class) {{
+                            $GLOBALS['corsNs'] += $elapsed;
+                            ++$GLOBALS['corsCount'];
+                        }}
                         ++$GLOBALS['{phase}Count'];""")])
 
 
