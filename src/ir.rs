@@ -6,6 +6,7 @@ use std::ops::Range;
 pub enum Value {
     Slot(usize),
     Literal(i64),
+    IsNull(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +37,14 @@ pub enum RowKind {
 }
 
 pub enum Step {
+    // All nonterminal returns in a region share a result slot and exit label.
+    Exit {
+        dest: usize,
+        value: Value,
+    },
+    Join {
+        dest: usize,
+    },
     Binary {
         dest: usize,
         op: Op,
@@ -105,6 +114,7 @@ pub struct JsonPlan {
 
 pub struct IntegerBody {
     // Only the foreach source is a HashTable. All other slots are integers.
+    pub nullable: std::collections::BTreeSet<usize>,
     pub array_param: Option<usize>,
     pub slots: usize,
     pub steps: Vec<Step>,

@@ -198,6 +198,7 @@ impl<'a> Parser<'a, '_> {
         let callee = &self.kernels[consumer];
         let body = callee.integer()?;
         if callee.params.len() != 2
+            || !body.nullable.is_empty()
             || body.array_param != Some(0)
             || !supported(&body.steps, &fields)
         {
@@ -231,7 +232,7 @@ fn supported(steps: &[Step], fields: &[JsonField; 2]) -> bool {
         Step::Field { key, .. } => fields.iter().any(|field| field.name == *key),
         Step::Each { kind, body, .. } => *kind == RowKind::StdClass && supported(body, fields),
         Step::Branch { yes, no, .. } => supported(yes, fields) && supported(no, fields),
-        Step::Set { .. } | Step::Binary { .. } => true,
+        Step::Set { .. } | Step::Binary { .. } | Step::Exit { .. } | Step::Join { .. } => true,
         Step::Loop { .. } => false,
     })
 }

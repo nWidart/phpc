@@ -259,3 +259,27 @@ try {
         "",
     );
 }
+
+#[test]
+fn imported_null_and_zero_iteration_paths_cannot_prove_an_integer() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+namespace Example;
+function uncertain(?int $x, int $n): int {
+    for ($i = 0; $i < $n; ++$i) {
+        if ($x === null) { return 1; }
+    }
+    return $x + 5;
+}
+const Other = 42;
+use const Example\Other as null;
+function aliased(?int $x): int {
+    if ($x === null) { return 1; }
+    return $x + 2;
+}
+var_dump(uncertain(\null, 0), aliased(42), aliased(\null));
+"#,
+        "",
+    );
+}

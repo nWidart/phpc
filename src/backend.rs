@@ -240,6 +240,7 @@ fn value(v: Value) -> String {
     match v {
         Value::Literal(n) => format!("((zend_long){n})"),
         Value::Slot(i) => format!("v{i}"),
+        Value::IsNull(i) => format!("null{i}"),
     }
 }
 
@@ -252,6 +253,10 @@ fn emit_steps(
 ) -> std::fmt::Result {
     for step in steps {
         match *step {
+            Step::Exit { dest, value: src } => {
+                writeln!(c, "{indent}v{dest} = {}; goto done{dest};", value(src))?
+            }
+            Step::Join { dest } => writeln!(c, "{indent}done{dest}: ;")?,
             Step::Set { dest, value: src } => writeln!(c, "{indent}v{dest} = {};", value(src))?,
             Step::Binary { dest, op, args } => {
                 let [a, b] = args.map(value);
@@ -412,7 +417,8 @@ fn emit_kernel(
         } else {
             "IS_LONG"
         };
-        writeln!(c, "    ZEND_ARG_TYPE_INFO(0, arg{p}, {kind}, 0)")?;
+        let nullable = u8::from(body.nullable.contains(&p));
+        writeln!(c, "    ZEND_ARG_TYPE_INFO(0, arg{p}, {kind}, {nullable})")?;
     }
     writeln!(c, "ZEND_END_ARG_INFO()\nPHP_FUNCTION(phpc_native_{i}) {{")?;
     for slot in 0..body.slots {
@@ -423,8 +429,15 @@ fn emit_kernel(
         };
         writeln!(c, "    {ty}v{slot};")?;
     }
+    for p in &body.nullable {
+        writeln!(c, "    bool null{p};")?;
+    }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
     for p in 0..n {
+        if body.nullable.contains(&p) {
+            writeln!(c, "        Z_PARAM_LONG_OR_NULL(v{p}, null{p})")?;
+            continue;
+        }
         let parse = if body.array_param == Some(p) {
             "Z_PARAM_ARRAY_HT"
         } else {
