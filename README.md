@@ -176,4 +176,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-phpc is licensed under either the [MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), at your option. This covers phpc and the code it generates. Executables built with `phpc standalone` also contain the PHP runtime, which uses the [PHP License](https://www.php.net/license/). Check its terms before you distribute them.
+phpc is licensed under the [MIT license](LICENSE). This covers phpc and the code it generates. Executables built with `phpc standalone` also contain the PHP runtime, which uses the [PHP License](https://www.php.net/license/). Check its terms before you distribute them.

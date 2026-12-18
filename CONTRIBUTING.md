@@ -49,4 +49,4 @@ For a claim about performance, add or update a page under [benchmarks](benchmark
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [MIT license](LICENSE-MIT) and the [Apache License 2.0](LICENSE-APACHE), as described in the [README](README.md#license).
+By contributing, you agree that your contributions are licensed under the [MIT license](LICENSE).
