@@ -4,6 +4,7 @@ mod actions;
 mod cookies;
 mod routes;
 mod session;
+mod wire;
 use crate::{Result, digest};
 pub use actions::Actions;
 use std::fs;
@@ -60,6 +61,7 @@ pub enum Mode {
         transients: bool,
         pipeline: bool,
         routes: bool,
+        wire: bool,
     },
 }
 
@@ -69,7 +71,7 @@ impl Mode {
             return Some(Self::Di);
         }
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
-        let (mut transients, mut pipeline, mut routes) = (false, false, false);
+        let (mut transients, mut pipeline, mut routes, mut wire) = (false, false, false, false);
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -80,6 +82,7 @@ impl Mode {
                     "transients" => &mut transients,
                     "pipeline" => &mut pipeline,
                     "routes" => &mut routes,
+                    "wire" => &mut wire,
                     _ => return None,
                 };
                 if *enabled {
@@ -96,6 +99,7 @@ impl Mode {
             transients,
             pipeline,
             routes,
+            wire,
         })
     }
 
@@ -153,6 +157,7 @@ impl Mode {
             transients,
             pipeline,
             routes,
+            wire,
             ..
         } = self
         {
@@ -188,6 +193,9 @@ impl Mode {
             }
             if routes {
                 routes::specialize(root)?;
+            }
+            if wire {
+                wire::specialize(root, namespace)?;
             }
             specialize_http(root, namespace, actions, pipeline)?;
         }

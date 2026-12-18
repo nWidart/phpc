@@ -42,7 +42,8 @@ mod tests {
                 actions: false,
                 transients: false,
                 pipeline: false,
-                routes: false
+                routes: false,
+                wire: false
             })
         ));
         for flags in [

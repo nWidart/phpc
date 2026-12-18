@@ -95,6 +95,21 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
         )?;
     }
     let mut template = include_str!("module.c").to_owned();
+    if matches!(laravel, Mode::Http { wire: true, .. }) {
+        kernels.push_str(include_str!("laravel/wire.c"));
+        for name in [
+            "phpc_server_headers",
+            "phpc_header_map",
+            "phpc_header_lines",
+        ] {
+            writeln!(
+                entries,
+                "ZEND_NS_FE(\"{}\", {name}, phpc_header_args)",
+                program.helper_namespace
+            )?;
+        }
+        template = template.replace("/* wire startup */", "phpc_wire_startup();");
+    }
     if matches!(laravel, Mode::Http { cookies: true, .. }) {
         kernels.push_str(include_str!("laravel/envelope.c"));
         for name in ["phpc_unpack", "phpc_pack"] {

@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline` and `routes`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes` and `wire`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -115,6 +115,18 @@ For lists of at least eight routes, the generated code decodes the path once and
 Ordinary method lookups avoid an array union when no domain routes exist for the method. Compiled collections use a loop to rebuild the method map with live domain and URI keys and the same precedence for dynamic routes. Symfony continues to handle compiled hits. There is no cross-request cache of matches, parameters or errors. Explicit and implicit bindings, reporting and rendering still run through Laravel.
 
 `PHPC_ROUTE_TRACE=1` writes `phpc_route scan N` when filtering starts. N is the size of the candidate list. Alternate method scans can produce multiple lines per request. See the [mixed route benchmark](../benchmarks/laravel/routes.md) for phase timings, limitations and standalone reproduction.
+
+### HTTP headers
+
+Use `--laravel-http=wire` alone or append `,wire` to an HTTP option list. The compiler verifies the original Symfony HttpFoundation 8.2.1 ServerBag, HeaderBag and ResponseHeaderBag sources and changes the staged ServerBag and HeaderBag. This works with reusable builds and packaged VM modules.
+
+* ServerBag extracts string-valued HTTP entries from the server map. Authorization inputs, special content fields and unusual keys take the original PHP path. Request URI parsing, query decoding and factory dispatch remain in Symfony.
+* A fresh, exact HeaderBag can normalize ordinary string keys and values directly. It preserves replacement order for names that normalize to the same key. Cache-Control parsing stays in PHP.
+* For exact HeaderBag and ResponseHeaderBag objects, Symfony still gathers the fields, invokes cookie conversions and sorts the keys. A native helper formats the resulting string values using the same title case, padding and CRLF bytes. If it declines, PHP continues from the already collected fields. This avoids repeating cookie side effects.
+
+Each helper accepts up to 64 input entries. Names in the fast path start with an ASCII letter and contain only ASCII letters, digits, hyphens and underscores, up to 128 bytes. Response formatting accepts up to 128 lines and 65,536 bytes of combined values. Larger inputs, references in inspected fields, unsupported conversions, subclasses and disabled required builtins use PHP. These helpers assume normal Symfony namespace resolution.
+
+Set `PHPC_WIRE_TRACE=1` for `phpc_wire server`, `phpc_wire map` and `phpc_wire lines` hits. Traces omit field contents. The [transport benchmark](../benchmarks/laravel/transport.md) separates the helpers from worker scheduling and socket costs. This option does not change the transport or start a server.
 
 ## State and limits
 
