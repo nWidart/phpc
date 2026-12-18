@@ -89,7 +89,66 @@ for version in 8.4.29 8.3.38; do
 done
 ~~~
 
-## Reference results
+## Compare runtime baselines
+
+Use the same reviewed checkout for every mode. `--virtual` selects virtual
+paths without linking. `--embedded` includes the virtual VM comparison.
+With PHP 8.4.29 on PATH, set `PHP_SRC` to the matching checkout and
+`PHPC_EMBED_RUNTIME` to the [v2 SDK](../../docs/embedded.md). Set
+[compiler provenance](../README.md#runtime-identity-and-sharing-results)
+before running. Use `--phpc PATH` for a separate compiler.
+
+~~~sh
+reports=$(mktemp -d)
+run_selection() {
+    label=$1
+    shift
+    code=0
+    python3 -B compatibility/stdlib/check.py --php-src "$PHP_SRC" "$@" > "$reports/$label.json" || code=$?
+    printf '%s exit %s\n' "$label" "$code"
+    if [ "$code" -gt 1 ]; then exit "$code"; fi
+}
+run_selection local
+run_selection moved --files
+run_selection virtual --virtual
+for baseline in host sdk; do
+    run_selection "$baseline-full" --embedded --baseline "$baseline"
+    run_selection "$baseline-auto" --embedded --baseline "$baseline" --auto-extensions
+done
+~~~
+
+The loop keeps strict failures visible and continues after exit 1 to collect
+every mode. Exit 2 indicates a setup or report error. The helper verifies
+all 64 paths and hashes before execution and checks the reported hashes
+again. Compare successive compiler builds within each labeled selection.
+Never add the overlapping selections together.
+
+### Reviewed matrix on 2026-12-18
+
+Measured on macOS arm64 with release compiler `74a8055`, the pinned 64
+cases, one worker per invocation and the v2 Darwin arm64 SDK. Each row or
+registry repeats the same selection. All 64 stock expectations and all 64
+`run` comparisons passed in each run. A dash means the mode was absent.
+Strict counts require all requested modes to match. Expectation-only
+results still give the driver exit 1.
+
+| Reference | Bundle | Strict VM | Strict linked | Strict overall | Expectation only |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Host 8.3.38 and 8.4.29, each | Local | 64 | — | 64 | 0 |
+| Host 8.3.38 and 8.4.29, each | Moved files | 64 | — | 64 | 0 |
+| Host 8.3.38 and 8.4.29, each | Virtual | 62 | — | 62 | 2 |
+| Host 8.4.29 | Embedded, full and automatic, each | 62 | 61 | 61 | 3 |
+| SDK 8.4.29 | Embedded, full and automatic, each | 62 | 62 | 62 | 2 |
+
+There were no skips, unsupported cases, rejections, XFAILs, XPASSes or
+other failures. The two [filename length differences](#relocatable-path-discrepancy)
+affected both virtual and linked runs. In `ext/pcre/tests/match_flags3.phpt`,
+the host CLI with PCRE 10.49 warned at offset 5. The SDK CLI with PCRE 10.44
+and both linked registries warned at offset 4. The comparator rejects a
+change of reference even though both PHP versions are 8.4.29. The selection
+does not measure PHP compatibility beyond these cases.
+
+## Earlier reference results
 
 Measured on macOS arm64 with the compiler and driver at `e20fbd1`.
 Stock counts show matched expectations. Run and VM counts show passes

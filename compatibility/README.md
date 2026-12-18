@@ -128,6 +128,45 @@ with the JSON report, which includes the PHP executable and version, phpc
 path and SHA-256, timeout, root, individual file hashes, outcomes and counts.
 No upstream tests are vendored or included in the offline count.
 
+### Runtime identity and sharing results
+
+By default, `--baseline host` uses the PHP CLI and `php-config` on PATH for
+stock PHP, `run` and VM. With `--embedded`, the linked candidate always uses
+`PHPC_EMBED_RUNTIME`. Add `--baseline sdk` to use that SDK's CLI and tools
+for the reference and both other candidates too. The driver checks the
+SDK reference against the SDK fingerprint before running cases. The
+[90-case driver](upstream/README.md) and [64-case matrix](stdlib/README.md#compare-runtime-baselines)
+accept the same baseline choice. Check the same inputs separately against
+each reference. Changing the reference can change extension skips.
+
+Every JSON report records `runtime` with PHP version, OS, machine, integer
+width, debug and ZTS flags, loaded module versions, library versions exposed
+by PHP (including PCRE and timezone data), and SHA-256 hashes of PHP,
+`php-config` and OPcache. These are startup observations under `-n`.
+They do not inventory every external dependency. Optional shared modules
+retain their separate hashes. Linked runs add `sdk.runtime`, SDK version and
+archive hash, plus v2 registry and producer hashes. For automatic builds,
+`selected_extensions` records the producer's verified selection on each
+successful link. Core is implicit. Full builds use the SDK registry.
+
+The binary hash identifies the compiler tested. Set `PHPC_COMPILER_REVISION`
+to its full Git commit hash when known. The driver records this supplied
+value as `compiler_revision`, or null if absent. A checkout can differ from
+an existing binary. For a fresh build from a clean checkout, run
+
+~~~sh
+cargo build --release --locked
+export PHPC_COMPILER_REVISION=$(git rev-parse HEAD)
+python3 -B compatibility/phpt.py --json > private.json
+python3 -B compatibility/ci/public.py private.json > share.json
+~~~
+
+Keep raw reports and comparison diffs private. They contain absolute paths,
+diagnostics and potentially application output. The [exporter](ci/public.py)
+retains relative test names, hashes, runtime evidence and individual outcomes
+while omitting local paths, raw streams and free-text reasons. Use raw JSON
+for [regression comparisons](ci/README.md#compare-individual-reports).
+
 ### Additional coverage profiles
 
 The [optional extension guide](extensions/PHPT.md) covers `--opcache` and

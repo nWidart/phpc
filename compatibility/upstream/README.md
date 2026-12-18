@@ -37,7 +37,11 @@ python3 -B compatibility/upstream/run.py --php-src "$PHP_SRC" --jobs 2 \
   --phpc target/release/phpc --json > upstream.json
 ~~~
 
-Add `--auto-extensions` to select a registry for each test, including its declared EXTENSIONS. Omit `--json` and the redirection for per-test progress. The wrapper checks
+Use `--baseline sdk` for the SDK CLI as the reference or leave the default
+`--baseline host` for PHP on PATH. Record [compiler provenance](../README.md#runtime-identity-and-sharing-results)
+before running. Add `--auto-extensions` to select a registry for each test,
+including its declared EXTENSIONS. Omit `--json` and the redirection for
+per-test progress. The wrapper checks
 all hashes and the selection size before starting [phpt.py](../phpt.py)
 with `--embedded`, a 30-second timeout per process and one or two workers
 (default two). It does not fetch files, build PHP or discover extra tests.

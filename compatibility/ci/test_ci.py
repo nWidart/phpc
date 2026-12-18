@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from compare import compare, validate
+from public import project
 import run
 from verdicts import totals, verdict
 
@@ -100,6 +101,117 @@ class Comparisons(unittest.TestCase):
             broken["results"][0]["status"] = "PASS"
             with self.assertRaisesRegex(ValueError, "inconsistent execution status"):
                 validate(broken)
+
+    @staticmethod
+    def fingerprinted_report():
+        legacy = report(case(embedded="PASS"))
+        legacy["modes"]["embedded"] = {"PASS": 1, "FAIL": 0}
+        runtime = dict(version=legacy["version"], os="Linux", machine="arm64",
+                       int_size=8, zts=False, debug=False, modules={"core": "8.3.38", "json": "8.3.38", "spl": "8.3.38"},
+                       libraries={"pcre": "10.49", "timezone": "2026.6"}, php_sha256="1" * 64,
+                       opcache_sha256="2" * 64, php_config_sha256="3" * 64)
+        sdk = dict(version="phpc-test-v2", runtime=deepcopy(runtime), libphpc_sha256="4" * 64,
+                   registry_sha256="5" * 64, producer_sha256="6" * 64)
+        passed = case(embedded="PASS", verdict="PASS")
+        return dict(legacy, runtime=runtime, sdk=sdk, baseline="host", compiler_revision=None,
+                    results=[passed], verdicts=totals([passed]), auto_extensions=False)
+
+    def test_fingerprints_require_consistent_evidence(self):
+        base = self.fingerprinted_report()
+        sdk, runtime = base["sdk"], base["runtime"]
+        for key in ("auto_extensions", "verdicts", "compiler_revision"):
+            incomplete = base.copy()
+            del incomplete[key]
+            with self.assertRaisesRegex(ValueError, key):
+                validate(incomplete)
+        self.assertEqual(compare(base, dict(base, baseline="sdk"))["changed"], ["baseline"])
+        with self.assertRaisesRegex(ValueError, "SDK baseline"):
+            validate(dict(base, baseline="sdk", sdk=dict(sdk, runtime=dict(runtime, machine="other"))))
+        legacy = report(case(embedded="PASS"))
+        legacy["modes"]["embedded"] = {"PASS": 1, "FAIL": 0}
+        self.assertEqual(compare(legacy, base)["status"], "incomparable")
+        with self.assertRaises(ValueError):
+            validate(dict(base, compiler_revision="branch-name"))
+        for bad in (dict(base, sdk=None), dict(base, runtime={}), dict(base, version="8.3.39"),
+                    dict(base, sdk=dict(sdk, libphpc_sha256="bad")), dict(report(case()), sdk=sdk)):
+            with self.assertRaises(ValueError):
+                validate(bad)
+
+    def test_relocation_keeps_identity_and_export_omits_legacy_paths(self):
+        base = self.fingerprinted_report()
+        old = dict(base, environment=dict(php="/bin/php", php_config="/bin/php-config"))
+        moved = dict(base, php="/opt/php", compiler_revision="b" * 40,
+                     environment=dict(php="/opt/php", php_config="/opt/php-config"))
+        self.assertEqual(compare(old, moved)["status"], "ok")
+        # A legacy producer could include PHP_BINARY alongside the identity.
+        paths = deepcopy(moved)
+        for fingerprint in (paths["runtime"], paths["sdk"]["runtime"]):
+            fingerprint["php"] = "/private/checkout/bin/php"
+        safe = project(paths)
+        self.assertNotIn("/private/checkout", json.dumps(safe))
+        self.assertEqual(safe["sdk"], base["sdk"])
+        self.assertEqual(safe["runtime"], base["runtime"])
+
+    def test_dependency_changes_are_incomparable_under_identical_php_versions(self):
+        base = self.fingerprinted_report()
+        self.assertEqual(compare(base, dict(base, phpc_sha256="7" * 64))["status"], "ok")
+        for field in ("runtime.php_sha256", "runtime.opcache_sha256", "runtime.php_config_sha256",
+                      "sdk.runtime.php_sha256", "sdk.libphpc_sha256", "sdk.registry_sha256",
+                      "sdk.producer_sha256", "sdk.runtime.libraries.pcre", "runtime.libraries.pcre",
+                      "sdk.runtime.modules.json", "runtime.machine"):
+            new = deepcopy(base)
+            *keys, key = field.split(".")
+            target = new
+            for part in keys:
+                target = target[part]
+            target[key] = "8" * 64 if key.endswith("sha256") else "other"
+            self.assertEqual(compare(base, new), {"status": "incomparable", "changed": [field]})
+            del target[key]
+            if key != "json":
+                with self.assertRaises(ValueError):
+                    validate(new)
+
+    def test_automatic_selection_requires_evidence_and_preserves_link_failure(self):
+        base = self.fingerprinted_report()
+        passed = base["results"][0]
+        auto = dict(base, auto_extensions=True,
+                    results=[dict(passed, selected_extensions=["json"])])
+        validate(auto)
+        for invalid in ([], ["unknown"], ["json", "json"], None):
+            with self.assertRaises(ValueError):
+                validate(dict(auto, results=[dict(passed, selected_extensions=invalid)]))
+        with self.assertRaises(ValueError):
+            validate(dict(base, auto_extensions=True))
+        other = dict(auto, results=[dict(passed, selected_extensions=["json", "spl"])])
+        self.assertEqual(compare(auto, other)["changed"], ["a.phpt: selected_extensions"])
+        failure = report(case(status="FAIL", stock_exit=0, run="PASS", vm="PASS",
+                              embedded="FAIL", reason="embedded link exit 1"))
+        failure["modes"]["embedded"] = {"PASS": 0, "FAIL": 1}
+        failure["results"][0]["verdict"] = "FAIL"
+        broken = dict(auto, results=failure["results"], modes=failure["modes"],
+                      summary=failure["summary"], verdicts=totals(failure["results"]))
+        self.assertEqual(compare(auto, broken)["status"], "regression")
+
+    def test_public_evidence_omits_raw_paths_and_free_text(self):
+        private = "/private/checkout"
+        rejection = case(status="FAIL", stock_exit=255, run="PASS", vm="FAIL",
+                         pack_diagnostic="MATCH", reason=f"vm pack exit 255, {private}",
+                         fixtures={private: "d" * 64})
+        rejection["verdict"] = verdict(rejection)
+        raw = dict(report(rejection), php=private, phpc=private, root=private,
+                   intl=private, intl_sha256="b" * 64, compiler_revision="c" * 40,
+                   verdicts=totals([rejection]), environment=dict(php_config=private))
+        safe = project(raw)
+        self.assertNotIn(private, json.dumps(safe))
+        self.assertEqual(safe["compiler_revision"], raw["compiler_revision"])
+        self.assertEqual(safe["results"][0]["verdict"], "EXPECTED_REJECTION")
+        self.assertEqual(safe["summary"]["FAIL"], 1)
+        self.assertEqual(safe["modes"]["vm"]["PASS"], 0)
+        gate = dict(status="error", checks={}, error=private, environment=raw["environment"],
+                    suites=dict(controls=dict(regressions=[dict(kind="fail", test="a.phpt", actual=rejection)])))
+        self.assertNotIn(private, json.dumps(project(gate)))
+        with self.assertRaises(ValueError):
+            project(report(case(private + "/test.phpt")))
 
     def test_equal_counts_hide_replacements_and_new_failures(self):
         old = report(case(), case("b.phpt", "FAIL"))

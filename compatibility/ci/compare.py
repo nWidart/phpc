@@ -32,6 +32,65 @@ def digest(value):
     return isinstance(value, str) and DIGEST.fullmatch(value)
 
 
+def validate_runtime(info):
+    require(isinstance(info, dict), "missing runtime fingerprint")
+    for key in ("version", "os", "machine"):
+        require(isinstance(info.get(key), str) and info[key].strip(), f"invalid runtime {key}")
+    for key in ("php_sha256", "php_config_sha256", "opcache_sha256"):
+        require(digest(info.get(key)), f"invalid runtime {key}")
+    require(type(info.get("int_size")) is int and info["int_size"] in (4, 8)
+            and all(type(info.get(k)) is bool for k in ("zts", "debug")), "invalid PHP build")
+    libraries = info.get("libraries")
+    require(isinstance(libraries, dict) and {"pcre", "timezone"} <= libraries.keys()
+            and all(isinstance(v, str) and v for v in libraries.values()), "invalid library versions")
+    modules = info.get("modules")
+    require(isinstance(modules, dict) and "core" in modules
+            and all(k and k == k.lower() and (v is None or isinstance(v, str) and v)
+                    for k, v in modules.items()), "invalid PHP modules")
+
+
+def validate_fingerprints(report, embedded):
+    revision = report.get("compiler_revision")
+    require(revision is None or isinstance(revision, str) and re.fullmatch("[a-f0-9]{40}|[a-f0-9]{64}", revision),
+            "invalid compiler revision")
+    # Older reports can still be compared with each other.
+    if "runtime" not in report:
+        require("sdk" not in report and "baseline" not in report, "missing stock runtime")
+        return
+    for key in ("auto_extensions", "verdicts", "compiler_revision"):
+        require(key in report, f"missing {key}")
+    require(report.get("baseline") == "host" or embedded and report.get("baseline") == "sdk",
+            "invalid runtime baseline")
+    runtime = report["runtime"]
+    validate_runtime(runtime)
+    require(runtime["version"] == report["version"], "inconsistent stock PHP")
+    require(("sdk" in report) == embedded, "inconsistent SDK fingerprint")
+    if embedded:
+        sdk = report["sdk"]
+        require(isinstance(sdk, dict) and isinstance(sdk.get("version"), str)
+                and sdk["version"].strip() and digest(sdk.get("libphpc_sha256")), "invalid SDK")
+        validate_runtime(sdk.get("runtime"))
+        if report["baseline"] == "sdk":
+            require(runtime == sdk["runtime"], "inconsistent SDK baseline")
+        if sdk["version"] == "phpc-8.4.29-arm64-v1":
+            require(not report.get("auto_extensions"), "automatic selection requires v2 SDK")
+        else:
+            require(digest(sdk.get("registry_sha256")) and digest(sdk.get("producer_sha256")),
+                    "invalid SDK registry or producer")
+
+
+def validate_selection(report, row):
+    auto = report.get("auto_extensions") and "sdk" in report
+    if "selected_extensions" in row:
+        names = row["selected_extensions"]
+        require(auto and "embedded" in row and isinstance(names, list) and names
+                and all(isinstance(n, str) and n != "core" and n in report["sdk"]["runtime"]["modules"]
+                        for n in names)
+                and names == sorted(set(names)), f"{row['test']}: invalid extension selection")
+    elif auto and (row.get("embedded") == "PASS" or "embedded" in row.get("expectations", {})):
+        raise ValueError(f"{row['test']}: missing extension selection")
+
+
 def validate_verdict(row, modes):
     name = row["test"]
     checks = row.get("expectations", {})
@@ -75,6 +134,8 @@ def validate(report):
     if embedded:
         require(not (report["local"] or report["files"] or any(m in report for m in MODULES)),
                 "incompatible embedded configuration")
+    require(isinstance(report.get("environment", {}), dict), "invalid environment")
+    validate_fingerprints(report, embedded)
     if "runtime_includes" in report:
         require(report["runtime_includes"] is True and (report["local"] or report["files"]),
                 "runtime includes need a physical tree")
@@ -126,6 +187,7 @@ def validate(report):
         else:
             require(not ({"verdict", "expectations", "xfail", "stock_expectation"} & row.keys()),
                     f"{name}: missing verdict totals")
+        validate_selection(report, row)
     if "verdicts" in report:
         require(report["verdicts"] == totals(rows), "inconsistent verdict totals")
     counts = Counter(row["status"] for row in rows)
@@ -158,19 +220,47 @@ def hazards(row):
                 yield {"kind": "signal", "stage": part.split()[0], "signal": int(marker[1])}
 
 
+def fingerprint_changes(before, after, prefix):
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in sorted(before.keys() | after.keys()):
+            field = f"{prefix}.{key}"
+            if key not in before or key not in after:
+                yield field
+            else:
+                yield from fingerprint_changes(before[key], after[key], field)
+    elif before != after:
+        yield prefix
+
+
 def compare(before, after):
     old, new = validate(before), validate(after)
-    changed = [key for key in ("php", "version", "local", "files", "timeout", "jobs",
+    changed = [key for key in ("version", "local", "files", "timeout", "jobs",
                                "allow_unlimited_memory", "allow_large_memory",
                                "zend_test_sha256", "opcache_sha256", "intl_sha256",
-                               "runtime_includes", "environment",
+                               "runtime_includes", "baseline",
                                "resource_env", "resource_heavy")
                if before.get(key) != after.get(key)]
+    if "runtime" in before and "runtime" in after:
+        # Relocation alone does not affect a fingerprinted PHP installation.
+        def environment(report):
+            if "environment" in report:
+                return {k: v for k, v in report["environment"].items() if k not in ("php", "php_config")}
+        if environment(before) != environment(after):
+            changed.append("environment")
+    else:
+        changed.extend(k for k in ("php", "environment") if before.get(k) != after.get(k))
+    for key in ("runtime", "sdk"):
+        changed.extend(fingerprint_changes(before.get(key), after.get(key), key))
     if before["modes"].keys() != after["modes"].keys():
         changed.append("modes")
     if before.get("auto_extensions", False) != after.get("auto_extensions", False):
         changed.append("auto_extensions")
     for name in sorted(old.keys() & new.keys()):
+        # A failed link has no registry. Preserve the loss of an execution
+        # as a regression rather than discarding it as a different profile.
+        if ("selected_extensions" in old[name] and "selected_extensions" in new[name]
+                and old[name]["selected_extensions"] != new[name]["selected_extensions"]):
+            changed.append(f"{name}: selected_extensions")
         for key in ("sha256", "fixtures", "source_sha256", *MODULES):
             if old[name].get(key) != new[name].get(key):
                 changed.append(f"{name}: {key}")

@@ -70,7 +70,7 @@ def benchmarks(root):
 
 def compatibility(root):
     parts = ['<p>Linux gate verdicts include expected skips and intentional failures. '
-             'Expand a suite for raw PHPT outcomes and a case for its diagnostics.</p>']
+             'Expand a suite for PHPT verdicts and a case for its execution modes.</p>']
     for minor in ('8.3', '8.4'):
         folder = root / f'compatibility-php-{minor}'
         if not (folder / 'gate.json').exists():
@@ -91,8 +91,13 @@ def compatibility(root):
             if path.exists():
                 raw = read(path)
                 counts = [int(raw['summary'].get(k, 0)) for k in ('PASS', 'FAIL', 'SKIP', 'UNSUPPORTED')]
+                if suite == 'relocatable' and 'runtime' in raw:
+                    parts.append(details('Reference PHP and compiler', {
+                        key: raw.get(key) for key in ('baseline', 'runtime', 'compiler_revision', 'phpc_sha256')
+                    }))
                 cases = sorted(raw['results'], key=lambda case: case['status'] == 'PASS')
-                body = ''.join(details(f'{c["status"]} · {c["test"]}', c) for c in cases)
+                body = details('Verdict totals', raw['verdicts']) if 'verdicts' in raw else ''
+                body += ''.join(details(f'{c.get("verdict", c["status"])} · {c["test"]}', c) for c in cases)
                 label = f'<details><summary>{label}</summary>{body}</details>'
             if problems:
                 label += details(f'{len(problems)} unexpected outcomes', problems)
