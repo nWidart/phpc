@@ -30,7 +30,7 @@ def state(before, after, visit):
     return dict(before=before, after=after, visit=visit, rotated=before != after)
 
 
-def race_request(client, path, jar):
+def race_request(client, path, jar, padding):
     # Unlike auth.request, the expected visit or status depends on which
     # worker acquired the session first. Check those across the whole batch.
     post = path == "/logout"
@@ -43,6 +43,8 @@ def race_request(client, path, jar):
         response.begin()
         if response.version != 11 or response.will_close or response.length is None:
             raise CheckFailed("bad HTTP framing")
+        if padding and response.status in (200, 409) and response.getheader("X-Probe-Padding") != str(padding):
+            raise CheckFailed("session payload verification missing")
         body = json.loads(response.read())
         fields = response.headers.get_all("Set-Cookie", [])
     cookies = dict(field.split(";", 1)[0].split("=", 1) for field in fields)
@@ -56,19 +58,19 @@ def race_request(client, path, jar):
     return response.status, body, {**jar, **cookies}
 
 
-def race(clients, path, jars):
+def race(clients, path, jars, padding):
     gate = Barrier(4, timeout=10)
 
     def send(client, jar):
         gate.wait()
-        return race_request(client, path, jar)
+        return race_request(client, path, jar, padding)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         return list(pool.map(send, clients, jars))
 
 
-def increments(clients, jars, first):
-    rows = race(clients, "/private", jars)
+def increments(clients, jars, first, padding):
+    rows = race(clients, "/private", jars, padding)
     visits = []
     for status, body, _ in rows:
         visit = body.get("visit")
@@ -82,7 +84,7 @@ def increments(clients, jars, first):
     return [cookies for _, _, cookies in rows]
 
 
-def scenario(clients, replace):
+def scenario(clients, replace, padding):
     # Bootstrap both identities across workers and warm all four before racing.
     guest = request(clients[0], "/who", {}, 200, state(None, None, 1))
     original = request(clients[1], "/login/1", guest, 200, state(None, 1, 2))
@@ -92,11 +94,11 @@ def scenario(clients, replace):
     mismatch = {"message": "CSRF token mismatch."}
     request(clients[3], "/private", guest, 401, denied)
 
-    renewed = increments(clients, [original] * 4, 3)
+    renewed = increments(clients, [original] * 4, 3, padding)
     # Different ciphertexts for the same ID must still contend on one lock.
-    renewed = increments(clients, [original, *renewed[:3]], 7)
+    renewed = increments(clients, [original, *renewed[:3]], 7, padding)
     failed = []
-    for status, body, jar in race(clients, "/fail", [original] * 4):
+    for status, body, jar in race(clients, "/fail", [original] * 4, padding):
         if status != 409 or body != {"message": "Conflict for 1"}:
             raise CheckFailed("unexpected failed action response")
         failed.append(jar)
@@ -110,7 +112,7 @@ def scenario(clients, replace):
     # Only the winner can invalidate the session. Subsequent requests with
     # the old token must fail CSRF validation before reaching the action.
     stale = [original, renewed[0], failed[2], latest]
-    rows = race(clients, "/logout", stale)
+    rows = race(clients, "/logout", stale, padding)
     if sorted(status for status, _, _ in rows) != [200, 419, 419, 419]:
         raise CheckFailed("expected exactly one successful logout")
     for status, body, jar in rows:
@@ -124,12 +126,17 @@ def scenario(clients, replace):
     request(clients[3], "/private", other, 200, state(2, 2, 4))
 
 
-def run(label, commands):
+def run(label, commands, padding):
     key = "base64:" + base64.b64encode(os.urandom(32)).decode()
-    with tempfile.TemporaryDirectory() as directory, owner(commands[0], directory, key), ExitStack() as stack:
+    with ExitStack() as stack:
+        directory = stack.enter_context(tempfile.TemporaryDirectory())
+        cache = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(owner(commands[0], directory, key, cache=cache))
+
         def start(slot, command):
-            cmd = ["/usr/bin/env", f"PHPC_SESSION_DIR={directory}", "PHPC_SESSION_MEMORY=1", *command]
-            return slot.enter_context(worker(label, cmd, key=key))
+            cmd = ["/usr/bin/env", f"PHPC_SESSION_DIR={directory}", "PHPC_SESSION_MEMORY=1",
+                   f"PHPC_SESSION_PADDING={padding}", *command]
+            return slot.enter_context(worker(label, cmd, key=key, cache=cache))
 
         slot = stack.enter_context(ExitStack())
         clients = [start(slot if i == 1 else stack, command) for i, command in enumerate(commands)]
@@ -138,7 +145,7 @@ def run(label, commands):
             slot.close()
             clients[1] = start(slot, commands[1])
 
-        scenario(clients, replace)
+        scenario(clients, replace, padding)
     print(f"{label}: concurrent auth passed", flush=True)
 
 
@@ -146,7 +153,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stock_auth_php", type=Path, metavar="STOCK_AUTH_PHP")
     parser.add_argument("standalone", type=Path, metavar="STANDALONE")
+    parser.add_argument("--payload-bytes", type=int, default=0, help="extra session bytes (0 to 15360)")
     args = parser.parse_args()
+    if not 0 <= args.payload_bytes <= 15360:
+        parser.error("payload must be between 0 and 15360 bytes")
     label = "setup"
     try:
         php = Path(shutil.which("php")).resolve(strict=True)
@@ -154,7 +164,7 @@ def main():
         standalone = [str(args.standalone.resolve(strict=True))]
         for label, commands in (("stock", [stock] * 4), ("standalone", [standalone] * 4),
                                 ("mixed", [stock, standalone] * 2)):
-            run(label, commands)
+            run(label, commands, args.payload_bytes)
     except CheckFailed as error:
         raise SystemExit(f"{label}: concurrent auth failed ({error})") from None
     except Exception as error:

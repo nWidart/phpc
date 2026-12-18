@@ -6,12 +6,15 @@ The [authenticated Laravel fixture](auth.php) has an opt-in, single-host memory 
 
 ## Session lifetime
 
-The [owner](memory_owner.py) starts the same executable in `--memory-owner` mode with a new private session directory and the group's application key. It stays alive across worker replacements. The [PHP owner](memory_owner.php) creates one exclusive 0600 System V segment of 3,936,256 bytes, a random nonce, an authenticated descriptor and 64 private advisory lock files. A worker checks the owner lock, descriptor, segment size and nonce before attaching. Session records live in shared memory. The files provide discovery and locking. All workers must trust the directory, run as the same user and use compatible configuration and keys.
+The [owner](memory_owner.py) starts the same executable in `--memory-owner` mode with a new private session directory and the group's application key. It stays alive across worker replacements. The [PHP owner](memory_owner.php) creates one exclusive 0600 System V segment of 3,936,256 bytes, a random nonce, an authenticated descriptor and private advisory lock files. A worker checks the owner lock, descriptor, segment size and nonce before attaching. Session records live in shared memory. The files provide discovery and locking. All workers must trust the directory, run as the same user and use compatible configuration and keys.
 
-The [session handler](memory_session.php) groups the decoded 40-byte Laravel ID into one of 64 stripes using CRC32. Different ciphertexts for the same session acquire the same exclusive lock. Unrelated sessions can collide and serialize. Separate workers open their own lock descriptors. A worker holds its lock from the read through save or invalidation, including controller execution. Acquisition retries at 100 µs intervals for up to two seconds. A timeout fails the worker. After dispatch a lost response is ambiguous, so the pool never automatically retries it.
+The [session handler](memory_session.php) hashes the decoded 40-byte Laravel ID with CRC32. Different ciphertexts for the same session acquire the same exclusive request lock. Each worker opens its own descriptors at startup. The versioned descriptor signature prevents old and new lock layouts sharing a store.
 
-- Login and logout delete the old ID before releasing its stripe, then save the randomly generated replacement under its own lock. Workers never hold two stripes. Rotation is not a crash-atomic transaction.
-- Each stripe has 80 fixed slots. Linear probing compares the complete ID. Expired and deleted slots are reusable. The handler rejects a full stripe even when other stripes have space. Each slot holds at most 721 bytes of serialized data. The fixture fails closed on oversize, unfinished writes or missing saves. It has no eviction or background collection.
+- One of 512 request locks covers read through save or invalidation, including the action. Unrelated sessions can still share this lock. A waiting worker sets a hint in shared memory. If the previous holder tries to reacquire the same contended lock within 75 µs, it yields for 75 µs. The hint is best effort. Only the file lock controls access and there is no FIFO guarantee.
+- One of 64 storage locks protects an individual read, write or delete. A worker takes it after the request lock and releases it before returning to Laravel. A first read does not reserve a slot, so a save probes again. Each acquisition has a two-second timeout. Request locks retry after 50 µs. Storage locks retry four times immediately, then sleep for 10 µs between attempts. After dispatch a lost response is ambiguous and the pool never automatically retries it.
+- Login and logout delete the old ID before releasing its request lock. The replacement is saved under its own lock. Workers never hold two request locks. Rotation is not a crash-atomic transaction.
+- Each stripe has 80 pages of 768 bytes. A record occupies 1 to 23 pages, each with a 47-byte header and up to 721 data bytes. The cap is 16,384 serialized bytes, including Laravel metadata. Linear probing checks full IDs, page order, expiry and total length. Pages need not be adjacent. Deleted and expired space is reusable. A stripe can hold 80 small records or three maximum-size records. Free space in other stripes is unavailable.
+- The handler checks capacity before writing and scrubs released pages on shrink or deletion. A dirty marker covers all page changes. Interrupted updates block the whole affected stripe until the store is recreated. Missing saves, oversize records and exhaustion fail the fixture. There is no eviction or background collection.
 - Owner shutdown follows worker exit. EOF triggers segment removal and cleanup of owned files. A forced owner kill can leave an orphaned segment. A stale descriptor cannot establish ownership, and existing workers check the owner lock on each acquisition. This volatile test backend has no restart recovery, replication, general Laravel session size support or cross-host locking.
 
 ## Concurrency checks
@@ -22,7 +25,9 @@ The [four-worker probe](concurrent_auth.py) bypasses the load driver's per-clien
 
 Create an `AdaptiveDeadline` for one workload and pass the original scheduled instant plus `budget()` to the [deadline APIs](deadlines.md). Call `observe` on each validated response. Expirations have no service sample. The estimator starts at half the target, then updates after 32 completions and every 16 thereafter. It reserves 110% of the nearest-rank p95 from the last 128 completed service times, clamped to 20–75% of the target. Service time includes socket transport and lock contention and excludes waiting in the pool queue. A 2 ms target therefore gives a dispatch budget between 0.5 and 1.6 ms. These are experimental parameters. The cutoff controls when work may start. It never interrupts PHP after dispatch.
 
-## Matched load
+## Original matched load
+
+These historical results used the initial 64 request locks and one 721-byte slot per ID at commit `b4b00d3`. See [the follow-up study](contention.md) for measurements of the current handler.
 
 The [generator](admission.py) uses the [same independent schedule and accounting](admission.md) as the prior deadline study. Each configuration received six rounds of 7,200 arrivals in bursts of 16 for 64 clients. Eight workers each had one active request and three waiting slots. The driver reverses configuration order between rounds. Worker startup, owner setup and 18 warmup requests per worker are excluded. Each sample has a new store. The producer and workers shared a 16-logical-CPU macOS arm64 host with PHP 8.4.29 and Laravel 13.46.0.
 
@@ -65,7 +70,7 @@ Across 648,000 offers, 454,934 responses validated and 447,524 completed within 
 
 ## Reproduce
 
-Use the [framework setup instructions](../../examples/frameworks/README.md) with a 64-bit Unix PHP build that includes shmop and POSIX support under `php -n`. The installed framework dependencies in this run required PHP 8.4.1 or later. Run one memory store at a time on hosts with a small System V allocation limit. The isolated handler tests also passed under PHP 8.3.38.
+Use the [framework setup instructions](../../examples/frameworks/README.md) with a 64-bit Unix PHP build that includes shmop and POSIX support under `php -n`. The installed framework dependencies in this run required PHP 8.4.1 or later. Allow 577 store descriptors per worker and owner plus normal PHP files and sockets. The two-handler test needs twice that headroom. Run one memory store at a time on hosts with a small System V allocation limit. The isolated handler tests also passed under PHP 8.3.38.
 
 ```sh
 set -eu

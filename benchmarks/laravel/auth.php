@@ -15,6 +15,11 @@ use Symfony\Component\HttpFoundation\Response;
 $timed = $argv === [$argv[0], '--auth-timed'];
 $owner = $argv === [$argv[0], '--memory-owner'];
 $memoryMode = getenv('PHPC_SESSION_MEMORY');
+$padding = getenv('PHPC_SESSION_PADDING');
+if ($padding !== false && (!$memoryMode || !ctype_digit($padding) || (int) $padding > 15360)) {
+    exit(2);
+}
+$padding = substr(str_repeat('abcdefghij', intdiv((int) $padding + 9, 10)), 0, (int) $padding);
 if (($memoryMode !== false && ($memoryMode !== '1' || !getenv('PHPC_SESSION_DIR')))
     || ($owner && !$memoryMode)
     || (!$owner && !$timed && $argv !== [$argv[0], '--auth']) || !getenv('APP_KEY') || !getenv('PHPC_STATE_DIR')) {
@@ -123,7 +128,7 @@ try {
     Auth::provider('probe', static fn () => new ProbeUsers());
     $app->scoped(ProbeScope::class);
 
-    $action = static function (Request $request, ProbeScope $scope, ?string $id = null) {
+    $action = static function (Request $request, ProbeScope $scope, ?string $id = null) use ($padding) {
         $guard = Auth::guard('web');
         if (!$guard instanceof SessionGuard || $guard !== app('auth.driver')
             || $guard->user() !== $request->user() || $scope->used || $scope !== app(ProbeScope::class)) {
@@ -134,6 +139,14 @@ try {
         $before = $guard->id();
         $oldId = $session->getId();
         $visit = $session->increment('visits');
+        if ($padding !== '') {
+            if ($visit === 1) {
+                $session->put('padding', $padding);
+            } elseif ($session->get('padding') !== $padding) {
+                throw new LogicException('Session payload mismatch');
+            }
+            $request->attributes->set('paddingBytes', strlen($padding));
+        }
         if ($id !== null) {
             $guard->loginUsingId((int) $id);
         } elseif ($request->is('logout')) {
@@ -191,6 +204,9 @@ try {
         $status = $response->getStatusCode();
         $body = $response->getContent();
         $response->headers->set('Content-Length', (string) strlen($body));
+        if ($padding !== '' && $request->attributes->has('paddingBytes')) {
+            $response->headers->set('X-Probe-Padding', (string) $request->attributes->get('paddingBytes'));
+        }
         $reason = $status === 419 ? 'Page Expired' : Response::$statusTexts[$status];
         $bytes = "HTTP/1.1 $status $reason\r\n".$response->headers."\r\n".$body;
         while ($bytes !== '') {

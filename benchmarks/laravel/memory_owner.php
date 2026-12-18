@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 final class MemoryOwner {
-    private const SHARDS = 64;
+    public const SHARDS = 64;
+    public const LOCKS = 512;
     private const SIZE = 4096 + self::SHARDS * 80 * 768;
 
     private static function signature(string $descriptor): string {
@@ -11,7 +12,7 @@ final class MemoryOwner {
         if (!$key) {
             throw new RuntimeException();
         }
-        return hash_hmac('sha256', $descriptor, $key, true);
+        return hash_hmac('sha256', 'paged-v2'.$descriptor, $key, true);
     }
 
     private static function create(string $path, array &$owned) {
@@ -37,6 +38,9 @@ final class MemoryOwner {
                 throw new RuntimeException();
             }
             for ($i = 0; $i < self::SHARDS; ++$i) {
+                self::create($dir.'/store-'.$i, $owned);
+            }
+            for ($i = 0; $i < self::LOCKS; ++$i) {
                 self::create($dir.'/lock-'.$i, $owned);
             }
             // 'n' is exclusive. Never open or delete a colliding segment.
