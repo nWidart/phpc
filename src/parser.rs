@@ -18,7 +18,7 @@ enum Kind {
     OpenBrace,
     CloseBrace,
     Semicolon,
-    Public,
+    Class,
     Function,
     Namespace,
     Declare,
@@ -131,10 +131,9 @@ pub fn functions(
         }
         kernels.push(kernel);
     }
-    let rest = methods(namespace, tokens, &mut kernels, imports);
     discovery::independent(
         namespace,
-        rest,
+        tokens,
         &mut kernels,
         skipped.as_deref_mut(),
         imports,
@@ -148,66 +147,6 @@ pub fn functions(
         report_skipped(excluded, reason, report);
     }
     kernels
-}
-
-fn methods<'a>(
-    namespace: &str,
-    mut tokens: &'a [Token],
-    kernels: &mut Vec<Kernel>,
-    imports: Imports,
-) -> &'a [Token] {
-    // Methods can only reference fully qualified external functions.
-    // The following independent pass also ignores unqualified calls.
-    while tokens.first().is_some_and(|t| t.text == "use") {
-        let Some(end) = tokens.iter().position(|t| t.kind == Kind::Semicolon) else {
-            return &[];
-        };
-        tokens = &tokens[end + 1..];
-    }
-    let no_callees = HashMap::new();
-    let prefix = if namespace.is_empty() {
-        String::new()
-    } else {
-        format!("{namespace}\\")
-    };
-    while let [modifier, class, name, open, rest @ ..] = tokens {
-        if modifier.text != "final"
-            || class.text != "class"
-            || name.kind != Kind::Name
-            || open.kind != Kind::OpenBrace
-        {
-            break;
-        }
-        let mut depth = 1;
-        let mut member_start = true;
-        tokens = rest;
-        while let Some((token, tail)) = tokens.split_first() {
-            tokens = tail;
-            if depth == 1 && member_start && token.kind == Kind::Public {
-                let mut parser = Parser::new(tail, &no_callees, &[], Scope::Method, imports);
-                if let Some(mut kernel) = parser.function() {
-                    kernel.name = format!("{prefix}{}::{}", name.text, kernel.name);
-                    kernels.push(kernel);
-                    tokens = parser.tokens;
-                    continue;
-                }
-            }
-            // Skip unsupported members as units, including nested closures,
-            // anonymous classes and interpolated strings in their bodies.
-            match token.kind {
-                Kind::OpenBrace => depth += 1,
-                Kind::CloseBrace => {
-                    depth -= 1;
-                    if depth == 0 {
-                        break;
-                    }
-                }
-                _ => {}
-            }
-            member_start = matches!(token.kind, Kind::Semicolon | Kind::CloseBrace);
-        }
-    }
-    tokens
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -225,6 +164,7 @@ struct Parser<'a, 'scope> {
     imports: Imports<'scope>,
     effects: Effects,
     remaining: usize,
+    properties: Option<&'scope BTreeSet<&'a str>>,
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
     arity: usize,
@@ -257,6 +197,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             effects: Effects::default(),
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
+            properties: None,
             locals: BTreeMap::new(),
             slots: 0,
             arity: 0,
@@ -333,6 +274,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         let mut params = Vec::new();
         loop {
+            if params.is_empty() && self.properties.is_some() && self.peek()? == ")" {
+                break;
+            }
             let kind = if self.tokens.first()?.kind == Kind::Variable {
                 "mixed"
             } else {
@@ -428,6 +372,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         } else {
             result
         };
+        if self.arity == 0 && !self.effects.reads_properties {
+            return None;
+        }
         self.effects.requires_is_int |= !self.mixed.is_empty();
         self.effects.iterates = loop_seen;
         self.effects.reads_rows = self.array_param.is_some();
@@ -689,6 +636,22 @@ impl<'a, 'scope> Parser<'a, 'scope> {
     }
 
     fn read_variable(&mut self, steps: &mut Vec<Step>) -> Option<Value> {
+        if self.peek()? == "$this" {
+            self.take()?;
+            self.expect("->")?;
+            let field = self.take()?;
+            if field.kind != Kind::Name || !self.properties?.contains(field.text.as_str()) {
+                return None;
+            }
+            self.remaining = self.remaining.checked_sub(1)?;
+            self.effects.reads_properties = true;
+            let dest = self.slot();
+            steps.push(Step::Property {
+                dest,
+                name: field.text.clone(),
+            });
+            return Some(Value::Slot(dest));
+        }
         let name = self.variable()?;
         if Some(name) != self.row {
             let slot = *self.locals.get(name)?;
@@ -954,7 +917,10 @@ impl Inline<'_> {
                         no: b,
                     }
                 }
-                Step::Loop { .. } | Step::Each { .. } | Step::Field { .. } => return None,
+                Step::Property { .. }
+                | Step::Loop { .. }
+                | Step::Each { .. }
+                | Step::Field { .. } => return None,
             });
         }
         Some(())

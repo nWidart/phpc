@@ -236,6 +236,6 @@ fn supported(steps: &[Step], fields: &[JsonField; 2]) -> bool {
         Step::Each { kind, body, .. } => *kind == RowKind::StdClass && supported(body, fields),
         Step::Branch { yes, no, .. } => supported(yes, fields) && supported(no, fields),
         Step::Set { .. } | Step::Binary { .. } | Step::Exit { .. } | Step::Join { .. } => true,
-        Step::Loop { .. } => false,
+        Step::Loop { .. } | Step::Property { .. } => false,
     })
 }
