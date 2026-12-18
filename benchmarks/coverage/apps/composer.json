@@ -1,0 +1,8 @@
+{
+    "require": {
+        "php": "^8.3",
+        "guzzlehttp/psr7": "^3.7",
+        "monolog/monolog": "^3.14",
+        "nikic/php-parser": "^5.10"
+    }
+}

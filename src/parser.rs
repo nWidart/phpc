@@ -4,7 +4,9 @@ mod json;
 
 pub use discovery::{Skipped, report_skipped};
 
-use crate::ir::{Body, Comparison, Effects, IntegerBody, Kernel, Op, RowKind, Step, Value};
+use crate::ir::{
+    Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RowKind, Step, Value,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -20,6 +22,7 @@ enum Kind {
     Semicolon,
     Class,
     Function,
+    Arrow,
     Namespace,
     Declare,
     OpenParen,
@@ -53,6 +56,10 @@ impl Exports {
             let mut pending = HashMap::new();
             for (file, unit) in units.clone().enumerate() {
                 for kernel in unit.analyze(exports.imports(file), false).kernels {
+                    // Source positions identify bodies for diagnostics only.
+                    if kernel.integer().is_some_and(|body| body.closure.is_some()) {
+                        continue;
+                    }
                     let name = kernel.name.to_ascii_lowercase();
                     if exports.0.contains_key(&name) {
                         continue;
@@ -275,6 +282,91 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.locals.insert(name, slot).is_none().then_some(slot)
     }
 
+    // Reserve implicit inputs in first-read order before allocating temporaries.
+    // The expression parser below must still consume the entire arrow body.
+    fn arrow_captures(&mut self, params: &mut Vec<String>) -> Option<()> {
+        let expression = self.tokens;
+        let mut depth = 0usize;
+        for _ in 0..2048 {
+            match self.peek()? {
+                ";" | "," | ")" | "]" if depth == 0 => {
+                    self.tokens = expression;
+                    return Some(());
+                }
+                "(" => depth += 1,
+                ")" => depth -= 1,
+                "[" | "]" | "{" | "}" | "=>" | ";" => return None,
+                _ if self.tokens[0].kind == Kind::Variable => {
+                    let name = self.variable()?;
+                    if !self.locals.contains_key(name) {
+                        if params.len() == 8 {
+                            return None;
+                        }
+                        self.define(name)?;
+                        params.push(name.to_owned());
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            self.take()?;
+        }
+        None
+    }
+
+    fn closure(&mut self) -> Option<Kernel> {
+        let keyword = self.take()?;
+        let arrow = keyword.kind == Kind::Arrow;
+        let name = format!("{{closure}}@{}:{}", keyword.line, keyword.pos);
+        self.expect("(")?;
+        let mut params = Vec::new();
+        while self.peek()? != ")" {
+            if params.len() == 4 {
+                return None;
+            }
+            self.expect("int")?;
+            let param = self.variable()?;
+            self.define(param)?;
+            params.push(param.to_owned());
+            if self.peek()? != ")" {
+                self.expect(",")?;
+            }
+        }
+        self.expect(")")?;
+        let formal = params.len();
+        if !arrow && self.peek()? == "use" {
+            self.take()?;
+            self.expect("(")?;
+            while self.peek()? != ")" {
+                if params.len() == 8 {
+                    return None;
+                }
+                let capture = self.variable()?;
+                self.define(capture)?;
+                params.push(capture.to_owned());
+                if self.peek()? != ")" {
+                    self.expect(",")?;
+                }
+            }
+            self.expect(")")?;
+        }
+        self.expect(":")?;
+        self.expect("int")?;
+        if arrow {
+            self.expect("=>")?;
+            self.arrow_captures(&mut params)?;
+        } else {
+            self.expect("{")?;
+        }
+        let captures = params.len() - formal;
+        self.integer_body(
+            name,
+            keyword.line,
+            params,
+            Some(Closure { arrow, captures }),
+        )
+    }
+
     fn function(&mut self) -> Option<Kernel> {
         let line = self.tokens.first()?.line;
         self.expect("function")?;
@@ -326,19 +418,30 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             }
             self.expect(",")?;
         }
-        self.arity = params.len();
         self.unproven.clone_from(&self.nullable);
         self.unproven.extend(&self.mixed);
         self.expect(")")?;
         self.expect(":")?;
         self.expect("int")?;
         self.expect("{")?;
+        self.integer_body(name.text.clone(), line, params, None)
+    }
+
+    fn integer_body(
+        &mut self,
+        name: String,
+        line: usize,
+        params: Vec<String>,
+        closure: Option<Closure>,
+    ) -> Option<Kernel> {
+        self.arity = params.len();
+        let arrow = closure.is_some_and(|c| c.arrow);
         self.rejection_reason = "unsupported_body";
         let start = self.tokens.first()?.pos;
         let mut steps = Vec::new();
         let mut loop_seen = false;
         let mut terminal = false;
-        while !terminal && self.peek()? != "return" {
+        while !arrow && !terminal && self.peek()? != "return" {
             match self.peek()? {
                 "for" if !loop_seen && self.array_param.is_none() => {
                     self.remaining = self.remaining.checked_sub(1)?;
@@ -360,18 +463,33 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let (result, end) = if terminal {
             (Value::Slot(self.exit?), self.tokens.first()?.pos)
         } else {
-            self.expect("return")?;
+            if !arrow {
+                self.expect("return")?;
+            }
             let expression = self.tokens;
             let result = self.expression(&mut steps, 0, 0)?;
             let last = &expression[expression.len() - self.tokens.len() - 1];
-            let end = self.take()?;
-            if end.text != ";" || steps.is_empty() {
+            if steps.is_empty() {
                 return None;
             }
-            leaf_range = Some(expression[0].pos..last.pos + last.text.len());
-            (result, end.pos + 1)
+            let end = last.pos + last.text.len();
+            leaf_range = Some(expression[0].pos..end);
+            if arrow {
+                if !matches!(self.peek()?, ";" | "," | ")" | "]") {
+                    return None;
+                }
+                (result, end)
+            } else {
+                let semi = self.take()?;
+                if semi.kind != Kind::Semicolon {
+                    return None;
+                }
+                (result, semi.pos + 1)
+            }
         };
-        self.expect("}")?;
+        if !arrow {
+            self.expect("}")?;
+        }
         let result = if let Some(dest) = self.exit {
             // Reserve the shared join and, for a fallthrough, its result copy.
             self.remaining.checked_sub(if terminal { 1 } else { 2 })?;
@@ -393,10 +511,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.effects.iterates = loop_seen;
         self.effects.reads_rows = self.array_param.is_some();
         let mut kernel = Kernel {
-            name: name.text.clone(),
+            name,
             line,
             params,
             body: Body::Integer(IntegerBody {
+                closure,
                 public_static: false,
                 effects: std::mem::take(&mut self.effects),
                 mixed: self.mixed.clone(),
@@ -1006,4 +1125,20 @@ impl Inline<'_> {
         }
         Some(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn closures_do_not_publish_linkable_summaries() {
+    let unit = crate::frontend::parse(
+        r#"<?php declare(strict_types=1);
+function scale(int $x): int { return $x * 2; }
+$f = fn(int $x): int => $x + 1;
+$g = function (int $x): int { return $x - 1; };"#
+            .to_owned(),
+    )
+    .unwrap();
+    let exports = Exports::resolve(std::iter::once(&unit));
+    assert_eq!(exports.0.len(), 1);
+    assert!(exports.imports(1).lookup("scale").is_some());
 }

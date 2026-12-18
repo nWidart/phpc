@@ -115,10 +115,9 @@ impl State {
         }
     }
 
-    // The grammar only permits a single, non-nested loop. Invalidate all
-    // loop-carried writes before analyzing any iteration, even conditional
-    // writes. The same conservative state covers zero trips and loop exit.
-    fn forget_writes(&mut self, steps: &[Step]) {
+    // Count writes while invalidating each modified slot. Even a conditional
+    // assignment disqualifies a second update of the same accumulator.
+    fn forget_writes(&mut self, steps: &[Step], writes: &mut [usize]) {
         for step in steps {
             match step {
                 Step::Set { dest, .. }
@@ -126,12 +125,19 @@ impl State {
                 | Step::Binary { dest, .. }
                 | Step::Property { dest, .. }
                 | Step::Field { dest, .. }
-                | Step::Join { dest } => self.slots[*dest] = Bounds::ANY,
-                Step::Branch { yes, no, .. } => {
-                    self.forget_writes(yes);
-                    self.forget_writes(no);
+                | Step::Join { dest } => {
+                    self.slots[*dest] = Bounds::ANY;
+                    writes[*dest] += 1;
                 }
-                Step::Each { .. } | Step::Loop { .. } => self.slots.fill(Bounds::ANY),
+                Step::Branch { yes, no, .. } => {
+                    self.forget_writes(yes, writes);
+                    self.forget_writes(no, writes);
+                }
+                Step::Each { .. } | Step::Loop { .. } => {
+                    // The current grammar excludes nested loops.
+                    self.slots.fill(Bounds::ANY);
+                    writes.fill(2);
+                }
             }
         }
     }
@@ -174,67 +180,72 @@ impl Analysis<'_> {
         if count == 0 {
             return;
         }
+        let mut writes = vec![0; state.slots.len()];
+        let mut arbitrary = state.clone();
+        arbitrary.forget_writes(body, &mut writes);
+        if let Some((index, bounds)) = counter {
+            arbitrary.narrow(Value::Slot(index), bounds);
+        }
+
+        // Every later iteration follows a completed pass from some carried
+        // state. Join that conservative result with the first iteration.
+        let reductions = self.probe_loop(&mut arbitrary, body, &writes);
         let mut iteration = state.clone();
-        iteration.forget_writes(body);
+        iteration.merge(&arbitrary);
         if let Some((index, bounds)) = counter {
             iteration.narrow(Value::Slot(index), bounds);
         }
-
-        // Recognize a single trailing sum += delta (or -=). First bound
-        // delta for ANY carried state. Discard these speculative facts and
-        // exits. Then analyze the real body with a bound on all possible
-        // inputs to the update, including the first and last iteration.
-        let reduction = self.reduction(&iteration, body);
-        if let Some((slot, delta)) = reduction {
+        for (slot, delta) in reductions {
             iteration.slots[slot] = accumulated(state.slots[slot], delta, count - 1);
         }
-        self.visit(&mut iteration, body);
 
-        let after =
-            reduction.map(|(slot, delta)| (slot, accumulated(state.slots[slot], delta, count)));
-        state.forget_writes(body);
-        if let Some((slot, bounds)) = after {
-            state.slots[slot] = bounds;
-        }
+        // Only this pass may publish proofs or return edges. Its output
+        // covers every completed iteration. The input covers zero trips.
+        self.visit(&mut iteration, body);
+        state.merge(&iteration);
     }
 
-    fn reduction(&self, inputs: &State, body: &[Step]) -> Option<(usize, Bounds)> {
-        let [
-            prefix @ ..,
-            Step::Binary {
-                dest: temp,
-                op,
-                args: [Value::Slot(left), right],
-            },
-            Step::Set {
-                dest,
-                value: Value::Slot(src),
-            },
-        ] = body
-        else {
-            return None;
-        };
-        if left != dest || temp != src || !matches!(op, Op::Add | Op::Sub) || assigns(prefix, *dest)
-        {
-            return None;
-        }
+    fn probe_loop(
+        &self,
+        before: &mut State,
+        body: &[Step],
+        writes: &[usize],
+    ) -> Vec<(usize, Bounds)> {
         let mut probe = Analysis {
             json: self.json,
             proofs: Proofs::new(),
             exits: BTreeMap::new(),
         };
-        let mut before = inputs.clone();
-        probe.visit(&mut before, prefix);
-        if !before.live {
-            return None;
+        let mut reductions = Vec::new();
+        for (i, step) in body.iter().enumerate() {
+            // Only a top-level x = x +/- delta with no other write to x.
+            // Read delta before the update, with all earlier steps applied
+            // and no assumptions about values from previous iterations.
+            if before.live
+                && let Step::Binary {
+                    dest: temp,
+                    op: op @ (Op::Add | Op::Sub),
+                    args: [Value::Slot(left), right],
+                } = step
+                && let Some(Step::Set {
+                    dest,
+                    value: Value::Slot(src),
+                }) = body.get(i + 1)
+                && temp == src
+                && left == dest
+                && writes[*dest] == 1
+            {
+                let Bounds(lo, hi) = before.get(*right);
+                let delta = if matches!(op, Op::Add) {
+                    Bounds(lo, hi)
+                } else {
+                    Bounds(-hi, -lo)
+                };
+                reductions.push((*dest, delta));
+            }
+            probe.visit(before, std::slice::from_ref(step));
         }
-        let Bounds(lo, hi) = before.get(*right);
-        let delta = if matches!(op, Op::Add) {
-            Bounds(lo, hi)
-        } else {
-            Bounds(-hi, -lo)
-        };
-        Some((*dest, delta))
+        reductions
     }
 
     fn visit(&mut self, state: &mut State, steps: &[Step]) {
@@ -322,17 +333,6 @@ impl Analysis<'_> {
             }
         }
     }
-}
-
-// Only Set writes an existing PHP local. Arithmetic, field and return
-// destinations are fresh temporaries. Reject nested loops defensively.
-fn assigns(steps: &[Step], slot: usize) -> bool {
-    steps.iter().any(|step| match step {
-        Step::Set { dest, .. } => *dest == slot,
-        Step::Branch { yes, no, .. } => assigns(yes, slot) || assigns(no, slot),
-        Step::Loop { .. } | Step::Each { .. } => true,
-        _ => false,
-    })
 }
 
 // Include zero updates. Both the trip bound and each delta have magnitude

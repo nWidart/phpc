@@ -34,7 +34,7 @@ foreach ($tokens as $i => $token) {
         // Braces in literal text never affect the class nesting level.
         ord('{'), T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES => 'OpenBrace',
         ord('}') => 'CloseBrace', ord(';') => 'Semicolon',
-        T_CLASS => 'Class', T_FUNCTION => 'Function',
+        T_CLASS => 'Class', T_FUNCTION => 'Function', T_FN => 'Arrow',
         T_NAMESPACE => 'Namespace', T_DECLARE => 'Declare',
         ord('(') => 'OpenParen', ord(')') => 'CloseParen', ord(':') => 'Colon',
         T_IF, T_FOR, T_FOREACH, T_WHILE, T_SWITCH => 'Control',
@@ -81,17 +81,21 @@ fn declarations(tokens: &[Token]) -> Option<(&str, &[Token])> {
 }
 
 pub fn compile(source: String) -> Result<Program> {
-    Ok(parse(source)?.lower())
+    parse(source)?.lower()
 }
 
-// A tokenizer fatal has no reliable filename or CLI exit semantics. For run
-// only, let Zend compile the original file and report the error itself.
+// A tokenizer fatal has no reliable filename or CLI exit semantics. Let Zend
+// compile the original file and report the error on run and profile.
 pub fn compile_for_run(source: String) -> Result<Option<Program>> {
+    parse_for_run(source)?.map(Unit::lower).transpose()
+}
+
+pub fn parse_for_run(source: String) -> Result<Option<Unit>> {
     let output = tokenize(&source)?;
     if output.status.code() == Some(255) {
         return Ok(None);
     }
-    Ok(Some(parsed(source, output)?.lower()))
+    Ok(Some(parsed(source, output)?))
 }
 
 pub struct Unit {
@@ -108,7 +112,7 @@ pub fn parse(source: String) -> Result<Unit> {
 pub fn compile_with(source: String, inspect: impl FnOnce(&str, &[Token])) -> Result<Program> {
     let unit = parse(source)?;
     unit.inspect(inspect);
-    Ok(unit.lower())
+    unit.lower()
 }
 
 fn parsed(source: String, output: Output) -> Result<Unit> {
@@ -136,26 +140,32 @@ impl Unit {
         self.tokens.is_none()
     }
 
-    fn lower(self) -> Program {
+    pub fn candidates(&self, report: bool) -> Candidates {
         // A fully qualified static call may refer to a later class in this file.
         let exports = self
             .tokens
             .as_ref()
             .filter(|tokens| tokens.iter().any(|t| t.text == "::"))
-            .map(|_| parser::Exports::resolve(std::iter::once(&self)));
-        let native = self
-            .analyze(
-                exports.as_ref().map(|e| e.imports(0)).unwrap_or_default(),
-                true,
-            )
-            .select(&BTreeSet::new());
-        let digest = crate::digest(self.source.as_bytes());
-        Program {
+            .map(|_| parser::Exports::resolve(std::iter::once(self)));
+        self.analyze(
+            exports.as_ref().map(|e| e.imports(0)).unwrap_or_default(),
+            report,
+        )
+    }
+
+    fn lower(self) -> Result<Program> {
+        let mut namespace = format!("Phpc_{}", crate::digest(self.source.as_bytes()));
+        let mut selected = select(
+            std::iter::once(("", &self)),
+            vec![self.candidates(true)],
+            &mut namespace,
+        )?;
+        Ok(Program {
             has_payload: self.has_payload(),
             source: self.source,
-            helper_namespace: format!("Phpc_{digest}"),
-            native,
-        }
+            helper_namespace: namespace,
+            native: selected.pop().unwrap(),
+        })
     }
 
     pub fn analyze(&self, imports: parser::Imports, report: bool) -> Candidates {
@@ -183,20 +193,87 @@ pub struct Candidates {
     skipped: Option<Vec<parser::Skipped>>,
 }
 
+pub fn linked<'a>(units: impl Iterator<Item = &'a Unit> + Clone, report: bool) -> Vec<Candidates> {
+    let exports = parser::Exports::resolve(units.clone());
+    units
+        .enumerate()
+        .map(|(index, unit)| unit.analyze(exports.imports(index), report))
+        .collect()
+}
+
+pub fn cost_model() -> bool {
+    std::env::var_os("PHPC_COST_MODEL").as_deref() == Some("1".as_ref())
+}
+
+pub fn select<'a>(
+    units: impl Iterator<Item = (&'a str, &'a Unit)>,
+    candidates: Vec<Candidates>,
+    namespace: &mut String,
+) -> Result<Vec<Vec<Kernel>>> {
+    let profile = crate::profile::validate(units, &candidates, namespace)?;
+    let required = candidates
+        .iter()
+        .flat_map(|file| &file.kernels)
+        .filter_map(Kernel::integer)
+        .flat_map(|body| body.effects.bindings.iter().cloned())
+        .collect();
+    Ok(candidates
+        .into_iter()
+        .enumerate()
+        .map(|(i, file)| file.select(&required, profile.map(|p| &p.files[i])))
+        .collect())
+}
+
 impl Candidates {
     // Defer entry selection until every caller has expanded its callees.
     // A linked guard needs the original target wrapper even for tiny bodies.
-    pub fn select(mut self, required: &BTreeSet<String>) -> Vec<Kernel> {
-        if std::env::var_os("PHPC_COST_MODEL").as_deref() == Some("1".as_ref()) {
-            let mut ids = Vec::with_capacity(self.kernels.len());
-            let mut next = 0;
-            self.kernels.retain_mut(|kernel| {
-                ids.push(next);
-                if kernel.small_function() && !required.contains(&kernel.name.to_ascii_lowercase())
-                {
+    fn select(
+        mut self,
+        required: &BTreeSet<String>,
+        profile: Option<&crate::profile::File>,
+    ) -> Vec<Kernel> {
+        let cost = cost_model();
+        if cost || profile.is_some() {
+            let mut keep = vec![true; self.kernels.len()];
+            let mut reasons = vec!["observed"; self.kernels.len()];
+            for (i, kernel) in self.kernels.iter().enumerate() {
+                if required.contains(&kernel.name.to_ascii_lowercase()) {
+                    reasons[i] = "binding";
+                } else if cost && kernel.small_function() {
+                    reasons[i] = "inline_only";
+                    keep[i] = false;
                     if let Some(report) = &mut self.skipped {
                         report.push(parser::Skipped::inline_only(kernel));
                     }
+                } else if profile.is_some_and(|p| p.entries[i].calls == 0) {
+                    reasons[i] = "unobserved";
+                    keep[i] = false;
+                }
+            }
+            // JSON edges point backwards. Close response -> decoder -> consumer
+            // before assigning compact IDs, even on an early exception path.
+            for (i, kernel) in self.kernels.iter().enumerate().rev() {
+                if keep[i] {
+                    let dependency = match &kernel.body {
+                        Body::Json(plan) => plan.consumer,
+                        Body::JsonResponse { decoder, .. } => *decoder,
+                        Body::Integer(_) => continue,
+                    };
+                    if !keep[dependency] {
+                        keep[dependency] = true;
+                        reasons[dependency] = "json_dependency";
+                    }
+                }
+            }
+            let mut ids = Vec::with_capacity(self.kernels.len());
+            let mut next = 0;
+            self.kernels.retain_mut(|kernel| {
+                let i = ids.len();
+                ids.push(next);
+                if let Some(file) = profile {
+                    file.report(i, keep[i], reasons[i]);
+                }
+                if !keep[i] {
                     return false;
                 }
                 // Both refer only to earlier kernels which must be retained.

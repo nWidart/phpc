@@ -62,7 +62,7 @@ target/my-command quote
 
 Explicit builds require paths relative to the entry directory for each additional PHP or INC module. The entry and supplied modules can receive [native kernels and guarded cross-file calls](linked-calls.md). Composer builds use the [strict source-free policy](source-free.md), including automatic discovery, native application methods across files and PHP templates. Install dependencies before building. To include [precompiled Blade templates](../examples/templates/README.md), use `--embedded --composer --policy /path/to/policy.json` before the entry and output. Discovery and build artifacts remain local. Keep secrets and writable framework state outside the packaged tree.
 
-The CLI runs with `-n`. Optional build settings follow `--embedded` and any extension options, for example `-d precision=5 -d zend.assertions=1`. Use canonical integers for `precision` and `serialize_precision` from -1 to 100 and `zend.assertions` from -1 to 1. For `memory_limit`, use positive decimal bytes up to 268435456 or whole MiB up to 256 with an M or m suffix, such as `-d memory_limit=16M`. A limit must also accommodate PHP startup and compilation. Both compilation and execution use these settings.
+The CLI runs with `-n`. Optional build settings follow `--embedded` and any storage and extension options, for example `-d precision=5 -d zend.assertions=1`. Use canonical integers for `precision` and `serialize_precision` from -1 to 100 and `zend.assertions` from -1 to 1. For `memory_limit`, use positive decimal bytes up to 268435456 or whole MiB up to 256 with an M or m suffix, such as `-d memory_limit=16M`. A limit must also accommodate PHP startup and compilation. Both compilation and execution use these settings.
 
 The linked CLI also accepts `0` or `1` for `zend.enable_gc`, `assert.exception`
 and `zend.exception_ignore_args`. Set `zend.exception_string_param_max_len`
@@ -71,9 +71,47 @@ shown in traces. For `error_reporting`, use a decimal mask from -1 to
 2147483647. Expressions such as `E_ALL & ~E_NOTICE` are outside the profile.
 The PHPT driver reports unsupported values before linking.
 
+## Choose which VM modules to store uncompressed
+
+By default, the builder compresses each VM image independently when it saves
+space. Use `--raw-modules=TRACE` to skip compression for the modules named in
+a trace. Use `--raw-modules` alone to store every VM image uncompressed.
+Place either option immediately after `--embedded`, before `--auto-extensions`,
+`-d` or `--composer`.
+
+Capture a representative run of a trusted application with native tracing
+off. Keep the trace and outputs outside the application tree. This example
+keeps just the entry from the [inventory example](../examples/inventory/main.php)
+so that `stock.php` still uses the default storage policy.
+
+~~~sh
+out=$(mktemp -d)
+app=examples/inventory/main.php
+target/release/phpc standalone --embedded "$app" "$out/packed" stock.php
+env -u PHPC_TRACE PHPC_VM_TRACE=1 "$out/packed" 2>"$out/modules.trace"
+grep -Fx 'phpc_vm main.php' "$out/modules.trace" >"$out/entry.trace"
+target/release/phpc standalone --embedded --raw-modules="$out/entry.trace" \
+  "$app" "$out/selected" stock.php
+"$out/selected"
+~~~
+
+To select every observed module, pass the clean trace directly. Each line
+must be `phpc_vm ` followed by an exact module name relative to the virtual
+root, up to 1,013 bytes. Repeated names count once for selection. The input
+must be a nonempty regular file of at most 8 MiB and 100,000 lines, including
+duplicates. Blank lines, application diagnostics, resources and unknown
+names fail the build before it publishes an executable. If the inventory
+changes, capture a new trace or omit the option to restore the default.
+
+All modules remain available, including ones the traced run never loaded.
+Resources stay read-only. Raw images contain compiled bytecode and can
+expose string literals. The reader still copies and checks each image
+before relocation. The executable needs neither the trace nor the original
+source tree at launch.
+
 ## Select extensions per application
 
-The default keeps all SDK extensions to preserve availability for dynamic programs. Place `--auto-extensions` immediately after `--embedded` to generate a smaller PHP module table for each application. Optional repeated `--extension NAME` arguments follow it, before any `-d` or `--composer` arguments.
+The default keeps all SDK extensions to preserve availability for dynamic programs. Place `--auto-extensions` after `--embedded` and any module storage option to generate a smaller PHP module table for each application. Optional repeated `--extension NAME` arguments follow it, before any `-d` or `--composer` arguments.
 
 ~~~sh
 target/release/phpc standalone --embedded --auto-extensions examples/demo.php target/small-demo
@@ -89,16 +127,16 @@ This is conservative static selection. Names in dead code, vendor packages, stri
 
 ## Runtime boundaries
 
-- Build-time staging uses a private directory. The linker puts a sorted path table and independently compressed modules in the application. No application source files or build-time PHP executable are required at launch. This format offers no confidentiality. Strings, metadata and data resources remain inspectable.
+- Build-time staging uses a private directory. The linker puts a sorted path table and individually stored VM modules in the application. No application source files or build-time PHP executable are required at launch. This format offers no confidentiality. Strings, metadata and data resources remain inspectable.
 - The [CLI adapter](../src/embedded.c) supplies the virtual entry name and preserves the CLI streams, argument boundary, shutdown and exit semantics. PHP_BINARY names the application. It cannot serve as a general PHP interpreter for subprocesses. Process-title mutation is disabled.
-- The private OPcache [reader](../experiments/embedded/load.inc) selects one image by opened path, decompresses it on demand, checks lengths, alignment, magic, system ID and checksum, then uses upstream OPcache relocation and warning replay. Each load uses writable Zend request memory. There is no shared memory cache, JIT or zero-copy claim. Disk cache stores and invalidations are disabled. Trust the builder and executable. Internal checks detect damage and do not authenticate arbitrary bytecode.
+- The private OPcache [reader](../experiments/embedded/load.inc) selects one image by opened path, decompresses it when needed, checks lengths, alignment, magic, system ID and checksum, then uses upstream OPcache relocation and warning replay. Each load uses writable Zend request memory. There is no shared memory cache, JIT or zero-copy claim. Disk cache stores and invalidations are disabled. Trust the builder and executable. Internal checks detect damage and do not authenticate arbitrary bytecode.
 - Virtual names start with `/__phpc__/`. Modules support inclusion, reflection and the [virtual filesystem subset](source-free.md). Reading a module as source fails. Data resources support read-only memory streams, seeks and size checks. Real files outside the virtual namespace, dynamic includes and application writes remain possible. This is not a sandbox.
 - System libraries remain dynamically linked. The application is tied to the build platform and PHP ABI. macOS tests ran on the build machine with access restrictions. Clean macOS installation, notarization, other architectures, Windows and full PHP parity remain open.
 
 ## Verification
 
 ~~~sh
-cargo test --locked --test embedded --test source_free --test extensions --test virtual_glob
+cargo test --locked --test embedded --test embedded_storage --test source_free --test extensions --test virtual_glob
 python3 -B compatibility/phpt.py --embedded --auto-extensions --jobs 2
 python3 -B compatibility/upstream/run.py --php-src /path/to/php-src --auto-extensions
 ~~~

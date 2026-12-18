@@ -1,10 +1,13 @@
 // VM bundles for the pinned, statically linked CLI toolchain.
 mod extensions;
 use crate::{Result, digest, launch, vm};
+use std::collections::BTreeSet;
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,7 +48,94 @@ fn toolchain() -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn images(root: &Path, app: &vm::Compiled, resources: &[String]) -> Result<()> {
+const MAX_NAME: usize = 1023 - "/__phpc__/".len();
+
+enum Storage {
+    Compressed,
+    Raw,
+    Selected(BTreeSet<String>),
+}
+
+impl Storage {
+    fn parse(args: &mut &[OsString]) -> Result<Self> {
+        let Some((flag, rest)) = args.split_first() else {
+            return Ok(Self::Compressed);
+        };
+        let storage = if flag == "--raw-modules" {
+            Self::Raw
+        } else if let Some(path) = flag.as_bytes().strip_prefix(b"--raw-modules=") {
+            if path.is_empty() {
+                return Err("--raw-modules= requires a module trace file".into());
+            }
+            let path = Path::new(OsStr::from_bytes(path));
+            Self::Selected(
+                read_trace(path).map_err(|e| format!("module trace {}: {e}", path.display()))?,
+            )
+        } else {
+            return Ok(Self::Compressed);
+        };
+        *args = rest;
+        Ok(storage)
+    }
+
+    fn compress(&self, name: &str) -> bool {
+        match self {
+            Self::Compressed => true,
+            Self::Raw => false,
+            Self::Selected(names) => !names.contains(name),
+        }
+    }
+}
+
+fn read_trace(path: &Path) -> Result<BTreeSet<String>> {
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+    const MAX_LINES: usize = 100_000;
+    // Do not block on a FIFO. Bound the read even if the file grows.
+    let file = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err("expected a regular file".into());
+    }
+    let mut trace = String::new();
+    file.take(MAX_BYTES as u64 + 1).read_to_string(&mut trace)?;
+    if trace.len() > MAX_BYTES {
+        return Err("exceeds 8 MiB".into());
+    }
+    let mut names = BTreeSet::new();
+    for (i, line) in trace.lines().enumerate() {
+        if i >= MAX_LINES {
+            return Err("exceeds 100000 records".into());
+        }
+        // Composer can also emit extensionless scripts and compiled templates.
+        let name = line
+            .strip_prefix("phpc_vm ")
+            .filter(|name| {
+                name.len() <= MAX_NAME
+                    && !name.contains("..")
+                    && !name.split('/').any(|part| part.is_empty() || part == ".")
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"/_-.@".contains(&b))
+            })
+            .ok_or_else(|| format!("line {}: expected phpc_vm <relative module name>", i + 1))?;
+        names.insert(name.to_owned());
+    }
+    if names.is_empty() {
+        return Err("empty module trace".into());
+    }
+    Ok(names)
+}
+
+fn images(root: &Path, app: &vm::Compiled, resources: &[String], storage: Storage) -> Result<()> {
+    // Trace names select storage only. Never open a path from the trace or
+    // remove an unobserved module from the compiled inventory.
+    if let Storage::Selected(names) = &storage
+        && let Some(missing) = names.iter().find(|name| !app.modules.contains_key(*name))
+    {
+        return Err(format!("unknown module in trace: {missing}").into());
+    }
     let cache = root.join(&app.system_id).join("__phpc__");
     let mut data = fs::File::create(root.join("images.bin"))?;
     let mut header = std::io::BufWriter::new(fs::File::create(root.join("images.h"))?);
@@ -60,7 +150,7 @@ fn images(root: &Path, app: &vm::Compiled, resources: &[String]) -> Result<()> {
         }
     }
     for (name, hash) in files {
-        if name.len() + "/__phpc__/".len() >= 1024 {
+        if name.len() > MAX_NAME {
             return Err("embedded path too long".into());
         }
         let bytes = if let Some(expected) = hash {
@@ -72,7 +162,7 @@ fn images(root: &Path, app: &vm::Compiled, resources: &[String]) -> Result<()> {
         } else {
             fs::read(root.join("app").join(name))?
         };
-        let compressed = if hash.is_some() {
+        let compressed = if hash.is_some() && storage.compress(name) {
             crate::packaging::compress(&bytes)?
         } else {
             None
@@ -141,6 +231,13 @@ fn valid_setting(key: &str, value: &str) -> bool {
 }
 
 pub fn build(mut args: &[OsString]) -> Result<()> {
+    let storage = Storage::parse(&mut args)?;
+    if args
+        .iter()
+        .any(|arg| arg == "--raw-modules" || arg.as_bytes().starts_with(b"--raw-modules="))
+    {
+        return Err("use --raw-modules[=TRACE] once, immediately after --embedded".into());
+    }
     let auto = args.first().is_some_and(|s| s == "--auto-extensions");
     let mut manual = Vec::new();
     if auto {
@@ -253,7 +350,7 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
             Vec::new(),
         )
     };
-    images(&root, &app, &resources)?;
+    images(&root, &app, &resources, storage)?;
     let mut ini = fs::File::create(root.join("settings.h"))?;
     for pair in settings {
         writeln!(ini, r#""-d", "{pair}","#)?;
@@ -287,6 +384,48 @@ pub fn build(mut args: &[OsString]) -> Result<()> {
     pending.persist_noclobber(output)?;
     println!("Built embedded executable {}", output.display());
     Ok(())
+}
+
+#[test]
+fn trace_only_changes_storage_of_selected_images() {
+    // Exercise the writer even on hosts without a linked PHP toolchain.
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let cache = root.join("id/__phpc__");
+    fs::create_dir_all(&cache).unwrap();
+    fs::create_dir(root.join("app")).unwrap();
+    let (a, b, resource) = ([1; 512], [2; 512], [3; 512]);
+    fs::write(cache.join("a.php.bin"), a).unwrap();
+    fs::write(cache.join("b.php.bin"), b).unwrap();
+    fs::write(root.join("app/data"), resource).unwrap();
+    let app = vm::Compiled {
+        system_id: "id".into(),
+        entry: "a.php".into(),
+        modules: [("a.php".into(), digest(&a)), ("b.php".into(), digest(&b))].into(),
+    };
+    let trace = root.join("trace");
+    fs::write(&trace, "phpc_vm b.php\n").unwrap();
+    let packed_a = crate::packaging::compress(&a).unwrap().unwrap();
+    let packed_b = crate::packaging::compress(&b).unwrap().unwrap();
+    for (mode, first, second) in [
+        (
+            Storage::Compressed,
+            packed_a.as_slice(),
+            packed_b.as_slice(),
+        ),
+        (
+            Storage::Selected(read_trace(&trace).unwrap()),
+            &packed_a,
+            &b,
+        ),
+        (Storage::Raw, &a, &b),
+    ] {
+        images(root, &app, &["data".into()], mode).unwrap();
+        assert_eq!(
+            fs::read(root.join("images.bin")).unwrap(),
+            [first, second, &resource].concat()
+        );
+    }
 }
 
 #[test]
