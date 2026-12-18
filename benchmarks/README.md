@@ -2,6 +2,8 @@
 
 See the [Symfony Console and Laravel benchmark](frameworks.md) for automatic Composer packaging, standalone relocation, fresh CLI launches, warm HTTP requests and native method dispatch.
 
+The [integer array comparison](../docs/integer-reductions.md#measure-warm-execution) tests native loops over prebuilt values and a late fallback to PHP.
+
 The [batch comparison](checkout/batch.md) includes fresh JSON orders, validation, pricing and output in a single process. The [checkout benchmark](checkout/README.md) compares pricing prebuilt PHP arrays and launching a JSON CLI. See the [whole-loop results and order-size experiment](loops.md) for measured speedups, short-loop costs and startup. The [historical baseline](results.md) measured wrappers before whole-loop compilation.
 
 From the repository root, use Python 3.9+ (standard library) and the project's

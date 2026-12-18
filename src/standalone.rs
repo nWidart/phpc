@@ -26,39 +26,7 @@ fn stage_runtime(dir: &Path, extensions: &Selection) -> Result<()> {
     )
 }
 
-// macOS provides zlib for the packer, generated launcher and PHP extension.
-// Keep incompressible data verbatim. Each VM record is independently seekable.
-#[link(name = "z")]
-unsafe extern "C" {
-    fn compress2(dest: *mut u8, size: *mut usize, src: *const u8, len: usize, level: i32) -> i32;
-}
-
-pub fn compress(input: &[u8]) -> Result<Option<Vec<u8>>> {
-    if input.len() < 256 || input.len() > u32::MAX as usize {
-        return Ok(None);
-    }
-    let mut size = input.len() - 1;
-    let mut output = vec![0; size];
-    // SAFETY: disjoint buffers, size is the writable capacity, and zlib's
-    // uLong is pointer-sized on the supported macOS architectures.
-    let result = unsafe {
-        compress2(
-            output.as_mut_ptr(),
-            &mut size,
-            input.as_ptr(),
-            input.len(),
-            6,
-        )
-    };
-    match result {
-        0 => {
-            output.truncate(size);
-            Ok(Some(output))
-        }
-        -5 => Ok(None), // Z_BUF_ERROR, no size saving
-        code => Err(format!("zlib compression failed ({code})").into()),
-    }
-}
+use crate::packaging::{compress, strict_plan};
 
 const BLOCK: usize = 256 * 1024;
 
@@ -166,6 +134,8 @@ pub fn composer(
     project_vm: bool,
     laravel: crate::laravel::Mode,
     extensions: &Selection,
+    strict: bool,
+    policy: Option<&Path>,
 ) -> Result<()> {
     let project = crate::project::discover_with(entry, extensions)?;
     executable(output, |root| {
@@ -175,19 +145,52 @@ pub fn composer(
             Target::Reusable
         };
         let namespace = project.stage(root, target, laravel)?;
+        let plan = if strict {
+            let plan = strict_plan(&project, root, policy)?;
+            Some(plan)
+        } else {
+            None
+        };
         stage_runtime(&root.join("runtime"), extensions)?;
-        let mut files = project
-            .files
-            .iter()
-            .map(|name| format!("app/{name}"))
-            .collect::<Vec<_>>();
+        let mut files = Vec::new();
         let mut id = None;
         if project_vm {
-            let (system, modules) =
-                vm::compile_vendor(root, &namespace, &project, &extensions.shared)?;
-            files.retain(|file| !modules.contains(&file[4..]));
+            let (system, modules) = vm::compile_project(
+                root,
+                &namespace,
+                &project,
+                &extensions.shared,
+                plan.as_ref(),
+            )?;
+            if let Some(plan) = plan {
+                // Both the executable and the virtual namespace are allowlists.
+                // Excluded paths must never leak through either representation.
+                let names = plan
+                    .modules
+                    .iter()
+                    .chain(&plan.resources)
+                    .map(String::as_str);
+                crate::launch::paths(root, names)?;
+                files.extend(plan.resources.iter().map(|name| format!("app/{name}")));
+                files.push("paths.idx".into());
+                println!(
+                    "{} resources, {} explicitly excluded",
+                    plan.resources.len(),
+                    plan.excluded.len()
+                );
+            } else {
+                files.extend(
+                    project
+                        .files
+                        .iter()
+                        .filter(|name| !modules.contains(*name))
+                        .map(|name| format!("app/{name}")),
+                );
+            }
             files.extend(["modules.bin".into(), "modules.idx".into()]);
             id = Some(system);
+        } else {
+            files.extend(project.files.iter().map(|name| format!("app/{name}")));
         }
         payload(
             root,

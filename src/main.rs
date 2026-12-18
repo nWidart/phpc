@@ -1,4 +1,6 @@
 mod backend;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod embedded;
 mod extensions;
 mod frontend;
 mod ir;
@@ -6,8 +8,11 @@ mod laravel;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_runtime;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod packaging;
 mod parser;
 mod project;
+mod source;
 #[cfg(target_os = "macos")]
 mod standalone;
 mod vm;
@@ -96,6 +101,22 @@ fn inspect(program: &ir::Program) -> Result<()> {
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     let extensions = extensions::Selection::parse(&mut args)?;
+    let strict = args.len() >= 3
+        && args[0] == "standalone"
+        && args[1] == "--composer-vm"
+        && args[2] == "--no-source";
+    if strict {
+        args.remove(2);
+    }
+    let policy = if strict && args.get(2).is_some_and(|s| s == "--policy") {
+        if args.len() < 6 {
+            return Err("--policy requires a file, entry and output".into());
+        }
+        args.remove(2);
+        Some(std::path::PathBuf::from(args.remove(2)))
+    } else {
+        None
+    };
     let local = matches!(args.as_slice(), [cmd, flag, ..] if cmd == "pack" && flag == "--local");
     if local {
         args.remove(1);
@@ -114,6 +135,9 @@ fn cli() -> Result<ExitCode> {
         }
         _ => laravel::Mode::Off,
     };
+    if strict && args.len() != 4 {
+        return Err("standalone --composer-vm --no-source requires an entry and output".into());
+    }
     match args.as_slice() {
         [cmd] if cmd == "extensions" => {
             extensions::report(None)?;
@@ -121,6 +145,14 @@ fn cli() -> Result<ExitCode> {
         }
         [cmd, flag, dir] if cmd == "extensions" && flag == "--extension-dir" => {
             extensions::report(Some(dir.into()))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, input] if cmd == "audit" => {
+            source::audit(input.as_ref(), None)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, flag, policy, input] if cmd == "audit" && flag == "--policy" => {
+            source::audit(input.as_ref(), Some(policy.as_ref()))?;
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input] if cmd == "discover" => {
@@ -137,14 +169,29 @@ fn cli() -> Result<ExitCode> {
         [cmd, flag, input, out] if cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm") => {
             #[cfg(target_os = "macos")]
             {
-                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel, &extensions)?;
+                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel, &extensions, strict, policy.as_deref())?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
             #[cfg(not(target_os = "macos"))]
             {
-                let _ = (input, out);
+                let _ = (input, out, policy);
                 Err("standalone currently requires a macOS build host".into())
+            }
+        }
+        [cmd, flag, rest @ ..] if cmd == "standalone" && flag == "--embedded" => {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            {
+                if !extensions.required.is_empty() {
+                    return Err("use --embedded --auto-extensions with --extension for linked modules".into());
+                }
+                embedded::build(rest)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            {
+                let _ = rest;
+                Err("embedded standalone requires macOS arm64 or 64-bit Linux".into())
             }
         }
         [cmd, input, out, modules @ ..] if cmd == "standalone" => {
@@ -212,10 +259,12 @@ fn cli() -> Result<ExitCode> {
              phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
+             phpc audit [--policy FILE] <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack [--local|--files] <script.php> <new-directory> [relative-module.php ...] [--asset file ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone [--composer|--composer-vm] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone --embedded [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer [--policy FILE]] <script.php> <new-executable> [relative-module.php ...]\n\
+             phpc standalone [--composer|--composer-vm [--no-source [--policy FILE]]] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }

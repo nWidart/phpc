@@ -1,10 +1,10 @@
 # php-hybrid
 
-A Rust prototype that compiles integer functions and loops over counters or PHP arrays to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS CLI.
+A Rust prototype that compiles integer functions and loops over counters or PHP arrays to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS or Linux CLI.
 
 ## Try it
 
-Tested on macOS arm64 with Rust 1.99, PHP CLI 8.4.29 and 8.3.38 (NTS), matching `php-config` and Apple command line tools. The CLI uses `php -n` and requires the tokenizer in that mode. Make sure `cc` can find the SDK. Bundle tests also need OPcache. Install Composer 2 for the offline autoload test.
+Tested on macOS arm64 with PHP CLI 8.4.29 and 8.3.38, and Debian 12 arm64 with PHP 8.4.29. Use Rust 1.99, PHP NTS, matching `php-config` and a C compiler. The CLI uses `php -n` and requires the tokenizer in that mode. Make sure `cc` can find the SDK. Bundle tests also need OPcache. Install Composer 2 for the offline autoload test.
 
 ~~~sh
 cargo build --release
@@ -21,6 +21,17 @@ phpc_native_0 native
 phpc_native_1 native
 phpc_native_0 fallback
 ~~~
+
+## Package a Composer application without PHP source
+
+On macOS or Linux, [prepare the embedded toolchain](docs/embedded.md), inspect the installed project and build the entry, Composer loader, application and vendor PHP as compiled Zend modules. The executable also contains native code for eligible functions, the CLI runtime and resources. Run the [source-free guide](docs/source-free.md) with the Symfony Console fixture or your own installed application.
+
+~~~sh
+target/release/phpc audit path/to/console.php
+target/release/phpc standalone --embedded --composer path/to/console.php target/my-command
+~~~
+
+PHP and PHTML views compile directly. The [template guide](examples/templates/README.md) shows how to precompile Laravel Blade views and verify the moved application. Unsupported source-bearing files and unprepared templates block strict builds. Review audit warnings and use an optional [resource policy](docs/source-free.md#select-extensionless-scripts-and-omit-unused-resources) for specific extensionless PHP commands or unused documentation and generator stubs. Dynamic resource discovery and source inspection have limits. The embedded program loads modules from memory. The alternative [macOS launcher](docs/standalone.md) extracts a private cache on startup.
 
 ## Try a JSON checkout
 
@@ -60,7 +71,7 @@ The default `--composer` build keeps PHP sources and templates on disk. The expe
 
 ## What gets compiled
 
-PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. The free function prefix stops at the first unsupported declaration or statement.
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](docs/function-discovery.md) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline through a gap. Use `PHPC_INSPECT_SKIPS=1 phpc inspect file.php` for skip reasons on stderr.
 
 After that prefix and optional imports, the compiler also considers simple `final class` declarations without inheritance or interfaces. Eligible public instance methods accept integers and return an integer. The compiler skips other members independently. Methods using calls, `$this`, arrays, magic names or side effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
@@ -71,7 +82,7 @@ Eligible arithmetic functions take one to four parameters, return `int` and fini
 - Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
 - Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Both arms must initialize a new local before it can be read after the branch. Only the chosen arm executes.
 - At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
-- Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use either array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
+- Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use [integer values](docs/integer-reductions.md) directly, array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
 - Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
 
 A separate [JSON pattern](examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
@@ -101,6 +112,15 @@ For larger bodies, the wrapper returns early on native success. A null result fa
 
 ## Choose a launch mode
 
+**Embed Zend and load modules from memory on macOS or Linux.** The [linked runtime](docs/embedded.md) runs PHP, OPcache and native code inside one executable without extracting a runtime or writing bytecode to disk. Build the pinned PHP 8.4.29 toolchain once and set `PHPC_EMBED_RUNTIME` as described in the guide.
+
+~~~sh
+target/release/phpc standalone --embedded --auto-extensions examples/demo.php target/demo-linked
+target/release/phpc standalone --embedded --composer path/to/console.php target/console-linked
+~~~
+
+Use [automatic extension selection](docs/embedded.md#select-extensions-per-application) to link the extensions detected in application code and Composer metadata. Omit the flag for the full SDK profile. For ordinary CLI, directory bundles and the macOS launcher, use [explicit shared modules](docs/extensions.md). The [reviewed upstream suite](compatibility/upstream/README.md) adds 84 PHP 8.4.29 tests.
+
 **Build a standalone macOS executable (experimental).** The single file includes PHP, OPcache, the linked non-system libraries, native extension and compiled Zend modules. Copy the executable by itself to a compatible host. First launch extracts the runtime to a private cache. See [standalone usage and limits](docs/standalone.md).
 
 ~~~sh
@@ -127,6 +147,10 @@ PHPC_TRACE=1 target/release/phpc exec demo.vm add
 ~~~
 
 This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Use [`pack --files`](docs/bundles.md#move-an-application-with-its-resources) to include readable sources and selected assets for programs that depend on the filesystem. Use `pack --local` to keep the original paths. Only run trusted bundles. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
+
+## PHP language compatibility
+
+The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for physical filenames or `--embedded` to also test the linked executable. It includes 31 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
 
 ## Performance and roadmap
 

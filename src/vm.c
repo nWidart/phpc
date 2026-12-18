@@ -10,6 +10,10 @@ static zend_op_array *(*previous_compile)(zend_file_handle *, int);
 static zend_result (*previous_open)(zend_file_handle *);
 static zend_string *(*previous_resolve)(zend_string *);
 
+static bool paths_active;
+static bool vm_known(zend_string *name);
+static zend_string *vm_sibling(zend_string *name);
+
 // In local mode only the exact filenames registered by the launcher are
 // compiled modules. Data streams and other scripts retain normal PHP lookup.
 static HashTable *local_modules;
@@ -51,7 +55,10 @@ static zend_string *vm_resolve(zend_string *name)
         return previous_resolve(name);
     }
     zend_string *path = vm_module_path(name);
-    return path ? path : previous_resolve(name);
+    if (path) return path;
+    zend_string *resolved = previous_resolve(name);
+    if (!resolved && paths_active) return vm_sibling(name);
+    return resolved;
 }
 
 static bool vm_prepare(zend_file_handle *file)
@@ -59,6 +66,10 @@ static bool vm_prepare(zend_file_handle *file)
     if (file->opened_path) return false;
     zend_string *path = vm_module_path(file->filename);
     if (!path) return false;
+    if (paths_active && !vm_known(path)) {
+        zend_string_release(path);
+        return false;
+    }
     file->opened_path = path;
     // The cache must supply the module. Never silently parse a local file
     // or execute an empty module on a miss.
@@ -135,6 +146,20 @@ static void vm_check_system_id(void)
     }
 }
 
+// Zend may call the compile hook without first calling zend_resolve_path.
+static void vm_lookup(zend_file_handle *file) {
+    if (!paths_active || file->opened_path || !ZSTR_LEN(file->filename) ||
+        ZSTR_VAL(file->filename)[0] == '/' || strstr(ZSTR_VAL(file->filename), "://")) return;
+    zend_string *name = vm_resolve(file->filename);
+    if (!name) return;
+    if (zend_string_starts_with_literal(name, VM_ROOT)) {
+        zend_string_release(file->filename);
+        file->filename = name;
+    } else {
+        zend_string_release(name);
+    }
+}
+
 static zend_op_array *vm_compile(zend_file_handle *file, int type)
 {
     if (file->primary_script) {
@@ -146,13 +171,16 @@ static zend_op_array *vm_compile(zend_file_handle *file, int type)
             zend_error(E_ERROR, "phpc: missing VM entry");
         }
         vm_set_entry(file, entry);
+    } else {
+        vm_lookup(file);
     }
     // Files outside the packed set should compile with normal Zend error
     // handling. OPcache changes the delivery of include-time warnings.
     if (local_modules && !file->buf && !vm_prepare(file)) {
         return compile_file(file, type);
     }
-    if (!local_modules) vm_prepare(file);
+    if (!local_modules && !vm_prepare(file) && paths_active && zend_string_starts_with_literal(file->filename, VM_ROOT) &&
+        !vm_known(file->filename)) return compile_file(file, type);
     return previous_compile(file, type);
 }
 
@@ -219,6 +247,7 @@ static void vm_start(void)
 {
     zval *modules = cfg_get_entry(ZEND_STRL("phpc.modules"));
     local_modules = modules && Z_TYPE_P(modules) == IS_ARRAY ? Z_ARRVAL_P(modules) : NULL;
+    if (!local_modules) paths_init();
     previous_open = zend_stream_open_function;
     zend_stream_open_function = vm_stream_open;
     previous_compile = zend_compile_file;

@@ -307,3 +307,15 @@ function exercise(string $s): void {
         &[(ORDER, valid), ("{", invalid), (ORDER, valid)],
     );
 }
+
+#[test]
+fn an_import_after_the_decoder_does_not_extend_json_recognition() {
+    let source = fixture(&format!(
+        "use function customEncoder as json_encode;\n{RESPONSE}"
+    )) + "function later(int $x): int { return $x + 1; }";
+    let kernels = inspect(&source);
+    assert_eq!(kernels.len(), 4);
+    assert_eq!(kernels[2]["operation"], "checked_json");
+    assert_eq!(kernels[2]["schema"]["consumer"], 1);
+    assert_eq!(kernels[3]["function"], "later");
+}

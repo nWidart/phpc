@@ -1,0 +1,278 @@
+// VM bundles for the pinned, statically linked CLI toolchain.
+mod extensions;
+use crate::{Result, digest, launch, vm};
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::io::Write;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn toolchain() -> Result<PathBuf> {
+    let dir = env::var_os("PHPC_EMBED_RUNTIME").ok_or(
+        "set PHPC_EMBED_RUNTIME to the install directory from experiments/embedded/build.py",
+    )?;
+    let dir = PathBuf::from(dir).canonicalize()?;
+    let bin = dir.join("bin");
+    let system = if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
+    let expected = format!("phpc-8.4.29-{system}-{}-v2", env::consts::ARCH);
+    let version = fs::read_to_string(dir.join("embedded.version"))?;
+    let legacy = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && version.trim() == "phpc-8.4.29-arm64-v1";
+    if (!legacy && version.trim() != expected)
+        || !["bin/php", "bin/php-config", "libphpc.a"]
+            .iter()
+            .all(|p| dir.join(p).is_file())
+    {
+        return Err("unsupported embedded PHP toolchain".into());
+    }
+    // The existing tokenizer, lint probes and extension builder all use PATH.
+    // Scope the toolchain to this build, without changing the caller's environment.
+    let path = env::var_os("PATH").unwrap_or_default();
+    if env::split_paths(&path).next().as_ref() != Some(&bin) {
+        let path = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path)))?;
+        return Err(Command::new(env::current_exe()?)
+            .args(env::args_os().skip(1))
+            .env("PATH", path)
+            .exec()
+            .into());
+    }
+    Ok(dir)
+}
+
+fn images(root: &Path, app: &vm::Compiled, resources: &[String]) -> Result<()> {
+    let cache = root.join(&app.system_id).join("__phpc__");
+    let mut data = fs::File::create(root.join("images.bin"))?;
+    let mut header = std::io::BufWriter::new(fs::File::create(root.join("images.h"))?);
+    let mut offset = 0usize;
+    let mut files = std::collections::BTreeMap::new();
+    for (name, hash) in &app.modules {
+        files.insert(name, Some(hash));
+    }
+    for name in resources {
+        if files.insert(name, None).is_some() {
+            return Err(format!("duplicate embedded path {name}").into());
+        }
+    }
+    for (name, hash) in files {
+        if name.len() + "/__phpc__/".len() >= 1024 {
+            return Err("embedded path too long".into());
+        }
+        let bytes = if let Some(expected) = hash {
+            let bytes = fs::read(cache.join(format!("{name}.bin")))?;
+            if digest(&bytes) != *expected {
+                return Err(format!("changed VM module {name}").into());
+            }
+            bytes
+        } else {
+            fs::read(root.join("app").join(name))?
+        };
+        let compressed = if hash.is_some() {
+            crate::packaging::compress(&bytes)?
+        } else {
+            None
+        };
+        let stored = compressed.as_deref().unwrap_or(&bytes);
+        // Resource names can include quotes, spaces and non-ASCII characters.
+        write!(header, "{{\"")?;
+        for byte in name.bytes() {
+            write!(header, "\\x{byte:02x}")?;
+        }
+        writeln!(
+            header,
+            "\", {offset}, {}, {}, {}}},",
+            stored.len(),
+            bytes.len(),
+            u8::from(hash.is_none())
+        )?;
+        data.write_all(stored)?;
+        offset += stored.len();
+    }
+    header.flush()?;
+    println!(
+        "{} VM modules, {} resources ({offset} bytes stored)",
+        app.modules.len(),
+        resources.len()
+    );
+    let assembly = if cfg!(target_os = "macos") {
+        r#"
+.section __TEXT,__phpc,regular
+.globl _phpc_images
+_phpc_images:
+.incbin "images.bin"
+"#
+    } else {
+        r#"
+.section .phpc,"a",%progbits
+.globl phpc_images
+.hidden phpc_images
+phpc_images:
+.incbin "images.bin"
+.section .note.GNU-stack,"",%progbits
+"#
+    };
+    fs::write(root.join("images.s"), assembly)?;
+    Ok(())
+}
+
+pub fn build(mut args: &[OsString]) -> Result<()> {
+    let auto = args.first().is_some_and(|s| s == "--auto-extensions");
+    let mut manual = Vec::new();
+    if auto {
+        args = &args[1..];
+        while let [flag, name, rest @ ..] = args
+            && flag == "--extension"
+        {
+            manual.push(name.to_str().ok_or("invalid extension name")?);
+            args = rest;
+        }
+    }
+    // Apply the same settings to the producer and the linked CLI, including
+    // those that affect constant folding and assertion code generation.
+    let mut settings = Vec::new();
+    while let [flag, pair, rest @ ..] = args
+        && flag == "-d"
+    {
+        let pair = pair.to_str().ok_or("invalid embedded directive")?;
+        let (key, value) = pair.split_once('=').ok_or("expected name=value")?;
+        let n = value
+            .parse::<i32>()
+            .map_err(|_| "expected integer directive")?;
+        let valid = match key {
+            "precision" | "serialize_precision" => (-1..=100).contains(&n),
+            "zend.assertions" => (-1..=1).contains(&n),
+            _ => false,
+        };
+        if !valid || n.to_string() != value {
+            return Err(format!("unsupported embedded directive {pair}").into());
+        }
+        settings.push(pair);
+        args = rest;
+    }
+    let (composer, policy, args) = match args {
+        [flag, opt, policy, rest @ ..] if flag == "--composer" && opt == "--policy" => {
+            (true, Some(Path::new(policy)), rest)
+        }
+        [flag, rest @ ..] if flag == "--composer" => (true, None, rest),
+        _ => (false, None, args),
+    };
+    let [entry, output, modules @ ..] = args else {
+        return Err("--embedded requires an entry and output".into());
+    };
+    if (composer && !modules.is_empty()) || entry.to_string_lossy().starts_with("--") {
+        return Err("invalid --embedded arguments".into());
+    }
+    let entry = Path::new(entry);
+    let output = Path::new(output);
+    if output.try_exists()? {
+        return Err("output already exists".into());
+    }
+    let runtime = toolchain()?;
+    let scratch = tempfile::tempdir()?;
+    let root = scratch.path().canonicalize()?;
+    let loader = |producer: &Path| {
+        let mut cmd = launch::loader(
+            producer,
+            Path::new("opcache"),
+            &root,
+            &root.join("native.so"),
+            &root,
+            &[] as &[&str],
+        );
+        for pair in &settings {
+            cmd.args(["-d", pair]);
+        }
+        cmd
+    };
+    let (app, resources) = if composer {
+        let project = crate::project::discover(entry)?;
+        let namespace =
+            project.stage(&root, crate::backend::Target::Vm, crate::laravel::Mode::Off)?;
+        let plan = crate::packaging::strict_plan(&project, &root, policy)?;
+        let producer = if auto {
+            let files: Vec<_> = plan
+                .modules
+                .iter()
+                .map(|name| root.join("app").join(name))
+                .collect();
+            extensions::select(&runtime, &root, &files, &project.extensions, &manual)?
+        } else {
+            runtime.join("bin/php")
+        };
+        let (system_id, names) =
+            vm::project_modules(&root, &namespace, &project, Some(&plan), || {
+                loader(&producer)
+            })?;
+        let cache = root.join(&system_id).join("__phpc__");
+        let mut modules = std::collections::BTreeMap::new();
+        for name in names {
+            let hash = digest(&fs::read(cache.join(format!("{name}.bin")))?);
+            modules.insert(name, hash);
+        }
+        (
+            vm::Compiled {
+                system_id,
+                entry: project.entry,
+                modules,
+            },
+            plan.resources,
+        )
+    } else {
+        let producer = if auto {
+            // Only pass absolute filesystem paths to PHP. A relative path
+            // containing :// must never select a stream wrapper while scanning.
+            let mut files = vec![entry.canonicalize()?];
+            let base = entry.parent().ok_or("missing entry directory")?;
+            for module in modules {
+                let name = vm::module_name(module.to_str().ok_or("invalid module")?, true)?;
+                files.push(base.join(name).canonicalize()?);
+            }
+            extensions::select(&runtime, &root, &files, &Default::default(), &manual)?
+        } else {
+            runtime.join("bin/php")
+        };
+        (
+            vm::compile(entry, modules, &root, None, None, || loader(&producer))?,
+            Vec::new(),
+        )
+    };
+    images(&root, &app, &resources)?;
+    let mut ini = fs::File::create(root.join("settings.h"))?;
+    for pair in settings {
+        writeln!(ini, r#""-d", "{pair}","#)?;
+    }
+    fs::write(root.join("embedded.c"), include_str!("embedded.c"))?;
+    let destination = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let pending = tempfile::NamedTempFile::new_in(destination.canonicalize()?)?.into_temp_path();
+    let mut cc = Command::new("cc");
+    if auto {
+        cc.arg("selected.c");
+    }
+    cc.current_dir(&root)
+        .args(["-O2", "-DPHPC_EMBEDDED=1"])
+        .arg(if cfg!(target_os = "macos") {
+            "-Wl,-dead_strip"
+        } else {
+            "-Wl,--gc-sections"
+        })
+        .arg(format!(r#"-DPHPC_ENTRY="{}""#, app.entry))
+        .arg(format!(r#"-DPHPC_ID="{}""#, app.system_id))
+        .args(extensions::includes()?)
+        .args(["native.c", "embedded.c", "images.s"]);
+    extensions::link(&mut cc, &runtime);
+    let status = cc.arg("-o").arg(&pending).status()?;
+    if !status.success() {
+        return Err("cannot link embedded executable".into());
+    }
+    pending.persist_noclobber(output)?;
+    println!("Built embedded executable {}", output.display());
+    Ok(())
+}

@@ -2,6 +2,16 @@
 
 Keep a normal PHP development loop. At build time, compile functions whose behavior we can prove, and keep Zend responsible for everything else. The eventual deliverable is a per-platform executable containing native code, the matching runtime, compiled PHP modules and application resources.
 
+## Current priorities
+
+The following milestones guide new work. The numbered sections below record earlier work and experiments. Keep existing framework-specific optimizations available for regression tests. Prioritize improvements that apply to ordinary PHP.
+
+1. **Source-free packaging.** The [first strict Composer build](source-free.md) runs Symfony Console with no PHP files in its cache. An explicit resource policy can add extensionless modules and omit named documentation and stubs. The [template adapter](../examples/templates/README.md) now packages precompiled views as Zend modules. Virtual paths support SPL real paths and bounded globbing. Next, exercise another engine with its own class loader, cover generated dependencies and test virtual paths against more filesystem APIs. Verify each application after moving the executable and removing access to the build tree.
+2. **Language compatibility.** The [PHPT driver](../compatibility/README.md) compares stock PHP, the original-file runner, explicit VM bundles and the embedded executable on 31 original fixtures. Keep the [local physical path mode](bundles.md#keep-the-original-paths) separate from relocatable results. Original compile errors, replayed warnings and INI reads now have regression tests. The [pinned upstream selection](../compatibility/upstream/README.md) adds 84 real PHP 8.4.29 tests. Extend it to more extension profiles, dynamic calls and failure recovery. Record unsupported and skipped tests separately. Publish denominators per runtime and mode.
+3. **General native compilation.** [Independent function discovery](function-discovery.md) now resumes after unsupported declarations and executable statements. The compiler now lowers [integer array reductions](integer-reductions.md) with checked replay. Next, model control flow, types, calls and effects across files. Measure time in native regions, Zend fallback and wrapper overhead separately before optimizing additional operations.
+4. **Runtime distribution.** The [embedded macOS and Linux build](embedded.md) links the CLI SAPI, Zend, OPcache and native code and loads compiled modules directly from memory. It runs explicit and strict Composer applications. Automatic selection links a matching bytecode producer and application registry, with manual additions for dynamic dependencies. Next, measure peak memory, exercise Linux x86-64 and validate shared library deployment across distributions. Keep the extracting launcher as a reference.
+5. **Application matrix.** Keep plain CLI, Composer, Symfony and Laravel cases. Add other frameworks, CMS projects, test runners, ORMs and template engines with the same compiler flags. Compare correctness before timing startup, memory and throughput.
+
 ## 1. Prove the boundary
 
 Start with one CLI script. Use PHP's own parser to validate it. A Rust compiler recognizes a small grammar for pure functions in a strict file, emits a PHP extension in C, and builds it with the host compiler. PHP still owns the public function, including parameter names, coercion at call sites, and the declared return type. This lets indirect calls enter the same function as direct calls.
@@ -133,7 +143,7 @@ The [worker lifecycle experiments](../benchmarks/laravel/lifecycle.md) cover coo
 
 The [Laravel revision checks](../benchmarks/laravel/revisions.md) cover the tagged 13.48.0 release and three benchmark revisions alongside 13.46.0. They require live session and application traces as well as output parity. The two optimized trees keep their own controller exclusion check. Native routing and lazy continuations remain available.
 
-The next Blade experiment should measure a guarded integer path through the default encoder on nested views and on a full web request. Preserve custom encoders, late static binding and all non-integer behavior. Compare against the optimized framework and retain a change only with a measured end-to-end benefit. Keep duplicate detection, wildcard validation and eager loading in the framework while evaluating that work.
+A deferred Blade experiment could measure a guarded integer path through the default encoder on nested views and on a full web request. Preserve custom encoders, late static binding and all non-integer behavior. Compare against the optimized framework and retain a change only with a measured end-to-end benefit. Keep duplicate detection, wildcard validation and eager loading in the framework while evaluating that work.
 
 ## Decisions to revisit
 

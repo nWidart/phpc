@@ -17,7 +17,7 @@ All builds require a fresh output name. The directory build contains a generated
 The entry may be nested or extensionless. The nearest enclosing `composer.json` determines the project root. `discover` prints the relative entry, sorted package and file lists and warnings as JSON. Discovery reads Composer data and tokenizes application files without invoking the autoloader or evaluating project code.
 
 - The scanner checks required packages against installed names, replacements and providers in `vendor/composer/installed.json`. It includes complete installed package directories, including transitive dependencies and their resources. This conservative policy includes installed optional or development packages too. Composer remains responsible for version selection and lock consistency.
-- It collects Composer's generated loader files, checks conventional generated file and class maps, and follows root PSR-4, PSR-0, class map and files declarations. It follows simple literal includes rooted at `__DIR__` or `dirname(__DIR__)`. It includes PHP files under `app`, `bootstrap`, `routes`, `config` and `resources/views`, plus `lang` and `resources/lang` resources.
+- It collects Composer's generated loader files, checks conventional generated file and class maps, and follows root PSR-4, PSR-0, class map and files declarations. It follows simple literal includes rooted at `__DIR__` or `dirname(__DIR__)`. It includes PHP files under `app`, `bootstrap`, `routes` and `config`, plus `lang` and `resources/lang` resources. It scans `resources/views`, `views` and `templates` for PHP, INC, PHTML, TPL and Twig files. The [strict mode](source-free.md#compile-templates) supports precompiled views.
 - Missing packages, missing mapped files, unsupported install paths, linked inputs and missing recognized includes fail discovery. Dynamic application includes, unrecognized generated mappings and missing PHP extensions produce diagnostics. Inspect the warnings before shipping. Directory roots must be named subdirectories. Root-wide mappings, class map globs and alternate vendor directories are unsupported.
 - Discovery cannot prove that arbitrary PHP code will find every runtime resource. It does not interpret framework configuration, inspect dynamic reads in vendor code, chase plugins outside the installed tree or infer arbitrary application assets. Exercise each needed path after removing the source tree.
 
@@ -26,6 +26,10 @@ The entry may be nested or extensionless. The nearest enclosing `composer.json` 
 The compiler analyzes strict application files independently in sorted order. One extension supplies numbered helpers for all of them. The build log maps helper numbers to file, line and qualified name. The compiler remaps JSON decoder and consumer references as it combines files. It does not inline across files. The original autoloader, dependency injection container and PHP method lookup choose the call target at runtime. Checked arithmetic runs inside eligible methods and falls back to the original body on overflow. Set `PHPC_TRACE=1` to see actual dispatch.
 
 The default `--composer` mode stores **readable PHP source** for Zend, including the rewritten application methods. This allows physical file checks, directory iteration, reflection, Composer path resolution and Blade template reads. Paths point into the relocated tree.
+
+## Source-free applications
+
+Use [the strict builder](source-free.md) to compile the entire discovered PHP inventory, including Composer bootstrap files and the entry. Run `phpc audit path/to/entry` first. The vendor-only mode below remains available for applications requiring original files.
 
 ## Compiled vendor modules on macOS
 
@@ -42,7 +46,7 @@ The bundled PHP and OPcache compile batches of up to 128 files without executing
 
 `PHPC_VM_TRACE=1` prints a `phpc_vm` line per compiled module loaded. The separate `PHPC_TRACE=1` shows native kernel dispatch. This VM path uses OPcache's file cache with JIT off. It is specific to the packaged runtime.
 
-**Filesystem limits.** Reflection, stack traces and included-file lists can show `/__phpc__/vendor/…`. There is no virtual filesystem for ordinary file reads, directory scans, relative includes or `file_exists` checks on removed sources. Code that derives resources from another class's reflection path can break even with the token exclusions. Test all required paths after relocation. Application PHP, unmapped files, configuration and templates remain readable. Compiled modules can still reveal literals.
+**Vendor-only mode limits.** Reflection, stack traces and included-file lists can show `/__phpc__/vendor/…`. This mixed mode has no virtual filesystem for ordinary file reads, directory scans, relative includes or `file_exists` checks on removed sources. Code that derives resources from another class's reflection path can break even with the token exclusions. Test all required paths after relocation. Application PHP, unmapped files, configuration and templates remain readable. Compiled modules can still reveal literals.
 
 ## Supported Laravel sources
 

@@ -346,3 +346,6 @@ mod macos {
         assert_eq!(fs::read(&module).unwrap(), bytes);
     }
 }
+
+#[path = "extensions/embedded.rs"]
+mod embedded;

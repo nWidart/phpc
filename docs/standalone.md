@@ -1,5 +1,7 @@
 # Standalone macOS CLI
 
+For a single-process build with in-memory modules and resources, see the [embedded PHP toolchain](embedded.md). The following instructions cover the extracting launcher.
+
 The experimental standalone command produces one executable for the build machine's architecture. It embeds PHP CLI, OPcache, their linked non-system libraries, the generated extension and the selected compiled Zend modules. The app starts the included PHP runtime as a child process. No PHP, Composer, Rust, Homebrew or phpc command is needed on the target.
 
 ## Build and run
@@ -12,7 +14,7 @@ target/release/phpc standalone examples/demo.php target/my-demo
 PHPC_TRACE=1 ./target/my-demo add
 ```
 
-For Composer applications, `phpc standalone --composer path/to/entry output` discovers dependencies and packages a physical tree of PHP sources and assets. Use `--composer-vm` to replace eligible vendor classes with compiled Zend modules. See [Composer mode](composer.md) for native method selection, credential exclusions and its extra project cache. The remaining instructions describe explicit compiled VM modules.
+For Composer applications, `phpc standalone --composer path/to/entry output` discovers dependencies and packages a physical tree of PHP sources and assets. Use `--composer-vm` to replace eligible vendor classes with compiled Zend modules or add [`--no-source`](source-free.md) to require compiled application and autoload files too. See [Composer mode](composer.md) for native method selection, credential exclusions and its extra project cache. The remaining instructions describe explicit compiled VM modules.
 
 For multiple VM modules, list each dependency relative to the entry script's directory.
 

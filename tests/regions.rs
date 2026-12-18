@@ -125,8 +125,7 @@ foreach ([PHP_INT_MAX - 1, PHP_INT_MAX - 3] as $seed) {
 }
 
 #[test]
-fn unsupported_functions_preserve_effects_and_stop_the_native_prefix() {
-    // Each candidate must be first so a preceding rejection cannot mask it.
+fn unsupported_functions_preserve_effects_without_hiding_later_functions() {
     for candidate in [
         "function candidate(int $n): int { return observe($n, $n); }",
         "function candidate(int $n): int { echo 'side effect'; return $n + 1; }",
@@ -156,7 +155,7 @@ var_dump(candidate($input), $input, later(2, 3));
 "#
             ),
             None,
-            "",
+            "phpc_native_0 native\n",
         );
     }
 }

@@ -221,7 +221,7 @@ var_dump(checkout(0, $items), $price, $items[1]);
 
 #[test]
 fn branch_locals_must_be_defined_on_every_path_and_returns_must_be_terminal() {
-    // Each candidate starts a fresh prefix. A rejection must also exclude later().
+    // Only the independent later() should dispatch.
     for body in [
         "if ($n > 0) { $x = 1; } return $x;",
         "if ($n > 0) { $x = 1; } else { $x = $x + 1; } return $x;",
@@ -240,16 +240,137 @@ try {{ var_dump(candidate(0)); }} catch (TypeError $e) {{ echo $e->getMessage();
 var_dump(candidate(1), later(2));
 "#
             ),
-            "",
+            "phpc_native_0 native\n",
         );
     }
+}
+
+#[test]
+fn integer_foreach_preserves_iteration_order_and_shares_the_value_across_branches() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function scale(int $value, int $factor): int { return $value * $factor; }
+function fold(int $seed, array $numbers, int $factor): int {
+    $total = $seed;
+    foreach ($numbers as $number) {
+        if (($number & 1) === 0) {
+            $delta = intdiv($number, 2);
+        } else {
+            $delta = scale($number, $factor);
+        }
+        $total = $total * 10 + $delta;
+    }
+    return $total;
+}
+$packed = [4, 99, -3, 0];
+unset($packed[1]);
+$mixed = [9 => 6, 'remove' => 99, -4 => 5, 'end' => -2];
+unset($mixed['remove']);
+var_dump(fold(7, [], 2), fold(1, $packed, 3), fold(numbers: $mixed, factor: 2, seed: 0));
+var_dump($packed, $mixed);
+"#,
+        &"phpc_native_1 native\n".repeat(3),
+    );
+}
+
+#[test]
+fn integer_foreach_replays_late_type_guards_references_and_overflow() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function total(array $numbers): int {
+    $sum = 17;
+    foreach ($numbers as $number) { $sum += $number; }
+    return $sum;
+}
+function guarded(array $numbers): int {
+    $sum = 0;
+    foreach ($numbers as $number) {
+        if ($sum === 0) { $sum += $number; }
+    }
+    return $sum;
+}
+$numbers = array_fill(0, 2050, 1);
+var_dump(total($numbers), total([PHP_INT_MIN, PHP_INT_MAX]));
+foreach (['7', 7.0, true, null, [], new stdClass, PHP_INT_MAX] as $last) {
+    $numbers['last'] = $last;
+    try {
+        var_dump(total($numbers));
+    } catch (TypeError $e) {
+        var_dump($e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString());
+    }
+}
+$value = 3;
+$numbers['last'] =& $value;
+var_dump(total($numbers), $value, guarded($numbers));
+"#,
+        &format!(
+            "{}{}{}",
+            "phpc_native_0 native\n".repeat(2),
+            "phpc_native_0 fallback\n".repeat(8),
+            "phpc_native_1 fallback\n",
+        ),
+    );
+}
+
+#[test]
+fn integer_foreach_rejects_mixed_reads_writes_and_escaping_locals() {
+    let bodies = [
+        "foreach ($xs as $x) { if ($x > 0) { $sum += $x['n']; } } return $sum;",
+        "foreach ($xs as $x) { if ($sum > 0) { $sum += $x->n; } else { $sum += $x; } } return $sum;",
+        "foreach ($xs as $x) { $sum += $x; $x = 0; } return $sum;",
+        "foreach ($xs as $x) { $xs[] = $x; } return $sum;",
+        "foreach ($xs as &$x) { $sum += $x; } return $sum;",
+        "foreach ($xs as $k => $x) { $sum += $x; } return $sum;",
+        "foreach ($xs as $sum) { $sum += 1; } return $sum;",
+        "foreach ($xs as $x) { $sum += $x; } return $x;",
+        "foreach ($xs as $x) { $last = $x; } return $last;",
+        "foreach ($xs as $x) { echo $x; $sum += $x; } return $sum;",
+    ];
+    let mut source = String::from("<?php declare(strict_types=1);\n");
+    for (i, body) in bodies.iter().enumerate() {
+        source.push_str(&format!(
+            "function f{i}(array $xs): int {{ $sum = 0; {body} }}\n"
+        ));
+    }
+    // A later independent function must be the first native dispatch.
+    source.push_str(
+        r#"function valid(array $xs): int {
+    $sum = 0;
+    foreach ($xs as $x) { $sum += $x; }
+    return $sum;
+}
+var_dump(valid([1, 2, 3]));
+"#,
+    );
+    compare(&source, "phpc_native_0 native\n");
+}
+
+#[test]
+fn integer_foreach_under_ticks_stays_in_php() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+declare(ticks=1);
+function total(array $numbers): int {
+    $sum = 0;
+    foreach ($numbers as $number) { $sum += $number; }
+    return $sum;
+}
+$ticks = 0;
+register_tick_function(function () use (&$ticks) { ++$ticks; });
+var_dump(total([3, 4, 5]), $ticks);
+"#,
+        "",
+    );
 }
 
 #[test]
 fn foreach_requires_read_only_rows_and_cannot_define_locals_for_an_empty_input() {
     for body in [
         "foreach ($items as $item) { $last = $item['qty']; } return $last;",
-        "foreach ($items as $item) { $total += $item; } return $total;",
+        "foreach ($items as $item) { $total += $item['qty'] + $item; } return $total;",
         "foreach ($items as $item) { $total += $item['qty']; } return $item['qty'];",
         "foreach ($items as &$item) { $total += $item['qty']; } return $total;",
         "foreach ($items as $item) { $item['qty'] += 1; $total += $item['qty']; } return $total;",

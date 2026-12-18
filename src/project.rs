@@ -13,12 +13,16 @@ pub struct Project {
     pub entry: String,
     pub packages: Vec<String>,
     pub files: Vec<String>,
-    warnings: Vec<String>,
-    #[cfg(target_os = "macos")]
+    pub warnings: Vec<String>,
+    #[serde(skip_serializing)]
+    pub extensions: std::collections::BTreeMap<String, Vec<String>>,
+    #[serde(skip_serializing)]
+    pub required_code: std::collections::BTreeSet<String>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[serde(skip_serializing)]
     pub vendor_classes: Vec<String>,
     #[serde(skip)]
-    root: PathBuf,
+    pub root: PathBuf,
 }
 
 pub fn discover(entry: &Path) -> Result<Project> {

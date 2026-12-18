@@ -285,7 +285,7 @@ namespace {
 }
 
 #[test]
-fn inspect_reports_original_bytes_without_executing_or_skipping_statements() {
+fn inspect_reports_original_bytes_on_both_sides_of_an_unexecuted_throw() {
     let dir = tempfile::tempdir().unwrap();
     let source = r#"<?php
 declare(strict_types=1);
@@ -306,13 +306,258 @@ function later(int $a, int $b): int {return $a+$b;}
     assert!(result.status.success(), "{result:?}");
     let start = source.find("$b /*").unwrap();
     let end = source.find(";}").unwrap();
+    let later = source.find("$a+$b").unwrap();
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap(),
         serde_json::json!([{
             "function": "Démo\\rev", "line": 5, "operation": "checked_sub",
             "operands": ["$b","$a"], "trace": "phpc_native_0",
             "on_overflow": {"zend_bytes": [start,end]},
+        }, {
+            "function": "Démo\\later", "line": 8, "operation": "checked_add",
+            "operands": ["$a","$b"], "trace": "phpc_native_1",
+            "on_overflow": {"zend_bytes": [later,later + 5]},
         }])
+    );
+}
+
+#[test]
+fn forward_calls_across_return_preserve_binding_and_overflow_frames() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function invokeLater(int $x): int { return later($x, 2); }
+var_dump(invokeLater(3), later(y: 4, x: 5));
+try { invokeLater(PHP_INT_MAX); }
+catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine(), $e->getTraceAsString()); }
+return;
+function later(int $x, int $y): int { return $x * $y; }
+"#,
+        "phpc_native_0 native\nphpc_native_0 native\nphpc_native_0 fallback\n",
+    );
+}
+
+#[test]
+fn nested_functions_and_methods_are_never_callees_for_later_code() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function install(): void {
+    $s = 'text';
+    echo "}$s { {$s}";
+    function nested(int $x): int { return $x + 1; }
+}
+$make = function () {
+    function inner(int $x): int { return $x * 3; }
+    return new class {
+        public function method(int $x): int { return $x + 4; }
+    };
+};
+if (false) { function missing(int $x): int { return $x + 5; } }
+function caller(int $x): int { return missing($x); }
+try { caller(1); } catch (Error $e) { echo $e->getMessage(); }
+install();
+var_dump($make()->method(1), nested(1), inner(1), kept(1));
+function kept(int $x): int { return $x + 2; }
+"#,
+        "phpc_native_0 native\n",
+    );
+}
+
+#[test]
+fn alternative_control_bodies_do_not_escape_to_top_level() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+IF (strlen(")") > (0 ? 1 : 0)):
+    foreach ([1] as $i):
+        echo $i;
+        function inEach(int $x): int { return $x + 1; }
+    endforeach;
+    function inIf(int $x): int { return $x + 2; }
+elseif (false):
+    function absent(int $x): int { return $x + 3; }
+endif;
+for ($i = 0; $i < 1; ++$i):
+    echo $i;
+    function inFor(int $x): int { return $x + 4; }
+endfor;
+while ($i-- > 0):
+    echo $i;
+    function inWhile(int $x): int { return $x + 5; }
+endwhile;
+switch (1):
+case 1:
+    echo 1;
+    function inSwitch(int $x): int { return $x + 6; }
+endswitch;
+function outside(int $x): int { return ($x + 1) * 2; }
+var_dump(inEach(1), inIf(2), inFor(3), inWhile(4), inSwitch(5), outside(6));
+"#,
+        "phpc_native_0 native\n",
+    );
+}
+
+#[test]
+fn imports_cannot_redirect_native_arithmetic_or_enable_inlining_across_a_gap() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+function inc(int $x): int { return $x + 1; }
+use function max as IntDiv;
+function aliased(int $x): int { return intdiv($x, 2); }
+function direct(int $x): int { return \intdiv($x, 2); }
+function indirect(int $x): int { return inc($x); }
+var_dump(aliased(9), direct(9), indirect(9));
+"#,
+        "phpc_native_1 native\nphpc_native_0 native\n",
+    );
+}
+
+#[test]
+fn discovery_stops_at_namespace_boundaries_and_php_close_tags() {
+    for source in [
+        r#"<?php declare(strict_types=1);
+namespace One {
+    echo 1;
+    function plus(int $x): int { return $x + 1; }
+}
+namespace Two {
+    function plus(int $x): int { return $x + 2; }
+    var_dump(plus(1), \One\plus(1));
+}"#,
+        r#"<?php declare(strict_types=1);
+namespace One;
+echo 1;
+function plus(int $x): int { return $x + 1; }
+namespace Two;
+function plus(int $x): int { return $x + 2; }
+var_dump(plus(1), \One\plus(1));"#,
+        r#"<?php declare(strict_types=1);
+echo 1;
+function plus(int $x): int { return $x + 1; }
+?>HTML<?php
+function other(int $x): int { return $x + 2; }
+var_dump(plus(1), other(1));"#,
+    ] {
+        compare(source, "phpc_native_0 native\n");
+    }
+}
+
+#[test]
+fn ticks_even_in_uncalled_methods_can_change_later_code() {
+    compare(
+        r#"<?php declare(strict_types=1);
+final class C { public function neverCalled() { declare(ticks=1); } }
+function later(int $x): int { $a = $x + 1; $b = $a + 2; return $b + 3; }
+$count = 0;
+register_tick_function(function () use (&$count) { ++$count; });
+var_dump(later(1), $count);
+"#,
+        "",
+    );
+}
+
+#[test]
+fn opt_in_skip_report_explains_declarations_without_changing_inspect_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("inspect.php");
+    fs::write(
+        &script,
+        r#"<?php declare(strict_types=1);
+namespace First;
+use function Foo\{sum, product};
+$closure = function () {};
+function &ref(int $x): int { return $x; }
+function loud(int $x): int { echo $x; return $x + 1; }
+if (false) { function hidden(int $x): int { return $x + 1; } }
+function callHidden(int $x): int { return hidden($x); }
+#[Marker] function marked(int $x): int { return $x + 1; }
+function accepted(int $x): int { return $x + 1; }
+namespace Second;
+function accepted(int $x): int { return $x * 2; }
+"#,
+    )
+    .unwrap();
+    let mut inspect = Command::new(PHPC);
+    inspect
+        .arg("inspect")
+        .arg(&script)
+        .env_remove("PHPC_INSPECT_SKIPS");
+    let plain = inspect.output().unwrap();
+    assert!(
+        plain.status.success() && plain.stderr.is_empty(),
+        "{plain:?}"
+    );
+    let selected: Vec<serde_json::Value> = serde_json::from_slice(&plain.stdout).unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0]["function"], r"First\accepted");
+    let detailed = inspect.env("PHPC_INSPECT_SKIPS", "1").output().unwrap();
+    assert!(detailed.status.success(), "{detailed:?}");
+    assert_eq!(plain.stdout, detailed.stdout);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&detailed.stderr).unwrap(),
+        serde_json::json!([
+            {"function":"ref","line":5,"reason":"unsupported_signature"},
+            {"function":"loud","line":6,"reason":"unsupported_body"},
+            {"function":"hidden","line":7,"reason":"nested_scope"},
+            {"function":"callHidden","line":8,"reason":"unresolved_call"},
+            {"function":"marked","line":9,"reason":"unsupported_context"},
+            {"function":"accepted","line":12,"reason":"namespace_boundary"}
+        ])
+    );
+    for (header, reason) in [
+        ("", "unsupported_header"),
+        (
+            "declare(strict_types=1); declare(ticks=1);",
+            "declare_directive",
+        ),
+    ] {
+        fs::write(
+            &script,
+            format!("<?php {header} function f(int $x): int {{return $x+1;}}"),
+        )
+        .unwrap();
+        let skipped = inspect.output().unwrap();
+        assert!(skipped.status.success(), "{skipped:?}");
+        assert_eq!(skipped.stdout, b"[]\n");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&skipped.stderr).unwrap(),
+            serde_json::json!([{"function":"f", "line":1, "reason":reason}])
+        );
+    }
+}
+
+#[test]
+fn order_example_with_setup_before_declarations_keeps_the_caller_in_php() {
+    let source = include_str!("../examples/loops.php").replace(
+        "declare(strict_types=1);",
+        "declare(strict_types=1); $argv[1] = '3';",
+    );
+    // Three normal lines, then the first and overflowing second line of
+    // the example's second order. The PHP loop calls each line separately.
+    compare(
+        &source,
+        &("phpc_native_0 native\n".repeat(4) + "phpc_native_0 fallback\n"),
+    );
+}
+
+#[test]
+fn late_foreach_replays_the_whole_body_when_a_row_is_not_an_integer() {
+    compare(
+        r#"<?php declare(strict_types=1);
+namespace Billing;
+function rows(string $s): array { return json_decode($s, true, flags: JSON_THROW_ON_ERROR); }
+foreach (['[{"cents":12},{"cents":30}]', '[{"cents":12},{"cents":"30"}]'] as $json) {
+    echo total(rows($json)), PHP_EOL;
+}
+function total(array $lines): int {
+    $sum = 0;
+    foreach ($lines as $line) { $sum += $line['cents']; }
+    return $sum;
+}
+"#,
+        "phpc_native_0 native\nphpc_native_0 fallback\n",
     );
 }
 

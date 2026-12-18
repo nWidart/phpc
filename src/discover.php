@@ -49,12 +49,19 @@ function addFile(string $file): void {
     if (!is_file($file)) throw new RuntimeException("expected regular file: $file");
     $files[$file] = true;
     if (!str_starts_with($file, 'vendor/') && !str_ends_with($file, '.blade.php') &&
-        (str_ends_with($file, '.php') || $file === $entry)) {
+        (preg_match('/\.(php|phtml|inc)$/iD', $file) || $file === $entry)) {
         $queue[] = $file;
     }
 }
 
-function tree(string $dir, bool $assets): void {
+// Even a file with a documentation suffix may be required as PHP.
+function addCode(string $file): void {
+    global $requiredCode;
+    addFile($file);
+    $requiredCode[relative($file)] = true;
+}
+
+function tree(string $dir, bool $assets, bool $views = false): void {
     $dir = relative($dir);
     checkPath($dir);
     if (is_file($dir)) {
@@ -65,15 +72,18 @@ function tree(string $dir, bool $assets): void {
         $file = $child->getPathname();
         if ($child->isDot() || excluded($file)) continue;
         if ($child->isLink()) throw new RuntimeException("symlink not supported: $file");
-        if ($child->isDir()) tree($file, $assets);
-        elseif ($assets || preg_match('/\.(php|inc)$/i', $file)) addFile($file);
+        if ($child->isDir()) tree($file, $assets, $views);
+        elseif ($assets || preg_match('/\.(php|inc)$/i', $file) ||
+                ($views && preg_match('/\.(phtml|tpl|twig)$/i', $file))) addFile($file);
     }
 }
 
 // Recognize the common rooted include idioms without evaluating expressions.
 function includes(string $path): void {
     global $warnings;
-    $tokens = array_values(array_filter(PhpToken::tokenize(file_get_contents($path)),
+    $bytes = file_get_contents($path);
+    // Scanner warnings belong to the script when PHP loads it.
+    $tokens = array_values(array_filter(@PhpToken::tokenize($bytes),
         static fn($t) => !$t->isIgnorable()));
     foreach ($tokens as $i => $token) {
         if (!$token->is([T_REQUIRE, T_REQUIRE_ONCE, T_INCLUDE, T_INCLUDE_ONCE])) continue;
@@ -100,7 +110,7 @@ function includes(string $path): void {
             continue;
         }
         try {
-            addFile($base . $match[2]);
+            addCode($base . $match[2]);
         } catch (Throwable $e) {
             throw new RuntimeException("$line " . $e->getMessage());
         }
@@ -110,7 +120,8 @@ function includes(string $path): void {
 try {
     $entry = $argv[1];
     $files = $queue = $warnings = $packages = $providers = [];
-    addFile($entry);
+    $requiredCode = $extensions = [];
+    addCode($entry);
     addFile('composer.json');
     $root = metadata('composer.json');
     foreach (['http-basic','bearer','github-oauth','gitlab-oauth','gitlab-token','bitbucket-oauth'] as $auth) {
@@ -146,9 +157,14 @@ try {
             if (str_contains($required, '/') && !isset($providers[$required])) {
                 throw new RuntimeException("unresolved dependency: $name requires $required");
             }
-            if (str_starts_with($required, 'ext-') && !extension_loaded(substr($required, 4))
-                && !isset($providers[$required])) {
-                $warnings[] = "$name requires unavailable $required under php -n";
+            if (str_starts_with($required, 'ext-')) {
+                $ext = substr($required, 4);
+                if (extension_loaded($ext) || !isset($providers[$required])) {
+                    $extensions[$ext][] = $name;
+                    if (!extension_loaded($ext)) {
+                        $warnings[] = "$name requires unavailable $required under php -n";
+                    }
+                }
             }
         }
         $base = '';
@@ -163,7 +179,7 @@ try {
             $base .= '/';
         }
         $autoload = $package['autoload'] ?? [];
-        foreach ($autoload['files'] ?? [] as $file) addFile($base . $file);
+        foreach ($autoload['files'] ?? [] as $file) addCode($base . $file);
         if ($index !== 0) continue;
         foreach (['psr-4', 'psr-0'] as $type) {
             foreach ($autoload[$type] ?? [] as $paths) {
@@ -189,7 +205,7 @@ try {
                     $warnings[] = "unresolved optional $mapped (run composer install)";
                     continue;
                 }
-                addFile($mapped);
+                addCode($mapped);
                 $mapped = relative($mapped);
                 if ($map === 'autoload_files.php') $eager[$mapped] = true;
                 elseif (str_starts_with($mapped, 'vendor/') && !str_starts_with($mapped, 'vendor/composer/')) {
@@ -203,14 +219,18 @@ try {
     if (str_contains(file_get_contents('vendor/composer/autoload_real.php'), '/platform_check.php')) {
         addFile('vendor/composer/platform_check.php');
     }
-    foreach (['bootstrap','app','routes','config','resources/views','lang','resources/lang'] as $dir) {
+    foreach (['bootstrap','app','routes','config','lang','resources/lang'] as $dir) {
         if (is_dir($dir)) tree($dir, in_array($dir, ['lang','resources/lang'], true));
+    }
+    foreach (['resources/views', 'views', 'templates'] as $dir) {
+        if (is_dir($dir)) tree($dir, false, true);
     }
     while ($queue) includes(array_pop($queue));
     ksort($files);
     sort($packages);
     sort($warnings);
     echo json_encode(['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
+                      'required_code'=>array_keys($requiredCode), 'extensions'=>(object)$extensions,
                       'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
                       'warnings'=>$warnings], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {

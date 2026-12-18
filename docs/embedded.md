@@ -1,0 +1,122 @@
+# In-process standalone PHP on macOS and Linux
+
+`phpc standalone --embedded` builds one Mach-O or ELF executable with the PHP CLI SAPI, Zend, OPcache, generated native functions, compiled VM modules and optional Composer resources. The program enters PHP in its own process. It needs no PHP installation, temporary launcher script, module files, extracted extensions or persistent runtime cache. PHP applications can still use the host filesystem and create their own state.
+
+This is an opt-in toolchain for PHP **8.4.29 NTS**. The [existing launcher](standalone.md) remains available for applications that need the installed PHP extension set or a physical resource tree.
+
+## Build the toolchain once
+
+Build natively on each target. Verified hosts are macOS arm64 and Debian 12 arm64 with glibc. The builder also accepts Linux x86-64, which still needs a verification run. The toolchain records its OS, architecture and PHP version. Existing macOS v1 installations still support the fixed profile. Rebuild in a new directory for the extension registry.
+
+### macOS
+
+Use Apple command line tools, Cargo, Python 3, Git, GNU autoconf, Bison, re2c, pkg-config, Homebrew OpenSSL 3 and Oniguruma under `/opt/homebrew`. Supply a trusted local php-src repository containing tag `php-8.4.29`, commit `7d70f887545452179c543abf44c97d643498f62d`. The [builder](../experiments/embedded/build.py) exports that exact revision into a new directory and leaves the original checkout untouched. Choose a simple absolute path without spaces. Keep the installation in place because php-config uses absolute header paths.
+
+~~~sh
+cargo build --release --locked
+python3 experiments/embedded/build.py /path/to/php-src target/php-embedded
+export PHPC_EMBED_RUNTIME="$PWD/target/php-embedded/install"
+"$PHPC_EMBED_RUNTIME/bin/php" -n -m
+~~~
+
+### Linux
+
+Use a native Rust toolchain supporting edition 2024, Python 3.9+, Git and the same pinned php-src checkout. For Debian 12, install the following build dependencies and run the same builder in an unused directory.
+
+~~~sh
+apt-get install build-essential pkg-config autoconf bison re2c git python3 \
+  libxml2-dev libonig-dev libssl-dev libsqlite3-dev zlib1g-dev
+cargo build --release --locked
+PHPC_JOBS=4 python3 experiments/embedded/build.py /path/to/php-src target/php-linux
+export PHPC_EMBED_RUNTIME="$PWD/target/php-linux/install"
+target/release/phpc standalone --embedded --auto-extensions examples/demo.php target/my-demo
+ldd target/my-demo
+env -i PATH= PHPC_TRACE=1 ./target/my-demo
+~~~
+
+To check a Linux demo in isolation, mount only the executable into a matching Debian container. A successful run traces the VM entry, two native calls and one overflow fallback.
+
+~~~sh
+docker run --rm --network none --read-only --user 65534:65534 \
+  -v "$PWD/target/my-demo:/app:ro" -e PATH= -e PHPC_TRACE=1 \
+  -e PHPC_VM_TRACE=1 debian:bookworm /app
+~~~
+
+For tests, put `$PHPC_EMBED_RUNTIME/bin` first on PATH and install Composer 2. Run `ldd` only on trusted output. The ELF includes PHP, OPcache, generated code and VM images, and relies on the target's dynamic loader and system libraries. The demo ran as an unprivileged user in a separate read-only Debian container with networking disabled. It needed libc, libm and zlib. The relocated Symfony CLI ran in a second Debian container with libxml2 and libonig5 installed, without PHP or Composer. Other selections may require libssl, libcrypto, libsqlite3 or their dependencies. Deploy to a compatible glibc userland. No musl or fully static build has been verified.
+
+### Runtime profile
+
+The build produces a normal CLI and shared OPcache for generating bytecode, plus a static library for linking applications. The compiler selects that CLI and its php-config for embedded builds. The [available profile](../experiments/embedded/configure.sh) includes mbstring, OpenSSL, XML, sessions, fileinfo, PDO and SQLite. Other extensions such as curl, intl, GD and MySQL are absent. Review discovery warnings and test the code paths you need. The builder does not bundle external data such as CA stores or OpenSSL providers. Review licenses and distribution requirements before shipping any runtime.
+
+## Build an application
+
+Use a new output filename. Application arguments, including strings such as `-r`, follow the executable name and pass unchanged to PHP.
+
+~~~sh
+target/release/phpc standalone --embedded examples/demo.php target/demo-linked
+PHPC_TRACE=1 PHPC_VM_TRACE=1 target/demo-linked
+target/release/phpc standalone --embedded app/main.php target/my-app lib/helper.php
+target/release/phpc standalone --embedded --composer project/console.php target/my-command
+target/my-command quote
+~~~
+
+Explicit builds require paths relative to the entry directory for each additional PHP or INC module. Only the entry receives native kernels. Composer builds use the [strict source-free policy](source-free.md), including automatic discovery, native application methods across files and PHP templates. Install dependencies before building. To include [precompiled Blade templates](../examples/templates/README.md), use `--embedded --composer --policy /path/to/policy.json` before the entry and output. Discovery and build artifacts remain local. Keep secrets and writable framework state outside the packaged tree.
+
+The CLI runs with `-n`. Optional build settings follow `--embedded` and any extension options, for example `-d precision=5 -d zend.assertions=1`. Only canonical integers for `precision` and `serialize_precision` from -1 to 100 and `zend.assertions` from -1 to 1 are accepted. Both compilation and execution use them.
+
+## Select extensions per application
+
+The default keeps all SDK extensions to preserve availability for dynamic programs. Place `--auto-extensions` immediately after `--embedded` to generate a smaller PHP module table for each application. Optional repeated `--extension NAME` arguments follow it, before any `-d` or `--composer` arguments.
+
+~~~sh
+target/release/phpc standalone --embedded --auto-extensions examples/demo.php target/small-demo
+target/release/phpc standalone --embedded --auto-extensions --extension pdo_sqlite \
+  --composer project/console.php target/small-command
+~~~
+
+The [scanner](../src/embedded/extensions.php) runs on the full build CLI without executing the application. It matches PHP symbols and simple literal names against the installed functions, constants and classes. It scans every selected module, including precompiled templates, and recognizes literal SQLite PDO connection strings. Composer builds merge production `ext-*` requirements from the root and installed packages, respecting providers and replacements. A missing declared or manual requirement stops the build and identifies its origin. Composer version constraints still need to be verified during installation.
+
+The base registry includes date, hash, JSON, PCRE, random, reflection, SPL and standard. Core, OPcache and phpc are intrinsic. Required extension dependencies are added recursively. The compiler preserves upstream registration order, links a matching build-time PHP producer, checks its loaded extensions and links the same registry into the final app. The linker can omit unreferenced objects. A smaller module count does not guarantee every underlying library can be removed.
+
+This is conservative static selection. Names in dead code, vendor packages, strings or unrelated methods can retain extra extensions. Variable function names, generated code, environment-selected database drivers and external includes can require additional ones. Pin these explicitly or retain the default profile. The selection cannot install an extension absent from the SDK. It does not interpret `require-dev` as a production requirement. Use a production Composer installation.
+
+## Runtime boundaries
+
+- Build-time staging uses a private directory. The linker puts a sorted path table and independently compressed modules in the application. No application source files or build-time PHP executable are required at launch. This format offers no confidentiality. Strings, metadata and data resources remain inspectable.
+- The [CLI adapter](../src/embedded.c) supplies the virtual entry name and preserves the CLI streams, argument boundary, shutdown and exit semantics. PHP_BINARY names the application. It cannot serve as a general PHP interpreter for subprocesses. Process-title mutation is disabled.
+- The private OPcache [reader](../experiments/embedded/load.inc) selects one image by opened path, decompresses it on demand, checks lengths, alignment, magic, system ID and checksum, then uses upstream OPcache relocation and warning replay. Each load uses writable Zend request memory. There is no shared memory cache, JIT or zero-copy claim. Disk cache stores and invalidations are disabled. Trust the builder and executable. Internal checks detect damage and do not authenticate arbitrary bytecode.
+- Virtual names start with `/__phpc__/`. Modules support inclusion, reflection and the [virtual filesystem subset](source-free.md). Reading a module as source fails. Data resources support read-only memory streams, seeks and size checks. Real files outside the virtual namespace, dynamic includes and application writes remain possible. This is not a sandbox.
+- System libraries remain dynamically linked. The application is tied to the build platform and PHP ABI. macOS tests ran on the build machine with access restrictions. Clean macOS installation, notarization, other architectures, Windows and full PHP parity remain open.
+
+## Verification
+
+~~~sh
+cargo test --locked --test embedded --test source_free --test extensions --test virtual_glob
+python3 -B compatibility/phpt.py --embedded --auto-extensions --jobs 2
+python3 -B compatibility/upstream/run.py --php-src /path/to/php-src --auto-extensions
+~~~
+
+Set PHPC_EMBED_RUNTIME first. The Rust integration tests skip the linked cases when it is absent. The [CLI test](../tests/embedded.rs) deletes the sources, moves the app, checks its PID, arguments, streams, shutdown, exit 23, included paths and native overflow replay. A copy with damaged VM bytes (re-signed locally on macOS) must fail before its entry runs. The [Composer cases](../tests/source_free.rs) cover PSR-4 autoloading, reflection, resource policy, SQLite, binary resources and empty caches.
+
+With automatic extension selection, all 28 bundled cases and all [84 reviewed upstream PHPTs](../compatibility/upstream/README.md) passed on both macOS arm64 and Debian 12 arm64 with PHP 8.4.29. Each case matched stock PHP in the original-file, explicit VM and embedded runs. There were no skips or unsupported cases in this selection. In a separate macOS sandbox, the moved demo, Symfony Console quote and Laravel JSON and Blade responses matched stock PHP. The profile denied forks and reads from Homebrew, the original project and private toolchain. Writes were denied except to external Laravel state. Symfony compiled 429 modules. Laravel compiled 6,225 modules including 80 views, with 424 resources. Both native application methods traced ten times for ten requests in each Laravel format.
+
+## Earlier fixed-profile macOS startup measurement
+
+Build the same prepared Laravel HTTP fixture twice with the same template policy, once through `standalone --composer-vm --no-source` and once through `standalone --embedded --composer`. Then run the [paired driver](../experiments/embedded/measure.py).
+
+~~~sh
+python3 -B experiments/embedded/measure.py target/launcher target/linked > target/launch.json
+~~~
+
+Each sample starts a new process for one in-process HTTP request. The driver validates output, native dispatch and a framework VM load, separates the first launch, alternates launch order and checks every timed exit and stream. Each executable reuses its own application state and private temporary directory. OS caches remain warm. This measures the complete runtime configurations, including different extension profiles, and cannot isolate one optimization or predict persistent worker throughput.
+
+On one 16-logical-CPU Mac, 20 paired rounds per format completed with zero failures. One-minute load averages at the endpoints were 46.6 and 44.6. Times are milliseconds. The first JSON runs with new cache directories took 2,085 and 87 ms respectively, one observation each. Blade inherited the JSON caches.
+
+| Request | Runtime | Median | p95 | Maximum |
+| --- | --- | ---: | ---: | ---: |
+| JSON | Existing launcher | 108.00 | 112.26 | 112.73 |
+| JSON | Embedded | 35.00 | 37.64 | 39.90 |
+| Blade | Existing launcher | 111.65 | 116.45 | 116.62 |
+| Blade | Embedded | 35.82 | 37.25 | 39.93 |
+
+The embedded executable occupied 50,500,264 bytes and left its runtime cache empty. The launcher occupied 42,475,392 bytes and retained 90,800,528 bytes in its temporary cache. Application state is excluded from both cache totals.

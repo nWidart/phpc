@@ -182,6 +182,7 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
         template = template
             .replace("/* vm loader */", include_str!("vm.c"))
             .replace("/* composer loader */", include_str!("project_vm.c"))
+            .replace("/* virtual paths */", include_str!("vfs.c"))
             .replace("/* vm startup */", "vm_start();");
         entries.push_str(&format!(
             "ZEND_NS_FE(\"{}\", phpc_compile_module, module_args)\n",
@@ -314,12 +315,24 @@ fn emit_steps(
                 // handlers, or convert data before deciding to replay.
                 writeln!(c, "{indent}zval *row;\n{indent}uint32_t visited = 0;")?;
                 writeln!(c, "{indent}ZEND_HASH_FOREACH_VAL(v{array}, row) {{")?;
-                let table = match kind {
-                    RowKind::Array => "Z_TYPE_P(row) == IS_ARRAY ? Z_ARRVAL_P(row) : NULL",
-                    RowKind::StdClass => "phpc_properties(row)",
-                };
-                writeln!(c, "{indent}    const HashTable *fields = {table};")?;
-                writeln!(c, "{indent}    if (!fields) goto fallback;")?;
+                match kind {
+                    RowKind::Integer { slot } => {
+                        writeln!(
+                            c,
+                            "{indent}    if (Z_TYPE_P(row) != IS_LONG) goto fallback;"
+                        )?;
+                        writeln!(c, "{indent}    v{slot} = Z_LVAL_P(row);")?;
+                    }
+                    RowKind::Array | RowKind::StdClass => {
+                        let table = if kind == RowKind::Array {
+                            "Z_TYPE_P(row) == IS_ARRAY ? Z_ARRVAL_P(row) : NULL"
+                        } else {
+                            "phpc_properties(row)"
+                        };
+                        writeln!(c, "{indent}    const HashTable *fields = {table};")?;
+                        writeln!(c, "{indent}    if (!fields) goto fallback;")?;
+                    }
+                }
                 writeln!(
                     c,
                     "{indent}    if ((visited++ & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"

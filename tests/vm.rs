@@ -23,6 +23,100 @@ fn rejected(result: Output, diagnostic: &str) {
 }
 
 #[test]
+fn virtual_paths_preserve_dynamic_php_and_directory_lookups() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path();
+    let src = cwd.join("src");
+    fs::create_dir_all(src.join("lib")).unwrap();
+    fs::write(src.join("main.php"),r#"<?php
+declare(strict_types=1);
+function doubleIt(int $n): int {return $n * 2;}
+require 'lib.php';
+require_once __DIR__.'/lib.php';
+if ((@include __DIR__.'/absent.php') !== false) exit(5);
+$x=3;
+$items=iterator_to_array(items($x));
+$f=new Fiber(fn() => Fiber::suspend([Mode::One->value, (new Thing)->magic()]));
+$ref=new ReflectionFunction('items');
+$path = __DIR__.'/lib/../lib/';
+$it = new DirectoryIterator($path);
+foreach ([1, 2] as $round) {
+    $found = [];
+    foreach ($it as $file) if ($file->isFile()) {
+        $found[] = $file->getFilename();
+        if ($file->getRealPath() !== __DIR__.'/lib/'.$file->getFilename()) exit(7);
+    }
+    sort($found);
+    echo json_encode($found), PHP_EOL;
+}
+class FinderFile extends SplFileInfo {
+    public function getPathname(): string { throw new Exception('must not dispatch'); }
+}
+$files = new RecursiveDirectoryIterator(__DIR__, FilesystemIterator::SKIP_DOTS);
+$found = [];
+foreach (new RecursiveIteratorIterator($files) as $file) {
+    $found[] = $file->getRealPath() === $file->getPathname();
+}
+echo json_encode([$found,
+ (new FinderFile($path.'a.php'))->getRealPath() === __DIR__.'/lib/a.php',
+ (new SplFileInfo($path.'none'))->getRealPath() === false,
+ (new SplFileInfo(__DIR__))->getRealPath() === __DIR__,
+ (new SplFileInfo('.'))->getRealPath() === getcwd()]), PHP_EOL;
+echo json_encode([$x,$items,$f->start(),$ref->getAttributes()[0]->getName(),$ref->getStartLine(),
+ file_exists(__DIR__.'/lib.php'), is_file($ref->getFileName()), is_dir($path),
+ realpath($path.'a.php') === __DIR__.'/lib/a.php', realpath(__DIR__) === __DIR__,
+ realpath($path.'none') === false, realpath('.') === getcwd(), is_file($path.'a.php'), file_exists($path.'missing.php'), scandir($path), scandir(__DIR__)]),PHP_EOL;
+"#).unwrap();
+    fs::write(src.join("lib.php"),r#"<?php
+enum Mode: string { case One='one'; }
+#[Attribute] class Tag {}
+trait Extras { public function __call($method,$args) {return $method;} }
+class Thing { use Extras; }
+#[Tag]
+function items(&$x): Generator {
+ $f = static fn($v) => doubleIt($v);
+ try { yield $f($x++); throw new Exception('test'); } catch (Exception $e) {yield $e->getMessage();} finally {++$x;}
+}
+"#).unwrap();
+    for file in ["lib/b.php", "lib/a.php"] {
+        fs::write(
+            src.join(file),
+            "<?php throw new Exception('must stay lazy');",
+        )
+        .unwrap();
+    }
+    let stock = Command::new("php")
+        .current_dir(cwd)
+        .args(["-n", "src/main.php"])
+        .output()
+        .unwrap();
+    assert!(
+        stock.status.success() && stock.stderr.is_empty(),
+        "{stock:?}"
+    );
+    let result = run(
+        cwd,
+        &[
+            "pack",
+            "src/main.php",
+            "package",
+            "lib.php",
+            "lib/a.php",
+            "lib/b.php",
+        ],
+    );
+    assert!(result.status.success(), "{result:?}");
+    fs::remove_dir_all(src).unwrap();
+    let result = run(cwd, &["exec", "package"]);
+    assert_eq!(result.status, stock.status, "{result:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&stock.stdout)
+    );
+    assert_eq!(result.stderr, b"phpc_native_0 native\n");
+}
+
+#[test]
 fn relocated_modules_run_without_source_and_reject_damage_before_entry() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path();

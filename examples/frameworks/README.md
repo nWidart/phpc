@@ -47,6 +47,8 @@ the project for each installation. Laravel writes service and package manifests,
 compiled Blade views and logs there. No database, web server, `.env`,
 `storage/` or `bootstrap/cache/` in the project is needed for these commands.
 
+For a macOS executable that renders the HTTP fixture from compiled Zend modules, see the [template guide](../templates/README.md). The strict bootstrap uses a packaged view adapter. The ordinary PHP example keeps Laravel’s normal Blade compiler.
+
 ## Warm requests
 
 ```sh

@@ -341,6 +341,7 @@ def run_case(path, options, extensions, result, observations=None):
     env = case_environment(sections.get("ENV", b""))
     if any(match[1] == b"FILE_EXTERNAL" for match in HEADER.finditer(data)):
         result["source_sha256"] = hashlib.sha256(sections["FILE"]).hexdigest()
+    embedded = getattr(options, "embedded", False)
     try:
         args = shlex.split(sections.get("ARGS", b"").decode())
     except ValueError as exc:
@@ -402,7 +403,7 @@ def run_case(path, options, extensions, result, observations=None):
                         transcript += f"\nTermsig={outcome[0] - 128}\n".encode()
                     check_expectation(sections, transcript, root, timeout)
                 else:
-                    compare(reference, outcome, root, stage == "exec" and not (options.local or options.files))
+                    compare(reference, outcome, root, stage in ("exec", "embedded") and not (options.local or options.files))
             except (Failure, OSError) as exc:
                 failed = exc
             if sections.get("CLEAN"):
@@ -432,6 +433,9 @@ def run_case(path, options, extensions, result, observations=None):
 
         flags = ini_flags(sections.get("INI", b""), root, options.allow_unlimited_memory,
                           zend_test=bool(module_flags), allow_large=options.allow_large_memory)
+        if embedded and any(pair.partition("=")[0] not in
+                            {"precision", "serialize_precision", "zend.assertions"} for pair in flags[1::2]):
+            raise Unsupported("INI directive outside embedded runtime profile")
         for setting in flags[1::2]:
             key, _, value = setting.partition("=")
             if key == "auto_prepend_file":
@@ -446,17 +450,33 @@ def run_case(path, options, extensions, result, observations=None):
         stock = execute("stock", PHP + ["-f", entry, "--"])
         result["stock_exit"] = stock[0]
         errors = []
-        for mode in ("run", "vm"):
+        for mode in modes(embedded):
             try:
                 reset()
-                if mode == "vm":
-                    flags = ["--local"] if options.local else ["--files"] if options.files else []
+                if mode == "embedded":
+                    binary = base / "application"
+                    extensions_args = []
+                    if getattr(options, "auto_extensions", False):
+                        extensions_args.append("--auto-extensions")
+                        for name in sorted(needed):
+                            extensions_args.extend(["--extension", name.decode()])
+                    command = [options.phpc, "standalone", "--embedded", *extensions_args,
+                               *flags, entry, binary, *modules]
+                    code, out, err = invoke("link", command, root, timeout)
+                    if code or err:
+                        raise Failure(f"link exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
+                    entry.unlink()
+                    for name in modules:
+                        (root / name).unlink()
+                    cmd = [binary]
+                elif mode == "vm":
+                    pack_flags = ["--local"] if options.local else ["--files"] if options.files else []
                     inputs = list(modules)
                     if options.files:
                         for name in sorted(files):
                             if str(name) not in modules:
                                 inputs.extend(["--asset", name])
-                    packed = invoke("pack", [options.phpc, "pack", *flags, entry, bundle, *inputs],
+                    packed = invoke("pack", [options.phpc, "pack", *pack_flags, entry, bundle, *inputs],
                                     root, timeout, path_env=path_env, case_env=env)
                     code, out, err = packed
                     if code or err:
@@ -475,12 +495,16 @@ def run_case(path, options, extensions, result, observations=None):
                     cmd = [options.phpc, "exec", bundle]
                 else:
                     cmd = [options.phpc, "run", entry]
-                execute(cmd[1], cmd, stock)
+                execute("embedded" if mode == "embedded" else cmd[1], cmd, stock)
                 result[mode] = "PASS"
             except (Failure, OSError) as exc:
                 result[mode] = "FAIL"
                 errors.append(f"{mode} {exc}")
         return ("FAIL", " | ".join(errors)) if errors else ("PASS", "")
+
+
+def modes(embedded):
+    return ("run", "vm", "embedded") if embedded else ("run", "vm")
 
 
 def evaluate(path, options, extensions):
@@ -530,6 +554,10 @@ def main():
                         help="honor memory_limit=1G or 2G in reviewed tests")
     parser.add_argument("--zend-test", type=Path, metavar="MODULE",
                         help="load a trusted zend_test shared module for tests declaring it")
+    mode.add_argument("--embedded", action="store_true",
+                      help="also link and run an application using PHPC_EMBED_RUNTIME")
+    parser.add_argument("--auto-extensions", action="store_true",
+                        help="select the embedded extension set and include PHPT EXTENSIONS")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
     parser.add_argument("--progress", action="store_true", help="print progress every 250 cases to stderr")
@@ -539,6 +567,12 @@ def main():
     options = parser.parse_args()
     if options.runtime_includes and not (options.local or options.files):
         parser.error("--runtime-includes requires --local or --files")
+    if options.zend_test and options.embedded:
+        parser.error("--zend-test cannot load a shared module into the statically linked runtime")
+    if options.auto_extensions and not options.embedded:
+        parser.error("--auto-extensions requires --embedded")
+    if options.embedded and os.environ.get("PHPC_EMBED_RUNTIME"):
+        os.environ["PHPC_EMBED_RUNTIME"] = str(Path(os.environ["PHPC_EMBED_RUNTIME"]).resolve())
     if options.jobs < 1:
         parser.error("jobs must be positive")
     if not math.isfinite(options.timeout) or options.timeout <= 0:
@@ -569,7 +603,8 @@ def main():
     except (OSError, ValueError, Failure) as exc:
         parser.error(str(exc))
 
-    report = dict(local=options.local, files=options.files, php=php, version=version, phpc=str(options.phpc),
+    report = dict(local=options.local, files=options.files, auto_extensions=options.auto_extensions,
+                  php=php, version=version, phpc=str(options.phpc),
                   phpc_sha256=hashlib.sha256(options.phpc.read_bytes()).hexdigest(),
                   root=str(options.root), timeout=options.timeout, results=[])
     if options.zend_test:
@@ -591,8 +626,8 @@ def main():
                 counts = Counter(item["status"] for item in report["results"])
                 print(f"{version} {done}/{len(paths)} {dict(counts)}", file=sys.stderr, flush=True)
             if not options.json:
-                modes = " ".join(f"{m}={row[m]}" for m in ("run", "vm") if m in row)
-                fields = (row["status"], row["test"], modes, row.get("reason"))
+                outcomes = " ".join(f"{m}={row[m]}" for m in modes(options.embedded) if m in row)
+                fields = (row["status"], row["test"], outcomes, row.get("reason"))
                 print(" ".join(filter(None, fields)), flush=True)
 
     counts = Counter(row["status"] for row in report["results"])
@@ -606,7 +641,7 @@ def main():
     report["modes"] = {
         mode: {status: sum(row.get(mode) == status for row in report["results"])
                for status in ("PASS", "FAIL")}
-        for mode in ("run", "vm")
+        for mode in modes(options.embedded)
     }
     if options.json:
         print(json.dumps(report, indent=2))

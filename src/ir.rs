@@ -29,6 +29,8 @@ pub enum Comparison {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RowKind {
+    // Loaded once per iteration, before any branches in the body.
+    Integer { slot: usize },
     Array,
     StdClass,
 }

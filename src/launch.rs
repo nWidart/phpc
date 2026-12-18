@@ -43,14 +43,27 @@ pub fn loader(
     cmd
 }
 
+pub fn paths<'a>(
+    root: &Path,
+    names: impl Iterator<Item = &'a str>,
+) -> std::io::Result<std::path::PathBuf> {
+    let path = root.join("paths.idx");
+    std::fs::write(&path, names.collect::<Vec<_>>().join("\n"))?;
+    Ok(path)
+}
+
 pub fn application(
     mut cmd: Command,
     root: &Path,
     id: &str,
     entry_path: &str,
+    paths: Option<&Path>,
 ) -> std::io::Result<Command> {
     let stub = root.join("entry");
     std::fs::write(&stub, "<?php throw new Error('VM loader unavailable');")?;
+    if let Some(paths) = paths {
+        cmd.arg("-d").arg(format!("phpc.paths={}", paths.display()));
+    }
     // The setup probes use stderr. The application follows php -n.
     cmd.args(["-d", "display_errors=1"])
         .arg("-d")

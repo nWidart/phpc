@@ -16,10 +16,21 @@ Symfony, Laravel and Composer installations.
 
 ## Language fixtures
 
-Run the 30 original CLI cases from the repository root. The driver uses Python
+Run the 31 original CLI cases from the repository root. The driver uses Python
 3.9+ (standard library), a Unix host, and the same PHP CLI, matching
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](../docs/bundles.md).
 With Cargo dependencies cached, the whole check runs offline.
+
+With the [embedded runtime](../docs/embedded.md) built and PHPC_EMBED_RUNTIME
+exported, run `python3 -B compatibility/phpt.py --embedded --jobs 3` on macOS
+or Linux with PHP 8.4.29. This adds an independent linked executable result to
+each case. The driver deletes the entry and listed virtual modules before
+launch. Bare relative fixtures in the working directory remain available.
+The option is mutually exclusive with `--local`, `--files` and `--zend-test`. Embedded INI coverage is
+limited to precision, serialize_precision and zend.assertions. Add
+`--auto-extensions` to also test the reduced registry. The driver passes
+the test's EXTENSIONS list as explicit requirements in that mode.
+The [reviewed PHP 8.4.29 manifest](upstream/README.md) pins 84 upstream tests.
 
 ~~~sh
 cargo build --offline --locked --release
@@ -67,7 +78,7 @@ done
 ~~~
 
 The fixtures exercise strict arithmetic and overflow replay, counted loops,
-array reductions, instance methods, reflection and source locations, weak and
+integer and array-field reductions, instance methods, reflection and source locations, weak and
 compound types, references, array keys, destructuring, closures, named and
 variadic calls, control flow, generators, object lifetime across fiber suspension, traits, enums, attributes,
 magic methods, hooks, exception unwinding, error handlers, strings, JSON and

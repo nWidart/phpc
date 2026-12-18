@@ -13,6 +13,7 @@ foreach.phpt
 generators.phpt
 handlers.phpt
 include-once.phpt
+integer-foreach.phpt
 json.phpt
 keys.phpt
 loops.phpt

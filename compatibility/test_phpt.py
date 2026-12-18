@@ -32,6 +32,23 @@ case "$1" in
             */timeout.php) sleep 30 ;;
         esac
         exec php -n -f "$2" -- ;;
+    standalone)
+        test "$2" = "--embedded"
+        if test "$3" = "--auto-extensions"; then
+            test "$4 $5 $6 $7" = "--extension json --extension spl"
+            echo selected >> "$0.log"
+            shift 5
+        fi
+        test "$3" = "-d"
+        test "$4" = "precision=5"
+        cat > "$6" <<'END'
+#!/bin/sh
+test ! -e ok.php && test ! -e bad.php && test ! -e helper.inc || exit 42
+echo answer=42
+exit 17
+END
+        if test "${5##*/}" = bad.php; then sed 's/exit 17/exit 19/' "$6" > "$6.tmp"; mv "$6.tmp" "$6"; fi
+        chmod +x "$6" ;;
     pack)
         if test "$2" = "--files"; then
             test "$5" = "--asset"
@@ -55,7 +72,8 @@ case "$1" in
             */broken.php) echo 'no bundle' >&2; exit 8 ;;
         esac
         mkdir "$3"
-        cp "$2" "$3" ;;
+        cp "$2" "$3"
+        if test -f helper.inc; then cp helper.inc "$3/"; fi ;;
     exec)
         if test -f "$2/packed-at"; then
             test "$2" != "$(cat "$2/packed-at")"
@@ -114,6 +132,21 @@ class Controls(unittest.TestCase):
         rows = {r["test"]: r for r in report["results"]}
         self.assertEqual(list(rows), sorted(cases))
         return report["summary"], rows
+
+    def test_embedded_is_separate_and_runs_after_input_removal(self):
+        (self.root / "helper.inc").write_text("<?php return 1;")
+        case = CASE.replace("echo", "require __DIR__.'/helper.inc'; echo") + "--INI--\nprecision=5\n"
+        _, rows = self.suite({"ok.phpt": case, "bad.phpt": case}, 1, "--embedded")
+        self.assertEqual(rows["ok.phpt"]["embedded"], "PASS")
+        self.assertEqual(rows["bad.phpt"]["embedded"], "FAIL")
+        self.assertEqual(rows["bad.phpt"]["vm"], "PASS")
+
+    def test_embed_passes_deduplicated_extensions_before_ini(self):
+        case = CASE + "--EXTENSIONS--\nSPL\njson\nspl\n--INI--\nprecision=5\n"
+        _, rows = self.suite({"ok.phpt": case}, 0, "--embedded", "--auto-extensions")
+        self.assertEqual(rows["ok.phpt"]["embedded"], "PASS")
+        self.assertIn("selected", (self.base / "phpc.log").read_text().splitlines())
+        self.assertEqual(self.cli("--auto-extensions", "ok.phpt").returncode, 2)
 
     def test_external_selection_and_denominator(self):
         (self.root / "unselected.phpt").write_text("invalid")

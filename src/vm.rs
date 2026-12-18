@@ -35,7 +35,7 @@ pub struct Compiled {
     pub modules: BTreeMap<String, String>,
 }
 
-fn module_name(name: &str, dependency: bool) -> Result<&str> {
+pub(crate) fn module_name(name: &str, dependency: bool) -> Result<&str> {
     if !(name.ends_with(".php") || (dependency && name.ends_with(".inc")))
         || name.contains("..")
         || name.split('/').any(|part| part.is_empty() || part == ".")
@@ -434,40 +434,36 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
     {
         files.relocate(&root, prefix, &manifest)?;
     }
+    let paths = if manifest.local_root.is_none() {
+        Some(launch::paths(
+            &root,
+            manifest.modules.keys().map(String::as_str),
+        )?)
+    } else {
+        None
+    };
     let status = launch::application(
         cmd,
         &root,
         &manifest.system_id,
         &format!("{prefix}/{}", manifest.entry),
+        paths.as_deref(),
     )?
     .args(args)
     .status()?;
     Ok(crate::php_exit(status))
 }
 
-// Only class-map entries with no source-relative operations are candidates.
-// Leave path-sensitive modules and all application resources on disk.
+// Mixed builds select path-independent vendor classes. Strict builds supply all PHP paths.
 #[cfg(target_os = "macos")]
-pub fn compile_vendor(
+pub fn compile_project(
     root: &Path,
     namespace: &str,
     project: &crate::project::Project,
     shared: &[String],
+    plan: Option<&crate::source::Plan>,
 ) -> Result<(String, std::collections::BTreeSet<String>)> {
-    use std::collections::BTreeSet;
     use std::io::Write;
-    let candidates: Vec<_> = project
-        .vendor_classes
-        .iter()
-        .filter(|path| {
-            module_name(path, false).is_ok()
-                && path.len() < 1024
-                && !path.ends_with(".blade.php")
-                && *path != &project.entry
-                && project.files.binary_search(path).is_ok()
-        })
-        .collect();
-    let mut modules = BTreeSet::new();
     let runtime = root.join("runtime");
     let loader = || {
         launch::loader(
@@ -479,17 +475,76 @@ pub fn compile_vendor(
             shared,
         )
     };
+    let (system, modules) = project_modules(root, namespace, project, plan, loader)?;
+    let cache = root.join(&system).join("__phpc__");
+    let mut data = fs::File::create(root.join("modules.bin"))?;
+    let mut index = fs::File::create(root.join("modules.idx"))?;
+    // Keep the digests in the launcher only, in the same order as the index.
+    let mut hashes = fs::File::create(root.join("modules.sha256"))?;
+    let mut offset = 0;
+    let mut total = 0;
+    for name in &modules {
+        let bytes = fs::read(cache.join(format!("{name}.bin")))
+            .map_err(|e| format!("missing compiled module {name}: {e}"))?;
+        let compressed = crate::packaging::compress(&bytes)?;
+        let stored = compressed.as_deref().unwrap_or(&bytes);
+        hashes.write_all(&crate::standalone::block_hashes(&bytes))?;
+        writeln!(index, "{offset} {} {} {name}", stored.len(), bytes.len())?;
+        data.write_all(stored)?;
+        offset += stored.len();
+        total += bytes.len();
+    }
+    println!(
+        "{} {} VM modules ({total} bytes, {offset} stored)",
+        modules.len(),
+        if plan.is_some() {
+            "source-free"
+        } else {
+            "vendor"
+        }
+    );
+    Ok((system, modules))
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn project_modules(
+    root: &Path,
+    namespace: &str,
+    project: &crate::project::Project,
+    plan: Option<&crate::source::Plan>,
+    loader: impl Fn() -> Command,
+) -> Result<(String, std::collections::BTreeSet<String>)> {
+    use std::collections::BTreeSet;
+    let candidates: Vec<_> = if let Some(plan) = plan {
+        plan.modules.iter().collect()
+    } else {
+        project
+            .vendor_classes
+            .iter()
+            .filter(|path| {
+                module_name(path, false).is_ok()
+                    && path.len() < 1024
+                    && !path.ends_with(".blade.php")
+                    && *path != &project.entry
+                    && project.files.binary_search(path).is_ok()
+            })
+            .collect()
+    };
+    let mut modules = BTreeSet::new();
     let system = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system)?;
+    // Strict modules replay compiler warnings from bytecode on first load.
+    let suppress = if plan.is_some() { "@" } else { "" };
+    let mixed = if plan.is_some() { "false" } else { "true" };
     let compile = format!(
         r#"
-$physical = [T_FILE, T_DIR, T_HALT_COMPILER, T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE];
+if ({mixed}) $physical = [T_FILE, T_DIR, T_HALT_COMPILER, T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE];
 foreach (array_slice($argv, 1) as $path) {{
     $file = getcwd().'/app/'.$path;
-    foreach (PhpToken::tokenize(file_get_contents($file)) as $token) {{
+    if ({mixed}) foreach (PhpToken::tokenize(file_get_contents($file)) as $token) {{
         if ($token->is($physical)) continue 2;
     }}
-    if (!\{namespace}\phpc_compile_module($file, '/__phpc__/'.$path)) {{
+    if (!{suppress}\{namespace}\phpc_compile_module($file, '/__phpc__/'.$path)) {{
         throw new RuntimeException("cannot compile $path");
     }}
     echo $path, PHP_EOL;
@@ -497,9 +552,12 @@ foreach (array_slice($argv, 1) as $path) {{
     );
     // Bound both the argument list and compiler memory. No module is executed.
     for group in candidates.chunks(128) {
+        let mut cmd = loader();
+        if plan.is_some() {
+            cmd.args(["-d", "opcache.record_warnings=1"]);
+        }
         let compiled = capture(
-            loader()
-                .current_dir(root)
+            cmd.current_dir(root)
                 .args(["-r", &compile, "--"])
                 .args(group),
         )?;
@@ -513,27 +571,10 @@ foreach (array_slice($argv, 1) as $path) {{
     if modules.is_empty() {
         return Err("no eligible vendor classes, generate an optimized Composer class map".into());
     }
-    let cache = root.join(&system).join("__phpc__");
-    let mut data = fs::File::create(root.join("modules.bin"))?;
-    let mut index = fs::File::create(root.join("modules.idx"))?;
-    // Keep the digests in the launcher only, in the same order as the index.
-    let mut hashes = fs::File::create(root.join("modules.sha256"))?;
-    let mut offset = 0;
-    let mut total = 0;
-    for name in &modules {
-        let bytes = fs::read(cache.join(format!("{name}.bin")))
-            .map_err(|e| format!("missing compiled module {name}: {e}"))?;
-        let compressed = crate::standalone::compress(&bytes)?;
-        let stored = compressed.as_deref().unwrap_or(&bytes);
-        hashes.write_all(&crate::standalone::block_hashes(&bytes))?;
-        writeln!(index, "{offset} {} {} {name}", stored.len(), bytes.len())?;
-        data.write_all(stored)?;
-        offset += stored.len();
-        total += bytes.len();
+    if let Some(plan) = plan
+        && modules.len() != plan.modules.len()
+    {
+        return Err("incomplete source-free VM compilation".into());
     }
-    println!(
-        "{} vendor VM modules ({total} bytes, {offset} stored)",
-        modules.len()
-    );
     Ok((system, modules))
 }
