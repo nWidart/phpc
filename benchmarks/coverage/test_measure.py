@@ -74,6 +74,67 @@ class Attribution(unittest.TestCase):
                 measure.parse_events(line, Path("/tree"))
 
 
+class ClosureAttribution(unittest.TestCase):
+    def setUp(self):
+        self.stock = Counter({("targets.php", 18, "{closure}"): 3,
+                              ("vendor/lib.php", 18, "{closure}"): 2})
+        self.kernels = measure.parse_build(
+            b"phpc_native_0 {closure}@18:310 (targets.php:18)\n"
+            b"9 packages, 547 files, 1 native functions\n")
+
+    def test_targets_arrow_keeps_stock_rows_and_embedded_mapping(self):
+        traces = Counter({(0, "native"): 3})
+        result = measure.coverage("targets.php", self.stock, self.kernels, traces)
+        app, vendor = result["functions"]
+        self.assertEqual((app["function"], app["kernel"], app["native"]), ("{closure}", 0, 3))
+        self.assertIsNone(vendor["kernel"])
+        self.assertEqual(result["groups"]["total"]["native_share"], 3/5)
+        self.assertEqual(self.kernels[0], ("targets.php", 18, "{closure}@18:310"))
+
+    def test_selected_arrow_requires_exact_dispatch_counts(self):
+        for count in (0, 2, 4):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, "dispatch count"):
+                measure.coverage("targets.php", self.stock, self.kernels,
+                                 Counter({(0, "native"): count}))
+
+    def test_invalid_identity_cannot_claim_matching_events(self):
+        for key in [("targets.php", 18, "{closure}"), ("targets.php", 18, "{closure}@17:310"),
+                    ("targets.php", 18, "{closure}@18:303"), ("targets.php", 18, "{closure}@18:310x"),
+                    ("vendor/lib.php", 18, "{closure}@18:310")]:
+            count = self.stock[key[0], key[1], "{closure}"]
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "closure"):
+                measure.coverage("targets.php", self.stock, {0: key}, Counter({(0, "native"): count}))
+
+    def test_selected_arrow_cannot_silently_miss_scoped_calls(self):
+        stock = Counter({("targets.php", 18, "C::{closure}"): 3})
+        with self.assertRaisesRegex(ValueError, "closure scope"):
+            measure.coverage("targets.php", stock, self.kernels, Counter())
+
+    def test_block_closure_needs_unique_source_even_with_one_helper_and_one_call(self):
+        prefix = "<?php\n/* fn(é) */ $f = ".encode()
+        block = b"function /* comment */ (int $x): int { return $x + 1; };"
+        stock = Counter({("app.php", 2, "{closure}"): 1})
+        kernels = {0: ("app.php", 2, f"{{closure}}@2:{len(prefix)}")}
+        traces = Counter({(0, "native"): 1})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(measure, "APPS", Path(tmp)):
+            path = measure.APPS / "app.php"
+            path.write_bytes(prefix + block + b"echo $f(1);")
+            result = measure.coverage("app.php", stock, kernels, traces)
+            self.assertEqual(result["groups"]["app"]["native"], 1)
+            # The second closure is uncalled and lacks an integer signature.
+            for other in (b"fn($x) => $x", b"function () {}", b"function &() { return $x; }"):
+                path.write_bytes(prefix + block + b"$unused = " + other + b"; echo $f(1);")
+                with self.subTest(other=other), self.assertRaisesRegex(ValueError, "ambiguous"):
+                    measure.coverage("app.php", stock, kernels, traces)
+
+            second = prefix + block + b"$g = "
+            path.write_bytes(second + b"fn(int $x): int => $x + 2; echo $f(1), $g(1);")
+            kernels[1] = ("app.php", 2, f"{{closure}}@2:{len(second)}")
+            traces[1, "native"] = 1
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                measure.coverage("app.php", stock + stock, kernels, traces)
+
+
 class FailureControls(unittest.TestCase):
     def test_outside_files_remain_distinct_and_never_receive_app_credit(self):
         events = (b"coverage\t/tree/../a.php\t12\tprice\n"
