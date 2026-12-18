@@ -172,10 +172,12 @@ Print the entry path
         self.assertIn("stdout byte", rows["changed.phpt"]["reason"])
 
     def test_deadline_and_continuation(self):
-        _, rows = self.suite({"timeout.phpt": CASE, "z.phpt": CASE}, 1, "--timeout", "1")
+        # Leave time for unrelated PHP processes to start on busy runners.
+        # The injected 30-second sleep must still hit the subprocess deadline.
+        _, rows = self.suite({"timeout.phpt": CASE, "z.phpt": CASE}, 1, "--timeout", "3")
         self.assertIn("run timed out", rows["timeout.phpt"]["reason"])
         self.assertEqual(rows["timeout.phpt"]["vm"], "PASS")
-        self.assertEqual(rows["z.phpt"]["status"], "PASS")
+        self.assertEqual(rows["z.phpt"]["status"], "PASS", rows["z.phpt"])
 
     def test_skipif_errors_are_failures(self):
         _, rows = self.suite({"bad.phpt": CASE.replace(
