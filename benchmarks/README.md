@@ -1,5 +1,7 @@
 # Local release comparison
 
+The [FrankenPHP embed comparison](frankenphp.md) measures standalone checkout startup and buffered batches.
+
 See the [Symfony Console and Laravel benchmark](frameworks.md) for automatic Composer packaging, standalone relocation, fresh CLI launches, warm HTTP requests and native method dispatch.
 
 The [integer array comparison](../docs/integer-reductions.md#measure-warm-execution) tests native loops over prebuilt values and a late fallback to PHP.
