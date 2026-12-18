@@ -75,9 +75,40 @@ jobs:
   web-sdk:
     needs: check
     uses: ./.github/workflows/web-sdk.yml
+    with:
+      export-images: true
+
+  publish-images:
+    needs: [build, validate-macos, web-sdk]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: web-images-*
+          path: images
+      - name: Publish the tested images and verify both indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash docker/publish.sh > phpc-web-images.txt
+          cat phpc-web-images.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phpc-web-image-digests
+          path: phpc-web-images.txt
+          if-no-files-found: error
 
   github-release:
-    needs: [build, validate-macos, web-sdk]
+    needs: publish-images
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -90,6 +121,7 @@ jobs:
       - name: Require each verified web SDK in the release downloads
         working-directory: dist
         run: |
+          test -s phpc-web-images.txt
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             name="phpc-web-sdk-$GITHUB_REF_NAME-$target.tar.gz"
             test -f "$name"

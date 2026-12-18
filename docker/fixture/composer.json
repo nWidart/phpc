@@ -1,0 +1,4 @@
+{
+    "name": "phpc/docker-smoke",
+    "require": { "ext-curl": "*", "ext-pdo_sqlite": "*" }
+}

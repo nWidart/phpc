@@ -102,16 +102,7 @@ The probe exits zero when the listener and all workers are ready. Busy workers c
 
 SIGTERM and Ctrl-C stop the listener and health checks. Waiting requests receive 503. Active responses have up to the drain timeout to finish, subject to their own deadlines. The supervisor kills and reaps remaining workers before exiting.
 
-For a **Linux** build, check `ldd ./site` on your own output. For the plain page above, rebuild on Debian 12 with `phpc build --web --auto-extensions -o ./site` in a fresh directory containing `index.php` and `app.css`. Mount only the executable into a matching container. Bind to all interfaces inside the container and publish only to loopback on the host.
-
-```sh
-docker run --rm --read-only --user 65534:65534 \
-  -v "$PWD/site:/site:ro" -p 127.0.0.1:8080:8080 \
-  --health-cmd="/site healthcheck" -e PHPC_WORKERS=2 \
-  -e PHPC_HOST=0.0.0.0 -e PORT=8080 debian:bookworm /site
-```
-
-Build on the same OS and architecture as the runtime. Other extension sets can require additional [system libraries and data](embedded.md#runtime-profile). Review licenses before redistributing the embedded runtime.
+For Linux containers, use the [Docker builder and runtime pair](docker.md). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](embedded.md#runtime-profile). Review licenses before redistributing the embedded runtime.
 
 ## Request handling and limits
 
