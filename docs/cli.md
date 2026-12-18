@@ -11,6 +11,7 @@ Run `phpc` with no arguments to print the usage summary. Every command that writ
 | `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |
 | `phpc profile --composer <entry> <new-profile.json> [-- args...]` | Runs a trusted Composer entry and records [application call counts](profile-guided.md#composer-applications). |
 | `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](composer.md). |
+| `phpc build --web [--composer] [entry.php] -o FILE` | Builds a [web executable](web.md) with a Rust HTTP server and embedded PHP. |
 | `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |
 | `phpc audit [--policy FILE] <entry>` | Checks whether a Composer application can be built without PHP source. See [source-free builds](source-free.md). |
 | `phpc standalone --embedded ... <script.php> <new-executable>` | Builds one executable that contains PHP. See [embedded runtime](embedded.md). |
@@ -41,7 +42,9 @@ Set these when you run phpc or a built application.
 | `PHPC_VM_TRACE=1` | Traces compiled modules loaded by the Composer VM loader. Ordinary `phpc exec` bundles do not emit this trace. |
 | `PHPC_INSPECT_SKIPS=1` | Makes `inspect` print why it skipped each function. |
 | `PHPC_ANALYSIS=1` | Prints integer ranges and remaining checks during a build. See [linked calls](linked-calls.md#integer-range-analysis). |
-| `PHPC_EMBED_RUNTIME=DIR` | Points `standalone --embedded` to the PHP toolchain. See [embedded runtime](embedded.md). |
+| `PHPC_EMBED_RUNTIME=DIR` | Points `standalone --embedded` and `build --web` to the PHP toolchain. See [embedded runtime](embedded.md). |
+| `PHPC_SERVER_LIB=FILE` | Locates the Rust archive for web builds. Defaults to `$PHPC_EMBED_RUNTIME/libphpc_server_v1.a`. |
+| `PHPC_HOST`, `PORT` | Set the web executable's bind address and port. Defaults to `127.0.0.1:8000`. Override with `--host` and `--port`. |
 | `PHPC_STARTUP_TRACE=1` | Prints launcher startup intervals in microseconds (macOS launcher). |
 | `PHPC_CACHE_TRACE=1` | Prints which launcher caches were published, verified or used privately (macOS launcher). |
 

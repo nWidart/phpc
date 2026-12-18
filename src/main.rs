@@ -199,6 +199,18 @@ fn cli() -> Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        [cmd, flag, rest @ ..] if cmd == "build" && flag == "--web" => {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            {
+                embedded::build_web(rest)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            {
+                let _ = rest;
+                Err("web builds require macOS arm64 or 64-bit Linux".into())
+            }
+        }
         [cmd, flag, input, out] if cmd == "build" && flag == "--composer" => {
             project::build(input.as_ref(), out.as_ref(), laravel)?;
             Ok(ExitCode::SUCCESS)
@@ -298,6 +310,7 @@ fn cli() -> Result<ExitCode> {
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
              phpc profile --composer <entry> <new-profile.json> [-- args...]\n\
              phpc build --composer --profile <profile.json> <entry> <new-directory>\n\
+             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
              phpc build --profile <profile.json> <script.php> <new-directory>\n\
              phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\

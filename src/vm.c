@@ -1,4 +1,4 @@
-// Experimental CLI loader. OPcache indexes bytecode by system ID and opened_path.
+// VM loader. OPcache indexes bytecode by system ID and opened_path.
 // Use the same logical names during compilation and after moving the bundle.
 #include <Zend/zend_system_id.h>
 #include <Zend/Optimizer/zend_optimizer.h>
@@ -11,6 +11,7 @@ static zend_op_array *(*previous_compile)(zend_file_handle *, int);
 static zend_result (*previous_open)(zend_file_handle *);
 static zend_string *(*previous_resolve)(zend_string *);
 
+static bool hooks_active;
 static bool paths_active;
 static bool vm_known(zend_string *name);
 static zend_string *vm_sibling(zend_string *name);
@@ -108,6 +109,7 @@ static zend_result vm_stream_open(zend_file_handle *file)
     return previous_open(file);
 }
 
+#ifndef PHPC_WEB
 // The CLI has already recorded the physical launcher before asking Zend
 // to compile it. Replace that identity without adding a PHP require frame.
 static void vm_set_argv(zval *args, zend_string *name)
@@ -119,6 +121,7 @@ static void vm_set_argv(zval *args, zend_string *name)
         zend_hash_index_update(Z_ARRVAL_P(args), 0, &first);
     }
 }
+#endif
 
 static void vm_set_entry(zend_file_handle *file, const char *entry)
 {
@@ -127,6 +130,8 @@ static void vm_set_entry(zend_file_handle *file, const char *entry)
     if (file->opened_path) zend_string_release(file->opened_path);
     file->filename = zend_string_init(entry, strlen(entry), 0);
     file->opened_path = NULL;
+#ifndef PHPC_WEB
+    // The web SAPI supplies its own public script name and document root.
     vm_set_argv(zend_hash_str_find_ind(&EG(symbol_table), ZEND_STRL("argv")), file->filename);
     zend_is_auto_global_str(ZEND_STRL("_SERVER"));
     zval *server = zend_hash_str_find_ind(&EG(symbol_table), ZEND_STRL("_SERVER"));
@@ -145,6 +150,7 @@ static void vm_set_entry(zend_file_handle *file, const char *entry)
             zend_hash_str_update(vars, keys[i], len, &value);
         }
     }
+#endif
 }
 
 static void vm_check_system_id(void)
@@ -274,15 +280,49 @@ PHP_FUNCTION(phpc_compile_module)
 
 /* composer loader */
 
+// Only undo hooks we still own. A later extension may have interposed
+// its own handler. The web worker also checks the entire chain before reuse.
+static void vm_stop(void)
+{
+    if (hooks_active) {
+        if (zend_compile_file == vm_compile || zend_compile_file == project_compile)
+            zend_compile_file = previous_compile;
+        if (zend_stream_open_function == vm_stream_open)
+            zend_stream_open_function = previous_open;
+        if (zend_resolve_path == vm_resolve || zend_resolve_path == project_resolve)
+            zend_resolve_path = previous_resolve;
+        hooks_active = false;
+    }
+    paths_shutdown();
+    project_shutdown();
+    local_modules = NULL;
+}
+
+PHP_RSHUTDOWN_FUNCTION(phpc_vm)
+{
+    vm_stop();
+    return SUCCESS;
+}
+
+#ifdef PHPC_WEB
+// php_request_startup skips RSHUTDOWN on a bailout in RINIT.
+void phpc_vm_abort_startup(void)
+{
+    vm_stop();
+}
+#endif
+
 static void vm_start(void)
 {
+    if (hooks_active) zend_error_noreturn(E_ERROR, "phpc: VM hooks already active");
     zval *modules = cfg_get_entry(ZEND_STRL("phpc.modules"));
     local_modules = modules && Z_TYPE_P(modules) == IS_ARRAY ? Z_ARRVAL_P(modules) : NULL;
     if (!local_modules) paths_init();
     previous_open = zend_stream_open_function;
-    zend_stream_open_function = vm_stream_open;
     previous_compile = zend_compile_file;
     previous_resolve = zend_resolve_path;
+    hooks_active = true;
+    zend_stream_open_function = vm_stream_open;
     zend_compile_file = vm_compile;
     zend_resolve_path = vm_resolve;
     if (cfg_get_string("phpc.project", &project_root) == SUCCESS) {
