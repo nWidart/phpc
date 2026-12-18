@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from compare import compare, validate
 from public import project
+import linux
 import run
 from verdicts import totals, verdict
 
@@ -115,6 +116,27 @@ class Comparisons(unittest.TestCase):
         passed = case(embedded="PASS", verdict="PASS")
         return dict(legacy, runtime=runtime, sdk=sdk, baseline="host", compiler_revision=None,
                     results=[passed], verdicts=totals([passed]), auto_extensions=False)
+
+    def test_linux_requires_reviewed_hashes_and_all_three_modes(self):
+        revision = "f" * 40
+        rows = [case(name, sha256=digest, embedded="PASS", selected_extensions=["json"], verdict="PASS")
+                for digest, name in (line.split("  ", 1) for line in linux.MANIFEST.read_text().splitlines())]
+        data = self.fingerprinted_report()
+        data.update(report(*rows), version="8.4.29", baseline="sdk", compiler_revision=revision,
+                    auto_extensions=True, verdicts=totals(rows))
+        data["modes"]["embedded"] = {"PASS": len(rows), "FAIL": 0}
+        data["runtime"].update(version="8.4.29", machine="x86_64")
+        data["sdk"].update(runtime=data["runtime"], version="phpc-8.4.29-linux-x86_64-v2")
+        public = project(data)
+        linux.check(public, revision)
+        for edit in (dict(compiler_revision=None), dict(baseline="host"), dict(auto_extensions=False),
+                     dict(runtime=dict(public["runtime"], machine="aarch64")), dict(results=rows[:-1])):
+            with self.subTest(field=next(iter(edit))), self.assertRaises(ValueError):
+                linux.check(dict(public, **edit), revision)
+        for edit in (dict(sha256="b" * 64), dict(status="SKIP"), dict(status="UNSUPPORTED"),
+                     dict(run="FAIL"), dict(vm="FAIL"), dict(embedded="FAIL")):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                linux.check(dict(public, results=[dict(rows[0], **edit), *rows[1:]]), revision)
 
     def test_fingerprints_require_consistent_evidence(self):
         base = self.fingerprinted_report()

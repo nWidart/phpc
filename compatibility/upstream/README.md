@@ -23,6 +23,11 @@ network access, subprocesses or filesystem writes. Review every section
 again before changing a pin. Only run against a trusted, stable checkout.
 The driver executes PHP as your user without sandboxing.
 
+For an isolated run on the trusted main branch, use the
+[manual Linux x86-64 check](../../docs/embedded.md#manual-linux-x86-64-check).
+It selects the SDK baseline and automatic extensions. Ordinary pull request
+checks use local fixtures and never fetch this suite.
+
 ## Reproduce
 
 From the repository root on macOS or Linux, use Python 3.9+, a release build

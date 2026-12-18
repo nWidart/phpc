@@ -1,0 +1,62 @@
+name: Reviewed PHP on Linux x86-64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  embedded:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CLEAN_IMAGE: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the release compiler and pinned SDK on Debian 12
+        id: build
+        run: |
+          test "$(uname -m)" = x86_64
+          git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility |
+            docker build --file experiments/embedded/linux.Dockerfile --tag phpc-reviewed -
+          docker pull "$CLEAN_IMAGE"
+      - name: Compare the relocated executable in a clean Debian container
+        run: |
+          cd "$RUNNER_TEMP" || exit 1
+          isolated=(--rm --network none --read-only --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges)
+          docker run "${isolated[@]}" phpc-reviewed /sdk/install/bin/php -n examples/demo.php >stock 2>errors
+          test ! -s errors
+          test -s stock
+          docker run "${isolated[@]}" phpc-reviewed cat /demo >demo
+          chmod 555 demo
+          docker run "${isolated[@]}" -v "$PWD/demo:/app:ro" -e PATH= -e PHPC_TRACE=1 -e PHPC_VM_TRACE=1 \
+            "$CLEAN_IMAGE" /app >actual 2>trace
+          diff -u stock actual
+          diff -u - trace <<'TRACE'
+          phpc_vm demo.php
+          phpc_native_0 native
+          phpc_native_1 native
+          phpc_native_0 fallback
+          TRACE
+      - name: Run only the reviewed PHPTs without network or host mounts
+        id: reviewed
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker run --rm --network none --read-only --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --tmpfs /tmp:exec,size=1g,mode=1777 \
+            -e PHPC_COMPILER_REVISION="$GITHUB_SHA" phpc-reviewed \
+            python3 -B compatibility/upstream/run.py --php-src /php-src \
+            --baseline sdk --auto-extensions --jobs 2 --json >"$RUNNER_TEMP/upstream.json"
+      - name: Require strict parity for the complete selection
+        if: ${{ !cancelled() && steps.reviewed.outcome != 'skipped' }}
+        run: python3 -B compatibility/ci/linux.py "$RUNNER_TEMP/upstream.json" "$GITHUB_SHA" "$RUNNER_TEMP/public.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.reviewed.outcome != 'skipped' }}
+        with:
+          name: reviewed-linux-x86-64
+          path: ${{ runner.temp }}/public.json
+          if-no-files-found: error
