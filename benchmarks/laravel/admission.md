@@ -1,5 +1,9 @@
 # Session-aware admission under independent load
 
+**Result:** Queue depth had the largest effect. At 14,000 arrivals/s in bursts of 16, three waiting slots per worker raised the least-loaded timely share from 46.7% to 94.8%. At 28,000 arrivals/s the median hid two slow rounds: goodput ranged from 10,353 to 21,155/s with three slots.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29, Laravel 13.46.0, CORS-enabled standalone VM build. Eight workers, 64 clients.\
+**Status:** Current.
+
 [Pool::try_schedule](../../src/pool/session.rs) takes a mutable session handle and a single request frame. Keep the handle alongside trusted application state, including across cookie rotations. Use a new handle only when starting an independent session. The pool keeps no global table of client IDs or cookies.
 
 - By default the first accepted frame pins the handle to a specific process generation. Placement considers active and waiting requests across available workers, rotating ties. The snapshot can change during a scan. The pool checks capacity again under the worker's queue lock.

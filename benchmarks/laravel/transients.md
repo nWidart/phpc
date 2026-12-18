@@ -1,5 +1,9 @@
 # Laravel transient resolution during dispatch and termination
 
+**Result:** Fresh-client throughput rose 9.2% on reusable PHP and 9.6% on the standalone VM, from 4,958 to 5,435 requests/s. Returning clients over TCP gained 5.9%. Worst-case latency did not improve: the slowest returning termination grew from 208 to 676 µs.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0. Reference build at `10d158f`. Busy host.\
+**Status:** Current.
+
 The [transients option](../../docs/composer.md#transient-services-and-middleware-termination) improves the warm quote route during both dispatch and termination. It extends an existing constructor plan to resolve one final dependency through the live container and adds a native check for applicable resolution callbacks after construction.
 
 Laravel resolves 15 middleware entries at termination on this route. StartSession is already an instance. The other 14 are constructed again, including those without a terminate method. HandleCors also needs a fresh CorsService. In the first diagnostic run, timers around the 15 make calls accounted for about 32 µs of the 49 µs termination and reset phase. Instrumentation adds overhead. These exploratory figures motivated the optimization and are separate from the matched runs below.

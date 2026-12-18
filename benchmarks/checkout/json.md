@@ -1,8 +1,12 @@
 # Native JSON decoding, validation and checkout
 
-The checkout PHP source is unchanged. For 50,000 matching orders the reusable build took 240 ms at the median, down from 416 ms with only pricing compiled and 446 ms in plain PHP. Moving the decoder and validation into the same native call accounted for most of the gain. At one order per process startup dominated.
+**Result:** For 50,000 matching orders the reusable build took 240.13 ms at the median, down from 416.23 ms with only pricing compiled and 446.37 ms in plain PHP. At one order per process, startup dominated. When every order carried an extra field, replay made the full build 6.3% slower than pricing alone.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, compiler `017cf83`.\
+**Status:** Historical: superseded by [Input and extra JSON properties](input.md).
 
-These results predate native support for extra fields. See [the updated comparison](input.md) for current measurements. The original commands below assume the driver at commit `0bc7adf`.
+The checkout PHP source is unchanged. Moving the decoder and validation into the same native call accounted for most of the gain.
+
+The original commands below assume the driver at commit `0bc7adf`.
 
 ## Reproduce
 

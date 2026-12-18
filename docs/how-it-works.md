@@ -1,0 +1,52 @@
+# How phpc works
+
+phpc reads PHP source, finds functions it can prove safe to compile, and generates a PHP extension with native versions of them. A small PHP wrapper calls the native version first. When a runtime check fails, the wrapper runs the original PHP code. Everything else runs in Zend unchanged.
+
+Commands below run from a clone of this repository and use `target/release/phpc`. With `cargo install`, use `phpc`.
+
+## What gets compiled
+
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](function-discovery.md) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline same-file calls through a gap. Use `PHPC_INSPECT_SKIPS=1 phpc inspect file.php` for skip reasons on stderr.
+
+After that prefix and optional imports, the compiler also considers simple `final class` declarations without inheritance or interfaces. Eligible public instance methods return an integer and can use the scalar guards below. The compiler skips other members independently. Methods using dynamic calls, `$this`, arrays, magic names or side effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
+
+Eligible arithmetic functions take one to four parameters and return `int` on every path. In addition to `int` and an optional read-only `array`, the compiler can [infer integer paths](linked-calls.md) for nullable, mixed and untyped parameters after explicit guards.
+
+- Decimal integer literals, parentheses, unary minus, `+`, `-`, `*` and bitwise `&`, with PHP precedence.
+- Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
+- Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
+- Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Early returns work inside branches and loops. Every path that continues must initialize a local before it can be read.
+- At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
+- Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use [integer values](integer-reductions.md) directly, array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
+- Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. In a multi-file build, [guarded cross-file inlining](linked-calls.md) follows eligible free functions through up to eight cross-file calls. The outer region checks the live PHP definitions of all linked callees.
+
+The compiler [tracks integer ranges after inlining](linked-calls.md#integer-range-analysis). It removes an overflow check only when the entire result range fits a signed 64-bit integer. Set `PHPC_ANALYSIS=1` during a build to see the inferred bounds, remaining checks and required function bindings. The [parcel example](../examples/parcels/main.php) shows how a guard in a loop can prove arithmetic in other files safe.
+
+A separate [JSON pattern](../examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
+
+A string-returning wrapper can encode that integer as a single JSON property followed by LF. The `checked_json_response` operation reports the decoder index and literal key under `response`. It returns a complete string to PHP before any output is written.
+
+The reader matches escaped JSON keys and uses the last occurrence of each decoded name, just like PHP. Earlier values must still be valid JSON. If the final values fail validation, Zend runs the original PHP body to preserve error order and exception details. See the [checkout traces](../examples/checkout/README.md#native-dispatch) and [duplicate key measurements](../benchmarks/checkout/duplicates.md).
+
+Array writes, by-reference iteration, superglobals, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
+
+~~~sh
+target/release/phpc inspect examples/loops.php
+PHPC_TRACE=1 target/release/phpc run examples/loops.php 50000
+~~~
+
+The [order example](../examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Only private integer state can be discarded this way. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
+
+The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop` and `checked_foreach`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
+
+The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the build inputs. This example shortens the generated namespace for display.
+
+~~~php
+return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;
+~~~
+
+For larger bodies, the wrapper returns early on native success. A null result falls through to the original statements on their original source lines. Application code can still declare a global function named `phpc_native_0`. The extension and its actual functions remain visible to reflection. Zend handles binding, argument checks, dynamic calls, includes and return checks.
+
+## PHP language compatibility
+
+The [PHPT driver](../compatibility/README.md) compares stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for physical filenames or `--embedded` to also test the linked executable. It includes 31 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.

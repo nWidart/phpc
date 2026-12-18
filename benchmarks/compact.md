@@ -1,5 +1,9 @@
 # Compact standalone archives
 
+**Result:** Compression cut the Laravel executable from 135.02 MB to 39.49 MB. A cached Laravel JSON launch took 132.38 ms at the median, down from 178.95 ms. Fresh Laravel extraction was slower in this sample: the first JSON launch took 1.16 s vs 0.81 s.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Symfony Console 7.4.27, Laravel Framework 13.46.0. Previous build from `db2b98c`. Busy host.\
+**Status:** Current.
+
 ## Reproduce
 
 Use the [framework setup](../examples/frameworks/README.md) with the same macOS toolchain and Composer locks for both builds. Prepare two sets of trusted `--composer-vm` executables, one from `db2b98c` and one from the updated compiler. Each directory needs `console`, `artisan` and `http`. For each compiler, starting in its repository with a fresh output directory, run the following commands.

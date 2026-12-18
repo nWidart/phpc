@@ -1,6 +1,10 @@
 # Laravel request creation, response headers and transport
 
-The [wire option](../../docs/composer.md#http-headers) generates three native header helpers. The [driver](transport.py) varies the compiler flags independently from the way a client sends requests. All tests ran on macOS arm64 with 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0 and Symfony HttpFoundation 8.2.1. Both builds enabled `actions,session,cookies,history,transients,routes`. Only the candidate added `wire`.
+**Result:** The wire helpers cut request creation from 2.422 to 1.831 µs and header serialization from 2.537 to 1.645 µs. Whole-request gains were small: sequential TCP throughput improved 6.2% in the first run and 0.7% in the repeat. Keeping two requests in flight raised throughput 51% over sequential TCP, at about 100 µs more median latency.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, Symfony HttpFoundation 8.2.1.\
+**Status:** Current.
+
+The [wire option](../../docs/composer.md#http-headers) generates three native header helpers. The [driver](transport.py) varies the compiler flags independently from the way a client sends requests. Both builds enabled `actions,session,cookies,history,transients,routes`. Only the candidate added `wire`.
 
 ## What changed
 

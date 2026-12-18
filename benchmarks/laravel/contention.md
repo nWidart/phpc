@@ -1,8 +1,12 @@
 # Session contention and authenticated Laravel execution
 
+**Result:** The new lock layout helped sessions that used to share a lock: four IDs on one stripe went from 3,862 to 15,118 updates/s. Same-ID throughput fell 5.2%, in exchange for shorter read tails. The full authenticated workload showed no consistent throughput gain.\
+**Setup:** Shared macOS arm64 host, 16 logical CPUs, PHP 8.4.29, Laravel 13.46.0. Previous revision `b4b00d3`.\
+**Status:** Current.
+
 The [memory backend](memory.md) now supports **16 KiB per serialized session** in the same 3,936,256-byte segment. It separates 512 request locks from 64 short storage locks. Workers open 577 store descriptors each at startup. The former handler held a storage stripe for the entire Laravel action and limited each session to 721 bytes.
 
-**The improvement was concentrated in sessions that used to share a lock.** The full authenticated workload showed no consistent throughput gain. Giving waiting workers a chance to acquire a hot lock improved tail latency at some cost to its median and throughput.
+Giving waiting workers a chance to acquire a hot lock improved tail latency at some cost to its median and throughput.
 
 ## Lock behavior
 

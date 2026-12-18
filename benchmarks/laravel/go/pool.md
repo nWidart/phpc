@@ -1,5 +1,9 @@
 # Go and Rust quote workers
 
+**Result:** This page has no measurements. It defines the fixed request, the exact 31-byte JSON response and the exit rules for the Go and Rust peers that the [worker pool benchmark](../pool.md) times.\
+**Setup:** Pinned Go and Rust dependencies. Go uses an HTTP recorder. Rust calls the Axum router on a single-threaded Tokio runtime.\
+**Status:** Current.
+
 Build and check both peers from `benchmarks/laravel` with the pinned dependencies.
 
 ```sh

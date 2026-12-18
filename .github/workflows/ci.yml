@@ -7,14 +7,38 @@ permissions:
 
 jobs:
   test:
+    runs-on: ubuntu-24.04-arm
+    # The official image builds the tokenizer into the CLI, so `php -n` keeps
+    # it, and ships a matching php-config. Ubuntu's packages load it from ini.
+    container: php:8.4-cli-bookworm
+    timeout-minutes: 40
+    steps:
+      - name: Install build tools, Composer 2 and Rust
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git unzip zlib1g-dev
+          curl -fsSLo /usr/local/bin/composer https://getcomposer.org/download/latest-2.x/composer.phar
+          echo "$(curl -fsSL https://getcomposer.org/download/latest-2.x/composer.phar.sha256)  /usr/local/bin/composer" | sha256sum -c
+          chmod +x /usr/local/bin/composer
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: cargo test --locked
+
+  # macOS-only code (the extracting launcher, standalone and template tests)
+  # compiles and runs only here.
+  test-macos:
     runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component rustfmt
-      - run: cargo +stable fmt --check
+      - run: rustup toolchain install stable --profile minimal
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'

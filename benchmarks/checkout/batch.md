@@ -1,6 +1,10 @@
 # End-to-end checkout batches
 
-Run from the repository root with the [benchmark toolchain](../README.md)
+**Result:** With native pricing alone, 50,000 orders took 419.21 ms at p50 vs 454.56 ms in plain PHP, 7.8% less. With tracing JIT the difference was under 1%. JSON decoding, not pricing, dominated the loop: about 57% of the plain native loop vs about 4% for pricing.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, release compiler and example `d9dad0b`.\
+**Status:** Historical: superseded by [Duplicate JSON keys and validation errors](duplicates.md).
+
+Run from the repository root with the [benchmark toolchain](../methodology.md)
 and 64-bit PHP. Record the commit alongside the JSON and use an idle host.
 
 ~~~sh
@@ -142,7 +146,7 @@ All 24 diagnostic runs passed. One-minute load went from 9.70 to 10.13. Cells ar
 | Tracing JIT | 45.31 | 5.82 | 5.64 | 10.01 | 7.17 | 74.62 |
 | JIT + native | 43.60 | 5.61 | 2.94 | 10.10 | 8.05 | 69.89 |
 
-Decoding consumed about 57% of the plain native loop and 62% of the JIT native loop. Pricing used about 4% in each. For a separate [pricing-only comparison](README.md), the 64-item decoded cart took 2,744 ns plain versus 819 ns with native pricing, and 1,256 ns with tracing JIT versus 781 ns with native pricing. That warm test reuses carts and excludes decoding and validation.
+Decoding consumed about 57% of the plain native loop and 62% of the JIT native loop. Pricing used about 4% in each. For a separate [pricing-only comparison](README.md), the 64-item decoded cart took 2,744 ns plain versus 819 ns with native pricing, and 1,256 ns with tracing JIT versus 781 ns with native pricing. These figures come from an earlier run of that benchmark. Its page now shows a later run (2,910.75 vs 764.84 ns plain). That warm test reuses carts and excludes decoding and validation.
 
 ## Avoiding the intermediate array
 

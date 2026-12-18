@@ -7,6 +7,44 @@ permissions:
 
 jobs:
   offline:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+    # The official image builds the tokenizer into the CLI, so `php -n` keeps
+    # it, and ships a matching php-config and shared OPcache.
+    container: php:${{ matrix.php }}-cli-bookworm
+    timeout-minutes: 40
+    steps:
+      - name: Install build tools, Composer 2 and Rust
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git python3 unzip zlib1g-dev
+          curl -fsSLo /usr/local/bin/composer https://getcomposer.org/download/latest-2.x/composer.phar
+          echo "$(curl -fsSL https://getcomposer.org/download/latest-2.x/composer.phar.sha256)  /usr/local/bin/composer" | sha256sum -c
+          chmod +x /usr/local/bin/composer
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch locked Rust dependencies
+        run: cargo fetch --locked
+      - name: Check offline parity and controls
+        run: python3 -B compatibility/ci/run.py ${{ matrix.php }} --jobs 2
+      - name: Preserve compatibility reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-php-${{ matrix.php }}
+          path: target/compatibility/${{ matrix.php }}/*.json
+          if-no-files-found: error
+
+  # The standalone smoke check uses the macOS extracting launcher and
+  # sandbox-exec, so it runs on macOS only.
+  smoke-macos:
     runs-on: macos-15
     timeout-minutes: 40
     strategy:
@@ -22,8 +60,8 @@ jobs:
           brew install php@${{ matrix.php }}
           echo "$(brew --prefix php@${{ matrix.php }})/bin" >> "$GITHUB_PATH"
           cargo fetch --locked
-      - name: Check offline parity and controls
-        run: python3 -B compatibility/ci/run.py ${{ matrix.php }} --jobs 2
+      - name: Build release compiler
+        run: cargo build --release --locked
       - name: Build standalone smoke artifacts
         run: python3 -B compatibility/extensions/smoke.py build "$RUNNER_TEMP/smoke"
       - uses: actions/upload-artifact@v4
@@ -32,16 +70,9 @@ jobs:
           path: ${{ runner.temp }}/smoke/
           if-no-files-found: error
           retention-days: 1
-      - name: Preserve compatibility reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: compatibility-php-${{ matrix.php }}
-          path: target/compatibility/${{ matrix.php }}/*.json
-          if-no-files-found: error
 
   fresh-mac:
-    needs: offline
+    needs: smoke-macos
     runs-on: macos-15
     timeout-minutes: 10
     strategy:

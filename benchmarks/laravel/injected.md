@@ -1,6 +1,10 @@
 # Injected middleware and route gathering
 
-The [optional compiler changes](../../docs/composer.md#injected-middleware-and-route-gathering) reduced middleware construction and priority sorting costs on Laravel 13.46.0. In the final eight-worker comparison, aggregate throughput increased 3.0% and the median run p99 rose from 800 to 895 µs. The worker results varied substantially by run.
+**Result:** The [optional compiler changes](../../docs/composer.md#injected-middleware-and-route-gathering) reduced middleware construction and priority sorting costs: total server time fell from 274.40 to 247.55 µs per request. In the final eight-worker comparison, throughput rose from 14,975 to 15,424 requests/s. The median run p99 got worse, rising from 800 to 895 µs.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0.\
+**Status:** Current.
+
+The worker results varied substantially by run.
 
 ## Why these paths matter
 

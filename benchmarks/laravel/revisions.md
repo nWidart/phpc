@@ -1,5 +1,9 @@
 # Laravel source revisions and Blade costs
 
+**Result:** All five framework source trees, including the tagged 13.48.0 release, passed the source pin and behavior checks. In warm nested Blade views on the ten-change fork, removing escape calls and loop state together saved 226.94 µs of a 283.83 µs render. Those controls are diagnostics only and are not applied to compiled applications.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29. Laravel 13.46.0, 13.48.0 at `f0d2a18ff7` and three benchmark revisions.\
+**Status:** Current.
+
 The HTTP and DI options check the bytes of the framework files they depend on. All four 13.48.0 trees report the same version. The release tag and benchmark baseline already differ in `Collections/Arr.php`. The two optimized trees also change `Routing/Route.php`, and the last changes `Pipeline/Pipeline.php`. The [source pins](../../src/laravel/pins.rs) record differences from 13.46.0. The regular Composer path needs none of these pins.
 
 | Framework source | Empty controller exclusions handled by | Verified builds |

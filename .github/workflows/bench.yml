@@ -1,0 +1,114 @@
+name: Benchmarks
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch, tag or commit to compare against (uses its merge base with the selected ref)
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    # The official image is NTS with php-config, and compiles tokenizer,
+    # mbstring and OpenSSL in, so they work under `php -n`. OPcache is shared.
+    container: php:8.4-cli
+    steps:
+      - name: Install Git, Rust and Composer
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git python3 unzip zlib1g-dev > /dev/null
+          git config --global --add safe.directory '*'
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          curl -sSfo /usr/local/bin/composer https://getcomposer.org/download/latest-2.x/composer.phar
+          echo "$(curl -sSf https://getcomposer.org/download/latest-2.x/composer.phar.sha256)  /usr/local/bin/composer" | sha256sum -c -
+          chmod +x /usr/local/bin/composer
+          echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+          echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the base commit
+        working-directory: head
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ inputs.base }}
+        run: |
+          # On pull requests head is the merge commit, so base is its target-branch parent.
+          base=$BASE_SHA
+          if [ -z "$base" ]; then
+            ref=$(git rev-parse --verify --quiet "origin/$BASE_REF^{commit}" || git rev-parse --verify "$BASE_REF^{commit}")
+            base=$(git merge-base "$ref" HEAD)
+            if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD~1); fi
+          fi
+          git worktree add --detach ../base "$base"
+          git log --oneline -1 "$base"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: bench-cargo-${{ runner.arch }}-${{ hashFiles('head/Cargo.lock') }}
+          restore-keys: bench-cargo-${{ runner.arch }}-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer
+          key: bench-composer-${{ hashFiles('head/examples/frameworks/*/composer.lock') }}
+          restore-keys: bench-composer-
+      # Head's harness drives both compilers. Exits nonzero only when a head run fails.
+      - name: Compare base and head
+        run: python3 -B head/benchmarks/ci/compare.py --base base --head head --out results
+      - name: Write job summary
+        if: ${{ !cancelled() }}
+        run: if [ -f results/summary.md ]; then cat results/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: benchmark-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
+
+  comment:
+    needs: compare
+    # Fork pull requests get a read-only token, so they only get the artifact and job summary.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: benchmark-results
+          path: results
+      - name: Post or update the sticky comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -f results/summary.md ]; then echo "No summary to post"; exit 0; fi
+          marker='<!-- phpc-benchmark-comparison -->'
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@results/summary.md > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@results/summary.md > /dev/null
+          fi

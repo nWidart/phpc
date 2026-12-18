@@ -1,6 +1,10 @@
 # Authenticated worker profiles and session guard lifetime
 
-**With eight workers, the standalone build went from 7,390 to 15,375 requests/s** over six alternating pairs. The main gain came from keeping request costs stable as workers aged. The result depends on how often the application creates and forgets guards and how long each worker lives.
+**Result:** With eight workers, the standalone build went from 7,390 to 15,375 requests/s over six alternating pairs. The gain came from keeping request costs stable as workers aged: on the previous build median handling grew from 253.0 to 723.4 µs over 3,600 requests. In a shorter run the guarded VM reached 16,098 requests/s vs 9,889 for stock PHP.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0.\
+**Status:** Current.
+
+The result depends on how often the application creates and forgets guards and how long each worker lives.
 
 ## What was getting slower
 

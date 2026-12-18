@@ -1,5 +1,9 @@
 # Persistent Laravel workers with bounded concurrency
 
+**Result:** Eight workers with two requests in flight and no extra queue gave the best returning-client throughput: 31,337 and 29,080 requests/s in the two sweeps, with p95 below 1 ms. At eight workers on fresh quotes, standalone was 40% faster than stock PHP (32,650 vs 23,269 requests/s), while Go and Rust reached 62,060 and 51,778. More workers gave inconsistent throughput and much longer stalls.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, 4,818 vendor VM modules.\
+**Status:** Current.
+
 The [Unix pool](../../src/pool/mod.rs) keeps a fixed number of child processes alive. Each has one private loopback TCP connection inherited on stdin and stdout. An ephemeral listener connects the two ends and closes before launch. The [driver](../../examples/pool/main.rs) uses one independent client thread per worker. This measures a local application worker behind a client, excluding a public HTTP server, TLS, a proxy, network distance and a database.
 
 See [worker startup, replacement and authentication](lifecycle.md) for concurrent cache extraction, the fresh-client recycling experiment and a separate authenticated workload.

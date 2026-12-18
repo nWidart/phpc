@@ -1,5 +1,9 @@
 # Shared memory, session locking and adaptive dispatch
 
+**Result:** Shared-memory sessions beat file sessions in every matched pair: at 14,000 offered/s with a 1.5 ms cutoff, 99.45% of offers were timely vs 74.57% with shared files. With adaptive dispatch at 28k, median timely throughput rose 56% and median worker CPU fell 35.5%. The memory mode stayed below the pinned array control, and the 28k memory runs left roughly a third of offers unserved.\
+**Setup:** Shared macOS arm64 host, 16 logical CPUs, PHP 8.4.29, Laravel 13.46.0. Initial handler at `b4b00d3`.\
+**Status:** Historical: superseded by [Session contention and authenticated Laravel execution](contention.md).
+
 ## Scope
 
 The [authenticated Laravel fixture](auth.php) has an opt-in, single-host memory backend. The old array and file modes are unchanged. The [pool estimator](../../src/pool/adaptive.rs) is independent of Laravel. The private [receiver](../../examples/admission/main.rs) can use it with any storage policy. Neither option is enabled by default.

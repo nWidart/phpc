@@ -1,159 +1,179 @@
 # phpc
 
-A Rust prototype that compiles integer functions and loops over counters or PHP arrays to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS or Linux CLI.
+phpc compiles parts of a PHP application to native code and runs everything else in the normal PHP engine (Zend). It also packages Composer applications, including Laravel and Symfony, as a build directory or as a single executable.
 
-## Try it
+> **Status: experimental prototype. Do not use it in production.** It is tested on macOS arm64 with PHP 8.3 and 8.4, and on Debian 12 arm64 with PHP 8.4. Expect breaking changes.
 
-Tested on macOS arm64 with PHP CLI 8.4.29 and 8.3.38, and Debian 12 arm64 with PHP 8.4.29. Use Rust 1.99, PHP NTS, matching `php-config` and a C compiler. The CLI uses `php -n` and requires the tokenizer in that mode. Make sure `cc` can find the SDK. Bundle tests also need OPcache. Install Composer 2 for the offline autoload test.
+## What to expect
 
-~~~sh
-cargo build --release
-php -n examples/demo.php
-target/release/phpc inspect examples/demo.php
-PHPC_TRACE=1 target/release/phpc run examples/demo.php
-cargo test --locked
-~~~
+phpc compiles a function only when it can prove the native version behaves like PHP. Today that means functions in files with `declare(strict_types=1)` that do integer arithmetic, loop over counters or arrays, or decode one checked JSON shape. Each native call checks its inputs and every overflow. When a check fails, phpc runs the original PHP code instead, so you get the same result and the same errors as stock PHP.
 
-Both the direct call and dynamically selected multiply print 42. The last call overflows. Zend evaluates the original expression and enforces the declared return type. Set `PHPC_TRACE` before launch to see dispatch on stderr.
+**A typical Laravel or Symfony app gets no speedup today.** Its code rarely matches these patterns, and framework code runs in Zend. The optional Laravel flags add guarded fast paths to Laravel's container and middleware handling. On the benchmark route they served 12% to 21% more requests per second than stock PHP. See [how it works](docs/how-it-works.md) and [the tradeoffs](#tradeoffs).
 
-~~~text
-phpc_native_0 native
-phpc_native_1 native
-phpc_native_0 fallback
-~~~
+## Install
 
-## Package a Composer application without PHP source
+You need these on the machine that builds your app:
 
-On macOS or Linux, [prepare the embedded toolchain](docs/embedded.md), inspect the installed project and build the entry, Composer loader, application and vendor PHP as compiled Zend modules. The executable also contains native code for eligible functions, the CLI runtime and resources. Run the [source-free guide](docs/source-free.md) with the Symfony Console fixture or your own installed application.
+- PHP 8.3 or 8.4 CLI, NTS build (not thread-safe ZTS), with the matching `php-config`.
+- The `tokenizer` extension compiled into PHP, because phpc runs `php -n`, which loads no shared extensions. Check with `php -n -m | grep tokenizer`. Homebrew PHP and the official `php:8.4-cli` Docker image pass this check. Debian and Ubuntu packages load the tokenizer as a shared extension, so they fail it.
+- A C compiler (`cc`) and the zlib headers (`zlib1g-dev` on Debian and Ubuntu).
+- Composer 2, for Composer applications.
+- Rust (stable), to install with Cargo or build from source.
 
-~~~sh
-target/release/phpc audit path/to/console.php
-target/release/phpc standalone --embedded --composer path/to/console.php target/my-command
-~~~
+Install with Cargo:
 
-PHP and PHTML views compile directly. The [template guide](examples/templates/README.md) shows how to precompile Laravel Blade views and verify the moved application. Unsupported source-bearing files and unprepared templates block strict builds. Review audit warnings and use an optional [resource policy](docs/source-free.md#select-extensionless-scripts-and-omit-unused-resources) for specific extensionless PHP commands or unused documentation and generator stubs. Dynamic resource discovery and source inspection have limits. The embedded program loads modules from memory. The alternative [macOS launcher](docs/standalone.md) extracts a private cache on startup.
+```sh
+cargo install phpc --locked
+```
 
-## Try a JSON checkout
+You can also download a binary from [GitHub Releases](https://github.com/nWidart/phpc/releases) for macOS arm64 or for Linux x86-64 and arm64 (glibc 2.35 or newer). The Linux x86-64 binary is built but not tested yet. To build from source:
 
-The [checkout CLI](examples/checkout/README.md) applies bulk pricing, an order discount and a free shipping threshold. For orders matching the inferred schema, one native call reads JSON, checks the order, prices the cart and encodes a JSON line containing the total in cents. The reader validates and skips unused properties, including nested metadata. Other inputs run the original PHP body, including its validation and error handling.
+```sh
+git clone https://github.com/nWidart/phpc
+cd phpc
+cargo build --release --locked
+```
 
-~~~sh
-target/release/phpc inspect examples/checkout/checkout.php
-PHPC_TRACE=1 target/release/phpc run examples/checkout/checkout.php < examples/checkout/order.json
-~~~
+## Compile a script
 
-The sample prints `{"total_cents":5359}` and traces `phpc_native_3 native` once. For a stream of orders, use one process and supply one JSON object per line.
+Save this as `sum.php`:
 
-~~~sh
-target/release/phpc run examples/checkout/checkout.php --batch < examples/checkout/orders.ndjson
-~~~
+```php
+<?php
+declare(strict_types=1);
 
-Each order gets one response in input order. Invalid records produce a line-numbered error and processing continues. For large batches, redirect a file to stdin or send multiple records per write. Add `--buffered` after `--batch` to group output into 64 KiB blocks. Keep the default for clients that wait for each response. See the [batch protocol](examples/checkout/README.md#batch-mode) and [output measurements](benchmarks/checkout/output.md).
+function total(int $n): int {
+    $sum = 0;
+    for ($i = 0; $i < $n; ++$i) {
+        $sum += 3 * ($i & 255);
+    }
+    return $sum;
+}
 
-## Try Symfony and Laravel
+echo total((int) ($argv[1] ?? 1000000)), "\n";
+```
 
-The [framework fixtures](examples/frameworks/README.md) install Symfony Console with dependency injection and a Laravel application with an Artisan command list, a JSON route and a Blade view. The [Composer build](docs/composer.md) discovers the installed dependency tree from the entry and Composer metadata, then compiles eligible application methods across files. Framework and vendor code normally run in Zend. Laravel 13.46.0 and [four verified 13.48.0 source trees](benchmarks/laravel/revisions.md) have two opt-in modes. [Dependency injection](docs/composer.md#experimental-laravel-dependency-injection) accelerates repeated service resolution. [HTTP mode](docs/composer.md#experimental-laravel-http) includes those changes and compiles common middleware lists to native code. Use `--laravel-http=actions,session` to also generate controller argument plans and specialize session cookie expiry and empty flash data. Append `,cookies,history` for [native encrypted payload JSON and direct URL history writes](docs/composer.md#cookie-encoding-and-url-history). Append `,transients` to [reduce container work during dispatch and termination](docs/composer.md#transient-services-and-middleware-termination). The [pipeline option](docs/composer.md#lazy-routing-pipeline) creates middleware continuations on demand. The [routes option](docs/composer.md#route-matching) reduces repeated path decoding and method lookup work on larger route tables. The [wire option](docs/composer.md#http-headers) generates native helpers for common request and response headers. See the [warm route comparison with Go and Rust](benchmarks/laravel/README.md).
+`phpc inspect` lists the functions phpc compiles. `PHPC_TRACE=1` prints a line on stderr for each native call.
 
-The experimental [persistent worker pool](benchmarks/laravel/pool.md) runs multiple standalone processes with bounded queues and independent TCP connections. The benchmark checks session continuity across mixed Laravel requests and compares fresh quote requests with stock PHP, Go and Rust. Append `,guards` to the HTTP options to [release unused session guards](docs/composer.md#session-guard-lifetime) when persistent workers reset authentication between requests. The optional [middleware factories](benchmarks/laravel/factories.md) reduce repeat construction costs during both dispatch and termination. The [injected middleware and route gathering options](benchmarks/laravel/injected.md) also specialize seven framework constructors and order authenticated middleware using live priorities. The [CORS and paced load study](benchmarks/laravel/cors.md) measures fresh service construction and separates worker time from client backlog at fixed request rates. The [independent load generator](benchmarks/laravel/admission.md) measures session-aware placement, rejected arrivals and responses completed within 2 ms under steady and burst traffic. Optional [dispatch deadlines and shared file sessions](benchmarks/laravel/deadlines.md) let queued requests expire before writing and allow authenticated clients to move between workers. The [shared-memory probe](benchmarks/laravel/memory.md) serializes concurrent Laravel session updates and compares adaptive and fixed dispatch deadlines. The [lock contention and framework profile](benchmarks/laravel/contention.md) covers 16 KiB sessions, worker fairness and Laravel request costs. The [dispatch study](benchmarks/laravel/dispatch.md) measures callable injection, URL matching and private directory checks. The [worker lifecycle checks](benchmarks/laravel/lifecycle.md) cover concurrent startup, replacing a worker and isolating authenticated sessions.
+```sh
+phpc inspect sum.php
+PHPC_TRACE=1 phpc run sum.php
+```
 
-~~~sh
-out=$(mktemp -d)
-examples/frameworks/setup.sh "$out"
-target/release/phpc discover "$out/laravel/request.php" > "$out/manifest.json"
-target/release/phpc standalone --composer "$out/laravel/request.php" "$out/http"
-export PHPC_STATE_DIR="$out/state"
-export APP_KEY="$(php -n -r 'echo "base64:",base64_encode(random_bytes(32));')"
-PHPC_TRACE=1 "$out/http" json
-"$out/http" blade
-~~~
+`phpc run` compiles again on every launch. To compile once, build a directory and run it with PHP:
 
-The default `--composer` build keeps PHP sources and templates on disk. The experimental `--composer-vm` build replaces eligible vendor classes with compiled Zend modules. Use `PHPC_VM_TRACE=1` to see which modules load. See [what remains on disk](docs/composer.md#compiled-vendor-modules-on-macos) and [compact archive measurements](benchmarks/compact.md). Keep writable state and secrets outside the project. The [measurements](benchmarks/frameworks.md) separate startup, warm requests and dispatch.
+```sh
+phpc build sum.php dist
+php -d "extension=$PWD/dist/native.so" dist/main.php
+```
 
-## What gets compiled
+`native.so` is a PHP extension. Run it with the same PHP minor version (for example 8.4), NTS build, operating system and CPU architecture that compiled it.
 
-PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](docs/function-discovery.md) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline same-file calls through a gap. Use `PHPC_INSPECT_SKIPS=1 phpc inspect file.php` for skip reasons on stderr.
+## Compile a Laravel app
 
-After that prefix and optional imports, the compiler also considers simple `final class` declarations without inheritance or interfaces. Eligible public instance methods return an integer and can use the scalar guards below. The compiler skips other members independently. Methods using dynamic calls, `$this`, arrays, magic names or side effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
+Install production dependencies, then build the Artisan entry and the web entry:
 
-Eligible arithmetic functions take one to four parameters and return `int` on every path. In addition to `int` and an optional read-only `array`, the compiler can [infer integer paths](docs/linked-calls.md) for nullable, mixed and untyped parameters after explicit guards.
+```sh
+cd my-app
+composer install --no-dev --classmap-authoritative
+mkdir -p ../build
+phpc build --composer artisan ../build/cli
+phpc build --composer public/index.php ../build/web
+```
 
-- Decimal integer literals, parentheses, unary minus, `+`, `-`, `*` and bitwise `&`, with PHP precedence.
-- Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
-- Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
-- Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Early returns work inside branches and loops. Every path that continues must initialize a local before it can be read.
-- At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
-- Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use [integer values](docs/integer-reductions.md) directly, array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
-- Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. In a multi-file build, [guarded cross-file inlining](docs/linked-calls.md) follows eligible free functions through up to eight cross-file calls. The outer region checks the live PHP definitions of all linked callees.
+phpc prints a warning for each include it cannot follow, such as `public/index.php:10 unresolved include expression`. Laravel's maintenance-mode check causes that one, and the app runs without the file. Check the others.
 
-The compiler [tracks integer ranges after inlining](docs/linked-calls.md#integer-range-analysis). It removes an overflow check only when the entire result range fits a signed 64-bit integer. Set `PHPC_ANALYSIS=1` during a build to see the inferred bounds, remaining checks and required function bindings. The [parcel example](examples/parcels/main.php) shows how a guard in a loop can prove arithmetic in other files safe.
+The build leaves out `.env`, `storage/` and `bootstrap/cache/`. Put Laravel's writable files in a directory outside the build, and pass your configuration as environment variables:
 
-A separate [JSON pattern](examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
+```sh
+state="$PWD/../state"
+mkdir -p "$state/storage/framework/views" "$state/storage/framework/cache" "$state/storage/framework/sessions" "$state/storage/logs"
+export LARAVEL_STORAGE_PATH="$state/storage"
+export APP_PACKAGES_CACHE="$state/packages.php" APP_SERVICES_CACHE="$state/services.php"
+export APP_CONFIG_CACHE="$state/config.php" APP_ROUTES_CACHE="$state/routes.php" APP_EVENTS_CACHE="$state/events.php"
+export APP_KEY="$(php artisan key:generate --show)"
+export SESSION_DRIVER=file
+```
 
-A string-returning wrapper can encode that integer as a single JSON property followed by LF. The `checked_json_response` operation reports the decoder index and literal key under `response`. It returns a complete string to PHP before any output is written.
+Export the other values from your `.env` the same way. A fresh Laravel app stores sessions in a database that the build does not include, which is why the example sets `SESSION_DRIVER=file`.
 
-The reader matches escaped JSON keys and uses the last occurrence of each decoded name, just like PHP. Earlier values must still be valid JSON. If the final values fail validation, Zend runs the original PHP body to preserve error order and exception details. See the [checkout traces](examples/checkout/README.md#native-dispatch) and [duplicate key measurements](benchmarks/checkout/duplicates.md).
+Run Artisan, then serve HTTP with PHP's built-in server:
 
-Array writes, by-reference iteration, superglobals, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
+```sh
+php -d variables_order=EGPCS -d "extension=$PWD/../build/cli/native.so" ../build/cli/app/artisan route:list
+php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0.0.1:8000 \
+  -t ../build/web/app/public ../build/web/app/public/index.php
+```
 
-~~~sh
-target/release/phpc inspect examples/loops.php
-PHPC_TRACE=1 target/release/phpc run examples/loops.php 50000
-~~~
+Most `php.ini` files set `variables_order=GPCS`, which hides environment variables from `$_ENV` and `$_SERVER`. `EGPCS` makes them visible to Laravel. The build copies only PHP files from `public/`, so serve CSS, JavaScript and images from somewhere else.
 
-The [order example](examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Only private integer state can be discarded this way. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
+To try the experimental Laravel flags, add `--laravel-http` after `--composer`. They support Laravel 13.46 and 13.48 only. See [Laravel options](docs/composer.md#experimental-laravel-http).
 
-The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop` and `checked_foreach`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
+## Compile a Symfony app
 
-The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the build inputs. This example shortens the generated namespace for display.
+```sh
+cd my-app
+APP_ENV=prod composer install --no-dev --classmap-authoritative
+mkdir -p ../build
+phpc build --composer bin/console ../build/cli
+phpc build --composer public/index.php ../build/web
+```
 
-~~~php
-return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;
-~~~
+phpc warns about `config/preload.php`, which only OPcache preloading uses. The build leaves out `.env` files. Turn off dotenv and pass the configuration as environment variables:
 
-For larger bodies, the wrapper returns early on native success. A null result falls through to the original statements on their original source lines. Application code can still declare a global function named `phpc_native_0`. The extension and its actual functions remain visible to reflection. Zend handles binding, argument checks, dynamic calls, includes and return checks.
+```sh
+export APP_RUNTIME_OPTIONS='{"disable_dotenv":true}'
+export APP_ENV=prod APP_DEBUG=0 APP_SECRET=your-secret
+export APP_CACHE_DIR="$PWD/../state/cache" APP_LOG_DIR="$PWD/../state/log"
+php -d variables_order=EGPCS -d "extension=$PWD/../build/cli/native.so" ../build/cli/app/bin/console about
+php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0.0.1:8000 \
+  -t ../build/web/app/public ../build/web/app/public/index.php
+```
 
-## Choose a launch mode
+## Ship one executable
 
-**Embed Zend and load modules from memory on macOS or Linux.** The [linked runtime](docs/embedded.md) runs PHP, OPcache and native code inside one executable without extracting a runtime or writing bytecode to disk. Build the pinned PHP 8.4.29 toolchain once and set `PHPC_EMBED_RUNTIME` as described in the guide.
+`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console, not a web server. First build the pinned PHP 8.4.29 toolchain from a clone of this repository, as [the embedded runtime guide](docs/embedded.md) describes.
 
-~~~sh
-target/release/phpc standalone --embedded --auto-extensions examples/demo.php target/demo-linked
-target/release/phpc standalone --embedded --composer path/to/console.php target/console-linked
-~~~
+```sh
+phpc standalone --embedded --composer bin/console ../build/my-command
+../build/my-command about
+```
 
-Use [automatic extension selection](docs/embedded.md#select-extensions-per-application) to link the extensions detected in application code and Composer metadata. Omit the flag for the full SDK profile. For ordinary CLI, directory bundles and the macOS launcher, use [explicit shared modules](docs/extensions.md). The [reviewed upstream suite](compatibility/upstream/README.md) adds 84 PHP 8.4.29 tests.
+Pass the same environment variables as for the build directory.
 
-**Build a standalone macOS executable (experimental).** The single file includes PHP, OPcache, the linked non-system libraries, native extension and compiled Zend modules. Copy the executable by itself to a compatible host. First launch extracts the runtime to a private cache. See [standalone usage and limits](docs/standalone.md).
+## Tradeoffs
 
-~~~sh
-target/release/phpc standalone examples/demo.php target/my-demo
-PHPC_TRACE=1 ./target/my-demo add
-~~~
+- **No production web server.** The build runs under PHP's built-in server. PHP-FPM and other servers are not verified. The [worker pool](benchmarks/laravel/pool.md) is a benchmark harness, not a server.
+- **Little native code in typical apps.** Most application and framework code runs in Zend at stock speed.
+- **Tiny calls get slower.** A native call costs more than a few PHP operations, so very short loops lose.
+- **Slow first launch with the macOS launcher.** `phpc standalone` without `--embedded` unpacks a PHP runtime on first launch, which took 1.9 s.
+- **Narrow platform support.** phpc works only with PHP 8.3 and 8.4 NTS on macOS and Linux. The [status note](#phpc) lists the tested combinations. The embedded runtime supports PHP 8.4.29 only. Windows is not supported: phpc compiles there, but it cannot build PHP extensions without `php-config`.
 
-**Run from the source tree.** `phpc run script.php [args...]` preserves the supplied path, working directory and CLI arguments. A one-shot hook supplies the rewritten buffer on the original entry handle without inserting newlines. Ordinary includes use PHP's loader. Keep the entry stable while the compiler builds its snapshot. Zend-only scripts run directly. Scripts with embedded payloads using `__halt_compiler()` stay in Zend to preserve offsets.
+## Performance
 
-**Reuse generated PHP.** Choose a new output directory.
+All results come from one 16-core Apple M3 Max that was also running other work. Each page records the machine's load. Every row compares runs from the same benchmark. See [all benchmarks](benchmarks/README.md).
 
-~~~sh
-target/release/phpc build examples/demo.php dist
-php -n -d "extension=$PWD/dist/native.so" dist/main.php add
-~~~
+| Workload | Result | Details |
+|---|---|---|
+| Integer loop compiled as a whole | 37× faster than the same PHP without JIT. With tracing JIT enabled, hand-inlined PHP is just as fast. | [loops](benchmarks/loops.md) |
+| Loop over an empty order | Stock PHP is faster: 16.5 ns vs 23.6 ns per call. | [loops](benchmarks/loops.md) |
+| 150,000 JSON orders in one process | 126 ms, vs 248 ms for PHP and 324 ms for FrankenPHP. | [FrankenPHP](benchmarks/frankenphp.md) |
+| One JSON order per process, macOS launcher | 69 ms, vs 66 ms for PHP and 37 ms for FrankenPHP. First launch 1.9 s. | [FrankenPHP](benchmarks/frankenphp.md) |
+| Laravel requests in one process, no server | 4,419 req/s with `--laravel-http`, vs 3,663 for stock PHP. Go and Rust versions of the route: 36,846 and 55,555. | [Laravel](benchmarks/laravel/README.md) |
+| Laravel, 8 worker processes over local TCP | 32,650 req/s for a standalone build with `--laravel-http` options, vs 23,269 for stock PHP. Go and Rust: 62,060 and 51,778. | [worker pool](benchmarks/laravel/pool.md) |
+| Laravel CLI, one request per process | 35 ms embedded, vs 108 ms with the macOS launcher. | [embedded](docs/embedded.md#earlier-fixed-profile-macos-startup-measurement) |
 
-A Zend-only build emits just `main.php`. The demo can move with its extension after deleting the input. File constants, reflection and script-relative lookups now refer to the output location. Supply dependencies and assets in the expected layout.
+## Documentation
 
-**Run compiled modules (experimental).** The following commands need a matching PHP CLI and OPcache shared extension.
+- [Documentation index](docs/README.md)
+- [Command reference](docs/cli.md)
+- [Benchmarks](benchmarks/README.md)
+- [Roadmap](docs/plan.md)
 
-~~~sh
-target/release/phpc pack examples/demo.php demo.vm
-PHPC_TRACE=1 target/release/phpc exec demo.vm add
-~~~
+## Contributing
 
-This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Use [`pack --files`](docs/bundles.md#move-an-application-with-its-resources) to include readable sources and selected assets for programs that depend on the filesystem. Use `pack --local` to keep the original paths. Only run trusted bundles. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## PHP language compatibility
+## License
 
-The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for physical filenames or `--embedded` to also test the linked executable. It includes 31 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
-
-## Performance and roadmap
-
-The [inventory example](docs/linked-calls.md) compiles a loop and a helper in a second file into one native region. The [whole-loop measurements](benchmarks/loops.md) show where compiling a larger function pays off. The arithmetic loop entered C once per batch and nearly matched hand-inlined PHP with tracing JIT. The [earlier wrappers](benchmarks/dispatch/README.md) crossed the PHP boundary twice per iteration and were slower than stock PHP. Empty orders and fresh CLI launches still cost more in the measured builds. The [startup measurements](benchmarks/results.md#standalone-startup) separate first extraction from repeat launches. The [roadmap](docs/plan.md) tracks compatibility, runtime distribution and application packaging.
+phpc is licensed under either the [MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), at your option. This covers phpc and the code it generates. Executables built with `phpc standalone` also contain the PHP runtime, which uses the [PHP License](https://www.php.net/license/). Check its terms before you distribute them.

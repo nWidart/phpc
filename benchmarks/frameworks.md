@@ -1,8 +1,10 @@
 # Symfony Console and Laravel performance
 
-On this small Laravel route the native arithmetic made no material difference to warm request time. The two method calls cost about 17 ns more per pair in isolation, a tiny fraction of a 272 µs request. A cached standalone JSON process took 334 ms at the median, compared with 111 ms for stock PHP. Prioritize startup and larger units of work before expanding native coverage to more tiny methods.
+**Result:** Native arithmetic made no material difference to a warm Laravel JSON request: 271.71 µs vs 272.48 µs for stock PHP. In isolation the two native methods were slower, 44.60 ns vs 28.03 ns per pair. A cached standalone JSON process took 334 ms at the median vs 111 ms for stock PHP.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Composer 2.10.3, Symfony Console 7.4.27, Laravel Framework 13.46.0. Busy host.\
+**Status:** Historical: superseded by [Standalone startup with Symfony and Laravel](startup.md).
 
-The [follow-up startup comparison](startup.md) measures the updated launcher and compiled vendor modules against this version.
+Prioritize startup and larger units of work before expanding native coverage to more tiny methods.
 
 ## Reproduce
 
@@ -38,6 +40,6 @@ All 400 timed launches passed. The host was busy. One-minute load averaged 33.94
 
 After removing the installations and vendor trees, the runner launches each moved executable from another directory with an empty PATH. On the first pass the macOS sandbox also denies reads under Homebrew and /usr/local. All four outputs matched stock PHP, including the complete Artisan list, JSON and Blade. Later timed launches also use an empty PATH. This is local isolation evidence. A clean host is still unverified.
 
-The first sandboxed console launch took 7.80 s with a fresh runtime cache. Artisan and JSON took 1.37 s and 1.38 s respectively with the runtime already available but separate new project caches. Blade then reused the JSON executable's cache and took 359 ms. These are individual observations including sandbox startup, extraction and framework initialization. The console binary was 52,244,016 bytes and each Laravel binary was 79,653,936 bytes.
+The first sandboxed console launch took 7.80 s with a fresh runtime cache. Artisan and JSON took 1.37 s and 1.38 s respectively with the runtime already available but separate new project caches. Blade then reused the JSON executable's cache and took 359 ms. These are individual observations including sandbox startup, extraction and framework initialization. A later run of the same builds in [startup.md](startup.md) measured 3.77 s, 0.93 s and 1.01 s, so treat single first launches as rough. The console binary was 52,244,016 bytes and each Laravel binary was 79,653,936 bytes.
 
 The standalone verifies the embedded project against thousands of physical files at each launch. This extra work is a candidate for optimization. The timings above do not isolate verification from PHP startup or filesystem effects.

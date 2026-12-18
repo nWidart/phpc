@@ -1,6 +1,10 @@
 # Duplicate JSON keys and validation errors
 
-For 50,000 checkout orders with a repeated discount on every order, p50 fell from 383 ms to 92 ms. The [reader](../../src/json.c) now prices the last value directly. The previous version fell back to PHP to decode the entire order, allocate objects and validate fields before calling native pricing. With a duplicate every seventh order, p50 fell from 133 ms to 92 ms.
+**Result:** With a repeated discount on every one of 50,000 orders, p50 fell from 383 ms to 92 ms. With a duplicate every seventh order, p50 fell from 133 ms to 92 ms. Ordinary orders without duplicates got 3.5% slower, about 61 ns per order.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, plain PHP with OPcache and JIT disabled. Builds `a281459` (previous) and `7debecf` (updated).\
+**Status:** Current.
+
+The [reader](../../src/json.c) now prices the last value directly. The previous version fell back to PHP to decode the entire order, allocate objects and validate fields before calling native pricing.
 
 **The tradeoff is visible on ordinary orders.** With no duplicates the updated build took 3.5% longer at p50 and was slower in 18 of 20 paired rounds. That is about 61 ns per order in this run. The updated reader must distinguish a replaceable type or range mismatch from a JSON error. Experiments changing whitespace checks did not consistently recover the difference. Genuine validation failures still pay for Zend decoding and exception handling. Their medians changed by less than 1%.
 
@@ -37,7 +41,7 @@ Input sizes and response lengths differ across cases. Compare builds within a pa
 
 ## Reproduce
 
-From the repository root with the [benchmark toolchain](../README.md), build both revisions in a fresh directory.
+From the repository root with the [benchmark toolchain](../methodology.md), build both revisions in a fresh directory.
 
 ~~~sh
 out=$(mktemp -d)
