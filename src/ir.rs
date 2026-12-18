@@ -69,6 +69,12 @@ pub enum Step {
         kind: RowKind,
         body: Vec<Step>,
     },
+    // A missing offset reads the byte length. An offset reads ord($s[$i]).
+    ReadString {
+        dest: usize,
+        source: usize,
+        offset: Option<Value>,
+    },
     Field {
         dest: usize,
         key: String,
@@ -80,6 +86,19 @@ pub enum Step {
         inclusive: bool,
         body: Vec<Step>,
     },
+}
+
+impl Step {
+    // Set is the only instruction that can overwrite an existing local.
+    // The parser forbids nested loops, so reject them conservatively.
+    pub fn writes_to(&self, slot: usize) -> bool {
+        match self {
+            Self::Set { dest, .. } => *dest == slot,
+            Self::Branch { yes, no, .. } => yes.iter().chain(no).any(|s| s.writes_to(slot)),
+            Self::Loop { .. } | Self::Each { .. } => true,
+            _ => false,
+        }
+    }
 }
 
 pub struct Kernel {
@@ -124,6 +143,10 @@ pub struct Effects {
     pub requires_is_int: bool,
     pub uses_intdiv: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uses_strlen: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uses_ord: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reads_properties: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub inlined_methods: usize,
@@ -150,6 +173,8 @@ impl Effects {
         self.inlined_functions += callee.inlined_functions;
         self.requires_is_int |= callee.requires_is_int;
         self.uses_intdiv |= callee.uses_intdiv;
+        self.uses_strlen |= callee.uses_strlen;
+        self.uses_ord |= callee.uses_ord;
         self.linked_depth = self
             .linked_depth
             .max(callee.linked_depth + usize::from(external));
@@ -167,6 +192,7 @@ pub struct IntegerBody {
     pub closure: Option<Closure>,
     pub public_static: bool,
     pub effects: Effects,
+    pub strings: std::collections::BTreeSet<usize>,
     // A parameter may be read as a long only on proven integer paths.
     pub mixed: std::collections::BTreeSet<usize>,
     pub nullable: std::collections::BTreeSet<usize>,

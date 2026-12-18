@@ -526,6 +526,27 @@ fn emit_steps(
                 checked += emit_steps(c, body, &format!("{indent}    "), json, proofs, fields)?;
                 writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
             }
+            Step::ReadString {
+                dest,
+                source,
+                offset,
+            } => {
+                if let Some(offset) = offset {
+                    // Replay all negative offsets, including valid relative
+                    // ones. Never manufacture a PHP warning in native code.
+                    let at = value(offset);
+                    writeln!(
+                        c,
+                        "{indent}if ({at} < 0 || (size_t){at} >= ZSTR_LEN(v{source})) goto fallback;"
+                    )?;
+                    writeln!(
+                        c,
+                        "{indent}v{dest} = (unsigned char)ZSTR_VAL(v{source})[{at}];"
+                    )?;
+                } else {
+                    writeln!(c, "{indent}v{dest} = (zend_long)ZSTR_LEN(v{source});")?;
+                }
+            }
             Step::Property { dest, ref name } => {
                 let id = key_id(fields, name);
                 writeln!(
@@ -610,6 +631,8 @@ fn emit_kernel(
         }
         let kind = if body.array_param == Some(p) {
             "IS_ARRAY"
+        } else if body.strings.contains(&p) {
+            "IS_STRING"
         } else {
             "IS_LONG"
         };
@@ -620,6 +643,8 @@ fn emit_kernel(
     for slot in 0..body.slots {
         let ty = if body.array_param == Some(slot) {
             "HashTable *"
+        } else if body.strings.contains(&slot) {
+            "zend_string *"
         } else {
             "zend_long "
         };
@@ -646,6 +671,8 @@ fn emit_kernel(
             }
             let parse = if body.array_param == Some(p) {
                 "Z_PARAM_ARRAY_HT"
+            } else if body.strings.contains(&p) {
+                "Z_PARAM_STR"
             } else {
                 "Z_PARAM_LONG"
             };
@@ -658,8 +685,17 @@ fn emit_kernel(
         writeln!(c, "    if (Z_TYPE_P(raw{p}) != IS_LONG) goto fallback;")?;
         writeln!(c, "    v{p} = Z_LVAL_P(raw{p});")?;
     }
-    if body.effects.requires_is_int {
-        writeln!(c, "    if (!phpc_has_is_int()) goto fallback;")?;
+    for (used, name) in [
+        (body.effects.requires_is_int, "is_int"),
+        (body.effects.uses_strlen, "strlen"),
+        (body.effects.uses_ord, "ord"),
+    ] {
+        if used {
+            writeln!(
+                c,
+                r#"    if (!phpc_internal(ZEND_STRL("{name}"))) goto fallback;"#
+            )?;
+        }
     }
     for p in &body.mixed {
         writeln!(c, "    if (Z_ISREF_P(raw{p})) goto fallback;")?;

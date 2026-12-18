@@ -40,8 +40,8 @@ static inline bool phpc_static_bound(zend_string *name, zend_string *method,
            phpc_wrapper(fn, helper, size);
 }
 
-static inline bool phpc_has_is_int(void) {
-    zend_function *fn = zend_hash_str_find_ptr(EG(function_table), ZEND_STRL("is_int"));
+static inline bool phpc_internal(const char *name, size_t length) {
+    zend_function *fn = zend_hash_str_find_ptr(EG(function_table), name, length);
     return fn && fn->type == ZEND_INTERNAL_FUNCTION;
 }
 
