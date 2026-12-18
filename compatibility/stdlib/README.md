@@ -17,6 +17,7 @@ JSON, date, PCRE, Reflection and SPL loaded under `php -n`.
 cargo build --offline --locked --release
 reports=$(mktemp -d)
 python3 compatibility/stdlib/check.py > "$reports/originals.json"
+python3 compatibility/stdlib/check.py --files > "$reports/moved.json"
 python3 compatibility/stdlib/check.py --controls > "$reports/controls.json"
 ~~~
 
@@ -32,7 +33,9 @@ python3 compatibility/phpt.py --php-src compatibility/stdlib/fixtures json_rows.
 ~~~
 
 The 25 originals run in the default relocatable mode with the entry removed
-after packing. There are three cases in each area plus the PHP 8.4 search case.
+after packing. Add `--files` to either the originals or the pinned upstream
+selection to move the file-backed bundle after deleting its staged inputs.
+There are three cases in each area plus the PHP 8.4 search case.
 
 | Prefix | Examples |
 | --- | --- |

@@ -23,10 +23,11 @@ CONTROLS = {
 SUITES = {
     "relocatable": [],
     "local": ["--local"],
+    "moved": ["--files"],
     "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt"],
     "controls": ["--php-src", COMPAT, *CONTROLS],
 }
-STDLIB = {"stdlib": [], "stdlib-controls": ["--controls"]}
+STDLIB = {"stdlib": [], "stdlib-moved": ["--files"], "stdlib-controls": ["--controls"]}
 
 
 def probe(*args):
@@ -81,7 +82,8 @@ def check_suite(suite, cases, minor):
             kind = "unexpected_hook_result"
         elif row["status"] != "PASS":
             kind = row["status"].lower()
-        elif row["stock_exit"] != {"diagnostics.phpt": 255, "shutdown.phpt": 17}.get(name, 0):
+        elif row["stock_exit"] != {"diagnostics.phpt": 255, "memory-limit.phpt": 255,
+                                  "shutdown.phpt": 17}.get(name, 0):
             kind = "stock_exit"
         else:
             continue
@@ -98,7 +100,7 @@ def run_suite(suite, args, environment, output):
     require(proc.returncode == int(bool(report["summary"]["FAIL"] or not report["summary"]["PASS"])),
             f"unexpected driver exit {proc.returncode}")
     require(all(report[key] == environment[key] for key in ("version", "php"))
-            and report["local"] == (suite == "local") and report["files"] == (suite == "files")
+            and report["local"] == (suite == "local") and report["files"] == (suite in ("files", "moved"))
             and not report["allow_unlimited_memory"] and report["timeout"] == 30
             and report["jobs"] == args.jobs, "unexpected driver environment")
     report["environment"] = environment
@@ -119,8 +121,9 @@ def run_stdlib(flags, environment, compiler_hash, output):
     report = json.loads(proc.stdout)
     validate(report)
     require(all(report[key] == environment[key] for key in ("version", "php"))
-            and report["phpc_sha256"] == compiler_hash,
-            "standard library used a different PHP or compiler")
+            and report["phpc_sha256"] == compiler_hash and not report["local"]
+            and report["files"] == ("--files" in flags),
+            "standard library used a different PHP or compiler or bundle mode")
     report["environment"] = environment
     output.write_text(json.dumps(report, indent=2) + "\n")
     return proc.returncode == 0
@@ -143,12 +146,15 @@ def main():
         environment = result["environment"] = preflight(args.minor)
         subprocess.run(["cargo", "build", "--release", "--offline", "--locked", "--jobs", "2"],
                        check=True)
-        for test in (COMPAT / "test_phpt.py", HERE / "test_ci.py", COMPAT / "applications/test_runner.py"):
+        for test in (COMPAT / "test_phpt.py", HERE / "test_ci.py", COMPAT / "runtime/test_audit.py",
+                     COMPAT / "applications/test_runner.py"):
             subprocess.run([sys.executable, test], check=True)
         for suite in SUITES:
             print(f"PHP {args.minor} {suite}", flush=True)
             data = run_suite(suite, args, environment, output / f"{suite}.json")
             result["suites"][suite] = data
+            require(data["phpc_sha256"] == result["suites"]["relocatable"]["phpc_sha256"],
+                    "compiler changed between suites")
             print(data["summary"], flush=True)
             if data["regressions"]:
                 result["status"] = "regression"
@@ -161,6 +167,8 @@ def main():
             "applications": [sys.executable, COMPAT / "applications/run.py"],
             "extensions": ["cargo", "test", "--offline", "--locked", "--release", "--jobs", "2",
                            "--test", "extensions", "--", "--test-threads=1", "--nocapture"],
+            "bundles": ["cargo", "test", "--offline", "--locked", "--release", "--jobs", "2",
+                        "--test", "vm", "--test", "standalone", "--", "--test-threads=1"],
         }
         for name, command in checks.items():
             ok = subprocess.run(command).returncode == 0

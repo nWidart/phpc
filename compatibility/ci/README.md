@@ -1,7 +1,6 @@
 # Continuous PHP compatibility checks
 
-The [workflow](../../.github/workflows/compatibility.yml) runs one hosted macOS
-job per PHP minor on pushes and pull requests. It installs PHP and fetches the
+The [workflow](../../.github/workflows/compatibility.yml) runs two macOS jobs per PHP minor on pushes, pull requests and manual dispatch. It installs PHP and fetches the
 locked Rust dependencies before running the offline check. The jobs use a
 read-only repository token, disable persisted checkout credentials and have
 no upstream checkout, shared cache or secrets configured.
@@ -26,7 +25,7 @@ The maximum is two. The language driver enforces a 30-second deadline per subpro
 The check verifies the requested minor, exact `php-config --version` and
 identity of `php-config --php-binary` with the running CLI. It checks tokenizer
 and OPcache, builds the release compiler offline with the lockfile, runs
-the [driver controls](../test_phpt.py), [CI tests](test_ci.py) and
+the [runtime audit controls](../runtime/test_audit.py), [driver controls](../test_phpt.py), [CI tests](test_ci.py) and
 [application runner controls](../applications/test_runner.py), then runs
 the [PHPT driver](../phpt.py) and [standard library helper](../stdlib/README.md).
 The helper uses one worker and a 45-second deadline per subprocess.
@@ -35,19 +34,22 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | --- | --- |
 | `relocatable.json` | All [listed fixtures](fixtures.txt) pass run and VM, except the PHP 8.3 property-hook skip |
 | `local.json` | Same requirements with original paths and files present |
+| `moved.json` | All language fixtures after removing the input tree and relocating the bundle, with the same PHP 8.3 skip |
 | `files.json` | The moved file-backed bundle passes the relocation case |
 | `controls.json` | Exactly three intentional failures as described below |
 | `stdlib.json` | All 25 originals pass except the expected PHP 8.3 array search skip |
+| `stdlib-moved.json` | Same fixtures and skip after moving the bundle |
 | `stdlib-controls.json` | The stock expectation mismatch and matching compile rejection are both detected |
 
 The same command runs the [offline application fixture](../applications/README.md)
 including a modified asset, and the [Rust extension tests](../../docs/extensions.md)
 against the selected PHP. Platform-specific extension checks depend on the
 modules installed. The macOS shared module checks require a separate `intl.so`.
+The VM and standalone Rust integration tests run in the same gate.
 The optional upstream PHP and Composer suites remain separate from this job.
 
 The gate checks test identities and stock exits, including 17 for shutdown
-and 255 for runtime diagnostics. Review changes to the fixture list when
+and 255 for runtime diagnostics and the fixed memory limit. Review changes to the fixture list when
 adding or removing cases. A new skip, unsupported case, missing selection
 or failed comparison fails the gate. The negative suite must observe the
 wrong stock expectation, a successful run followed by the specific payload
@@ -60,6 +62,29 @@ diagnostic counts and regression details. Its `checks` field records the
 standard library, application and extension results. Exit 0 means the policy passed,
 1 means a regression and 2 means setup, build, harness tests or report
 validation failed. CI uploads these files even after a failure.
+
+## Separate macOS runner
+
+After the gate, each builder creates a [standalone smoke artifact](../../docs/extensions.md)
+and uploads the tool and manifest for one day. The `fresh-mac` job downloads
+only the matching minor's artifact from the same run on a new macOS runner
+of the same architecture. It checks out the same revision for the checker.
+There is no PHP or Rust installation step in this job. The checker uses
+a renamed copy with an empty PATH and sandbox restrictions, then checks
+cold and warm launches and recovery from shared module damage.
+
+To exercise the transfer locally after running the gate, use a fresh
+directory and simulate artifact transport dropping executable permissions.
+
+~~~sh
+work=$(mktemp -d)
+python3 -B compatibility/extensions/smoke.py build "$work/build"
+cp -R "$work/build" "$work/download"
+chmod 600 "$work/download/tool"
+python3 -B compatibility/extensions/smoke.py check "$work/download"
+~~~
+
+The local check uses the same Mac. It cannot establish behavior on another host.
 
 ## Compare individual reports
 

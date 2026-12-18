@@ -1,4 +1,5 @@
 """Regression controls using synthetic reports and faults at the phpc boundary."""
+from argparse import Namespace
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -149,6 +150,27 @@ class OfflineGate(unittest.TestCase):
                 self.assertEqual(json.loads(output.read_text())["summary"], data["summary"])
             with self.assertRaisesRegex(ValueError, "different PHP or compiler"):
                 run.run_stdlib([], data, "c" * 64, output)
+            with self.assertRaisesRegex(ValueError, "bundle mode"):
+                run.run_stdlib(["--files"], data, data["phpc_sha256"], output)
+            child.return_value = subprocess.CompletedProcess(
+                [], 0, json.dumps(dict(data, files=True)))
+            self.assertTrue(run.run_stdlib(["--files"], data, data["phpc_sha256"], output))
+
+    def test_moved_language_suite_requires_all_fixtures_and_actual_relocation(self):
+        names = (run.HERE / "fixtures.txt").read_text().splitlines()
+        exits = {"shutdown.phpt": 17, "diagnostics.phpt": 255, "memory-limit.phpt": 255}
+        cases = {name: case(name, stock_exit=exits.get(name, 0)) for name in names}
+        self.assertEqual(run.check_suite("moved", cases, "8.4"), [])
+        self.assertIn("fiber-lifetime.phpt", cases)
+        del cases["fiber-lifetime.phpt"]
+        self.assertEqual(run.check_suite("moved", cases, "8.4")[0]["kind"], "dropped")
+        data = report(*cases.values())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run.subprocess, "run") as child:
+            child.return_value = subprocess.CompletedProcess([], 0, json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "unexpected driver environment"):
+                run.run_suite("moved", Namespace(jobs=1, minor="8.4"), data,
+                              Path(tmp) / "moved.json")
+            self.assertIn("--files", child.call_args.args[0])
 
     def test_config_version_and_binary_identity(self):
         runtime = json.dumps(dict(version="8.3.38", php=sys.executable))

@@ -38,8 +38,9 @@ def controls_detected(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     suite = parser.add_mutually_exclusive_group()
-    suite.add_argument("--php-src", type=Path, help="reviewed upstream selection, local VM")
+    suite.add_argument("--php-src", type=Path, help="reviewed upstream selection, local VM by default")
     suite.add_argument("--controls", action="store_true", help="verify two intentional failures")
+    parser.add_argument("--files", action="store_true", help="move a file-backed bundle before execution")
     args = parser.parse_args()
     command = [sys.executable, HERE.parent / "phpt.py", "--timeout", "45", "--json"]
     try:
@@ -50,7 +51,8 @@ def main():
         if args.php_src:
             root = args.php_src.resolve(strict=True)
             names = reviewed(root)
-            command.append("--local")
+            if not args.files:
+                command.append("--local")
         elif args.controls:
             root = HERE / "controls"
             names = ["wrong.phpt", "redeclare.phpt"]
@@ -59,6 +61,8 @@ def main():
             names = sorted(p.name for p in root.glob("*.phpt"))
             if len(names) != 25:
                 parser.error("expected 25 original tests")
+        if args.files:
+            command.append("--files")
         child = subprocess.run([*command, "--php-src", root, *names], stdout=subprocess.PIPE)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
