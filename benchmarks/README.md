@@ -14,7 +14,7 @@ Use an idle machine, keep the same checkout and toolchain for a comparison,
 and save the commit ID alongside the JSON outside the repository.
 
 ```sh
-python3 benchmarks/run.py > /tmp/php-hybrid.json
+python3 benchmarks/run.py > /tmp/phpc.json
 # Quick smoke test
 python3 benchmarks/run.py --cold 2 --rounds 1 --warmups 1 --samples 2 --iterations 2000
 ```

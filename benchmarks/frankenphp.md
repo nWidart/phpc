@@ -1,6 +1,6 @@
 # Embedded checkout CLI
 
-On this busy Mac, FrankenPHP started faster and php-hybrid processed the
+On this busy Mac, FrankenPHP started faster and phpc processed the
 buffered batch faster. This measures [embedded php-cli](https://frankenphp.dev/docs/embed/)
 and a standalone release build at 0d72791. It says nothing about HTTP workers.
 
@@ -10,12 +10,12 @@ directional. Repeat on an idle host before drawing deployment conclusions.
 
 | Workload | Runtime | Median ms | p95 ms | Max ms |
 |---|---|---:|---:|---:|
-| One order, empty | php-hybrid | 1911.0 | 2153.9 | 2459.1 |
+| One order, empty | phpc | 1911.0 | 2153.9 | 2459.1 |
 | | FrankenPHP | 33.6 | 54.7 | 65.1 |
-| One order, reused | php-hybrid | 69.3 | 86.4 | 93.1 |
+| One order, reused | phpc | 69.3 | 86.4 | 93.1 |
 | | FrankenPHP | 37.0 | 48.7 | 50.9 |
 | | PHP -n | 66.3 | 78.9 | 83.7 |
-| 150,000 orders, reused | php-hybrid | 126.2 | 188.5 | 377.4 |
+| 150,000 orders, reused | phpc | 126.2 | 188.5 | 377.4 |
 | | FrankenPHP | 324.1 | 561.7 | 590.1 |
 | | PHP -n | 248.4 | 365.2 | 468.8 |
 

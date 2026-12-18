@@ -1,4 +1,4 @@
-# php-hybrid
+# phpc
 
 A Rust prototype that compiles integer functions and loops over counters or PHP arrays to checked native code and leaves dynamic execution to Zend. You can run a source tree, build a reusable PHP entry with a native extension, package compiled Zend modules, or create a standalone macOS or Linux CLI.
 
