@@ -346,3 +346,257 @@ var_dump(price(4));
     assert!(String::from_utf8_lossy(&changed.stderr).contains("source changed"));
     assert!(!dir.join("changed").exists());
 }
+
+fn composer_app(dir: &Path) {
+    fs::create_dir(dir.join("src")).unwrap();
+    fs::create_dir(dir.join("package")).unwrap();
+    fs::write(
+        dir.join("package/composer.json"),
+        r#"{
+        "name":"demo/vendor", "version":"1.0.0", "autoload":{"files":["boot.php"]}
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("package/boot.php"),
+        "<?php declare(strict_types=1); function vendorAdd(int $n): int { return $n + 2; }",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("composer.json"),
+        r#"{
+        "repositories": [
+            {"packagist.org": false},
+            {"type":"path", "url":"package", "options":{"symlink":false}}
+        ],
+        "require":{"demo/vendor":"1.0.0"},
+        "autoload": {"psr-4": {"Demo\\": "src/"}, "files": ["src/Caller.php"]}
+    }"#,
+    )
+    .unwrap();
+    fs::write(dir.join("src/Caller.php"), "<?php").unwrap();
+    ok(Command::new("composer")
+        .current_dir(dir)
+        .env("COMPOSER_HOME", dir.join("home"))
+        .env("COMPOSER_DISABLE_NETWORK", "1")
+        .env_remove("COMPOSER")
+        .env_remove("COMPOSER_VENDOR_DIR")
+        .args([
+            "install",
+            "--no-dev",
+            "--no-interaction",
+            "--no-plugins",
+            "--no-scripts",
+        ]));
+}
+
+const PROJECT_BUILD: [&str; 6] = [
+    "build",
+    "--composer",
+    "--profile",
+    "counts",
+    "main.php",
+    "out",
+];
+
+#[test]
+fn composer_autoload_selects_wrappers_and_preserves_cold_calls_and_guards() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    composer_app(dir);
+    fs::write(
+        dir.join("main.php"),
+        r#"<?php
+require __DIR__.'/vendor/autoload.php';
+var_dump(vendorAdd(5));
+$method = $argv[1];
+try { var_dump(Demo\Prices::$method((int)$argv[2])); }
+catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+if ($argc > 3) require __DIR__.'/src/Fees.php';
+try { var_dump(twice(3)); } catch (Error $e) { echo $e->getMessage(); }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/Caller.php"),
+        r#"<?php declare(strict_types=1);
+function twice(int $n): int { return \Lib\fee($n) * 2; }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/Fees.php"),
+        r#"<?php declare(strict_types=1);
+namespace Lib;
+function fee(int $n): int { return $n + 1; }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/Prices.php"),
+        r#"<?php declare(strict_types=1);
+namespace Demo;
+final class Prices {
+    public static function cold(int $n): int { return $n - 1; }
+    public static function hot(int $n): int { return $n + 1; }
+}
+"#,
+    )
+    .unwrap();
+    let args = ["hot", "2"];
+    let captured = ok(compiler(dir)
+        .args(["profile", "--composer", "main.php", "counts", "--"])
+        .args(args));
+    compare(dir, &args, &captured, "");
+    ok(compiler(dir).args(["build", "--composer", "main.php", "default"]));
+    let build = ok(compiler(dir).args(PROJECT_BUILD));
+    let decisions: Vec<Value> = String::from_utf8_lossy(&build.stderr)
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(
+        Value::Array(decisions),
+        json!([
+            {"module":"src/Caller.php","function":"twice","line":2,"calls":1,"emit":true,"reason":"observed"},
+            {"module":"src/Fees.php","function":"Lib\\fee","line":3,"calls":0,"emit":true,"reason":"binding"},
+            {"module":"src/Prices.php","function":"Demo\\Prices::cold","line":4,"calls":0,"emit":false,"reason":"unobserved"},
+            {"module":"src/Prices.php","function":"Demo\\Prices::hot","line":5,"calls":1,"emit":true,"reason":"observed"}
+        ])
+    );
+    for (tree, count) in [("default", 2), ("out", 1)] {
+        let source = fs::read_to_string(dir.join(tree).join("app/src/Prices.php")).unwrap();
+        assert_eq!(source.matches("phpc_native_").count(), count);
+        let vendor = "vendor/demo/vendor/boot.php";
+        assert_eq!(
+            fs::read(dir.join(tree).join("app").join(vendor)).unwrap(),
+            fs::read(dir.join(vendor)).unwrap()
+        );
+    }
+    let run = |args: &[&str], trace| {
+        let result = ok(Command::new("php")
+            .current_dir(dir)
+            .args([
+                "-n",
+                "-d",
+                "extension=out/native.so",
+                "-f",
+                "out/app/main.php",
+                "--",
+            ])
+            .args(args)
+            .env("PHPC_TRACE", "1"));
+        compare(dir, args, &result, trace);
+    };
+    run(
+        &["hot", "41", "load"],
+        "phpc_native_2 native\nphpc_native_0 native\n",
+    );
+    run(&["cold", "9"], "phpc_native_0 fallback\n");
+    run(
+        &["hot", "9223372036854775807"],
+        "phpc_native_2 fallback\nphpc_native_0 fallback\n",
+    );
+}
+
+#[test]
+fn composer_validates_the_whole_inventory_before_publication() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    composer_app(dir);
+    fs::write(
+        dir.join("main.php"),
+        "<?php require __DIR__.'/vendor/autoload.php';",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/Caller.php"),
+        "<?php declare(strict_types=1); function inc(int $n): int { return $n + 1; }",
+    )
+    .unwrap();
+    ok(compiler(dir).args(["profile", "--composer", "main.php", "counts"]));
+    let reject = || {
+        let result = compiler(dir).args(PROJECT_BUILD).output().unwrap();
+        assert!(!result.status.success(), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("profile"),
+            "{result:?}"
+        );
+        assert!(!dir.join("out").exists());
+    };
+    for file in [
+        "composer.json",
+        "composer.lock",
+        "vendor/composer/installed.json",
+        "vendor/composer/autoload_psr4.php",
+        "main.php",
+        "src/Caller.php",
+    ] {
+        let path = dir.join(file);
+        let original = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("{original}\n")).unwrap();
+        reject();
+        fs::write(path, original).unwrap();
+    }
+    fs::write(dir.join("src/Added.php"), "<?php").unwrap();
+    reject();
+    fs::remove_file(dir.join("src/Added.php")).unwrap();
+    let mut profile: Value =
+        serde_json::from_slice(&fs::read(dir.join("counts")).unwrap()).unwrap();
+    assert_eq!(profile["files"][0]["entries"][0]["function"], "inc");
+    profile["files"][0]["entries"] = json!([]);
+    fs::write(dir.join("counts"), profile.to_string()).unwrap();
+    reject();
+    fs::remove_file(dir.join("counts")).unwrap();
+    ok(compiler(dir).args(["profile", "main.php", "counts"]));
+    reject();
+
+    fs::write(
+        dir.join("main.php"),
+        "<?php file_put_contents(__DIR__.'/composer.json', ' ', FILE_APPEND);",
+    )
+    .unwrap();
+    let changed = compiler(dir)
+        .args(["profile", "--composer", "main.php", "changed"])
+        .output()
+        .unwrap();
+    assert!(!changed.status.success());
+    assert!(!dir.join("changed").exists());
+}
+
+#[test]
+fn composer_without_strict_units_keeps_the_original_tree_and_entry_identity() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    composer_app(dir);
+    let source = "<?php require dirname(__DIR__).'/vendor/autoload.php'; echo $argv[1];";
+    for file in ["src/one.php", "src/two.php"] {
+        fs::write(dir.join(file), source).unwrap();
+    }
+    ok(compiler(dir).args([
+        "profile",
+        "--composer",
+        "src/one.php",
+        "counts",
+        "--",
+        "train",
+    ]));
+    let mut args = PROJECT_BUILD;
+    args[4] = "src/two.php";
+    assert!(!compiler(dir).args(args).output().unwrap().status.success());
+    assert!(!dir.join("out").exists());
+    args[4] = "src/one.php";
+    let built = ok(compiler(dir).args(args));
+    assert!(String::from_utf8_lossy(&built.stdout).contains("0 native functions"));
+    let result = ok(Command::new("php")
+        .current_dir(dir)
+        .args([
+            "-n",
+            "-d",
+            "extension=out/native.so",
+            "out/app/src/one.php",
+            "held-out",
+        ])
+        .env("PHPC_TRACE", "1"));
+    assert_eq!(result.stdout, b"held-out");
+    assert!(result.stderr.is_empty());
+}

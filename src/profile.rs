@@ -1,6 +1,6 @@
 //! Call counts can remove entry wrappers only after the normal analysis.
 use crate::frontend::{self, Candidates, Unit};
-use crate::{Result, backend, digest, php_exit, read_source, vm};
+use crate::{Result, backend, digest, php_exit, project, read_source, vm};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::env;
@@ -22,6 +22,8 @@ pub struct Profile {
     compiler_sha256: String,
     php: String,
     cost_model: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    composer_sha256: Option<String>,
     pub files: Vec<File>,
 }
 
@@ -55,9 +57,49 @@ impl File {
     }
 }
 
+#[derive(PartialEq)]
+pub enum Mode {
+    Single,
+    Embedded,
+    Composer,
+}
+
+// Bind even a project with no strict units to its entry and complete inventory.
+// Hash file contents separately to delimit binary resources unambiguously.
+fn composer_digest(project: &project::Project) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(project.root.as_os_str().as_encoded_bytes());
+    hash.update([0]);
+    hash.update(project.entry.as_bytes());
+    hash.update([0]);
+    let lock = project.root.join("composer.lock");
+    let has_lock = match lock.symlink_metadata() {
+        Ok(meta) if meta.is_file() => true,
+        Ok(_) => return Err("profile requires a regular composer.lock".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    hash.update([has_lock as u8]);
+    for name in project
+        .files
+        .iter()
+        .map(String::as_str)
+        .chain(has_lock.then_some("composer.lock"))
+    {
+        hash.update(name.as_bytes());
+        hash.update([0]);
+        let mut contents = Sha256::new();
+        std::io::copy(&mut fs::File::open(project.root.join(name))?, &mut contents)?;
+        hash.update(contents.finalize());
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 struct Inputs {
     embedded: bool,
-    // Same order as vm::compile: entry first, then sorted relative names.
+    composer_sha256: Option<String>,
+    // Explicit modules follow VM order. Composer uses sorted project paths.
     paths: Vec<(String, PathBuf)>,
 }
 
@@ -87,7 +129,24 @@ impl Inputs {
             paths.push((name.to_owned(), path));
         }
         paths[1..].sort();
-        Ok(Self { embedded, paths })
+        Ok(Self {
+            embedded,
+            paths,
+            composer_sha256: None,
+        })
+    }
+
+    fn composer<'a>(
+        project: &project::Project,
+        names: impl Iterator<Item = &'a str>,
+    ) -> Result<Self> {
+        Ok(Self {
+            embedded: false,
+            paths: names
+                .map(|name| (name.to_owned(), project.root.join(name)))
+                .collect(),
+            composer_sha256: Some(composer_digest(project)?),
+        })
     }
 
     fn describe<'a>(
@@ -102,7 +161,7 @@ impl Inputs {
         }
         let mut files = Vec::new();
         for (((module, path), (name, unit)), file) in self.paths.iter().zip(units).zip(candidates) {
-            if self.paths.len() > 1 && module != name {
+            if (self.composer_sha256.is_some() || self.paths.len() > 1) && module != name {
                 return Err("profile module order mismatch".into());
             }
             let mut entries = Vec::new();
@@ -147,6 +206,7 @@ echo PHP_VERSION, ':', hash_file('sha256', PHP_BINARY);
         Ok(Profile {
             format: 1,
             embedded: self.embedded,
+            composer_sha256: self.composer_sha256.clone(),
             compiler_sha256: digest(&fs::read(env::current_exe()?)?),
             php,
             cost_model: frontend::cost_model(),
@@ -160,7 +220,18 @@ echo PHP_VERSION, ':', hash_file('sha256', PHP_BINARY);
 static BUILD: OnceLock<(Inputs, Profile)> = OnceLock::new();
 
 pub fn request(path: &Path, embedded: bool, entry: &Path, modules: &[OsString]) -> Result<()> {
-    let inputs = Inputs::new(embedded, entry, modules)?;
+    install(path, Inputs::new(embedded, entry, modules)?)
+}
+
+pub fn request_composer<'a>(
+    path: &Path,
+    project: &project::Project,
+    names: impl Iterator<Item = &'a str>,
+) -> Result<()> {
+    install(path, Inputs::composer(project, names)?)
+}
+
+fn install(path: &Path, inputs: Inputs) -> Result<()> {
     let mut bytes = Vec::new();
     fs::File::open(path)?
         .take(MAX_BYTES as u64 + 1)
@@ -192,7 +263,7 @@ pub fn validate<'a>(
     }
     if &expected != profile {
         return Err(
-            "profile does not match the format, sources, candidates, compiler or runtime settings"
+            "profile does not match the format, sources, Composer inventory, candidates, compiler or runtime settings"
                 .into(),
         );
     }
@@ -269,15 +340,15 @@ fn sdk_path() -> Result<()> {
     Ok(())
 }
 
-pub fn collect(embedded: bool, entry: &Path, out: &Path, rest: &[OsString]) -> Result<ExitCode> {
-    if embedded {
+pub fn collect(mode: Mode, entry: &Path, out: &Path, rest: &[OsString]) -> Result<ExitCode> {
+    if mode == Mode::Embedded {
         sdk_path()?;
     }
     if out.try_exists()? {
         return Err("profile output already exists".into());
     }
     let split = rest.iter().position(|s| s == "--").unwrap_or(rest.len());
-    let inputs = Inputs::new(embedded, entry, &rest[..split])?;
+
     let run = |cmd: &mut Command| -> Result<ExitCode> {
         Ok(php_exit(
             cmd.arg("-f")
@@ -290,18 +361,48 @@ pub fn collect(embedded: bool, entry: &Path, out: &Path, rest: &[OsString]) -> R
     let mut php = Command::new("php");
     php.arg("-n");
     let mut units = Vec::new();
-    for (_, path) in &inputs.paths {
-        let Some(unit) = frontend::parse_for_run(read_source(path)?)? else {
-            // Let the real CLI report syntax errors at their original location.
-            let status = run(&mut php)?;
-            if status == ExitCode::SUCCESS {
-                return Err("cannot profile an invalid module".into());
+    let mut parse = |source| -> Result<Option<ExitCode>> {
+        if let Some(unit) = frontend::parse_for_run(source)? {
+            units.push(unit);
+            return Ok(None);
+        }
+        // Let the real CLI report syntax errors at their original location.
+        let status = run(&mut php)?;
+        if status == ExitCode::SUCCESS {
+            return Err("cannot profile an invalid module".into());
+        }
+        Ok(Some(status))
+    };
+    let inputs = if mode == Mode::Composer {
+        if split != 0 {
+            return Err(
+                "Composer profiles discover modules automatically; pass arguments after --".into(),
+            );
+        }
+        let project = project::discover(entry)?;
+        for warning in &project.warnings {
+            eprintln!("phpc: {warning}");
+        }
+        let mut names = Vec::new();
+        for file in &project.files {
+            if let Some(source) = project.native_source(file)? {
+                if let Some(status) = parse(source)? {
+                    return Ok(status);
+                }
+                names.push(file.as_str());
             }
-            return Ok(status);
-        };
-        units.push(unit);
-    }
-    let candidates = if units.len() == 1 {
+        }
+        Inputs::composer(&project, names.into_iter())?
+    } else {
+        let inputs = Inputs::new(mode == Mode::Embedded, entry, &rest[..split])?;
+        for (_, path) in &inputs.paths {
+            if let Some(status) = parse(read_source(path)?)? {
+                return Ok(status);
+            }
+        }
+        inputs
+    };
+    let candidates = if mode != Mode::Composer && units.len() == 1 {
         vec![units[0].candidates(false)]
     } else {
         frontend::linked(units.iter(), false)
@@ -325,6 +426,11 @@ pub fn collect(embedded: bool, entry: &Path, out: &Path, rest: &[OsString]) -> R
         .arg(format!("extension={}", root.join("native.so").display())))?;
     if status != ExitCode::SUCCESS {
         return Ok(status);
+    }
+    if let Some(before) = &inputs.composer_sha256
+        && composer_digest(&project::discover(entry)?)? != *before
+    {
+        return Err("Composer inventory changed during profiling".into());
     }
     let mut data = String::new();
     fs::File::open(root.join("counts"))
