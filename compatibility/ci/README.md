@@ -59,8 +59,9 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | `relocatable.json` | All [listed fixtures](fixtures.txt) pass run and VM, except the PHP 8.3 property-hook skip |
 | `local.json` | Same requirements with original paths and files present |
 | `moved.json` | All language fixtures after removing the input tree and relocating the bundle, with the same PHP 8.3 skip |
-| `files.json` | The moved file-backed bundle passes relocation and preserves absent server fields under `variables_order=GPC` |
-| `includes.json` | A moved bundle catches a parse error at the original require statement and executes finally |
+| `files.json` | The moved file-backed bundle passes relocation, the three [filename and source checks](../files/README.md) and the missing server fields check under `variables_order=GPC` |
+| `local-paths.json` | Exception and reflection filenames and readable source match with the original files present |
+| `includes.json` and `local-includes.json` | Moved and local bundles defer compilation, catch or skip the invalid include and execute finally. The skipped branch exits 19 |
 | `controls.json` | Exactly three intentional failures as described below |
 | `stdlib.json` | All 25 originals pass except the expected PHP 8.3 array search skip |
 | `stdlib-moved.json` | Same fixtures and skip after moving the bundle |

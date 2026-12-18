@@ -763,3 +763,117 @@ fn vm_exposes_only_its_loader_and_opcache_in_addition_to_stock_modules() {
     fs::rename(cwd.join("bundle"), cwd.join("deployed")).unwrap();
     assert_eq!(inventory(run(cwd, &["exec", "deployed"])), expected);
 }
+
+#[test]
+fn invalid_dependency_is_eager_as_a_module_and_catchable_as_an_asset() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let src = cwd.join("source");
+    fs::create_dir(&src).unwrap();
+    fs::write(
+        src.join("bad.inc"),
+        include_bytes!("../compatibility/files/resources/invalid.inc"),
+    )
+    .unwrap();
+    fs::write(
+        src.join("app.php"),
+        r#"<?php
+file_put_contents("entered", "yes");
+try {
+    if ($argc > 1) require __DIR__ . '/bad.inc';
+    echo "skipped\n";
+} catch (ParseError $e) {
+    echo basename($e->getFile()), ':', $e->getLine(), "\n";
+} finally {
+    fwrite(STDERR, "cleanup\n");
+}
+exit(19);
+"#,
+    )
+    .unwrap();
+    let stock = |entry: &str, args: &[&str]| {
+        Command::new("php")
+            .current_dir(&cwd)
+            .arg("-n")
+            .arg(src.join(entry))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let diagnostic = stock("bad.inc", &[]);
+    assert_eq!(diagnostic.status.code(), Some(255));
+    assert!(!diagnostic.stdout.is_empty());
+    for layout in ["--local", "--files"] {
+        let packed = run(
+            &cwd,
+            &["pack", layout, "source/app.php", "bundle", "bad.inc"],
+        );
+        assert_eq!(packed, diagnostic);
+        assert!(!cwd.join("entered").exists());
+        assert!(!cwd.join("bundle").exists());
+    }
+    let skip = stock("app.php", &[]);
+    let load = stock("app.php", &["load"]);
+    assert_eq!(skip.stdout, b"skipped\n");
+    assert_eq!(load.stdout, b"bad.inc:2\n");
+    for expected in [&skip, &load] {
+        assert_eq!(expected.status.code(), Some(19));
+        assert_eq!(expected.stderr, b"cleanup\n");
+    }
+    fs::remove_file(cwd.join("entered")).unwrap();
+    let packed = run(
+        &cwd,
+        &[
+            "pack",
+            "--files",
+            "source/app.php",
+            "bundle",
+            "--asset",
+            "bad.inc",
+        ],
+    );
+    assert!(packed.status.success(), "{packed:?}");
+    fs::remove_dir_all(&src).unwrap();
+    fs::rename(cwd.join("bundle"), cwd.join("moved")).unwrap();
+    assert_eq!(run(&cwd, &["exec", "moved"]), skip);
+    assert_eq!(run(&cwd, &["exec", "moved", "load"]), load);
+    fs::remove_file(cwd.join("entered")).unwrap();
+    // Even the skipped dependency must be verified before running the entry.
+    fs::write(cwd.join("moved/files/bad.inc"), "<?php echo 42;").unwrap();
+    rejected(run(&cwd, &["exec", "moved"]), "checksum mismatch");
+    assert!(!cwd.join("entered").exists());
+}
+
+#[test]
+fn moved_virtual_filenames_keep_their_own_lengths_without_readable_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path();
+    let src = cwd.join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(
+        src.join("subject.inc"),
+        include_bytes!("../compatibility/files/resources/subject.inc"),
+    )
+    .unwrap();
+    fs::write(
+        src.join("app.php"),
+        r#"<?php
+require __DIR__.'/subject.inc';
+try {
+    json_decode('{', true, 512, JSON_THROW_ON_ERROR);
+} catch (JsonException $error) {
+    var_dump($error->getFile());
+}
+$file = (new ReflectionClass(Subject::class))->getFileName();
+var_dump($file, @file_get_contents($file), @file_get_contents(__FILE__));
+"#,
+    )
+    .unwrap();
+    let pack = run(cwd, &["pack", "src/app.php", "bundle", "subject.inc"]);
+    assert!(pack.status.success(), "{pack:?}");
+    fs::rename(cwd.join("bundle"), cwd.join("moved")).unwrap();
+    fs::remove_dir_all(src).unwrap();
+    let out = run(cwd, &["exec", "moved"]);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"string(17) \"/__phpc__/app.php\"\nstring(21) \"/__phpc__/subject.inc\"\nbool(false)\nbool(false)\n");
+}
