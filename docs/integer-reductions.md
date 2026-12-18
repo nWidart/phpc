@@ -34,6 +34,33 @@ Use a single by-value loop over a read-only array parameter. The function can ha
 
 The iteration variable must be fresh and read-only. Key bindings, by-reference iteration, mutations of the input, observable side effects and reads of loop-only variables after the loop stay in PHP. Each loop uses one representation throughout, even across branches. Integer reads cannot mix with array offsets or object properties. The separate field and JSON paths retain their existing checks.
 
+## Returning a list
+
+A strict function or method that returns `array` can build a new list with a single counted loop or a by-value `foreach`. Start with a fresh local initialized to `[]`, append integer expressions inside the loop and finish with `return` of that local.
+
+~~~php
+<?php declare(strict_types=1);
+
+function lineTotals(array $rows): array {
+    $out = [];
+    foreach ($rows as $row) {
+        if ($row['qty'] > 0) {
+            $out[] = $row['price'] * $row['qty'];
+        }
+    }
+    return $out;
+}
+
+var_dump(lineTotals([['qty' => 0], ['qty' => 3, 'price' => 7]]));
+var_dump(lineTotals([['qty' => 2, 'price' => '5']]));
+~~~
+
+Save this as `lines.php` and run the inspection and trace commands above with that filename. The operation is `checked_array`. The first call runs natively and returns `[21]`. The second replays in PHP and returns `[10]` because the price is a numeric string.
+
+The list grows with each append. Empty inputs and filtered rows require no preallocation based on the input size. A successful call transfers the private array to PHP. A failed guard releases the entire partial array before replay, so even a late overflow can produce the float PHP would put in the list. Inputs keep their original keys and values. Appends assign consecutive integer keys starting at zero.
+
+Reading or aliasing the output, keyed writes, early returns, arbitrary callbacks and nested loops keep the body in Zend. The compiler cannot yet build a general token map or return arbitrary arrays of objects.
+
 ## Replay in PHP
 
 The native loop visits values in PHP iteration order, skipping deleted entries and ignoring keys. It checks each value before running the body, even if a branch would skip its use. A reference (including a reference to an integer), any other non-integer, arithmetic overflow or an exceptional division discards all partial results. Zend runs the original body from the beginning with the original arguments, preserving PHP conversions, warnings and exceptions. A late failure can therefore cost nearly two passes.

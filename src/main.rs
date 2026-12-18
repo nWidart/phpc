@@ -66,6 +66,11 @@ fn inspect(program: &ir::Program) -> Result<()> {
                         "checked_json_response"
                     } else if matches!(kernel.body, ir::Body::Json(_)) {
                         "checked_json"
+                    } else if kernel
+                        .integer()
+                        .is_some_and(|body| body.result == ir::RegionResult::Array)
+                    {
+                        "checked_array"
                     } else if kernel.integer().is_some_and(|body| body.effects.reads_rows) {
                         "checked_foreach"
                     } else if kernel.has_loop() {

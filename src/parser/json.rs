@@ -5,13 +5,6 @@ use super::{Kind, Parser};
 use crate::ir::{Body, JsonField, JsonPlan, Kernel, RowKind, Step};
 
 impl<'a> Parser<'a, '_> {
-    fn sequence(&mut self, tokens: &[&str]) -> Option<()> {
-        for token in tokens {
-            self.expect(token)?;
-        }
-        Some(())
-    }
-
     fn fresh_variable(&mut self) -> Option<&'a str> {
         let name = self.variable()?;
         self.define(name)?;
@@ -198,6 +191,7 @@ impl<'a> Parser<'a, '_> {
         let callee = &self.kernels[consumer];
         let body = callee.integer()?;
         if callee.params.len() != 2
+            || !matches!(body.result, crate::ir::RegionResult::Integer(_))
             || !body.effects.bindings.is_empty()
             || body.effects.requires_is_int
             || !body.strings.is_empty()
@@ -237,7 +231,8 @@ fn supported(steps: &[Step], fields: &[JsonField; 2]) -> bool {
         Step::Each { kind, body, .. } => *kind == RowKind::StdClass && supported(body, fields),
         Step::Branch { yes, no, .. } => supported(yes, fields) && supported(no, fields),
         Step::Set { .. } | Step::Binary { .. } | Step::Exit { .. } | Step::Join { .. } => true,
-        Step::Loop { .. }
+        Step::Append(_)
+        | Step::Loop { .. }
         | Step::Lookup { .. }
         | Step::ReadString { .. }
         | Step::Property { .. } => false,

@@ -7,8 +7,8 @@ use std::process::Command;
 
 use crate::Result;
 use crate::ir::{
-    ArrayKey, Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program, RowKind,
-    Step, Value,
+    ArrayKey, Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program,
+    RegionResult, RowKind, Step, Value,
 };
 use crate::laravel::Mode;
 use crate::ranges::{self, Proofs};
@@ -430,6 +430,13 @@ fn emit_steps(
     let mut checked = 0;
     for step in steps {
         match *step {
+            Step::Append(src) => {
+                writeln!(
+                    c,
+                    "{indent}if (add_next_index_long(&output, {}) == FAILURE) goto fallback;",
+                    value(src)
+                )?;
+            }
             Step::Exit { dest, value: src } => {
                 writeln!(c, "{indent}v{dest} = {}; goto done{dest};", value(src))?
             }
@@ -652,10 +659,14 @@ fn emit_kernel(
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
     let n = kernel.params.len();
+    let result_type = match body.result {
+        RegionResult::Integer(_) => "IS_LONG",
+        RegionResult::Array => "IS_ARRAY",
+    };
     let formal = n - body.closure.map_or(0, |c| c.captures);
     writeln!(
         c,
-        "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, IS_LONG, 1)"
+        "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, {result_type}, 1)"
     )?;
     for p in 0..n {
         if p >= formal || body.mixed.contains(&p) {
@@ -713,6 +724,9 @@ fn emit_kernel(
         }
         writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
     }
+    if body.result == RegionResult::Array {
+        writeln!(c, "    zval output; ZVAL_UNDEF(&output);")?;
+    }
     // Never let parameter parsing coerce a captured value into an integer.
     for p in formal..n {
         writeln!(c, "    if (Z_TYPE_P(raw{p}) != IS_LONG) goto fallback;")?;
@@ -736,16 +750,26 @@ fn emit_kernel(
         writeln!(c, "    if (!nonint{p}) v{p} = Z_LVAL_P(raw{p});")?;
     }
     c.push_str(guards);
+    if body.result == RegionResult::Array {
+        // Grow on demand, even if the caller passes a huge loop bound.
+        writeln!(c, "    array_init(&output);")?;
+    }
     emit_region(c, i, &kernel.name, body, None, fields)?;
     writeln!(
         c,
         "    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} native\\n\");"
     )?;
-    writeln!(c, "    RETURN_LONG({});", value(body.result))?;
+    match body.result {
+        RegionResult::Integer(src) => writeln!(c, "    RETURN_LONG({});", value(src))?,
+        RegionResult::Array => writeln!(c, "    RETURN_COPY_VALUE(&output);")?,
+    }
     writeln!(
         c,
         "fallback:\n    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} fallback\\n\");"
     )?;
+    if body.result == RegionResult::Array {
+        writeln!(c, "    if (!Z_ISUNDEF(output)) zval_ptr_dtor(&output);")?;
+    }
     writeln!(c, "    RETURN_NULL();\n}}")
 }
 
@@ -795,6 +819,9 @@ fn emit_json(
         zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;
 "#,
     );
+    let RegionResult::Integer(total) = consumer.result else {
+        unreachable!("JSON consumers must be integer reductions")
+    };
     emit_region(c, i, name, consumer, Some(plan), fields)?;
     writeln!(
         c,
@@ -805,7 +832,7 @@ fallback:
     if (values) efree(values);
     return false;
 }}"#,
-        value(consumer.result)
+        value(total)
     )
 }
 
