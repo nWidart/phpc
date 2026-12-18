@@ -30,8 +30,41 @@ Both builds print `14`, `5`, `-1` and `0` on separate lines, matching stock PHP.
 
 Relocatable `pack`, explicit `standalone --embedded` and Composer builds analyze the supplied modules together. Composer native analysis covers eligible application files, excluding vendor code and Blade sources. A single-file `inspect` cannot predict which extra calls will link. The original-file runner and `pack --local` retain entry-only native compilation.
 
-The first pass identifies loop-free integer functions that compile independently. The second pass substitutes their checked instructions at eligible positional calls. The table is frozen before that pass, so a cross-file chain cannot recursively expand. Same-file inlining can still surround a linked call. The existing instruction and nesting limits apply. Use fully qualified names such as `\Inventory\available`. Bare names can link only in the initial global function prefix before imports and executable statements. Method bodies may call fully qualified free functions. Method dispatch itself stays in Zend.
+The linker starts with independently compilable functions. Each round can use loop-free scalar functions from previous rounds. This lets a caller use a helper whose own dependencies live in other files, regardless of module order. A chain can cross up to eight file boundaries. Same-file calls can add more steps within the existing 512-instruction and nesting limits. Beyond those limits Zend can still invoke a compiled inner function.
+
+Only fully lowered integer bodies have an effect summary. A transitive summary collects every required external function, records builtin dependencies and distinguishes scalar helpers from loops and array readers. The latter can be native callers but cannot be inlined. Recursive cycles, unknown functions, writes with observable effects and dynamic calls prevent compilation of the enclosing body. A guarded mixed or nullable helper can accept an already proven integer. Its type test then has a known result, but the outer region still checks that `is_int` is internal. A disabled or user-replaced `intdiv` triggers replay when execution reaches the division.
+
+Use fully qualified names such as `\Inventory\available`. Bare names can link only in the initial global function prefix before imports and executable statements. Method bodies may call fully qualified free functions. Method dispatch itself stays in Zend.
 
 Packaging a file does not register its functions. Before the native region runs, the extension looks up each linked name in the live Zend function table. It expects a PHP function whose first opcode after parameter reception calls the exact generated helper for that build and target. Missing definitions, ambiguous names or unfamiliar opcode layouts cause replay. This checks the generated wrapper convention in trusted applications. Do not mix generated wrappers and extensions from different builds or modify staged code. This check is not an authenticity mechanism.
 
-The [flow tests](../tests/flow.rs) compare outputs, errors and dispatch traces. The [linking tests](../tests/linked_calls.rs) cover deferred includes, alternate definitions, duplicate names, recursion, imported aliases, method callers and source removal. To include embedded execution, export `PHPC_EMBED_RUNTIME` before running `cargo test --test flow --test linked_calls`.
+## Integer range analysis
+
+The [parcel example](../examples/parcels/main.php) accepts weights from 1 through 30,000 grams. For each valid item it calls `price`, which calls `blocks`, which calls `roundUp`. The latter adds 499 before division into 500-gram blocks. That addition could overflow for a direct caller. Inside the outer loop, the result must be between 500 and 30,499.
+
+~~~sh
+out=$(mktemp -d)
+php -n examples/parcels/main.php
+PHPC_ANALYSIS=1 target/release/phpc pack examples/parcels/main.php "$out/parcels.vm" \
+  price.php blocks.php round.php
+PHPC_TRACE=1 target/release/phpc exec "$out/parcels.vm"
+~~~
+
+The two runs print `40500`, `0` and `-1` on separate lines. The bundle emits one `phpc_native_0 native` trace for each batch, including the empty and rejected batches. With the embedded SDK configured, the same example can run as one executable.
+
+~~~sh
+target/release/phpc standalone --embedded --auto-extensions \
+  examples/parcels/main.php "$out/parcels" price.php blocks.php round.php
+PHPC_VM_TRACE=1 PHPC_TRACE=1 "$out/parcels"
+~~~
+
+At build time `PHPC_ANALYSIS=1` adds a JSON line on stderr for each emitted integer computation. The report names the `function` and numeric `kernel`. The `effects` object records lowercase bindings, cross-file depth, builtin requirements and loop or row use. The `proven` map gives inclusive result intervals by temporary slot. The `checked` count covers remaining addition, subtraction and multiplication overflow checks. It excludes type, binding, interrupt and division guards. For `shippingTotal`, depth is three and no arithmetic overflow checks remain. The three independently callable helpers still have checks. Runtime dispatch requires a separate trace.
+
+- Analysis runs on the expanded instructions. Comparisons restrict both branches, surviving paths merge by taking the smallest enclosing interval, and returns rejoin at the matching inlined call. Calculations use wider intermediates. After a checked operation, only successful 64-bit results reach subsequent instructions.
+- Unknown loop writes lose their previous bounds. A single trailing sum or difference can use a bound on the update and the maximum trip count, provided no earlier statement in the loop writes that accumulator. The exit interval includes zero iterations. Other loop-carried values remain conservative.
+- Validated JSON gives the fused calculation field, option and row-count bounds. The ordinary PHP array entry gets its own analysis without those assumptions. In the [checkout example](../examples/checkout/checkout.php) the decoder proves all seven additions, subtractions and multiplications safe. The array entry retains six overflow checks. The JSON response encoder shares the decoder computation.
+- Generated code that uses a proof first checks for 64-bit `zend_long`. An unproven operation retains its overflow check. Failure replays the original PHP body so Zend decides how to handle overflow, exceptions and type errors.
+
+## Verification
+
+The [flow tests](../tests/flow.rs) compare outputs, errors and dispatch traces. The [linking tests](../tests/linked_calls.rs) cover deferred includes, alternate definitions, duplicate names, recursion, imported aliases, method callers and source removal. The [deep-call tests](../tests/deep_calls.rs) cover five-file loops, shared callees, missing or replaced functions, side effects and exception frames. The [range tests](../tests/ranges.rs) check generated C, late overflow, schema bounds, builtin replacement, depth limits and relocated execution. To include embedded execution, export `PHPC_EMBED_RUNTIME` before running `cargo test --test flow --test linked_calls --test deep_calls --test ranges`.

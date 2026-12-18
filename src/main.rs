@@ -12,6 +12,7 @@ mod macos_runtime;
 mod packaging;
 mod parser;
 mod project;
+mod ranges;
 mod source;
 #[cfg(target_os = "macos")]
 mod standalone;

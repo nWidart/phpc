@@ -4,7 +4,7 @@ mod json;
 
 pub use discovery::{Skipped, report_skipped};
 
-use crate::ir::{Body, Comparison, IntegerBody, Kernel, Op, RowKind, Step, Value};
+use crate::ir::{Body, Comparison, Effects, IntegerBody, Kernel, Op, RowKind, Step, Value};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -38,26 +38,41 @@ pub struct Token {
     kind: Kind,
 }
 
-// Only first-pass, loop-free, integer-only free functions are exportable.
-// Re-parsing callers against a frozen table bounds expansion and cannot
-// bootstrap a cycle. Ambiguous names are withheld even if signatures match.
+// A round can only use summaries proven in earlier rounds. Recursive
+// components with no complete body never acquire a summary. Freeze each
+// target once published so new duplicates cannot change its expansion.
 #[derive(Default)]
-pub struct Exports<'a>(HashMap<String, Option<(usize, &'a Kernel)>>);
+pub struct Exports(HashMap<String, Option<(usize, Kernel)>>);
 
-impl<'a> Exports<'a> {
-    pub fn add(&mut self, file: usize, kernels: &'a [Kernel]) {
-        for kernel in kernels {
-            if kernel.name.contains("::") {
-                continue;
+impl Exports {
+    pub fn resolve<'a>(units: impl Iterator<Item = &'a crate::frontend::Unit> + Clone) -> Self {
+        // Eight cross-file edges, independent of the order of the modules.
+        // Final lowering consumes the last round, including non-exportable callers.
+        let mut exports = Self::default();
+        for _ in 0..8 {
+            let mut pending = HashMap::new();
+            for (file, unit) in units.clone().enumerate() {
+                for kernel in unit.functions(exports.imports(file), false) {
+                    if kernel.name.contains("::") {
+                        continue;
+                    }
+                    let name = kernel.name.to_ascii_lowercase();
+                    if exports.0.contains_key(&name) {
+                        continue;
+                    }
+                    let eligible = kernel.integer().is_some_and(|b| b.effects.can_inline());
+                    pending
+                        .entry(name)
+                        .and_modify(|slot| *slot = None)
+                        .or_insert(eligible.then_some((file, kernel)));
+                }
             }
-            let candidate = kernel.integer().filter(|body| {
-                body.nullable.is_empty() && body.mixed.is_empty() && !kernel.has_loop()
-            });
-            self.0
-                .entry(kernel.name.to_ascii_lowercase())
-                .and_modify(|v| *v = None)
-                .or_insert(candidate.map(|_| (file, kernel)));
+            if !pending.values().any(Option::is_some) {
+                break;
+            }
+            exports.0.extend(pending);
         }
+        exports
     }
 
     pub fn imports(&self, file: usize) -> Imports<'_> {
@@ -71,13 +86,13 @@ impl<'a> Exports<'a> {
 #[derive(Clone, Copy, Default)]
 pub struct Imports<'a> {
     file: usize,
-    exports: Option<&'a Exports<'a>>,
+    exports: Option<&'a Exports>,
 }
 
 impl<'a> Imports<'a> {
     fn lookup(self, name: &str) -> Option<&'a Kernel> {
-        let (file, target) = self.exports?.0.get(name).copied().flatten()?;
-        (self.file != file).then_some(target)
+        let (file, target) = self.exports?.0.get(name)?.as_ref()?;
+        (*file != self.file).then_some(target)
     }
 }
 
@@ -208,7 +223,7 @@ struct Parser<'a, 'scope> {
     callees: &'scope HashMap<String, usize>,
     kernels: &'scope [Kernel],
     imports: Imports<'scope>,
-    bindings: BTreeSet<String>,
+    effects: Effects,
     remaining: usize,
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
@@ -239,7 +254,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             callees,
             kernels,
             imports,
-            bindings: BTreeSet::new(),
+            effects: Effects::default(),
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
             locals: BTreeMap::new(),
@@ -413,12 +428,15 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         } else {
             result
         };
+        self.effects.requires_is_int |= !self.mixed.is_empty();
+        self.effects.iterates = loop_seen;
+        self.effects.reads_rows = self.array_param.is_some();
         let mut kernel = Kernel {
             name: name.text.clone(),
             line,
             params,
             body: Body::Integer(IntegerBody {
-                bindings: std::mem::take(&mut self.bindings),
+                effects: std::mem::take(&mut self.effects),
                 mixed: self.mixed.clone(),
                 nullable: self.nullable.clone(),
                 array_param: self.array_param,
@@ -775,10 +793,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect(",")?;
             let divisor = self.expression(steps, 0, depth + 1)?;
             self.expect(")")?;
+            self.effects.uses_intdiv = true;
             return self.binary(steps, Op::IntDiv, [dividend, divisor]);
         }
-        let callee = if let Some(&index) = self.callees.get(&name) {
-            &self.kernels[index]
+        let (callee, external) = if let Some(&index) = self.callees.get(&name) {
+            (&self.kernels[index], false)
         } else {
             // Imports and PHP's namespace-to-global fallback can change an
             // unqualified call. Only the global prefix is unambiguous.
@@ -789,8 +808,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 self.rejection_reason = "unresolved_call";
                 return None;
             };
-            self.bindings.insert(target.name.to_ascii_lowercase());
-            target
+            self.effects
+                .bindings
+                .insert(target.name.to_ascii_lowercase());
+            (target, true)
         };
         self.expect("(")?;
         let mut args = Vec::new();
@@ -805,10 +826,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         // Parameters are read-only. Substitute the already evaluated values
         // and give all callee locals and intermediate results fresh slots.
         let callee = callee.integer()?;
-        if !callee.nullable.is_empty() || !callee.mixed.is_empty() {
+        if !callee.effects.can_inline() {
             return None;
         }
-        self.bindings.extend(callee.bindings.iter().cloned());
+        self.effects.include(&callee.effects, external);
         let mut inline = Inline {
             args: &args,
             offset: self.slots,
@@ -886,6 +907,9 @@ impl Inline<'_> {
         match value {
             Value::Slot(i) if i < self.args.len() => self.args[i],
             Value::Slot(i) => Value::Slot(self.local(i)),
+            // The expression grammar admits only proven integer arguments.
+            // Retain the runtime builtin guard even when the test folds.
+            Value::NonInt(_) => Value::Literal(0),
             literal => literal,
         }
     }

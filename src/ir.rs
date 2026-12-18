@@ -112,9 +112,35 @@ pub struct JsonPlan {
     pub consumer: usize,
 }
 
-pub struct IntegerBody {
-    // Lowercase PHP names whose generated wrappers must be live at dispatch.
+// Summaries exist only for fully lowered, replayable integer bodies. No
+// summary for a PHP call means it may have effects and cannot be bypassed.
+#[derive(Default, serde::Serialize)]
+pub struct Effects {
     pub bindings: std::collections::BTreeSet<String>,
+    pub requires_is_int: bool,
+    pub uses_intdiv: bool,
+    pub iterates: bool,
+    pub reads_rows: bool,
+    pub linked_depth: usize,
+}
+
+impl Effects {
+    pub fn can_inline(&self) -> bool {
+        !self.iterates && !self.reads_rows
+    }
+
+    pub fn include(&mut self, callee: &Self, external: bool) {
+        self.bindings.extend(callee.bindings.iter().cloned());
+        self.requires_is_int |= callee.requires_is_int;
+        self.uses_intdiv |= callee.uses_intdiv;
+        self.linked_depth = self
+            .linked_depth
+            .max(callee.linked_depth + usize::from(external));
+    }
+}
+
+pub struct IntegerBody {
+    pub effects: Effects,
     // A parameter may be read as a long only on proven integer paths.
     pub mixed: std::collections::BTreeSet<usize>,
     pub nullable: std::collections::BTreeSet<usize>,
@@ -133,11 +159,7 @@ impl Kernel {
     }
 
     pub fn has_loop(&self) -> bool {
-        self.integer().is_none_or(|body| {
-            body.steps
-                .iter()
-                .any(|step| matches!(step, Step::Loop { .. } | Step::Each { .. }))
-        })
+        self.integer().is_none_or(|body| body.effects.iterates)
     }
 
     // Keep the compact expression wrapper and inspect format for simple leaves.

@@ -10,6 +10,7 @@ use crate::ir::{
     Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program, RowKind, Step, Value,
 };
 use crate::laravel::Mode;
+use crate::ranges::{self, Proofs};
 
 pub fn rewrite(program: &Program, offset: usize) -> String {
     let mut php = String::new();
@@ -66,18 +67,13 @@ pub fn link_units(
     report: bool,
 ) -> Result<Program> {
     let mut digest = Sha256::new();
-    digest.update(b"phpc-linked-v1");
-    let mut first = Vec::new();
+    digest.update(b"phpc-linked-v2");
     for (name, _, unit) in &units {
         digest.update(name.as_bytes());
         digest.update([0]);
         digest.update(Sha256::digest(unit.source.as_bytes()));
-        first.push(unit.functions(Default::default(), false));
     }
-    let mut exports = crate::parser::Exports::default();
-    for (index, kernels) in first.iter().enumerate() {
-        exports.add(index, kernels);
-    }
+    let exports = crate::parser::Exports::resolve(units.iter().map(|(_, _, unit)| unit));
     let mut merged = Program {
         source: String::new(),
         has_payload: false,
@@ -136,7 +132,7 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
         match &kernel.body {
             Body::Integer(body) => {
                 let mut guards = String::new();
-                for name in &body.bindings {
+                for name in &body.effects.bindings {
                     let Some(id) = ids.get(name).ok_or("lost linked PHP function")? else {
                         guards.push_str("    goto fallback;\n");
                         break;
@@ -154,7 +150,7 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
                 let consumer = program.native[plan.consumer]
                     .integer()
                     .expect("verified JSON consumer");
-                emit_json(&mut kernels, i, plan, consumer, &mut fields)?;
+                emit_json(&mut kernels, i, &kernel.name, plan, consumer, &mut fields)?;
                 emit_json_entry(
                     &mut kernels,
                     i,
@@ -323,13 +319,41 @@ fn value(v: Value) -> String {
     }
 }
 
+fn emit_region(
+    c: &mut String,
+    id: usize,
+    name: &str,
+    body: &IntegerBody,
+    json: Option<&JsonPlan>,
+    fields: &mut BTreeMap<String, usize>,
+) -> std::fmt::Result {
+    let proofs = ranges::prove(body, json);
+    if !proofs.is_empty() {
+        // Interval proofs assume the full signed 64-bit zend_long domain.
+        writeln!(c, "    if (sizeof(zend_long) != 8) goto fallback;")?;
+    }
+    let checked = emit_steps(c, &body.steps, "    ", json, &proofs, fields)?;
+    if std::env::var_os("PHPC_ANALYSIS").as_deref() == Some("1".as_ref()) {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "kernel": id, "function": name, "effects": body.effects, "proven": proofs,
+                "json_schema": json.is_some(), "checked": checked
+            })
+        );
+    }
+    Ok(())
+}
+
 fn emit_steps(
     c: &mut String,
     steps: &[Step],
     indent: &str,
     json: Option<&JsonPlan>,
+    proofs: &Proofs,
     fields: &mut BTreeMap<String, usize>,
-) -> std::fmt::Result {
+) -> std::result::Result<usize, std::fmt::Error> {
+    let mut checked = 0;
     for step in steps {
         match *step {
             Step::Exit { dest, value: src } => {
@@ -339,10 +363,10 @@ fn emit_steps(
             Step::Set { dest, value: src } => writeln!(c, "{indent}v{dest} = {};", value(src))?,
             Step::Binary { dest, op, args } => {
                 let [a, b] = args.map(value);
-                let builtin = match op {
-                    Op::Add => "__builtin_add_overflow",
-                    Op::Sub => "__builtin_sub_overflow",
-                    Op::Mul => "__builtin_mul_overflow",
+                let (operator, builtin) = match op {
+                    Op::Add => ("+", "__builtin_add_overflow"),
+                    Op::Sub => ("-", "__builtin_sub_overflow"),
+                    Op::Mul => ("*", "__builtin_mul_overflow"),
                     Op::IntDiv => {
                         writeln!(
                             c,
@@ -355,10 +379,15 @@ fn emit_steps(
                         continue;
                     }
                 };
-                writeln!(
-                    c,
-                    "{indent}if ({builtin}({a}, {b}, &v{dest})) goto fallback;"
-                )?;
+                if proofs.contains_key(&dest) {
+                    writeln!(c, "{indent}v{dest} = {a} {operator} {b};")?;
+                } else {
+                    checked += 1;
+                    writeln!(
+                        c,
+                        "{indent}if ({builtin}({a}, {b}, &v{dest})) goto fallback;"
+                    )?;
+                }
             }
             Step::Branch {
                 comparison,
@@ -377,10 +406,10 @@ fn emit_steps(
                 };
                 let inner = format!("{indent}    ");
                 writeln!(c, "{indent}if ({a} {cmp} {b}) {{")?;
-                emit_steps(c, yes, &inner, json, fields)?;
+                checked += emit_steps(c, yes, &inner, json, proofs, fields)?;
                 if !no.is_empty() {
                     writeln!(c, "{indent}}} else {{")?;
-                    emit_steps(c, no, &inner, json, fields)?;
+                    checked += emit_steps(c, no, &inner, json, proofs, fields)?;
                 }
                 writeln!(c, "{indent}}}")?;
             }
@@ -391,7 +420,7 @@ fn emit_steps(
             } => {
                 if json.is_some() {
                     writeln!(c, "{indent}for (size_t row = 0; row < count; ++row) {{")?;
-                    emit_steps(c, body, &format!("{indent}    "), json, fields)?;
+                    checked += emit_steps(c, body, &format!("{indent}    "), json, proofs, fields)?;
                     writeln!(c, "{indent}}}")?;
                     continue;
                 }
@@ -421,7 +450,7 @@ fn emit_steps(
                     c,
                     "{indent}    if ((visited++ & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
                 )?;
-                emit_steps(c, body, &format!("{indent}    "), json, fields)?;
+                checked += emit_steps(c, body, &format!("{indent}    "), json, proofs, fields)?;
                 writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
             }
             Step::Field { dest, ref key } => {
@@ -470,12 +499,12 @@ fn emit_steps(
                     c,
                     "{indent}    if ((v{index} & 1023) == 0 && zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
                 )?;
-                emit_steps(c, body, &format!("{indent}    "), json, fields)?;
+                checked += emit_steps(c, body, &format!("{indent}    "), json, proofs, fields)?;
                 writeln!(c, "{indent}}}")?;
             }
         }
     }
-    Ok(())
+    Ok(checked)
 }
 
 fn emit_kernel(
@@ -537,7 +566,7 @@ fn emit_kernel(
         writeln!(c, "        {parse}(v{p})")?;
     }
     writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
-    if !body.mixed.is_empty() {
+    if body.effects.requires_is_int {
         writeln!(c, "    if (!phpc_has_is_int()) goto fallback;")?;
     }
     for p in &body.mixed {
@@ -546,7 +575,7 @@ fn emit_kernel(
         writeln!(c, "    if (!nonint{p}) v{p} = Z_LVAL_P(raw{p});")?;
     }
     c.push_str(guards);
-    emit_steps(c, &body.steps, "    ", None, fields)?;
+    emit_region(c, i, &kernel.name, body, None, fields)?;
     writeln!(
         c,
         "    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} native\\n\");"
@@ -559,11 +588,12 @@ fn emit_kernel(
     writeln!(c, "    RETURN_NULL();\n}}")
 }
 
-// Emit the same checked arithmetic as the object loop. Only the source of
-// each field changes. No PHP-visible values are created until all checks pass.
+// Reuse the object loop IR with validated field bounds. No PHP-visible
+// values are created until all checks pass.
 fn emit_json(
     c: &mut String,
     i: usize,
+    name: &str,
     plan: &JsonPlan,
     consumer: &IntegerBody,
     fields: &mut BTreeMap<String, usize>,
@@ -604,7 +634,7 @@ fn emit_json(
         zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;
 "#,
     );
-    emit_steps(c, &consumer.steps, "    ", Some(plan), fields)?;
+    emit_region(c, i, name, consumer, Some(plan), fields)?;
     writeln!(
         c,
         r#"    efree(values);
