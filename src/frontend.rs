@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use crate::Result;
 use crate::ir::Program;
@@ -8,7 +8,12 @@ use crate::parser::{self, Token};
 // Have the target PHP validate and tokenize the exact bytes we will rewrite.
 const TOKENIZE: &str = r#"
 $source = stream_get_contents(STDIN);
-$tokens = PhpToken::tokenize($source, TOKEN_PARSE);
+if (!class_exists(PhpToken::class)) {
+    fwrite(STDERR, "the PHP tokenizer extension is required");
+    exit(2);
+}
+// The real compilation reports scanner warnings with the actual filename.
+$tokens = @PhpToken::tokenize($source, TOKEN_PARSE);
 $result = [];
 $prefix = true;
 foreach ($tokens as $i => $token) {
@@ -40,18 +45,15 @@ foreach ($tokens as $i => $token) {
 echo json_encode($result, JSON_THROW_ON_ERROR);
 "#;
 
-fn tokenize(source: &str) -> Result<Option<Vec<Token>>> {
+fn tokenize(source: &str) -> Result<Output> {
     let mut php = Command::new("php")
         .args(["-n", "-d", "display_errors=stderr", "-r", TOKENIZE])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
     php.stdin.take().unwrap().write_all(source.as_bytes())?;
-    let output = php.wait_with_output()?;
-    if !output.status.success() {
-        return Err("PHP parsing failed".into());
-    }
-    Ok(serde_json::from_slice(&output.stdout)?)
+    Ok(php.wait_with_output()?)
 }
 
 // Only enter the first namespace. Discovery stops at its closing brace or the next namespace.
@@ -81,8 +83,34 @@ pub fn compile(source: String) -> Result<Program> {
     compile_with(source, |_, _| {})
 }
 
+// A tokenizer fatal has no reliable filename or CLI exit semantics. For run
+// only, let Zend compile the original file and report the error itself.
+pub fn compile_for_run(source: String) -> Result<Option<Program>> {
+    let output = tokenize(&source)?;
+    if output.status.code() == Some(255) {
+        return Ok(None);
+    }
+    analyze(source, output, |_, _| {}).map(Some)
+}
+
 pub fn compile_with(source: String, inspect: impl FnOnce(&str, &[Token])) -> Result<Program> {
-    let parsed = tokenize(&source)?;
+    let output = tokenize(&source)?;
+    analyze(source, output, inspect)
+}
+
+fn analyze(
+    source: String,
+    output: Output,
+    inspect: impl FnOnce(&str, &[Token]),
+) -> Result<Program> {
+    if !output.status.success() {
+        return Err(format!(
+            "PHP parsing failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
+    let parsed: Option<Vec<Token>> = serde_json::from_slice(&output.stdout)?;
     let tokens = parsed.as_deref().unwrap_or_default();
     let digest = crate::digest(source.as_bytes());
     let mut skipped =

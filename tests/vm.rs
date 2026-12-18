@@ -284,3 +284,80 @@ include_once __DIR__ . '/./lib.php';
     );
     assert!(result.stderr.is_empty(), "{result:?}");
 }
+
+#[test]
+fn diagnostics_replay_at_execution_on_the_stock_cli_channels() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let entry = cwd.join("app.php");
+    fs::write(
+        &entry,
+        r#"<?php
+echo ini_get("display_errors"), "\n";
+echo "\542\n";
+fwrite(STDERR, "explicit stderr\n");
+trigger_error("runtime", E_USER_WARNING);
+require __DIR__ . '/lib.php';
+eval('-');
+"#,
+    )
+    .unwrap();
+    fs::write(cwd.join("lib.php"), r#"<?php echo "\400";"#).unwrap();
+    let stock = Command::new("php").arg("-n").arg(&entry).output().unwrap();
+    assert_eq!(stock.status.code(), Some(255), "{stock:?}");
+    let expected = String::from_utf8(stock.stdout)
+        .unwrap()
+        .replace(cwd.to_str().unwrap(), "/__phpc__");
+    assert_eq!(
+        expected.matches("Octal escape sequence overflow").count(),
+        2
+    );
+    assert!(expected.contains("Parse error") && expected.contains("runtime"));
+    let packed = run(&cwd, &["pack", "app.php", "bundle", "lib.php"]);
+    assert!(
+        packed.status.success() && packed.stderr.is_empty(),
+        "{packed:?}"
+    );
+    fs::remove_file(entry).unwrap();
+    fs::remove_file(cwd.join("lib.php")).unwrap();
+    let output = run(&cwd, &["exec", "bundle"]);
+    assert_eq!(output.status, stock.status, "{output:?}");
+    assert_eq!(output.stderr, stock.stderr);
+    assert_eq!(output.stdout, expected.as_bytes());
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_reports_terminated_php_processes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path();
+    // Forward setup probes and terminate only the application process.
+    let php = cwd.join("php");
+    fs::write(
+        &php,
+        "#!/bin/sh\ncase \" $* \" in *' -f '*) kill -TERM $$ ;; esac\nexec \"$REAL_PHP\" \"$@\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&php, fs::Permissions::from_mode(0o755)).unwrap();
+    let real = Command::new("php")
+        .args(["-n", "-r", "echo PHP_BINARY;"])
+        .output()
+        .unwrap();
+    fs::write(cwd.join("app.php"), "<?php echo 'unreachable';").unwrap();
+    assert!(run(cwd, &["pack", "app.php", "bundle"]).status.success());
+    for args in [["run", "app.php"], ["exec", "bundle"]] {
+        let out = Command::new(PHPC)
+            .current_dir(cwd)
+            .env("REAL_PHP", String::from_utf8_lossy(&real.stdout).as_ref())
+            .env(
+                "PATH",
+                format!("{}:{}", cwd.display(), std::env::var("PATH").unwrap()),
+            )
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(143), "{out:?}");
+        assert_eq!(out.stderr, b"phpc: PHP terminated by signal 15\n");
+    }
+}

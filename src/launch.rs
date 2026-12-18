@@ -44,7 +44,9 @@ pub fn application(
 ) -> std::io::Result<Command> {
     let stub = root.join("entry");
     std::fs::write(&stub, "<?php throw new Error('VM loader unavailable');")?;
-    cmd.arg("-d")
+    // The setup probes use stderr. The application follows php -n.
+    cmd.args(["-d", "display_errors=1"])
+        .arg("-d")
         .arg(format!("phpc.system_id={id}"))
         .arg("-d")
         .arg(format!("phpc.paths={}", paths.display()))

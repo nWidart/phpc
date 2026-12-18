@@ -560,3 +560,17 @@ function total(array $lines): int {
         "phpc_native_0 native\nphpc_native_0 fallback\n",
     );
 }
+
+#[test]
+fn run_reports_parser_errors_and_scanner_warnings_once_on_the_original_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("input.php");
+    for (source, status) in [
+        ("<?php\n$x = 08;", 255),
+        ("<?php\nfunction {", 255),
+        (r#"<?php echo "\542";"#, 0),
+    ] {
+        fs::write(&script, source).unwrap();
+        compare_run(dir.path(), &["input.php"], status, "");
+    }
+}
