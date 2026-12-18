@@ -28,7 +28,12 @@ SUITES = {
     "includes": ["--files", "--runtime-includes", "--php-src", COMPAT / "files", "late-include.phpt"],
     "controls": ["--php-src", COMPAT, *CONTROLS],
 }
-STDLIB = {"stdlib": [], "stdlib-moved": ["--files"], "stdlib-controls": ["--controls"]}
+SELECTIONS = {
+    "stdlib": ["stdlib/check.py"],
+    "stdlib-moved": ["stdlib/check.py", "--files"],
+    "stdlib-controls": ["stdlib/check.py", "--controls"],
+    "extension-cases": ["extensions/check.py"],
+}
 
 
 def probe(*args):
@@ -116,10 +121,10 @@ def run_suite(suite, args, environment, output):
                 regressions=problems)
 
 
-def run_stdlib(flags, environment, compiler_hash, output):
-    # check.py owns the allowed skip and the two intentional failures.
-    # Its exit code describes the check, while the JSON is the raw PHPT run.
-    proc = subprocess.run([sys.executable, COMPAT / "stdlib/check.py", *flags],
+def run_selection(name, environment, compiler_hash, output):
+    # The helper's exit code describes its policy. JSON retains the raw PHPT run.
+    script, *flags = SELECTIONS[name]
+    proc = subprocess.run([sys.executable, COMPAT / script, *flags],
                           stdout=subprocess.PIPE)
     if proc.returncode not in (0, 1):
         proc.check_returncode()
@@ -128,7 +133,7 @@ def run_stdlib(flags, environment, compiler_hash, output):
     require(all(report[key] == environment[key] for key in ("version", "php"))
             and report["phpc_sha256"] == compiler_hash and not report["local"]
             and report["files"] == ("--files" in flags),
-            "standard library used a different PHP or compiler or bundle mode")
+            f"{name} used a different PHP or compiler or bundle mode")
     report["environment"] = environment
     output.write_text(json.dumps(report, indent=2) + "\n")
     return proc.returncode == 0
@@ -143,7 +148,7 @@ def main():
     os.environ.update(PYTHONDONTWRITEBYTECODE="1", CARGO_TARGET_DIR=str(ROOT / "target"))
     output = ROOT / "target/compatibility" / args.minor
     output.mkdir(exist_ok=True, parents=True)
-    for name in (*SUITES, *STDLIB, "gate"):
+    for name in (*SUITES, *SELECTIONS, "gate"):
         (output / f"{name}.json").unlink(missing_ok=True)
 
     result = dict(status="ok", minor=args.minor, suites={}, checks={})
@@ -153,7 +158,7 @@ def main():
                        check=True)
         for test in (COMPAT / "test_phpt.py", HERE / "test_ci.py", COMPAT / "runtime/test_audit.py",
                      COMPAT / "runtime/test_probe.py", COMPAT / "applications/test_runner.py",
-                     COMPAT / "profiles/test_profiles.py"):
+                     COMPAT / "profiles/test_profiles.py", COMPAT / "extensions/test_check.py"):
             subprocess.run([sys.executable, test], check=True)
         for suite in SUITES:
             print(f"PHP {args.minor} {suite}", flush=True)
@@ -166,8 +171,8 @@ def main():
                 result["status"] = "regression"
                 print(json.dumps(data["regressions"], indent=2), file=sys.stderr)
         compiler_hash = result["suites"]["relocatable"]["phpc_sha256"]
-        for name, flags in STDLIB.items():
-            ok = run_stdlib(flags, environment, compiler_hash, output / f"{name}.json")
+        for name in SELECTIONS:
+            ok = run_selection(name, environment, compiler_hash, output / f"{name}.json")
             result["checks"][name] = "ok" if ok else "regression"
         checks = {
             "applications": [sys.executable, COMPAT / "applications/run.py"],

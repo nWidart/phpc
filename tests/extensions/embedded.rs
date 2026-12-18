@@ -227,3 +227,75 @@ if (!$reader->XML('<root/>') || !$reader->read() || $reader->name !== 'root') ex
     }
     assert!(!loaded.contains("xmlwriter"), "{loaded:?}");
 }
+
+#[test]
+fn dynamic_call_needs_an_override_and_failed_builds_leave_the_app_runnable() {
+    // The function name only arrives through argv, outside the scanner's inputs.
+    let Some((dir, build)) = fixture(
+        r#"
+$name = $argv[1];
+if (!is_callable($name)) exit(17);
+echo $name("café🍐", "UTF-8"), PHP_EOL;
+exit(0);
+"#,
+    ) else {
+        return;
+    };
+    let cwd = dir.path();
+    let compile = |args: &[&str], output: &str| {
+        Command::new(build.get_program())
+            .current_dir(cwd)
+            .args(build.get_args())
+            .envs(
+                build
+                    .get_envs()
+                    .filter_map(|(name, value)| value.map(|v| (name, v))),
+            )
+            .args(args)
+            .args(["src/main.php", output])
+            .output()
+            .unwrap()
+    };
+    let run = |name: &str| {
+        Command::new(cwd.join(name))
+            .current_dir(cwd)
+            .env_clear()
+            .arg("mb_strlen")
+            .output()
+            .unwrap()
+    };
+    let inferred = compile(&[], "inferred");
+    assert!(inferred.status.success(), "{inferred:?}");
+    let missing = run("inferred");
+    assert_eq!(missing.status.code(), Some(17), "{missing:?}");
+    assert!(missing.stdout.is_empty() && missing.stderr.is_empty());
+
+    let explicit = compile(&["--extension", "mbstring"], "app");
+    assert!(explicit.status.success(), "{explicit:?}");
+    let working = run("app");
+    assert!(
+        working.status.success() && working.stderr.is_empty(),
+        "{working:?}"
+    );
+    assert_eq!(working.stdout, b"5\n");
+    let original = fs::read(cwd.join("app")).unwrap();
+    let unavailable = ["--extension", "phpc_missing"];
+    for (name, reason) in [
+        ("other", "--extension requires unavailable ext-phpc_missing"),
+        ("app", "output already exists"),
+    ] {
+        let rejected = compile(&unavailable, name);
+        assert!(!rejected.status.success(), "{rejected:?}");
+        assert!(
+            String::from_utf8_lossy(&rejected.stderr).contains(reason),
+            "{rejected:?}"
+        );
+        assert!(!cwd.join("other").exists());
+        assert_eq!(fs::read(cwd.join("app")).unwrap(), original);
+    }
+    let retry = compile(&["--extension", "mbstring"], "other");
+    assert!(retry.status.success(), "{retry:?}");
+    fs::remove_dir_all(cwd.join("src")).unwrap();
+    assert_eq!(run("app"), working);
+    assert_eq!(run("other"), working);
+}
