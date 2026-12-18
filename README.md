@@ -31,7 +31,7 @@ target/release/phpc audit path/to/console.php
 target/release/phpc standalone --composer-vm --no-source path/to/console.php target/my-command
 ~~~
 
-The strict build rejects unsupported source-bearing files and templates. Review audit warnings and use an optional [resource policy](docs/source-free.md#select-extensionless-scripts-and-omit-unused-resources) for specific extensionless PHP commands or unused documentation and generator stubs. Dynamic resource discovery and source inspection have limits. The launcher extracts a private cache on startup.
+PHP and PHTML views compile directly. The [template guide](examples/templates/README.md) shows how to precompile Laravel Blade views and verify the moved application. Unsupported source-bearing files and unprepared templates block strict builds. Review audit warnings and use an optional [resource policy](docs/source-free.md#select-extensionless-scripts-and-omit-unused-resources) for specific extensionless PHP commands or unused documentation and generator stubs. Dynamic resource discovery and source inspection have limits. The launcher extracts a private cache on startup.
 
 ## Try a JSON checkout
 

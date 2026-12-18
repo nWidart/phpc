@@ -17,9 +17,10 @@ The audit runs [Composer discovery](composer.md#discovery) and PHP tokenization 
 
 - `entry` and `warnings` identify the selected script and unresolved discovery assumptions.
 - `plan.modules` lists the entry, including an extensionless one, and discovered PHP, PHP-numbered, PHTML and INC files eligible for VM compilation. This includes the generated Composer loader, eager files, configuration, application code and vendor scripts outside the optimized class map.
+- `plan.templates` lists the subset of modules prepared by a [trusted external template compiler](../examples/templates/README.md). Their logical paths remain unchanged.
 - `plan.resources` lists the original resource bytes that would remain readable.
 - `plan.excluded` lists the paths deliberately omitted by a resource policy. Without a policy it is empty.
-- `plan.blocked` maps each rejected file to its reason. Blade templates, embedded compiler payloads, unparseable modules, unsupported paths and PHP opening tags in unclassified resources stop the strict build. Even examples in documentation can trigger this conservative check.
+- `plan.blocked` maps each rejected file to its reason. Unprepared Blade, TPL and Twig templates, embedded compiler payloads, unparseable modules, unsupported paths and PHP opening tags in unclassified resources stop the strict build. Even examples in documentation can trigger this conservative check.
 
 The builder repeats the check on staged files after applying native rewrites. Every proposed module must produce bytecode before the executable can be published. Compiler warnings are recorded for replay when a module loads. Unused modules stay quiet. Zend can still run the original logic inside a compiled module if a native check fails. Other build modes keep their existing source policies.
 
@@ -47,13 +48,18 @@ target/release/phpc standalone --composer-vm --no-source --policy policy.json pa
 
 The [offline exercise](../tests/resource_policy.rs) removes the build tree and checks the moved executable, including both file visibility and the compiled command. Test your own application with the same policy and without access to the build tree.
 
+## Compile templates
+
+Plain PHP and PHTML views use the normal module compiler. For other engines use the [template preparation guide](../examples/templates/README.md). The optional build step runs a trusted adapter separately, records hashes of the template and generated PHP, and writes a policy alongside the generated files outside the project. Audit and build verify the inputs without running the adapter. A runtime loader must evaluate the compiled module at the original logical path. The example uses Laravel’s Blade compiler and view engine.
+
 ## Logical paths
 
 The path index presents modules and resources under `/__phpc__/`. It builds directories from the packaged names and leaves unloaded code in the archive. The same lookup works for explicit [VM bundles](bundles.md) and their standalone form. The mixed vendor-only mode keeps its previous physical tree.
 
 - Use paths relative to `__DIR__`. File constants, included paths and reflection use logical names. A bare sibling include can resolve against the executing module after PHP's normal lookup misses. Dot-relative names still address the working directory.
-- `file_exists`, `is_file`, `is_dir`, string `realpath` calls, `scandir` and `DirectoryIterator` can see virtual paths. Normal nonvirtual paths still use the host filesystem. Resources support read streams.
-- Compiled modules have synthetic file metadata and no original source stream. Source reads, tokenizing the original program, exact sizes and modification times, source edits, arbitrary stream wrappers, virtual working directories, host globbing and code relying on OS-level access to virtual paths remain outside the guarantee. Put writable state outside the virtual tree.
+- `file_exists`, `is_file`, `is_dir`, string `realpath` calls, `scandir`, directory iterators and `SplFileInfo::getRealPath()` can see virtual paths. Normal nonvirtual paths still use the host filesystem. Resources support read streams.
+- On hosts with libc `GLOB_ALTDIRFUNC`, absolute `glob()` patterns under `/__phpc__` search packaged modules and resources. The [differential checks](../tests/virtual_glob.rs) cover wildcards, nested directories, hidden names, flags and brace expansion where supported. The matcher returns `false` beyond 64 slashes, eight opening braces or eight commas in brace mode, or on exhausting 100,000 directory and stat callbacks. Unsorted order can differ. Host patterns and local bundles retain host behavior. The virtual root cannot enumerate the host parent.
+- Compiled modules have synthetic file metadata and no original source stream. Source reads, tokenizing the original program, exact sizes and modification times, source edits, arbitrary stream wrappers, virtual working directories, `GlobIterator` and code relying on OS-level access to virtual paths remain outside the guarantee. Put writable state outside the virtual tree.
 
 ## Verification
 
@@ -61,4 +67,6 @@ On macOS arm64, a moved Symfony Console 7.4.27 executable produced the same subt
 
 The [offline Composer tests](../tests/source_free.rs) delete the original project and exercise non-optimized PSR-4 loading, eager functions, config, assets, dynamic method calls and reflection. The [VM tests](../tests/vm.rs) compare independent scripts with stock PHP across generators, fibers, enums, attributes, exceptions, references, magic methods and virtual file operations.
 
-The Laravel 13.48.0 release fixture remains on the mixed path. The audit listed 6,139 module candidates, 424 resources and 174 blockers. These were 80 Blade templates and 94 files containing PHP tags, including generator stubs, documentation and extensionless commands. A trial policy selected five extensionless commands and excluded 81 stubs and eight documentation files. A second audit listed 6,144 module candidates, 424 resources, 89 exclusions and the 80 Blade blockers. This was an inventory experiment only. A source-free Laravel build still needs a template solution and workload-specific checks on every exclusion.
+The Laravel 13.48.0 quote fixture on PHP 8.4.29 compiled 6,225 Zend modules including 80 Blade views, plus two native methods and 424 resources. Its [HTTP policy](../examples/templates/http.json) selected five extensionless commands and excluded 81 unused stubs and eight documentation files. A relocated executable matched stock Blade and JSON across three launches with an empty PATH and sandbox rules denying reads of the application, generated artifacts, build state and Homebrew. It left zero PHP files in the launcher cache. Laravel created `services.php` and `packages.php` in external state. Only the views used by the fixture were exercised.
+
+The [nested-view check](../examples/templates/check.py) on Laravel 13.46.0 deleted its temporary project and generated PHP before launch. It checked the layout, repeated partials, escaping, glob lookup, exact traces and JSON responses. Neither run establishes support for arbitrary applications, Artisan generators, all view compiler settings or third-party engines.
