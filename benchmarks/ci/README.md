@@ -36,6 +36,18 @@ Standalone, `--composer-vm`, Go and Rust variants are left out. The standalone
 launcher and compiled vendor modules are macOS-only, and the peers need extra
 toolchains.
 
+## Reviewing a pull request
+
+On same-repository pull requests, open **Artifacts → Benchmark-results**.
+Search or filter by verdict, sort within a suite by clicking a heading and
+expand a case to inspect individual samples. Median bars share a scale only
+within each row. The report uses the same comparison and drift checks as
+the comment. GitHub associates it with the PR head even though the harness
+tests the merge commit. Later runs update the same artifact.
+
+If the tab is hidden, enable [Pull Request Artifacts](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request)
+in GitHub Feature Preview. The job summary and downloads remain available.
+
 ## Reading the comment
 
 The workflow writes the summary to the job page and uploads `base.json`,

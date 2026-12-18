@@ -15,6 +15,8 @@ on:
       - '!**/*.md'
       - '!**/*.mdx'
       - '.github/workflows/bench.yml'
+      - '.github/workflows/report.yml'
+      - '.github/reports/**'
   workflow_dispatch:
     inputs:
       base:
@@ -148,3 +150,14 @@ jobs:
           else
             gh api "repos/$REPO/issues/$PR/comments" -F body=@comment.md > /dev/null
           fi
+
+  report:
+    needs: compare
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/report.yml
+    with:
+      report: benchmarks
+      status: Compare ${{ needs.compare.result }}

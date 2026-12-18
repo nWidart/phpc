@@ -1,0 +1,52 @@
+name: PR report
+
+on:
+  workflow_call:
+    inputs:
+      report:
+        required: true
+        type: string
+      status:
+        required: true
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: report-${{ inputs.report }}-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/reports
+      - run: python3 -B .github/reports/test_report.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ inputs.report == 'benchmarks' && 'benchmark-results' || 'compatibility-php-*' }}
+          path: results
+          merge-multiple: false
+      - name: Render report
+        env:
+          REPORT: ${{ inputs.report }}
+          STATUS: ${{ inputs.status }}
+        run: python3 -B .github/reports/report.py "$REPORT" results "$STATUS" > report.html
+      - name: Update PR artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          NAME: ${{ inputs.report == 'benchmarks' && 'Benchmark-results' || 'PHP-compatibility' }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR"
+          current=$(gh api "$endpoint" --jq .head.sha)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "Skipping superseded revision"
+            exit 0
+          fi
+          gh api --silent -X PUT "$endpoint/artifacts/$NAME" -H 'X-GitHub-Api-Version: 2026-03-10' \
+            -f type=embedded_html -f commit_oid="$HEAD_SHA" -F body=@report.html
