@@ -427,7 +427,7 @@ fn run() -> io::Result<ExitCode> {
             cmd
         } else {
             unpack(&work.0, APP)?;
-            launch::application(cmd, &work.0, id, ENTRY)?
+            launch::application(cmd, &work.0, id, &format!("/__phpc__/{ENTRY}"))?
         }
     } else {
         // Composer and framework code use real stat, glob and file reads.

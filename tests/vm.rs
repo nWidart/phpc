@@ -334,3 +334,103 @@ fn pack_reports_original_compile_errors_without_running_input() {
     assert!(!cwd.join("ran").exists());
     assert!(!cwd.join("bundle").exists());
 }
+
+#[test]
+fn local_mode_uses_real_paths_for_data_but_executes_only_packed_modules() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let app = cwd.join("app.php");
+    fs::create_dir(cwd.join("lib")).unwrap();
+    fs::write(cwd.join("lib/helper.inc"), "<?php echo __FILE__, PHP_EOL;").unwrap();
+    fs::write(
+        &app,
+        r#"<?php
+if (__FILE__ !== $argv[0] || __FILE__ !== $_SERVER['SCRIPT_FILENAME']) exit(9);
+var_dump(__FILE__, __DIR__, file_get_contents(__FILE__));
+$ini = __DIR__ . '/test.ini';
+file_put_contents($ini, "answer=42");
+var_dump(parse_ini_file($ini));
+unlink($ini);
+require_once __DIR__.'/lib/./helper.inc';
+include_once __DIR__.'/lib/helper.inc';
+var_dump(get_included_files());
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&app, cwd.join("alias.php")).unwrap();
+        rejected(
+            run(&cwd, &["pack", "--local", "alias.php", "bundle"]),
+            "symlink",
+        );
+        rejected(
+            run(&cwd, &["pack", "--local", "app.php", "bundle", "alias.php"]),
+            "declared path",
+        );
+    }
+    let packed = run(
+        &cwd,
+        &["pack", "--local", "app.php", "bundle", "lib/helper.inc"],
+    );
+    assert!(packed.status.success(), "{packed:?}");
+    let stock = Command::new("php").arg("-n").arg(&app).output().unwrap();
+    assert!(
+        stock.status.success() && stock.stderr.is_empty(),
+        "{stock:?}"
+    );
+    let out = run(&cwd, &["exec", "bundle"]);
+    assert_eq!(out.status, stock.status, "{out:?}");
+    assert_eq!(out.stdout, stock.stdout);
+    assert_eq!(out.stderr, stock.stderr);
+    // Reads should see modified bytes, code must still use the packed copies.
+    fs::write(&app, "<?php exit(88);").unwrap();
+    fs::remove_file(cwd.join("lib/helper.inc")).unwrap();
+    let out = run(&cwd, &["exec", "bundle"]);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("<?php exit(88);") && stdout.contains("answer"));
+    assert_eq!(stdout.matches("helper.inc").count(), 2);
+
+    let manifest = cwd.join("bundle/manifest.json");
+    let mut bad: serde_json::Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    bad["format"] = 1.into();
+    fs::write(&manifest, bad.to_string()).unwrap();
+    rejected(run(&cwd, &["exec", "bundle"]), "invalid VM bundle");
+    bad["format"] = 2.into();
+    for invalid in [
+        "/tmp/../../escape",
+        "relative",
+        "/tmp/bad]",
+        "//tmp",
+        "/__phpc__",
+    ] {
+        bad["local_root"] = invalid.into();
+        fs::write(&manifest, bad.to_string()).unwrap();
+        rejected(run(&cwd, &["exec", "bundle"]), "invalid local root");
+    }
+}
+
+#[test]
+fn local_mode_preserves_halt_offsets_and_loads_packed_relative_includes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    fs::write(cwd.join("lib.inc"), "<?php echo 'original:';").unwrap();
+    fs::write(
+        cwd.join("app.php"),
+        r#"<?php
+require 'lib.inc';
+echo substr(file_get_contents(__FILE__), __COMPILER_HALT_OFFSET__);
+__halt_compiler();payload"#,
+    )
+    .unwrap();
+    let packed = run(&cwd, &["pack", "--local", "app.php", "bundle", "lib.inc"]);
+    assert!(packed.status.success(), "{packed:?}");
+    fs::write(cwd.join("lib.inc"), "<?php exit(88);").unwrap();
+    let result = run(&cwd, &["exec", "bundle"]);
+    assert!(
+        result.status.success() && result.stderr.is_empty(),
+        "{result:?}"
+    );
+    assert_eq!(result.stdout, b"original:payload");
+}

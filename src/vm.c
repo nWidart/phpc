@@ -9,34 +9,68 @@ static zend_op_array *(*previous_compile)(zend_file_handle *, int);
 static zend_result (*previous_open)(zend_file_handle *);
 static zend_string *(*previous_resolve)(zend_string *);
 
+// In local mode only the exact filenames registered by the launcher are
+// compiled modules. Data streams and other scripts retain normal PHP lookup.
+static HashTable *local_modules;
+
+static zend_string *vm_module_path(zend_string *name)
+{
+    if (local_modules) {
+        if (zend_hash_exists(local_modules, name)) return zend_string_copy(name);
+        if (!IS_ABSOLUTE_PATH(ZSTR_VAL(name), ZSTR_LEN(name))) {
+            // Leave streams (including php://filter) to their own wrappers.
+            if (strstr(ZSTR_VAL(name), "://")) return NULL;
+            zend_string *resolved = previous_resolve(name);
+            if (resolved && zend_hash_exists(local_modules, resolved)) return resolved;
+            if (resolved) zend_string_release(resolved);
+            return NULL;
+        }
+        char path[MAXPATHLEN];
+        if (ZSTR_LEN(name) < sizeof(path) &&
+            expand_filepath_with_mode(ZSTR_VAL(name), path, NULL, 0, CWD_EXPAND) &&
+            zend_hash_str_exists(local_modules, path, strlen(path))) {
+            return zend_string_init(path, strlen(path), 0);
+        }
+        return NULL;
+    }
+    if (!zend_string_starts_with_literal(name, VM_ROOT)) return NULL;
+    // Composer class maps use paths such as vendor/composer/../../src.
+    char path[MAXPATHLEN];
+    if (ZSTR_LEN(name) >= sizeof(path) ||
+        !expand_filepath_with_mode(ZSTR_VAL(name), path, NULL, 0, CWD_EXPAND) ||
+        strncmp(path, VM_ROOT, sizeof(VM_ROOT) - 1) != 0) {
+        zend_error(E_ERROR, "phpc: invalid virtual path");
+    }
+    return zend_string_init(path, strlen(path), 0);
+}
+
 static zend_string *vm_resolve(zend_string *name)
 {
-    if (zend_string_starts_with_literal(name, VM_ROOT)) {
-        // Composer class maps use paths such as vendor/composer/../../src.
-        char path[MAXPATHLEN];
-        if (ZSTR_LEN(name) >= sizeof(path) ||
-            !expand_filepath_with_mode(ZSTR_VAL(name), path, NULL, 0, CWD_EXPAND) ||
-            strncmp(path, VM_ROOT, sizeof(VM_ROOT) - 1) != 0) {
-            zend_error(E_ERROR, "phpc: invalid virtual path");
-        }
-        return zend_string_init(path, strlen(path), 0);
+    if (local_modules && !IS_ABSOLUTE_PATH(ZSTR_VAL(name), ZSTR_LEN(name))) {
+        return previous_resolve(name);
     }
-    return previous_resolve(name);
+    zend_string *path = vm_module_path(name);
+    return path ? path : previous_resolve(name);
+}
+
+static bool vm_prepare(zend_file_handle *file)
+{
+    if (file->opened_path) return false;
+    zend_string *path = vm_module_path(file->filename);
+    if (!path) return false;
+    file->opened_path = path;
+    // The cache must supply the module. Never silently parse a local file
+    // or execute an empty module on a miss.
+    static const char miss[] = "<?php throw new \\Error('phpc: VM module unavailable');";
+    file->len = sizeof(miss) - 1;
+    file->buf = ecalloc(1, file->len + ZEND_MMAP_AHEAD);
+    memcpy(file->buf, miss, file->len);
+    return true;
 }
 
 static zend_result vm_open(zend_file_handle *file)
 {
-    if (zend_string_starts_with_literal(file->filename, VM_ROOT) && !file->opened_path) {
-        file->opened_path = vm_resolve(file->filename);
-        // The cache must supply the module. Never silently parse a local file
-        // or execute an empty module on a miss.
-        static const char miss[] = "<?php throw new \\Error('phpc: VM module unavailable');";
-        file->len = sizeof(miss) - 1;
-        file->buf = ecalloc(1, file->len + ZEND_MMAP_AHEAD);
-        memcpy(file->buf, miss, file->len);
-        return SUCCESS;
-    }
-    return previous_open(file);
+    return vm_prepare(file) ? SUCCESS : previous_open(file);
 }
 
 // Only *_once opens the script before invoking the compiler. Other callers
@@ -106,14 +140,13 @@ static zend_op_array *vm_compile(zend_file_handle *file, int type)
         char *entry;
         vm_check_system_id();
         if (cfg_get_string("phpc.entry", &entry) == FAILURE ||
-            strncmp(entry, VM_ROOT, sizeof(VM_ROOT) - 1) != 0) {
+            (local_modules ? !zend_hash_str_exists(local_modules, entry, strlen(entry))
+                           : strncmp(entry, VM_ROOT, sizeof(VM_ROOT) - 1) != 0)) {
             zend_error(E_ERROR, "phpc: missing VM entry");
         }
         vm_set_entry(file, entry);
     }
-    if (zend_string_starts_with_literal(file->filename, VM_ROOT) && !file->opened_path) {
-        vm_open(file);
-    }
+    vm_prepare(file);
     return previous_compile(file, type);
 }
 
@@ -133,7 +166,8 @@ PHP_FUNCTION(phpc_compile_module)
     char *entry;
     if (cfg_get_string("phpc.entry", &entry) == SUCCESS ||
         cfg_get_string("phpc.project", &entry) == SUCCESS ||
-        !zend_string_starts_with_literal(name, VM_ROOT) || strstr(ZSTR_VAL(name), "..")) {
+        (local_modules ? !zend_hash_exists(local_modules, name)
+                       : (!zend_string_starts_with_literal(name, VM_ROOT) || strstr(ZSTR_VAL(name), "..")))) {
         RETURN_FALSE;
     }
     zend_file_handle file;
@@ -158,6 +192,8 @@ PHP_FUNCTION(phpc_compile_module)
 
 static void vm_start(void)
 {
+    zval *modules = cfg_get_entry(ZEND_STRL("phpc.modules"));
+    local_modules = modules && Z_TYPE_P(modules) == IS_ARRAY ? Z_ARRVAL_P(modules) : NULL;
     previous_open = zend_stream_open_function;
     zend_stream_open_function = vm_stream_open;
     previous_compile = zend_compile_file;

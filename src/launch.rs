@@ -30,7 +30,7 @@ pub fn application(
     mut cmd: Command,
     root: &Path,
     id: &str,
-    entry: &str,
+    entry_path: &str,
 ) -> std::io::Result<Command> {
     let stub = root.join("entry");
     std::fs::write(&stub, "<?php throw new Error('VM loader unavailable');")?;
@@ -39,7 +39,7 @@ pub fn application(
         .arg("-d")
         .arg(format!("phpc.system_id={id}"))
         .arg("-d")
-        .arg(format!("phpc.entry=/__phpc__/{entry}"))
+        .arg(format!("phpc.entry={entry_path}"))
         .arg("-f")
         .arg(stub)
         .arg("--");

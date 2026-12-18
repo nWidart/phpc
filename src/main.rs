@@ -94,6 +94,10 @@ fn inspect(program: &ir::Program) -> Result<()> {
 
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
+    let local = matches!(args.as_slice(), [cmd, flag, ..] if cmd == "pack" && flag == "--local");
+    if local {
+        args.remove(1);
+    }
     let laravel = match args.as_slice() {
         [cmd, flag, option, _, _]
             if (cmd == "build" && flag == "--composer")
@@ -147,7 +151,7 @@ fn cli() -> Result<ExitCode> {
             }
         }
         [cmd, input, out, modules @ ..] if cmd == "pack" => {
-            vm::pack(input.as_ref(), out.as_ref(), modules)?;
+            vm::pack(input.as_ref(), out.as_ref(), modules, local)?;
             println!("Packed {}", Path::new(out).display());
             Ok(ExitCode::SUCCESS)
         }
@@ -187,7 +191,7 @@ fn cli() -> Result<ExitCode> {
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
-             phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
+             phpc pack [--local] <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
              phpc standalone [--composer|--composer-vm] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),

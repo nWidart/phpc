@@ -268,7 +268,7 @@ def run_case(path, options, extensions, result):
                 if reference is None:
                     check_expectation(sections, outcome[1], root, timeout)
                 else:
-                    compare(reference, outcome, root, stage == "exec")
+                    compare(reference, outcome, root, stage == "exec" and not options.local)
             except (Failure, OSError) as exc:
                 failed = exc
             if sections.get("CLEAN"):
@@ -304,7 +304,9 @@ def run_case(path, options, extensions, result):
             try:
                 reset()
                 if mode == "vm":
-                    packed = invoke("pack", [options.phpc, "pack", entry, bundle, *modules],
+                    local = options.local
+                    flags = ["--local"] if local else []
+                    packed = invoke("pack", [options.phpc, "pack", *flags, entry, bundle, *modules],
                                     root, timeout, path_env=path_env)
                     code, out, err = packed
                     if code or err:
@@ -312,7 +314,8 @@ def run_case(path, options, extensions, result):
                         if code == 255 and (out or err) and not bundle.exists():
                             result["pack_diagnostic"] = "MATCH" if packed == stock else "DIFFER"
                         raise Failure(f"pack exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
-                    entry.unlink()
+                    if not local:
+                        entry.unlink()
                     cmd = [options.phpc, "exec", bundle]
                 else:
                     cmd = [options.phpc, "run", entry]
@@ -356,6 +359,8 @@ def select(root, names):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phpc", type=Path, default=HERE.parent / "target/release/phpc")
+    parser.add_argument("--local", action="store_true",
+                        help="pack against real paths, retain input files and compare without path translation")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
     parser.add_argument("--json", action="store_true", help="write one JSON report to stdout")
@@ -381,11 +386,12 @@ def main():
         parser.error(str(exc))
 
     extensions = {name.lower().encode() for name in modules}
-    report = dict(php=php, version=version, phpc=str(options.phpc),
+    report = dict(local=options.local, php=php, version=version, phpc=str(options.phpc),
                   phpc_sha256=hashlib.sha256(options.phpc.read_bytes()).hexdigest(),
                   root=str(options.root), timeout=options.timeout, results=[])
     if not options.json:
-        print(f"PHP {version} ({php}) | {options.phpc} | {options.root}", flush=True)
+        mode = "local" if options.local else "relocatable"
+        print(f"PHP {version} ({php}) | {options.phpc} | {options.root} | VM {mode}", flush=True)
     task = partial(evaluate, options=options, extensions=extensions)
     with ThreadPoolExecutor(max_workers=options.jobs) as pool:
         for row in pool.map(task, paths):

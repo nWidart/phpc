@@ -9,7 +9,7 @@ phpc pack path/to/main.php app.vm lib/math.php lib/messages.php
 phpc exec app.vm --flag "two words"
 ~~~
 
-The output directory must be new. List every supporting module relative to the entry's directory. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal, duplicate modules and embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
+The output directory must be new. List every supporting module relative to the entry's directory. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. Relocatable bundles also reject embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
 
 ## Paths and autoloading
 
@@ -18,6 +18,21 @@ The entry above sees `/__phpc__/main.php` as its filename and first argument. Us
 These virtual paths support loading PHP code. They do not form a general filesystem. Ordinary file reads, stat checks, bare relative includes, resources and writable paths still depend on the host. Use an authoritative Composer class map to avoid filesystem discovery. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
 
 INI parsing uses PHP's normal file loader. A virtual path has no readable source behind it. Keep INI files and other data on disk and pass a physical path. Repack existing bundles and rebuild standalone binaries to pick up changes to the embedded loader.
+
+## Keep the original paths
+
+For applications that read their own source, use sibling resources or write next to the script, build a **local** directory bundle.
+
+~~~sh
+phpc pack --local path/to/main.php app.local.vm lib/math.php
+phpc exec app.local.vm
+~~~
+
+This records the canonical source directory in the manifest and in the OPcache keys. The entry and registered modules still execute compiled bytecode. PHP sees their original filenames in `__FILE__`, `__DIR__`, reflection, stack traces and CLI metadata. A direct read of `__FILE__` sees the current file on disk. INI reads, writes and other filesystem operations use ordinary PHP permissions. This mode also allows `__halt_compiler()` because PHP can read the original payload from disk. The compiler leaves those files unmodified.
+
+Keep the original tree in place, including the entry if the application reads it. Data and unlisted scripts are outside the bundle and its checksum checks. Use absolute paths based on `__DIR__` for packed includes. Bare includes still depend on PHP resolving them on disk. Repack after changing code. Moving a local bundle does not change its recorded paths or redirect writes. Only run one against a trusted tree.
+
+Local roots use the same ASCII filename characters as module names. The root must be a directory below `/` and outside `/__phpc__`. The entry cannot be a symlink and dependency paths must resolve to their declared locations. Each local module adds a PHP CLI argument, so the system argument limit applies. Local bundles use manifest format 2. The default format 1 and standalone builds retain the virtual root and need no source tree.
 
 ## Diagnostics
 
