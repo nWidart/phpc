@@ -100,6 +100,7 @@ impl Key {
             key.tree(&sdk.join("include/php"))?;
             key.tree(&sdk.join("lib/php/extensions"))?;
         }
+        key.bytes(&serde_json::to_vec(&project.native_packages)?);
         for file in &project.files {
             key.file(&app.root.join(file))?;
         }
@@ -198,7 +199,7 @@ fn build_identity_tracks_content_but_ignores_runtime_state() {
         root: root.clone(),
         options: Default::default(),
     };
-    let project: Project = serde_json::from_value(serde_json::json!({
+    let mut project: Project = serde_json::from_value(serde_json::json!({
         "entry":"public/index.php", "files":["public/index.php","vendor/pkg/data","views/home.php"],
         "packages":[], "warnings":[], "extensions":{}, "required_code":[], "vendor_classes":[]
     }))
@@ -216,19 +217,25 @@ fn build_identity_tracks_content_but_ignores_runtime_state() {
         fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         fs::write(root.join(path), "A").unwrap();
     }
-    let key = |app: &App| Key::inputs(app, &project, &sdk, &sdk.join("unused")).unwrap();
-    let original = key(&app);
+    let key = |app: &App, project: &Project| {
+        Key::inputs(app, project, &sdk, &sdk.join("unused")).unwrap()
+    };
+    let original = key(&app, &project);
+    assert!(project.native_packages.is_empty());
+    project.native_packages.insert("demo/lib".into());
+    assert_ne!(original, key(&app, &project));
+    project.native_packages.clear();
     for path in inputs {
         fs::write(root.join(path), "B").unwrap();
-        assert_ne!(original, key(&app), "{path}");
+        assert_ne!(original, key(&app, &project), "{path}");
         fs::write(root.join(path), "A").unwrap();
     }
     fs::write(root.join(".env"), "private").unwrap();
     app.options.port = Some(0);
     app.options.workers = Some(3);
-    assert_eq!(original, key(&app));
+    assert_eq!(original, key(&app, &project));
     app.options
         .settings
         .extend(["-d".into(), "precision=12".into()]);
-    assert_ne!(original, key(&app));
+    assert_ne!(original, key(&app, &project));
 }

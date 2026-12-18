@@ -166,7 +166,12 @@ impl App {
         // provider output (even a failed boot may have printed credentials).
         let mut build = Command::new(env::current_exe()?);
         build.env_clear();
-        for key in ["PATH", "PHPC_EMBED_RUNTIME", "PHPC_SERVER_LIB"] {
+        for key in [
+            "PATH",
+            "PHPC_EMBED_RUNTIME",
+            "PHPC_SERVER_LIB",
+            "PHPC_NATIVE_VENDOR",
+        ] {
             if let Some(value) = env::var_os(key) {
                 build.env(key, value);
             }

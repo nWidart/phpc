@@ -2,6 +2,7 @@
 // scans and views. Keep this mode separate from explicit bytecode bundles.
 use crate::{Result, backend, frontend};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -10,6 +11,8 @@ use std::process::Command;
 pub struct Project {
     pub entry: String,
     pub packages: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub native_packages: BTreeSet<String>,
     pub files: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reachability: Option<serde_json::Value>,
@@ -126,6 +129,37 @@ pub fn build_profiled(entry: &Path, out: &Path, profile: &Path) -> Result<()> {
 }
 
 impl Project {
+    // An installed library can ship optional scripts for another PHP
+    // version. Leave them to Zend if our tokenizer cannot parse them.
+    pub fn vendor_unit(&self, file: &str) -> Result<Option<frontend::Unit>> {
+        let Some(path) = file.strip_prefix("vendor/") else {
+            return Ok(None);
+        };
+        // Require an exact vendor/package boundary and exclude nested installs.
+        let Some((end, _)) = path.match_indices('/').nth(1) else {
+            return Ok(None);
+        };
+        if !self.native_packages.contains(&path[..end])
+            || path[end..].contains("/vendor/")
+            || !file.ends_with(".php")
+            || file.ends_with(".blade.php")
+        {
+            return Ok(None);
+        }
+        let bytes = fs::read(self.root.join(file))?;
+        let Ok(source) = String::from_utf8(bytes) else {
+            return Ok(None);
+        };
+        if !source.starts_with("<?php") || !source.contains("strict_types") {
+            return Ok(None);
+        }
+        let Some(mut unit) = frontend::parse_for_run(source)? else {
+            return Ok(None);
+        };
+        unit.vendor = true;
+        Ok(Some(unit))
+    }
+
     // Training and staging must agree on both eligibility and linker order.
     pub fn native_source(&self, file: &str) -> Result<Option<String>> {
         if !file.starts_with("vendor/")
@@ -172,6 +206,8 @@ impl Project {
                 if matches!(laravel, crate::laravel::Mode::Http { actions: true, .. }) {
                     unit.inspect(|namespace, tokens| actions.collect(namespace, tokens));
                 }
+                sources.push((file.as_str(), dest, unit));
+            } else if let Some(unit) = self.vendor_unit(file)? {
                 sources.push((file.as_str(), dest, unit));
             } else {
                 fs::copy(from, dest)?;

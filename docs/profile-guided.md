@@ -72,8 +72,11 @@ PHPC_TRACE=1 php -n -d "extension=$PWD/out/native.so" out/app/main.php sale 8
 Training prints `5`. The two held-out calls print `9` with a native trace
 and `7` with no trace. The autoloader resolves both methods normally.
 Training and building use the same discovery and cross-file analysis.
-Supply only the entry. Vendor files and Blade templates remain outside
-native selection. Even with zero candidates, the build still produces
+Supply only the entry. Blade templates stay outside native selection.
+For [selected dependencies](composer.md#native-dependency-selection), set
+`PHPC_NATIVE_VENDOR` to the same package names during training and building.
+These packages use scalar cost selection even when the application does
+not. Even with zero candidates, the build still produces
 the usual `app/` tree and `native.so`.
 
 Use this option with plain reusable Composer builds only. Laravel
@@ -147,12 +150,12 @@ holds the qualified function or declaring method name, declaration line and unsi
 recorded. Treat names and counts as potentially sensitive.
 
 Composer profiles also contain `composer_sha256`. It covers the canonical
-root, relative entry, sorted inventory paths and exact contents, including
+root, relative entry, selected package names, sorted inventory paths and exact contents, including
 `composer.json`, generated autoloaders, installed package metadata, vendor
 files and resources. The presence and contents of a regular `composer.lock`
 also count, even when it is outside the packaged tree. Recollect after
 regenerating autoload files or changing any of these inputs. The `files`
-array lists only application units sent to the linker in sorted project
+array lists application and selected vendor units sent to the linker in sorted project
 order. It can be empty, and a non-strict entry need not appear there.
 
 Limits are 1 MiB per profile, 4,096 candidates total and 512 bytes per

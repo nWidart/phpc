@@ -8,6 +8,7 @@ const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 fn compiler(dir: &Path) -> Command {
     let mut cmd = Command::new(PHPC);
     cmd.current_dir(dir)
+        .env_remove("PHPC_NATIVE_VENDOR")
         .env_remove("PHPC_INSPECT_SKIPS")
         .env_remove("PHPC_COST_MODEL");
     cmd
@@ -676,6 +677,8 @@ fn composer_without_strict_units_keeps_the_original_tree_and_entry_identity() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     composer_app(dir);
+    // A package can change policy without contributing any candidate units.
+    fs::write(dir.join("vendor/demo/vendor/boot.php"), "<?php").unwrap();
     let source = "<?php require dirname(__DIR__).'/vendor/autoload.php'; echo $argv[1];";
     for file in ["src/one.php", "src/two.php"] {
         fs::write(dir.join(file), source).unwrap();
@@ -693,6 +696,14 @@ fn composer_without_strict_units_keeps_the_original_tree_and_entry_identity() {
     assert!(!compiler(dir).args(args).output().unwrap().status.success());
     assert!(!dir.join("out").exists());
     args[4] = "src/one.php";
+    let changed = compiler(dir)
+        .env("PHPC_NATIVE_VENDOR", "demo/vendor")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!changed.status.success(), "{changed:?}");
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("profile does not match"));
+    assert!(!dir.join("out").exists());
     let built = ok(compiler(dir).args(args));
     assert!(String::from_utf8_lossy(&built.stdout).contains("0 native functions"));
     let result = ok(Command::new("php")
@@ -755,4 +766,79 @@ if ($argc > 1) var_dump($m->sum(64));
     }
     assert_eq!(plan[2]["reason"], "unobserved_loop");
     run(dir, &["later"], "phpc_native_0 native\n");
+}
+
+#[test]
+fn vendor_profiles_bind_package_selection_and_preserve_live_guards() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    composer_app(dir);
+    fs::write(
+        dir.join("src/Caller.php"),
+        r#"<?php declare(strict_types=1);
+function bill(int $n): int { return \vendorAdd($n) * 2; }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("vendor/demo/vendor/boot.php"),
+        r#"<?php declare(strict_types=1);
+function vendorAdd(int $n): int { return $n + 2; }
+function increment(int $n): int { return $n + 1; }
+function vendorSum(array $values): int {
+    $sum = 0;
+    foreach ($values as $v) { $sum += $v; }
+    return $sum;
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.php"),
+        r#"<?php
+if ($argc > 1) {
+    require __DIR__.'/src/Caller.php';
+    try { bill(2); } catch (Error $e) { echo $e->getMessage(), "\n"; }
+    require __DIR__.'/vendor/demo/vendor/boot.php';
+    var_dump(vendorSum([1, 2]));
+} else {
+    require __DIR__.'/vendor/autoload.php';
+}
+var_dump(bill(4), increment(6));
+"#,
+    )
+    .unwrap();
+    let selected = || {
+        let mut cmd = compiler(dir);
+        cmd.env("PHPC_NATIVE_VENDOR", "demo/vendor");
+        cmd
+    };
+    let training = ok(selected().args(["profile", "--composer", "main.php", "counts"]));
+    compare(dir, &[], &training, "");
+    let mismatch = compiler(dir)
+        .env_remove("PHPC_NATIVE_VENDOR")
+        .args(PROJECT_BUILD)
+        .output()
+        .unwrap();
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("profile does not match"));
+    assert!(!dir.join("out").exists());
+    let plan = decisions(&ok(selected().args(PROJECT_BUILD)));
+    assert_eq!(plan.len(), 4);
+    for (row, (name, calls, reason)) in plan.iter().zip([
+        ("bill", 1, "observed"),
+        ("vendorAdd", 1, "binding"),
+        ("increment", 1, "inline_only"),
+        ("vendorSum", 0, "unobserved_loop"),
+    ]) {
+        assert_eq!(row["function"], name);
+        assert_eq!(row["calls"], calls);
+        assert_eq!(row["reason"], reason);
+    }
+    run_composer(dir, &[], "phpc_native_0 native\n");
+    run_composer(
+        dir,
+        &["late"],
+        "phpc_native_0 fallback\nphpc_native_2 native\nphpc_native_0 native\n",
+    );
 }

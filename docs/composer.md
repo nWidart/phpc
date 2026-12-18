@@ -25,6 +25,26 @@ The entry may be nested or extensionless. The nearest enclosing `composer.json` 
 - Missing packages, missing mapped files, unsupported install paths, linked inputs and missing recognized includes fail discovery. Dynamic application includes, unrecognized generated mappings and missing PHP extensions produce diagnostics. Inspect the warnings before shipping. Directory roots must be named subdirectories. Root-wide mappings, class map globs and alternate vendor directories are unsupported.
 - Discovery cannot prove that arbitrary PHP code will find every runtime resource. It does not interpret framework configuration, inspect dynamic reads in vendor code, chase plugins outside the installed tree or infer arbitrary application assets. Exercise each needed path after removing the source tree.
 
+## Native dependency selection
+
+By default, only application files enter native analysis. To include a trusted library, set `PHPC_NATIVE_VENDOR` at build time to one or more exact installed package names separated by commas. Each name can be a direct or transitive dependency. Composer discovery still packages the complete installation. You supply no list of PHP files. `phpc serve` forwards this selection to the web build and caches each distinct set of selected packages separately.
+
+For example, after [installing the locked fixtures](../benchmarks/coverage/apps/README.md#run-the-matrix), run these commands from the repository root.
+
+~~~sh
+entry=benchmarks/coverage/apps/psr7.php
+PHPC_NATIVE_VENDOR=guzzlehttp/psr7 target/release/phpc discover "$entry"
+PHPC_NATIVE_VENDOR=guzzlehttp/psr7 target/release/phpc build --composer "$entry" target/psr7
+PHPC_TRACE=1 php -n -d "extension=$PWD/target/psr7/native.so" target/psr7/app/psr7.php
+~~~
+
+`discover` reports the sorted selection in `native_packages` when enabled. Unknown packages, metapackages, duplicates, wildcards, whitespace and empty names fail discovery. Omit the variable for the default. Selecting a package only makes its files candidates. In this example the build maps one application function, `remainingBytes`. Guzzle's status-code getter stays in PHP. Check both the file names in the build log and the dispatch trace before attributing a call to a dependency.
+
+- The compiler looks for strict UTF-8 `.php` files below each selected package root. Generated Composer loaders, nested vendor trees, Blade templates and unselected packages keep their original code. An optional script rejected by the target PHP tokenizer stays untouched in reusable builds. [Source-free builds](source-free.md) still require every packaged PHP module to compile.
+- Vendor candidates always use the [scalar entry rule](function-discovery.md#scalar-entry-costs). A small helper can still be inlined or retained for a live cross-file guard. The application's own cost setting stays independent. The usual method lookup, input checks and overflow replay apply.
+- Use the same variable with `standalone --embedded --composer` to include eligible helpers in a single executable. With [Composer call profiles](profile-guided.md#composer-applications), use the same set of packages for training and building. A changed set requires new training, even if neither set yields a wrapper.
+- Start with a small selection. Analysis tokenizes candidate files at build time, including code a workload never loads. Most framework methods still run through Zend. The [offline integration tests](../tests/vendor_native.rs) exercise native eager and lazy dependencies, overflow and execution after removing the installation.
+
 ## Native dispatch and filesystem behavior
 
 The compiler first analyzes strict application files independently, then resolves eligible calls across the application. One extension supplies numbered helpers for all of them. The build log maps helper numbers to file, line and qualified name. The compiler remaps JSON decoder and consumer references as it combines files. For [cross-file inlining](linked-calls.md), the compiler follows up to eight file boundaries and verifies every required wrapper against the live Zend function table at dispatch. Set `PHPC_ANALYSIS=1` during the build to see transitive dependencies and proven integer ranges. The original autoloader, dependency injection container and PHP method lookup choose the call target at runtime. Checked arithmetic runs inside eligible methods and falls back to the original body on overflow. Set `PHPC_TRACE=1` to see actual dispatch.

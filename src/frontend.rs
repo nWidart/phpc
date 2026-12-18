@@ -100,6 +100,7 @@ pub fn parse_for_run(source: String) -> Result<Option<Unit>> {
 
 pub struct Unit {
     pub source: String,
+    pub vendor: bool,
     tokens: Option<Vec<Token>>,
 }
 
@@ -125,6 +126,7 @@ fn parsed(source: String, output: Output) -> Result<Unit> {
     }
     Ok(Unit {
         source,
+        vendor: false,
         tokens: serde_json::from_slice(&output.stdout)?,
     })
 }
@@ -183,6 +185,7 @@ impl Unit {
         };
         Candidates {
             kernels: native,
+            cost: self.vendor || cost_model(),
             skipped,
         }
     }
@@ -190,6 +193,7 @@ impl Unit {
 
 pub struct Candidates {
     pub kernels: Vec<Kernel>,
+    cost: bool,
     skipped: Option<Vec<parser::Skipped>>,
 }
 
@@ -232,7 +236,7 @@ impl Candidates {
         required: &BTreeSet<String>,
         profile: Option<&crate::profile::File>,
     ) -> Vec<Kernel> {
-        let cost = cost_model();
+        let cost = self.cost;
         if cost || profile.is_some() {
             let mut keep = vec![true; self.kernels.len()];
             let mut reasons = vec!["observed"; self.kernels.len()];

@@ -131,6 +131,15 @@ try {
     $entry = $argv[1];
     $files = $queue = $warnings = $packages = $providers = [];
     $requiredCode = $extensions = [];
+    // Only authorize real package roots that pass the install-path checks below.
+    $selection = getenv('PHPC_NATIVE_VENDOR');
+    $native = $installedPackages = [];
+    if ($selection !== false) {
+        $native = explode(',', $selection);
+        if (count($native) !== count(array_unique($native))) {
+            throw new RuntimeException('PHPC_NATIVE_VENDOR contains a duplicate package');
+        }
+    }
     addCode($entry);
     addFile('composer.json');
     $root = metadata('composer.json');
@@ -214,6 +223,7 @@ try {
             if ($base !== "vendor/$name" || !preg_match('~^[-a-zA-Z0-9_.]+/[-a-zA-Z0-9_.]+$~D', $name)) {
                 throw new RuntimeException("unsupported installation path for $name");
             }
+            $installedPackages[] = $name;
             tree($base, true);
             $base .= '/';
         }
@@ -269,10 +279,15 @@ try {
         if (is_dir($dir)) tree($dir, false, true);
     }
     while ($queue) includes(array_pop($queue));
+    foreach ($native as $name) {
+        if (!in_array($name, $installedPackages, true)) {
+            throw new RuntimeException("PHPC_NATIVE_VENDOR expected an installed package, got '$name'");
+        }
+    }
     ksort($files);
     sort($packages);
     sort($warnings);
-    $report = ['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
+    $report = ['entry'=>$entry, 'packages'=>$packages, 'native_packages'=>$native, 'files'=>array_keys($files),
                       'required_code'=>array_keys($requiredCode), 'extensions'=>(object)$extensions,
                       'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
                       'warnings'=>$warnings];
