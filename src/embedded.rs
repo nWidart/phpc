@@ -1,6 +1,8 @@
 // VM bundles for the pinned, statically linked PHP toolchain.
 mod extensions;
 mod sdk;
+mod serve;
+pub use serve::serve;
 mod web;
 use crate::{Result, digest, launch, vm};
 use std::collections::BTreeSet;
@@ -284,6 +286,13 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         args = rest;
     }
     let server_build = matches!(web_host, Some(web::Host::Site));
+    let public = if server_build && args.first().is_some_and(|s| s == "--public-root") {
+        let path = args.get(1).ok_or("--public-root requires a directory")?;
+        args = &args[2..];
+        Some(Path::new(path))
+    } else {
+        None
+    };
     let laravel = server_build && args.first().is_some_and(|s| s == "--trust-laravel");
     let (composer, policy, args) = match args {
         [flag, opt, policy, rest @ ..]
@@ -335,8 +344,23 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         return Err("web entry and document root must not be symlinks".into());
     }
     let mut laravel_assets = None;
+    let mut document_root = None;
+    if public.is_some() && !composer {
+        return Err("--public-root requires a Composer web build".into());
+    }
     let (app, mut resources) = if composer {
-        let mut project = crate::project::discover(entry)?;
+        let mut project = if server_build {
+            crate::project::discover_web(entry)?
+        } else {
+            crate::project::discover(entry)?
+        };
+        if let Some(dir) = public {
+            let name = web::document_root(&project.root, dir)?;
+            if laravel && name != "public" {
+                return Err("Laravel requires --public-root public".into());
+            }
+            document_root = Some(name);
+        }
         if server_build && !laravel && project.packages.iter().any(|p| p == "laravel/framework") {
             eprintln!(
                 "phpc: for Laravel, review `phpc audit --laravel public/index.php` before using `--trust-laravel` to boot the app and prepare Blade"
@@ -402,6 +426,9 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     };
     let assets = if let Some(assets) = laravel_assets {
         assets
+    } else if let (Some(name), Some(dir)) = (&document_root, public) {
+        let prefix = format!("{name}/");
+        web::Assets::collect(dir, &root, &prefix, app.modules.keys(), &mut resources)?
     } else if server_build {
         web::Assets::discover(entry, &root, &app, &mut resources)?
     } else {
@@ -425,6 +452,9 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
             include_str!("embedded/web/laravel.h"),
         )?;
         cc.arg("-DPHPC_LARAVEL=1");
+    }
+    if let Some(name) = document_root {
+        cc.arg(format!(r#"-DPHPC_DOCUMENT_ROOT="/__phpc__/{name}""#));
     }
     if let Some(host) = web_host {
         web::link(&mut cc, &root, host)?;

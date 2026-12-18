@@ -173,6 +173,11 @@ fn cli() -> Result<ExitCode> {
         return Err("standalone --composer-vm --no-source requires an entry and output".into());
     }
     match args.as_slice() {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        [cmd, rest @ ..] if cmd == "serve" => {
+            embedded::serve(rest)?;
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd] if cmd == "extensions" => {
             extensions::report(None)?;
             Ok(ExitCode::SUCCESS)
@@ -312,7 +317,8 @@ fn cli() -> Result<ExitCode> {
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
              phpc profile --composer <entry> <new-profile.json> [-- args...]\n\
              phpc build --composer --profile <profile.json> <entry> <new-directory>\n\
-             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
+             phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]\n\
+             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--public-root DIR] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
              phpc build --profile <profile.json> <script.php> <new-directory>\n\
              phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\

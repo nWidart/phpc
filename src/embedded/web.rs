@@ -89,6 +89,30 @@ pub(super) fn inputs(
     ))
 }
 
+pub(super) fn document_root(project: &Path, dir: &Path) -> Result<String> {
+    let path = dir
+        .canonicalize()
+        .map_err(|_| "missing --public-root directory")?;
+    let name = path
+        .strip_prefix(project)
+        .ok()
+        .and_then(Path::to_str)
+        .ok_or("--public-root must be inside the Composer project")?;
+    if std::env::current_dir()?.join(dir) != path
+        || dir.is_symlink()
+        || !path.is_dir()
+        || name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+    {
+        return Err(
+            "choose a dedicated, unlinked --public-root directory with a simple name".into(),
+        );
+    }
+    Ok(name.to_owned())
+}
+
 pub(super) fn library(runtime: &Path) -> Result<PathBuf> {
     let path = std::env::var_os("PHPC_SERVER_LIB")
         .map(PathBuf::from)
