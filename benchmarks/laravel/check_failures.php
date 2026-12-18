@@ -75,6 +75,11 @@ try {
     $kernel->bootstrap();
     $app['config']->set('app.debug', false);
     $router = $app['router'];
+    // Keep the tested handlers behind a warm prefix, including on the
+    // request immediately after a failed action.
+    for ($i = 0; $i < 8; ++$i) {
+        $router->get("unused/$i", static fn () => abort(500));
+    }
     $router->bind('site', function (string $site) {
         Observe::$events[] = "bind $site";
         if ($site === 'blocked') {

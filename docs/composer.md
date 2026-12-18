@@ -46,7 +46,7 @@ The bundled PHP and OPcache compile batches of up to 128 files without executing
 
 ## Experimental Laravel dependency injection
 
-For an opt-in trial, use `phpc build --composer --laravel-di entry output` or `phpc standalone --composer-vm --laravel-di entry output`. The source standalone also accepts the flag after `--composer`. The compiler verifies the exact SHA-256 contents of Laravel 13.46.0's Application and Container files before inserting guarded PHP in staged copies. Other revisions or local edits cause an explicit build error. Omit the flag for regular Composer behavior. See the [warm request comparison](../benchmarks/laravel/README.md).
+For an opt-in trial, use `phpc build --composer --laravel-di entry output` or `phpc standalone --composer-vm --laravel-di entry output`. The source standalone also accepts the flag after `--composer`. The compiler verifies the exact SHA-256 contents of Laravel 13.46.0's Application and Container files before inserting guarded PHP in staged copies. Other revisions or local edits cause an explicit build error. A failed reusable build can leave staged files in its output directory. Use a fresh output directory for a retry. Omit the flag for regular Composer behavior. See the [warm request comparison](../benchmarks/laravel/README.md).
 
 The fast paths target the exact framework Application class. They check current aliases, live instances, parameter overrides, deferred providers, contextual bindings and before-resolution hooks. The first regular build can record plain required constructor type names for up to 1,024 canonical classes per process. Each hit rechecks the dependencies and constructs a fresh object. Missing instances, complex aliases, attributes, optional or variadic parameters, self-building classes and custom applications use the ordinary reflection path as needed. Normal extenders, shared-instance handling and resolution callbacks remain in place. Set `PHPC_DI_TRACE=1` for instance and construction traces.
 
@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients` and `pipeline`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline` and `routes`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -98,13 +98,23 @@ Use `--laravel-http=transients` alone or append `,transients` to the other HTTP 
 
 ### Lazy routing pipeline
 
-Use `--laravel-http=pipeline` independently or append `,pipeline` to an HTTP option list. The [pipeline comparison](../benchmarks/laravel/pipeline.md) uses all six options. This version targets the exact Laravel 13.46.0 routing pipeline with the default `handle` method and no transaction. A native guard accepts lists of 1–16 plain string names. It rejects reference elements, objects, arrays, colon parameters and static callables. Other shapes and subclasses keep the previous HTTP path.
+Use `--laravel-http=pipeline` independently or append `,pipeline` to an HTTP option list. The [pipeline comparison](../benchmarks/laravel/pipeline.md) uses the first six options. This version targets the exact Laravel 13.46.0 routing pipeline with the default `handle` method and no transaction. A native guard accepts lists of 1–16 plain string names. It rejects reference elements, objects, arrays, colon parameters and static callables. Other shapes and subclasses keep the previous HTTP path.
 
 The compiler emits bounded PHP dispatch code into the staged base Pipeline. It invokes the first step directly and builds each subsequent `$next` only when its predecessor runs. A continuation captures the names and destination for that run. It keeps its own downstream closure, so repeated calls reuse that closure while resolving middleware again through the live container. An escaped continuation keeps its pipeline alive just as an ordinary bound closure does. There is no shared cursor or cross-request closure cache.
 
 String callability is checked at invocation. Resolved middleware can still return a Responsable, change the pipeline method, throw or call the next closure repeatedly. Routing exception handling and the pipeline's finally callback remain active. The compiler does not change termination here. Generated closures have different frames, source locations and captured variables. Code that introspects or explicitly rebinds internal closures is outside the tested scope.
 
 `PHPC_PIPELINE_TRACE=1` writes `phpc_pipeline start N` on entry and `phpc_pipeline next I` as each zero-based step creates its downstream closure, including the final destination wrapper. A stopped middleware still needs its own continuation because it may save it for later. The trace counts pipeline closures only.
+
+### Route matching
+
+Use `--laravel-http=routes` alone or append `,routes` to an HTTP option list. This generates PHP for Zend. It checks the source hashes for Laravel 13.46.0 and the relevant Symfony Routing and HttpFoundation 8.2.1 classes. It works with ordinary and compiled route collections. It does not generate a route cache.
+
+For lists of at least eight routes, the generated code decodes the path once and skips warmed routes whose current URI regex rejects it. This requires the exact collection and request classes, the standard URI validator first and the exact Route and CompiledRoute classes. It stops filtering at the first possible hit or unsupported route. Laravel checks that candidate and every remaining route normally, including checking the matching regex again. This preserves order, fallback priority, domain and scheme rules and changes made by validators. A failed PCRE call ends filtering without repeating the failed match. Warnings from that call can point to the generated collection code.
+
+Ordinary method lookups avoid an array union when no domain routes exist for the method. Compiled collections use a loop to rebuild the method map with live domain and URI keys and the same precedence for dynamic routes. Symfony continues to handle compiled hits. There is no cross-request cache of matches, parameters or errors. Explicit and implicit bindings, reporting and rendering still run through Laravel.
+
+`PHPC_ROUTE_TRACE=1` writes `phpc_route scan N` when filtering starts. N is the size of the candidate list. Alternate method scans can produce multiple lines per request. See the [mixed route benchmark](../benchmarks/laravel/routes.md) for phase timings, limitations and standalone reproduction.
 
 ## State and limits
 

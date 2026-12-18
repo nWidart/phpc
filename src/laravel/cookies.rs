@@ -41,7 +41,8 @@ mod tests {
                 session: false,
                 actions: false,
                 transients: false,
-                pipeline: false
+                pipeline: false,
+                routes: false
             })
         ));
         for flags in [

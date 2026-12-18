@@ -1,0 +1,9 @@
+<?php
+// Only optimize a prefix of plain warmed routes. Once control reaches
+// Laravel, a validator or overridden method could change the request.
+$phpcScan = \count($routes) >= 8
+    && ($this::class === RouteCollection::class || $this::class === CompiledRouteCollection::class)
+    && $request::class === Request::class && \is_array(Route::$validators)
+    && \array_key_first(Route::$validators) === 0
+    && \is_object(Route::$validators[0]) && Route::$validators[0]::class === Matching\UriValidator::class;
+$phpcPath = null;

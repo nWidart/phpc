@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Matching\ValidatorInterface;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
+use Illuminate\Routing\RouteCollectionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -36,7 +37,7 @@ function hit(RouteCollection $routes, string|Request $target, Route $expected, a
     check($case, $route->parameters(), $parameters);
 }
 
-function miss(RouteCollection $routes, string $method, string $path, ?string $allow = null): void {
+function miss(RouteCollectionInterface $routes, string $method, string $path, ?string $allow = null): void {
     $case = "$method $path";
     try {
         $routes->match(Request::create($path, $method));
@@ -150,6 +151,49 @@ final class RewrittenRequest extends Request {
     }
 }
 
+function checkWarmScan(Application $app): void {
+    $routes = new RouteCollection();
+    for ($i = 0; $i < 10; ++$i) {
+        $routes->add(new Route('GET', "other/$i", fn () => null));
+    }
+    $first = $routes->get('GET')['other/0'];
+    $last = $routes->add(new Route('GET', 'hot/{item}', fn () => null));
+    hit($routes, '/hot/1', $last, ['item' => '1']);
+    hit($routes, '/h%6Ft/%30///', $last, ['item' => '0']);
+    miss($routes, 'GET', '/hot/1%2F2');
+    $first->compiled = $last->compiled;
+    hit($routes, '/hot/2', $first);
+    $first->compiled = null;
+    hit($routes, '/hot/3', $last, ['item' => '3']);
+
+    // Replacing or reordering validators must take effect before any filtering.
+    $validators = Route::$validators;
+    try {
+        Route::$validators = [new class implements ValidatorInterface {
+            public function matches(Route $route, Request $request) { return true; }
+        }];
+        hit($routes, '/hot/4', $first);
+        Route::$validators = [$validators[0], new class implements ValidatorInterface {
+            public function matches(Route $route, Request $request) {
+                Route::$validators = [];
+                return false;
+            }
+        }];
+        // The second validator changes the rules for the rest of the same search.
+        hit($routes, '/other/0', $routes->get('GET')['other/1']);
+    } finally {
+        Route::$validators = $validators;
+    }
+    $compiled = $routes->toCompiledRouteCollection($app['router'], $app);
+    miss($compiled, 'DELETE', '/hot/7', 'GET, HEAD');
+    miss($compiled, 'DELETE', '/hot/8', 'GET, HEAD');
+    $dynamic = $compiled->add(new Route('GET', 'hot/{item}', fn () => null));
+    check('dynamic precedence', [$compiled->get('GET')['hot/{item}'] === $dynamic], [true]);
+    $compiled->getByName($first->getName())->setUri('renamed');
+    check('live compiled key', [isset($compiled->get('GET')['renamed']), isset($compiled->get('GET')['other/0'])],
+        [true, false]);
+}
+
 function checkOverrides(): void {
     $routes = new RouteCollection();
     $user = $routes->add(new Route('GET', 'users/{id}', fn () => null));
@@ -200,6 +244,7 @@ try {
     checkMethods($app);
     checkDomain();
     checkOverrides();
+    checkWarmScan($app);
 } catch (Throwable $error) {
     // Framework messages and stack traces may include secrets.
     $detail = $error instanceof AssertionError && $error->getFile() === __FILE__

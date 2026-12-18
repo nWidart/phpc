@@ -2,6 +2,7 @@
 // Only the staged copies change. Preserve source line numbers for exceptions.
 mod actions;
 mod cookies;
+mod routes;
 mod session;
 use crate::{Result, digest};
 pub use actions::Actions;
@@ -19,6 +20,8 @@ fn checked(root: &Path, file: &str, hash: &str) -> Result<String> {
     if digest(source.as_bytes()) != hash {
         let package = if file.starts_with("vendor/nesbot/carbon/") {
             "Carbon 3.15.2"
+        } else if file.starts_with("vendor/symfony/") {
+            "Symfony 8.2.1"
         } else {
             "Laravel 13.46.0"
         };
@@ -56,6 +59,7 @@ pub enum Mode {
         history: bool,
         transients: bool,
         pipeline: bool,
+        routes: bool,
     },
 }
 
@@ -65,7 +69,7 @@ impl Mode {
             return Some(Self::Di);
         }
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
-        let (mut transients, mut pipeline) = (false, false);
+        let (mut transients, mut pipeline, mut routes) = (false, false, false);
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -75,6 +79,7 @@ impl Mode {
                     "history" => &mut history,
                     "transients" => &mut transients,
                     "pipeline" => &mut pipeline,
+                    "routes" => &mut routes,
                     _ => return None,
                 };
                 if *enabled {
@@ -90,6 +95,7 @@ impl Mode {
             history,
             transients,
             pipeline,
+            routes,
         })
     }
 
@@ -146,6 +152,7 @@ impl Mode {
             history,
             transients,
             pipeline,
+            routes,
             ..
         } = self
         {
@@ -178,6 +185,9 @@ impl Mode {
             }
             if cookies {
                 cookies::specialize(root, namespace)?;
+            }
+            if routes {
+                routes::specialize(root)?;
             }
             specialize_http(root, namespace, actions, pipeline)?;
         }

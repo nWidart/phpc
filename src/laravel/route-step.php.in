@@ -1,0 +1,23 @@
+<?php
+if ($phpcScan) {
+    if (\is_object($route) && $route::class === Route::class && isset($route->compiled)
+        && \is_object($route->compiled) && $route->compiled::class === \Symfony\Component\Routing\CompiledRoute::class) {
+        if ($phpcPath === null) {
+            $phpcPath = \rawurldecode(\rtrim($request->getPathInfo(), '/') ?: '/');
+            static $phpcTrace;
+            if ($phpcTrace ??= \getenv('PHPC_ROUTE_TRACE') === '1') {
+                \fprintf(\STDERR, "phpc_route scan %d\n", \count($routes));
+            }
+        }
+        $phpcHit = \preg_match($route->compiled->getRegex(), $phpcPath);
+        if ($phpcHit === 0) {
+            continue;
+        }
+        // A PCRE failure can invoke a user error handler. Do not retry.
+        if ($phpcHit === false) {
+            $phpcScan = false;
+            continue;
+        }
+    }
+    $phpcScan = false;
+}

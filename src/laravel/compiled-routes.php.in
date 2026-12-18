@@ -1,0 +1,12 @@
+<?php
+// During alternate-method checks Laravel builds a Collection and a
+// one-element associative array per route. Preserve the same insertion
+// order, duplicate handling, and precedence of dynamically added routes.
+if ($this::class === self::class && \is_string($method)) {
+    $routes = [];
+    foreach ($this->routeNamesByMethod()[$method] ?? [] as $name) {
+        $route = $this->getByName($name);
+        $routes[$route->getDomain().$route->uri] = $route;
+    }
+    return $this->routes->get($method) + $routes;
+}
