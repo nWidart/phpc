@@ -199,6 +199,11 @@ fn cli() -> Result<ExitCode> {
             source::audit(input.as_ref(), Some(policy.as_ref()))?;
             Ok(ExitCode::SUCCESS)
         }
+        [cmd, flag, input] if cmd == "discover" && flag == "--reachability" => {
+            let report = project::reachability(input.as_ref(), &extensions)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd, input] if cmd == "discover" => {
             println!(
                 "{}",
@@ -323,7 +328,7 @@ fn cli() -> Result<ExitCode> {
              phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
-             phpc discover <entry>\n\
+             phpc discover [--reachability] <entry>\n\
              phpc audit [--laravel] [--policy FILE] <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack [--local|--files] <script.php> <new-directory> [relative-module.php ...] [--asset file ...]\n\
