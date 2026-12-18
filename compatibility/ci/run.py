@@ -24,7 +24,7 @@ SUITES = {
     "relocatable": [],
     "local": ["--local"],
     "moved": ["--files"],
-    "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt"],
+    "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt", "server-gpc.phpt"],
     "includes": ["--files", "--runtime-includes", "--php-src", COMPAT / "files", "late-include.phpt"],
     "controls": ["--php-src", COMPAT, *CONTROLS],
 }
@@ -58,7 +58,7 @@ def check_suite(suite, cases, minor):
     if suite == "controls":
         expected = set(CONTROLS)
     elif suite == "files":
-        expected = {"relocation.phpt"}
+        expected = {"relocation.phpt", "server-gpc.phpt"}
     elif suite == "includes":
         expected = {"late-include.phpt"}
     else:
@@ -111,7 +111,7 @@ def run_suite(suite, args, environment, output):
     report["environment"] = environment
     output.write_text(json.dumps(report, indent=2) + "\n")
     problems = check_suite(suite, cases, args.minor)
-    return dict(summary=report["summary"], modes=report["modes"],
+    return dict(summary=report["summary"], verdicts=report["verdicts"], modes=report["modes"],
                 pack_diagnostics=report["pack_diagnostics"], phpc_sha256=report["phpc_sha256"],
                 regressions=problems)
 
@@ -152,7 +152,8 @@ def main():
         subprocess.run(["cargo", "build", "--release", "--offline", "--locked", "--jobs", "2"],
                        check=True)
         for test in (COMPAT / "test_phpt.py", HERE / "test_ci.py", COMPAT / "runtime/test_audit.py",
-                     COMPAT / "applications/test_runner.py"):
+                     COMPAT / "runtime/test_probe.py", COMPAT / "applications/test_runner.py",
+                     COMPAT / "profiles/test_profiles.py"):
             subprocess.run([sys.executable, test], check=True)
         for suite in SUITES:
             print(f"PHP {args.minor} {suite}", flush=True)

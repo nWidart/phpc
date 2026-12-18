@@ -126,6 +126,9 @@ fn valid_setting(key: &str, value: &str) -> bool {
     let (digits, range) = match key {
         "precision" | "serialize_precision" => (value, -1..=100),
         "zend.assertions" => (value, -1..=1),
+        "zend.enable_gc" | "assert.exception" | "zend.exception_ignore_args" => (value, 0..=1),
+        "zend.exception_string_param_max_len" => (value, 0..=1_000_000),
+        "error_reporting" => (value, -1..=i32::MAX),
         "memory_limit" => match value.strip_suffix(['M', 'm']) {
             Some(mib) => (mib, 1..=256),
             None => (value, 1..=268_435_456),
@@ -307,5 +310,26 @@ fn embedded_settings_accept_only_bounded_numeric_values() {
     assert!(valid_setting("precision", "-1"));
     assert!(!valid_setting("precision", "16M"));
     assert!(!valid_setting("zend.assertions", "2"));
+    for key in [
+        "zend.enable_gc",
+        "assert.exception",
+        "zend.exception_ignore_args",
+    ] {
+        assert!(valid_setting(key, "0"));
+        assert!(valid_setting(key, "1"));
+        assert!(!valid_setting(key, "-1"));
+        assert!(!valid_setting(key, "2"));
+    }
+    assert!(valid_setting(
+        "zend.exception_string_param_max_len",
+        "1000000"
+    ));
+    assert!(!valid_setting(
+        "zend.exception_string_param_max_len",
+        "1000001"
+    ));
+    assert!(valid_setting("error_reporting", "-1"));
+    assert!(!valid_setting("error_reporting", "E_ALL"));
+    assert!(!valid_setting("error_reporting", "2147483648"));
     assert!(!valid_setting("extension", "1"));
 }

@@ -29,8 +29,10 @@ The maximum is two. The language driver enforces a 30-second deadline per subpro
 The check verifies the requested minor, exact `php-config --version` and
 identity of `php-config --php-binary` with the running CLI. It checks tokenizer
 and OPcache, builds the release compiler offline with the lockfile, runs
-the [runtime audit controls](../runtime/test_audit.py), [driver controls](../test_phpt.py), [CI tests](test_ci.py) and
-[application runner controls](../applications/test_runner.py), then runs
+the [runtime audit controls](../runtime/test_audit.py), [runtime probe controls](../runtime/test_probe.py),
+[driver controls](../test_phpt.py), [CI tests](test_ci.py),
+[application runner controls](../applications/test_runner.py) and
+[profile controls](../profiles/test_profiles.py), then runs
 the [PHPT driver](../phpt.py) and [standard library helper](../stdlib/README.md).
 The helper uses one worker and a 45-second deadline per subprocess.
 
@@ -39,7 +41,7 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | `relocatable.json` | All [listed fixtures](fixtures.txt) pass run and VM, except the PHP 8.3 property-hook skip |
 | `local.json` | Same requirements with original paths and files present |
 | `moved.json` | All language fixtures after removing the input tree and relocating the bundle, with the same PHP 8.3 skip |
-| `files.json` | The moved file-backed bundle passes the relocation case |
+| `files.json` | The moved file-backed bundle passes relocation and preserves absent server fields under `variables_order=GPC` |
 | `includes.json` | A moved bundle catches a parse error at the original require statement and executes finally |
 | `controls.json` | Exactly three intentional failures as described below |
 | `stdlib.json` | All 25 originals pass except the expected PHP 8.3 array search skip |
@@ -51,6 +53,9 @@ including a modified asset, and the [Rust extension tests](../../docs/extensions
 against the selected PHP. Platform-specific extension checks depend on the
 modules installed. The macOS shared module checks require a separate `intl.so`.
 The VM and standalone Rust integration tests run in the same gate.
+The profile controls exercise the real CGI and debugger loaders when
+the corresponding PHP binaries are available. They use original scripts
+and require no upstream files.
 The optional upstream PHP and Composer suites remain separate from this job.
 
 The gate checks test identities and stock exits, including 17 for shutdown
@@ -63,7 +68,8 @@ That last case must remain a **VM failure** because no bundle executed.
 
 Each invocation replaces its reports in `target/compatibility/<minor>/`.
 `gate.json` includes the environment, language suite totals, per-mode counts,
-diagnostic counts and regression details. Its `checks` field records the
+diagnostic counts, [detailed verdicts](../README.md#strict-results-and-detailed-verdicts)
+and regression details. Its `checks` field records the
 standard library, application and extension results. Exit 0 means the policy passed,
 1 means a regression and 2 means setup, build, harness tests or report
 validation failed. CI uploads these files even after a failure.
@@ -104,19 +110,25 @@ python3 compatibility/ci/compare.py baseline.json target/compatibility/8.4/local
 
 The comparator reads two driver reports, never a gate summary. It validates
 the denominator, unique paths, hashes, stock and mode outcomes, and counts.
+Older reports without detailed verdicts remain readable. For new reports
+the comparator checks every verdict against its supporting fields and
+recomputes the totals. A strict pass lost to an alternate output still
+counts as a regression even when the PHPT matcher accepts that output.
 It writes JSON to stdout and returns one of the following exit codes.
 
 - **0** means no regression. Existing failures may remain. New passes are allowed.
 - **1** identifies dropped cases, new failures, skips or unsupported results,
   lost run, VM or embedded passes, changed stock exits, or lost matching diagnostics
-  without successful VM execution. Driver-reported signals and timeouts in
+  without successful VM execution. It also flags a lost candidate expectation
+  match without a strict pass, or a changed XFAIL verdict. Driver-reported signals and timeouts in
   the candidate fail even for previously failing cases. A nonzero exit alone
   cannot establish a signal. Classification relies on the driver's reason
   text and the visible portion of any child diagnostic.
 - **2** rejects invalid or incomparable reports. PHP path and full version,
   mode flags, automatic extension selection, include compilation strategy,
   worker count, deadline, memory
-  policy, optional zend_test module digest and per-test selection, and common case hashes
+  policy, resource environment, optional module digests and per-test selections,
+  and common case hashes
   (including external sources and staged dependencies) must match. Gate
   reports also compare platform, architecture, PHP and OPcache hashes and
   `php-config` path. Compiler paths and hashes may differ. The driver stages
