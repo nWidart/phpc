@@ -28,7 +28,7 @@ Install with Cargo:
 cargo install phpc --locked
 ```
 
-You can also download a binary from [GitHub Releases](https://github.com/nWidart/phpc/releases) for macOS arm64 or for Linux x86-64 and arm64 (glibc 2.35 or newer). The release binaries themselves are not tested yet. To build from source:
+You can also download a binary from [GitHub Releases](https://github.com/nWidart/phpc/releases) for macOS arm64 or for Linux x86-64 and arm64 (glibc 2.35 or newer). The [macOS release check](CONTRIBUTING.md#mac-ci) exercises the packaged Apple Silicon compiler. Linux release archives are untested. To build from source:
 
 ```sh
 git clone https://github.com/nWidart/phpc
