@@ -79,12 +79,7 @@ function tree(string $dir, bool $assets, bool $views = false): void {
 }
 
 // Recognize the common rooted include idioms without evaluating expressions.
-function includes(string $path): void {
-    global $warnings;
-    $bytes = file_get_contents($path);
-    // Scanner warnings belong to the script when PHP loads it.
-    $tokens = array_values(array_filter(@PhpToken::tokenize($bytes),
-        static fn($t) => !$t->isIgnorable()));
+function includePaths(string $path, array $tokens): Generator {
     foreach ($tokens as $i => $token) {
         if (!$token->is([T_REQUIRE, T_REQUIRE_ONCE, T_INCLUDE, T_INCLUDE_ONCE])) continue;
         $line = "$path:$token->line";
@@ -99,18 +94,33 @@ function includes(string $path): void {
             $base .= '/..';
             $j += 4;
         } else {
-            $warnings[] = "$line unresolved include expression";
+            yield $line => null;
             continue;
         }
         $literal = $text($j+1);
         if ($text($j) !== '.' || ($tokens[$j+1]->id ?? 0) !== T_CONSTANT_ENCAPSED_STRING ||
             !in_array($text($j+2), [';', ')', ','], true) ||
             !preg_match('~^([\'"])(/[-a-zA-Z0-9_./ ]+)\1$~D', $literal, $match)) {
+            yield $line => null;
+            continue;
+        }
+        yield $line => $base . $match[2];
+    }
+}
+
+function includes(string $path): void {
+    global $warnings;
+    $bytes = file_get_contents($path);
+    // Scanner warnings belong to the script when PHP loads it.
+    $tokens = array_values(array_filter(@PhpToken::tokenize($bytes),
+        static fn($t) => !$t->isIgnorable()));
+    foreach (includePaths($path, $tokens) as $line => $target) {
+        if ($target === null) {
             $warnings[] = "$line unresolved include expression";
             continue;
         }
         try {
-            addCode($base . $match[2]);
+            addCode($target);
         } catch (Throwable $e) {
             throw new RuntimeException("$line " . $e->getMessage());
         }
@@ -219,7 +229,7 @@ try {
     }
     // Validate Composer 2's generated maps as data. This also catches
     // missing class files when the enclosing package directory still exists.
-    $classes = $eager = [];
+    $classes = $eager = $classMap = [];
     foreach (['autoload_files.php','autoload_classmap.php'] as $map) {
         $path = "vendor/composer/$map";
         if (!isset($files[$path])) continue;
@@ -236,6 +246,10 @@ try {
                 }
                 addCode($mapped);
                 $mapped = relative($mapped);
+                if (($argv[2] ?? '') === 'reachability' && $map === 'autoload_classmap.php' &&
+                    preg_match("~^\\s*'([^']+)' =>~", $line, $key)) {
+                    $classMap[str_replace('\\\\', '\\', $key[1])] = $mapped;
+                }
                 if ($map === 'autoload_files.php') $eager[$mapped] = true;
                 elseif (str_starts_with($mapped, 'vendor/') && !str_starts_with($mapped, 'vendor/composer/')) {
                     $classes[$mapped] = true;
@@ -258,10 +272,14 @@ try {
     ksort($files);
     sort($packages);
     sort($warnings);
-    echo json_encode(['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
+    $report = ['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
                       'required_code'=>array_keys($requiredCode), 'extensions'=>(object)$extensions,
                       'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
-                      'warnings'=>$warnings], JSON_THROW_ON_ERROR);
+                      'warnings'=>$warnings];
+    if (($argv[2] ?? '') === 'reachability') {
+        $report['reachability'] = reachability($entry, $files, $root, $records, $eager, $classMap);
+    }
+    echo json_encode($report, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL);
     exit(1);

@@ -16,6 +16,8 @@ To select wrappers from a trusted CLI workload, [collect and apply a call profil
 
 ## Discovery
 
+Use [the optional reachability report](composer-reachability.md) to trace entry dependencies and inspect unresolved dynamic loads.
+
 The entry may be nested or extensionless. The nearest enclosing `composer.json` determines the project root. `discover` prints the relative entry, sorted package and file lists and warnings as JSON. Discovery reads Composer data and tokenizes application files without invoking the autoloader or evaluating project code.
 
 - The scanner checks required packages against installed names, replacements and providers in `vendor/composer/installed.json`. It includes complete installed package directories, including transitive dependencies and their resources. This conservative policy includes installed optional or development packages too. Composer remains responsible for version selection and lock consistency.
