@@ -36,7 +36,19 @@ pub enum RowKind {
     StdClass,
 }
 
+pub enum ArrayKey {
+    Literal(String),
+    StringParam(usize),
+    Index(Value),
+}
+
 pub enum Step {
+    Lookup {
+        dest: usize,
+        array: usize,
+        key: ArrayKey,
+        default: Option<i64>,
+    },
     Property {
         dest: usize,
         name: String,
@@ -156,6 +168,8 @@ pub struct Effects {
     pub inlined_static_calls: usize,
     pub iterates: bool,
     pub reads_rows: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reads_keys: bool,
     pub linked_depth: usize,
 }
 
@@ -165,7 +179,11 @@ fn is_zero(value: &usize) -> bool {
 
 impl Effects {
     pub fn can_inline(&self) -> bool {
-        self.inlined_methods == 0 && !self.reads_properties && !self.iterates && !self.reads_rows
+        self.inlined_methods == 0
+            && !self.reads_properties
+            && !self.iterates
+            && !self.reads_rows
+            && !self.reads_keys
     }
 
     pub fn include(&mut self, callee: &Self, external: bool) {

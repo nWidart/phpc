@@ -7,7 +7,8 @@ use std::process::Command;
 
 use crate::Result;
 use crate::ir::{
-    Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program, RowKind, Step, Value,
+    ArrayKey, Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program, RowKind,
+    Step, Value,
 };
 use crate::laravel::Mode;
 use crate::ranges::{self, Proofs};
@@ -556,6 +557,38 @@ fn emit_steps(
                      {indent}    loaded[{dest}] = true;\n\
                      {indent}}}"
                 )?;
+            }
+            Step::Lookup {
+                dest,
+                array,
+                ref key,
+                default,
+            } => {
+                // Zend applies PHP's numeric string rules to both kinds of text key.
+                let lookup = match key {
+                    ArrayKey::Literal(name) => {
+                        let id = key_id(fields, name);
+                        format!("zend_symtable_find(v{array}, phpc_keys[{id}])")
+                    }
+                    ArrayKey::StringParam(slot) => format!("zend_symtable_find(v{array}, v{slot})"),
+                    ArrayKey::Index(index) => format!(
+                        "zend_hash_index_find(v{array}, (zend_ulong){})",
+                        value(*index)
+                    ),
+                };
+                writeln!(c, "{indent}zval *item{dest} = {lookup};")?;
+                writeln!(
+                    c,
+                    "{indent}if (item{dest} && Z_TYPE_P(item{dest}) == IS_LONG) v{dest} = Z_LVAL_P(item{dest});"
+                )?;
+                if let Some(n) = default {
+                    writeln!(
+                        c,
+                        "{indent}else if (!item{dest} || Z_TYPE_P(item{dest}) == IS_NULL) v{dest} = {};",
+                        value(Value::Literal(n))
+                    )?;
+                }
+                writeln!(c, "{indent}else goto fallback;")?;
             }
             Step::Field { dest, ref key } => {
                 if let Some(plan) = json {

@@ -8,7 +8,7 @@ phpc compiles parts of a PHP application to native code and runs everything else
 
 ## What to expect
 
-phpc compiles a function only when it can prove the native version behaves like PHP. Today that means functions in files with `declare(strict_types=1)` that do integer arithmetic, loop over counters or arrays, [scan string bytes](docs/function-discovery.md#string-lengths-and-byte-scans), or decode one checked JSON shape. Each native call checks its inputs and every overflow. When a check fails, phpc runs the original PHP code instead, so you get the same result and the same errors as stock PHP.
+phpc compiles a function only when it can prove the native version behaves like PHP. Today that means functions in files with `declare(strict_types=1)` that do integer arithmetic, [read array keys](docs/function-discovery.md#array-key-reads), loop over counters or arrays, [scan string bytes](docs/function-discovery.md#string-lengths-and-byte-scans), or decode one checked JSON shape. Each native call checks its inputs and every overflow. When a check fails, phpc runs the original PHP code instead, so you get the same result and the same errors as stock PHP.
 
 **A typical Laravel or Symfony app gets no speedup today.** Its code rarely matches these patterns, and framework code runs in Zend. The optional Laravel flags add guarded fast paths to Laravel's container and middleware handling. On the benchmark route they served 12% to 21% more requests per second than stock PHP. See [how it works](docs/how-it-works.md) and [the tradeoffs](#tradeoffs).
 

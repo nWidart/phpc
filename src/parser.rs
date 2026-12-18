@@ -5,7 +5,7 @@ mod json;
 pub use discovery::{Skipped, report_skipped};
 
 use crate::ir::{
-    Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RowKind, Step, Value,
+    ArrayKey, Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RowKind, Step, Value,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -421,9 +421,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 "string" => {
                     self.strings.insert(params.len());
                 }
-                "array" if self.scope != Scope::Method && self.array_param.is_none() => {
-                    self.array_param = Some(params.len())
-                }
+                "array" if self.array_param.is_none() => self.array_param = Some(params.len()),
                 _ => return None,
             }
             let param = self.variable()?;
@@ -462,13 +460,14 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let mut terminal = false;
         while !arrow && !terminal && self.peek()? != "return" {
             match self.peek()? {
-                "for" if !loop_seen && self.array_param.is_none() => {
+                "for" if !loop_seen => {
                     self.remaining = self.remaining.checked_sub(1)?;
                     let counted = self.counted_loop(&mut steps)?;
                     steps.push(counted);
                     loop_seen = true;
                 }
-                "foreach" if !loop_seen => {
+                "foreach" if !loop_seen && self.scope != Scope::Method => {
+                    self.effects.reads_rows = true;
                     self.remaining = self.remaining.checked_sub(1)?;
                     steps.push(self.foreach()?);
                     loop_seen = true;
@@ -476,7 +475,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 _ => terminal = self.statement(&mut steps, None, 0)?,
             }
         }
-        if (self.array_param.is_some() && !loop_seen) || self.mixed != self.tested {
+        if self.mixed != self.tested {
             return None;
         }
         let mut leaf_range = None;
@@ -529,7 +528,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         self.effects.requires_is_int |= !self.mixed.is_empty();
         self.effects.iterates = loop_seen;
-        self.effects.reads_rows = self.array_param.is_some();
+        if self.array_param.is_some() && !self.effects.reads_rows && !self.effects.reads_keys {
+            return None;
+        }
         let mut kernel = Kernel {
             name,
             line,
@@ -577,7 +578,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let limit = if self.tokens.first()?.kind == Kind::Variable {
             let bound = self.variable()?;
             let slot = *self.locals.get(bound)?;
-            if slot == index || self.strings.contains(&slot) || self.unproven.contains(&slot) {
+            if slot == index
+                || Some(slot) == self.array_param
+                || self.strings.contains(&slot)
+                || self.unproven.contains(&slot)
+            {
                 return None;
             }
             slot
@@ -806,7 +811,71 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         Some(yes_exits && no_exits)
     }
 
-    fn read_variable(&mut self, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
+    fn decimal(&mut self) -> Option<i64> {
+        let token = self.take()?;
+        if token.kind != Kind::Integer || (token.text.len() > 1 && token.text.starts_with('0')) {
+            return None;
+        }
+        token.text.parse().ok()
+    }
+
+    fn lookup(&mut self, steps: &mut Vec<Step>, array: usize, min: u8, depth: u8) -> Option<Value> {
+        self.expect("[")?;
+        let token = self.tokens.first()?;
+        let key = if token.kind == Kind::Quoted {
+            let raw = self.take()?.text.as_str();
+            let quote = raw.chars().next()?;
+            if !matches!(quote, '\'' | '"') {
+                return None;
+            }
+            let key = raw.strip_prefix(quote)?.strip_suffix(quote)?;
+            // Leave escape decoding to PHP. The module key table uses strlen.
+            if key.contains(['\\', '\0']) {
+                return None;
+            }
+            ArrayKey::Literal(key.to_owned())
+        } else if self
+            .locals
+            .get(token.text.as_str())
+            .is_some_and(|s| self.strings.contains(s))
+        {
+            ArrayKey::StringParam(self.string_parameter()?)
+        } else {
+            ArrayKey::Index(self.expression(steps, 0, depth + 1)?)
+        };
+        self.expect("]")?;
+        // ?? binds below arithmetic and comparisons. Accept only a complete
+        // coalescing expression, possibly inside its own parentheses.
+        let default = if self.peek()? == "??" {
+            if min != 0 {
+                return None;
+            }
+            self.take()?;
+            let negative = self.peek()? == "-";
+            if negative {
+                self.take()?;
+            }
+            let n = self.decimal()?;
+            if !matches!(self.peek()?, ";" | ")" | "," | "]") {
+                return None;
+            }
+            Some(if negative { -n } else { n })
+        } else {
+            None
+        };
+        self.remaining = self.remaining.checked_sub(1)?;
+        self.effects.reads_keys = true;
+        let dest = self.slot();
+        steps.push(Step::Lookup {
+            dest,
+            array,
+            key,
+            default,
+        });
+        Some(Value::Slot(dest))
+    }
+
+    fn read_variable(&mut self, steps: &mut Vec<Step>, min: u8, depth: u8) -> Option<Value> {
         if self.peek()? == "$this" {
             self.take()?;
             self.expect("->")?;
@@ -844,10 +913,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let name = self.variable()?;
         if Some(name) != self.row {
             let slot = *self.locals.get(name)?;
-            return (Some(slot) != self.array_param
-                && !self.strings.contains(&slot)
-                && !self.unproven.contains(&slot))
-            .then_some(Value::Slot(slot));
+            if Some(slot) == self.array_param {
+                return self.lookup(steps, slot, min, depth);
+            }
+            return (!self.strings.contains(&slot) && !self.unproven.contains(&slot))
+                .then_some(Value::Slot(slot));
         }
         let (kind, key) = match self.peek()? {
             "[" => {
@@ -1087,14 +1157,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         let token = self.tokens.first()?;
         let mut lhs = match token.kind {
-            Kind::Variable => self.read_variable(steps, depth)?,
-            Kind::Integer => {
-                let digits = &self.take()?.text;
-                if digits.len() > 1 && digits.starts_with('0') {
-                    return None;
-                }
-                Value::Literal(digits.parse().ok()?)
-            }
+            Kind::Variable => self.read_variable(steps, min, depth)?,
+            Kind::Integer => Value::Literal(self.decimal()?),
             Kind::Name => self.call(steps, depth)?,
             Kind::Other if token.text.starts_with('\\') => self.call(steps, depth)?,
             Kind::Other if token.text == "-" => {
@@ -1211,7 +1275,10 @@ impl Inline<'_> {
                     dest: self.local(dest),
                     name: name.clone(),
                 },
-                Step::Loop { .. } | Step::Each { .. } | Step::Field { .. } => return None,
+                Step::Loop { .. }
+                | Step::Each { .. }
+                | Step::Field { .. }
+                | Step::Lookup { .. } => return None,
             });
         }
         Some(())
