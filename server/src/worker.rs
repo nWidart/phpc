@@ -1,3 +1,4 @@
+use crate::pool::Lease;
 use crate::protocol::{self, READY, RESPONSE_DATA, RESPONSE_END};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -6,10 +7,13 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use tokio::net::UnixStream;
-use tokio::sync::OwnedMutexGuard;
 
 pub struct Worker {
     child: Child,
+    pub idle: Option<Channel>,
+}
+
+pub struct Channel {
     socket: UnixStream,
     id: u64,
 }
@@ -18,13 +22,16 @@ impl Worker {
     pub async fn start(path: &Path) -> io::Result<Self> {
         let (parent, child) = Socket::pair()?;
         parent.set_nonblocking(true)?;
-        let socket = UnixStream::from_std(parent)?;
+        let mut socket = UnixStream::from_std(parent)?;
         let fd = child.as_raw_fd();
         if fd < 3 {
             return Err(io::Error::other("worker socket overlaps standard streams"));
         }
         let mut command = Command::new(path);
         command
+            // Ctrl-C targets the foreground process group. Only the
+            // supervisor should receive it while requests drain.
+            .process_group(0)
             .arg("--phpc-worker")
             .env("PHPC_WORKER_FD", fd.to_string())
             .stdin(Stdio::null());
@@ -40,12 +47,12 @@ impl Worker {
         }
         let mut worker = Self {
             child: command.spawn()?,
-            socket,
-            id: 0,
+            idle: None,
         };
         drop(child);
-        protocol::receive(&mut worker.socket, 0, &[READY]).await?;
-        if !worker.is_idle()? {
+        protocol::receive(&mut socket, 0, &[READY]).await?;
+        worker.idle = Some(Channel { socket, id: 0 });
+        if !worker.healthy() {
             return Err(protocol::invalid());
         }
         Ok(worker)
@@ -53,9 +60,11 @@ impl Worker {
 
     // An idle peer owes us neither bytes nor EOF. Retire it before
     // dispatch if it has exited or queued an unsolicited response.
-    fn is_idle(&mut self) -> io::Result<bool> {
-        Ok(self.child.try_wait()?.is_none()
-            && matches!(self.socket.try_read(&mut [0]), Err(e) if e.kind() == io::ErrorKind::WouldBlock))
+    pub fn healthy(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+            && self.idle.as_ref().is_none_or(|channel| {
+                matches!(channel.socket.try_read(&mut [0]), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+            })
     }
 }
 
@@ -66,35 +75,18 @@ impl Drop for Worker {
     }
 }
 
-// Taking the worker out of its slot makes cancellation fail closed. Only
-// a valid END for this request can put it back for the next client.
 pub struct Exchange {
-    slot: OwnedMutexGuard<Option<Worker>>,
-    worker: Worker,
+    lease: Lease,
+    worker: Channel,
     remaining: u64,
     expected: Option<u64>,
 }
 
 impl Exchange {
-    pub async fn begin(
-        mut slot: OwnedMutexGuard<Option<Worker>>,
-        path: &Path,
-        limit: u64,
-    ) -> io::Result<Self> {
-        let mut worker = match slot.take() {
-            Some(mut worker) => {
-                if worker.is_idle()? {
-                    worker
-                } else {
-                    drop(worker);
-                    Worker::start(path).await?
-                }
-            }
-            None => Worker::start(path).await?,
-        };
+    pub fn begin(lease: Lease, mut worker: Channel, limit: u64) -> io::Result<Self> {
         worker.id = worker.id.checked_add(1).ok_or_else(protocol::invalid)?;
         Ok(Self {
-            slot,
+            lease,
             worker,
             remaining: limit,
             expected: None,
@@ -103,6 +95,21 @@ impl Exchange {
 
     pub async fn send(&mut self, kind: u8, data: &[u8]) -> io::Result<()> {
         protocol::send(&mut self.worker.socket, self.worker.id, kind, data).await
+    }
+
+    // The stream is half-duplex. Before REQUEST_END both unsolicited
+    // response bytes and EOF are fatal, even during a stalled upload.
+    pub async fn upload_failure(&self) -> io::Error {
+        loop {
+            if let Err(e) = self.worker.socket.readable().await {
+                return e;
+            }
+            match self.worker.socket.try_read(&mut [0]) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                Err(e) => return e,
+                _ => return protocol::invalid(),
+            }
+        }
     }
 
     pub async fn response(&mut self, head_only: bool) -> io::Result<protocol::ResponseHead> {
@@ -135,7 +142,7 @@ impl Exchange {
             if self.expected.is_some_and(|left| left != 0) {
                 return Err(protocol::invalid());
             }
-            *self.slot = Some(self.worker);
+            self.lease.complete(self.worker);
             return Ok(None);
         }
         let n = data.len() as u64;

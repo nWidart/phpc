@@ -1,14 +1,16 @@
 use crate::Config;
 use crate::assets::Asset;
+use crate::control::Control;
+use crate::pool::Pool;
 use crate::protocol::{self, CHUNK, MAX_HEADERS, REQUEST, REQUEST_DATA, REQUEST_END};
-use crate::worker::{Exchange, Worker};
+use crate::worker::Exchange;
 use axum::Extension;
 use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
 use axum::handler::Handler;
 use axum::http::{Method, StatusCode as Status, Version, header};
 use axum::response::{IntoResponse, Response};
-use futures_util::stream;
+use futures_util::{FutureExt, stream};
 use http_body_util::BodyExt;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -19,8 +21,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
-use tokio::io::{AsyncRead, ReadBuf};
+use tokio::io::{AsyncRead, Interest, ReadBuf};
 use tokio::net::TcpListener;
+use tokio::net::tcp::OwnedReadHalf;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout_at};
 use tower::ServiceBuilder;
@@ -30,7 +33,7 @@ const CONNECTIONS: usize = 64;
 
 struct Supervisor {
     config: Config,
-    worker: Arc<tokio::sync::Mutex<Option<Worker>>>,
+    pool: Arc<Pool>,
 }
 
 #[derive(Clone)]
@@ -38,19 +41,65 @@ struct Client {
     local: SocketAddr,
     peer: SocketAddr,
     deadline: Instant,
+    read: Arc<Mutex<OwnedReadHalf>>,
     prefix: Arc<Mutex<Vec<u8>>>,
 }
 
-pub async fn serve(listener: TcpListener, config: Config, worker: Worker) {
-    let timeout = config.timeout;
+pub async fn serve(
+    config: Config,
+    stop: impl Future,
+    ready: impl FnOnce(SocketAddr) -> io::Result<Option<Control>>,
+) -> io::Result<()> {
+    let listener = TcpListener::bind(config.bind)
+        .await
+        .map_err(|e| io::Error::other(format!("bind {}: {e}", config.bind)))?;
+    let address = listener.local_addr()?;
+    tokio::pin!(stop);
+    let pool = tokio::select! {
+        biased;
+        _ = &mut stop => return Ok(()),
+        result = Pool::start(&config) => result?,
+    };
+    let control = ready(address)?;
+    let drain = config.drain_timeout;
+    // Leave room to parse and reject overload even with a full queue.
+    let capacity = CONNECTIONS.max(config.workers + config.queue + 1);
+    let slots = Arc::new(Semaphore::new(capacity));
     let state = Arc::new(Supervisor {
         config,
-        worker: Arc::new(tokio::sync::Mutex::new(Some(worker))),
+        pool: pool.clone(),
     });
+    tokio::select! {
+        biased;
+        _ = stop => (),
+        _ = pool.monitor() => (),
+        _ = async {
+            if let Some(control) = &control {
+                control.serve(|| listener.local_addr().ok() == Some(address) && pool.healthy()).await;
+            }
+        }, if control.is_some() => (),
+        _ = accept(&listener, state, slots.clone()) => (),
+    }
+    pool.close();
+    drop(control);
+    drop(listener);
+    // Waiting on every connection permit includes the last Hyper write, even
+    // after PHP sent END. Dropping the runtime cancels any stragglers.
+    if !drain.is_zero()
+        && tokio::time::timeout(drain, slots.acquire_many(capacity as u32))
+            .await
+            .is_err()
+    {
+        eprintln!("phpc: shutdown deadline expired, cancelling remaining connections");
+    }
+    Ok(())
+}
+
+async fn accept(listener: &TcpListener, state: Arc<Supervisor>, slots: Arc<Semaphore>) {
+    let timeout = state.config.timeout;
     // A top-level Router would synthesize a zero Content-Length on HEAD
     // when the application's representation size is unknown.
     let app = dispatch.with_state(state);
-    let slots = Arc::new(Semaphore::new(CONNECTIONS));
     loop {
         let permit = slots.clone().acquire_owned().await.unwrap();
         match listener.accept().await {
@@ -59,7 +108,9 @@ pub async fn serve(listener: TcpListener, config: Config, worker: Worker) {
                     continue;
                 };
                 let deadline = Instant::now() + timeout;
+                let (read, write) = socket.into_split();
                 let client = Client {
+                    read: Arc::new(Mutex::new(read)),
                     local,
                     peer,
                     deadline,
@@ -70,8 +121,7 @@ pub async fn serve(listener: TcpListener, config: Config, worker: Worker) {
                     .service(app.clone());
                 tokio::spawn(async move {
                     let _permit = permit;
-                    let (read, write) = socket.into_split();
-                    let io = tokio::io::join(Capture(read, client.prefix), write);
+                    let io = tokio::io::join(Capture(client), write);
                     let connection = http1::Builder::new()
                         .keep_alive(false)
                         .timer(TokioTimer::new())
@@ -94,17 +144,17 @@ pub async fn serve(listener: TcpListener, config: Config, worker: Worker) {
 
 // Hyper groups same-name headers. Retain the bounded prefix of this single
 // request so the worker can see interleaved pairs in their original order.
-struct Capture(tokio::net::tcp::OwnedReadHalf, Arc<Mutex<Vec<u8>>>);
+struct Capture(Client);
 
 impl AsyncRead for Capture {
     fn poll_read(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let start = buf.filled().len();
-        ready!(Pin::new(&mut self.0).poll_read(cx, buf))?;
-        let mut prefix = self.1.lock().unwrap();
+        ready!(Pin::new(&mut *self.0.read.lock().unwrap()).poll_read(cx, buf))?;
+        let mut prefix = self.0.prefix.lock().unwrap();
         let data = &buf.filled()[start..];
         let n = data.len().min(HEAD_BYTES - prefix.len());
         prefix.extend_from_slice(&data[..n]);
@@ -243,6 +293,46 @@ fn route<'a>(client: &Client, request: &Request, config: &'a Config) -> Result<R
     )))
 }
 
+impl Client {
+    // When the upload is backpressured, Hyper can stop reading before it
+    // sees EOF. Check the reactor's close event without consuming body bytes.
+    fn disconnected(&self) -> bool {
+        let read = self.read.lock().unwrap();
+        match read.ready(Interest::READABLE).now_or_never() {
+            Some(Ok(ready)) => ready.is_read_closed() || ready.is_error(),
+            Some(Err(_)) => true,
+            None => false,
+        }
+    }
+}
+
+impl Supervisor {
+    async fn acquire(&self, client: &Client) -> Result<Exchange, Status> {
+        let deadline = client
+            .deadline
+            .min(Instant::now() + self.config.queue_timeout);
+        let (lease, channel) = tokio::select! {
+            result = self.pool.acquire(deadline) => result.ok_or(Status::SERVICE_UNAVAILABLE)?,
+            _ = async {
+                // Readable upload bytes alone would wake a readiness future
+                // continuously. Only check for closure while waiting in line.
+                loop {
+                    sleep(Duration::from_millis(50)).await;
+                    if client.disconnected() {
+                        break;
+                    }
+                }
+            } => return Err(Status::BAD_REQUEST),
+        };
+        if client.disconnected() {
+            // No frame has been sent yet. Return the untouched channel.
+            lease.complete(channel);
+            return Err(Status::BAD_REQUEST);
+        }
+        Exchange::begin(lease, channel, self.config.response_bytes).map_err(bad_gateway)
+    }
+}
+
 async fn dispatch(
     State(state): State<Arc<Supervisor>>,
     Extension(client): Extension<Client>,
@@ -269,14 +359,7 @@ async fn forward(
         }
         Route::Application(metadata) => metadata,
     };
-    let slot = state
-        .worker
-        .clone()
-        .try_lock_owned()
-        .map_err(|_| Status::SERVICE_UNAVAILABLE)?;
-    let mut worker = Exchange::begin(slot, &config.worker, config.response_bytes)
-        .await
-        .map_err(bad_gateway)?;
+    let mut worker = state.acquire(client).await?;
     worker.send(REQUEST, &metadata).await.map_err(bad_gateway)?;
     upload(request.into_body(), config.request_bytes, Some(&mut worker)).await?;
     worker.send(REQUEST_END, &[]).await.map_err(bad_gateway)?;
@@ -314,7 +397,17 @@ async fn upload(
     mut remaining: u64,
     mut worker: Option<&mut Exchange>,
 ) -> Result<(), Status> {
-    while let Some(frame) = body.frame().await {
+    loop {
+        // Notice a dead worker even while an upload is stalled. Static
+        // requests have no worker and only need the body validation below.
+        let frame = match &worker {
+            Some(worker) => tokio::select! {
+                frame = body.frame() => frame,
+                error = worker.upload_failure() => return Err(bad_gateway(error)),
+            },
+            None => body.frame().await,
+        };
+        let Some(frame) = frame else { break };
         let data = frame
             .map_err(|_| Status::BAD_REQUEST)?
             .into_data()
@@ -334,6 +427,7 @@ async fn upload(
     Ok(())
 }
 
-fn bad_gateway(_: io::Error) -> Status {
+fn bad_gateway(error: io::Error) -> Status {
+    eprintln!("phpc: worker exchange: {error}");
     Status::BAD_GATEWAY
 }

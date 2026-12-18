@@ -2,7 +2,7 @@
 
 `phpc build --web -o ./site` produces one executable. Run `./site` to serve the application over HTTP on `127.0.0.1:8000`. The destination needs compatible system libraries. It needs no PHP installation, Composer, application source or phpc.
 
-This is experimental. Use it for local testing. Rust serves packaged public assets directly. One PHP worker handles application requests. TLS and general Laravel deployment support are still in development.
+This is experimental. Use it for local testing. Rust serves packaged public assets directly. Two PHP workers handle application requests by default. TLS and general Laravel deployment support are still in development.
 
 ## Prepare the builder
 
@@ -79,14 +79,31 @@ Other methods and unmatched paths, including missing images and dotted routes su
 | --- | --- | --- |
 | `--host IP` | `PHPC_HOST` | `127.0.0.1` |
 | `--port PORT` | `PORT` | `8000` |
+| `--workers N` | `PHPC_WORKERS` | 2 |
+| `--queue N` | — | 16 |
+| `--timeout-ms N` | — | 30000 |
+| `--queue-timeout-ms N` | — | Connection timeout |
+| `--drain-timeout-ms N` | — | 5000 |
 
-Flags take precedence over the environment. Use a numeric IPv4 or IPv6 address and a port from 0 to 65535. Port 0 asks the OS for a free port. Read the actual address from stdout. Binding or worker startup failures exit with a diagnostic on stderr before announcing readiness. SIGINT and SIGTERM stop the listener and reap the worker, interrupting active requests.
+Flags take precedence over the environment. Use a numeric IPv4 or IPv6 address and a port from 0 to 65535. Port 0 asks the OS for a free port. Choose 1–64 workers and 0–1024 extra queue slots. Each process has its own PHP runtime and memory usage. Timeouts take positive integer milliseconds. The startup deadline covers the entire pool. The connection deadline starts at accept and includes time spent in the queue.
+
+Read the actual address from stdout. Binding or worker startup failures exit with a diagnostic on stderr before announcing readiness. To check a running site, use the same executable, user, host and actual port. For example, run the second command in another terminal.
+
+```sh
+./site --port 8080 --workers 4 --queue 8 --queue-timeout-ms 500
+./site healthcheck --port 8080
+```
+
+The probe exits zero when the listener and all workers are ready. Busy workers count as ready. A worker awaiting replacement makes the probe fail, even while other workers can serve traffic. The probe uses a private Unix socket, requires no HTTP client and never calls application code. The app still owns `/healthcheck`.
+
+SIGTERM and Ctrl-C stop the listener and health checks. Waiting requests receive 503. Active responses have up to the drain timeout to finish, subject to their own deadlines. The supervisor kills and reaps remaining workers before exiting.
 
 For a **Linux** build, check `ldd ./site` on your own output. For the plain page above, rebuild on Debian 12 with `phpc build --web --auto-extensions -o ./site` in a fresh directory containing `index.php` and `app.css`. Mount only the executable into a matching container. Bind to all interfaces inside the container and publish only to loopback on the host.
 
 ```sh
 docker run --rm --read-only --user 65534:65534 \
   -v "$PWD/site:/site:ro" -p 127.0.0.1:8080:8080 \
+  --health-cmd="/site healthcheck" -e PHPC_WORKERS=2 \
   -e PHPC_HOST=0.0.0.0 -e PORT=8080 debian:bookworm /site
 ```
 
@@ -94,11 +111,11 @@ Build on the same OS and architecture as the runtime. Other extension sets can r
 
 ## Request handling and limits
 
-The [Rust supervisor](../server/README.md) owns the only TCP listener. It starts the same executable as one private [PHP worker](embedded.md#internal-web-worker) over an inherited Unix socket. Readiness includes PHP startup and image verification. PHP request startup and shutdown run for every exchange. An ordinary `exit` ends the request. If the worker dies, the supervisor discards it and starts another on the next request. It never retries a request that could already have written data.
+The [Rust supervisor](../server/README.md) owns the only TCP listener. It starts the same executable for each [PHP worker](embedded.md#internal-web-worker) with a separate inherited Unix socket. Readiness includes PHP startup and image verification. Each process handles one request at a time. PHP request startup and shutdown run for every exchange, including an ordinary `exit`. A failed process is reaped and replaced in the background. The supervisor never resends a dispatched request, even when no response has reached the client.
 
 For a Composer entry at `public/index.php`, `SCRIPT_FILENAME` is `/__phpc__/public/index.php` and `SCRIPT_NAME` is `/index.php`. `REQUEST_URI` keeps the original escapes and query. The worker derives `PATH_INFO` and `PHP_SELF` from the decoded public path. All dynamic requests execute that same entry.
 
-The listener serves one HTTP/1.1 request per connection. A busy worker gives 503 for a second application request. The worker buffers up to 8 MiB of decoded request body before entering PHP and streams up to 64 MiB of response data. The startup and connection deadlines are each 30 seconds. A failed worker can yield 502 before headers or a closed connection during streaming. See the [failure behavior](../server/README.md#capacity-and-failure-behavior) for details.
+The listener serves one HTTP/1.1 request per connection. For dynamic requests the admission limit is the worker count plus the queue size. Waiting requests get the next available worker in order. A full pool and queue or an expired wait produces 503 before dispatch. A worker buffers up to 8 MiB of decoded request body before entering PHP and streams up to 64 MiB of response data. Before headers, a failed exchange can yield 502 and a dispatch timeout can yield 504. During streaming, either failure closes the connection without a successful final chunk. See the [failure behavior](../server/README.md#capacity-and-failure-behavior) for details.
 
 ## Reproduce the HTTP checks
 
@@ -109,6 +126,6 @@ cargo test --locked --test web -- --nocapture
 cargo test --locked --test embedded embedded_cli_runs_in_process
 ```
 
-The [HTTP test](../tests/fixtures/web/verify.py) records stock PHP responses on loopback, builds a plain page and a Composer front controller, moves the executables and removes the application trees. It runs them with an empty PATH. It compares response status, selected headers and exact bodies, checks one worker PID across requests, traces native execution and overflow fallback, and kills a worker after a write to check recovery without replay. It checks static responses during a blocked PHP request, private Vite reads and missing paths. Corrupting either an unused module or a public stylesheet must fail startup before readiness. The linked tests skip when `PHPC_EMBED_RUNTIME` is unset.
+The [HTTP test](../tests/fixtures/web/verify.py) records stock PHP responses on loopback, builds a plain page and a Composer front controller, moves the executables and removes the application trees. It runs them with an empty PATH. It compares response status, selected headers and exact bodies, checks reuse with one worker and concurrent execution with two, traces native execution and overflow fallback, and kills a worker after a write to check recovery without replay. It checks static responses during a blocked PHP request, private Vite reads and missing paths. Corrupting either an unused module or a public stylesheet must fail startup before readiness. The linked tests skip when `PHPC_EMBED_RUNTIME` is unset.
 
-These checks passed on macOS arm64 and Debian 12 arm64 with glibc. A read-only Debian container also served the relocated Composer executable as a non-root user with no PHP or Composer installed. Linux x86-64, a clean macOS installation, musl and other targets remain unverified for web builds.
+The pool checks ran with embedded PHP on macOS arm64 and with the C test worker on Debian 12 arm64. Earlier single-worker checks also served the relocated Composer executable as a non-root user in a read-only Debian container with no PHP or Composer installed. Linux x86-64, a clean macOS installation, musl and other targets remain unverified for web builds.
