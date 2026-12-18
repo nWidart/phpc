@@ -18,6 +18,8 @@ concurrency:
 jobs:
   compare:
     runs-on: ubuntu-24.04-arm
+    outputs:
+      artifact_url: ${{ steps.upload.outputs.artifact-url }}
     timeout-minutes: 45
     # The official image is NTS with php-config, and compiles tokenizer,
     # mbstring and OpenSSL in, so they work under `php -n`. OPcache is shared.
@@ -71,17 +73,28 @@ jobs:
           restore-keys: bench-composer-
       # Head's harness drives both compilers. Exits nonzero only when a head run fails.
       - name: Compare base and head
-        run: python3 -B head/benchmarks/ci/compare.py --base base --head head --out results
-      - name: Write job summary
-        if: ${{ !cancelled() }}
-        run: if [ -f results/summary.md ]; then cat results/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
-      - uses: actions/upload-artifact@v4
+        shell: bash
+        run: |
+          mkdir -p results
+          python3 -B head/benchmarks/ci/compare.py --base base --head head --out results 2>&1 | tee results/compare.log
+      - name: Publish benchmark reports and log
+        id: upload
+        uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: benchmark-results
           path: results/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
+      - name: Write job summary
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          if [ -f results/summary.md ]; then cat results/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -n "$ARTIFACT_URL" ]; then
+            printf '\n\n[Download benchmark results and log](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   comment:
     needs: compare
@@ -99,16 +112,26 @@ jobs:
           path: results
       - name: Post or update the sticky comment
         env:
+          ARTIFACT_URL: ${{ needs.compare.outputs.artifact_url }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ ! -f results/summary.md ]; then echo "No summary to post"; exit 0; fi
           marker='<!-- phpc-benchmark-comparison -->'
+          if [ -f results/summary.md ]; then
+            cat results/summary.md > comment.md
+          elif [ -n "$ARTIFACT_URL" ]; then
+            printf '%s\n\nBenchmark summary unavailable. Check the comparison log.\n' "$marker" > comment.md
+          else
+            exit 0
+          fi
+          if [ -n "$ARTIFACT_URL" ]; then
+            printf '\n\n[Download benchmark results and log](%s)\n' "$ARTIFACT_URL" >> comment.md
+          fi
           id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@results/summary.md > /dev/null
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@comment.md > /dev/null
           else
-            gh api "repos/$REPO/issues/$PR/comments" -F body=@results/summary.md > /dev/null
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@comment.md > /dev/null
           fi
