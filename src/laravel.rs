@@ -54,6 +54,7 @@ pub enum Mode {
         session: bool,
         cookies: bool,
         history: bool,
+        transients: bool,
     },
 }
 
@@ -63,6 +64,7 @@ impl Mode {
             return Some(Self::Di);
         }
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
+        let mut transients = false;
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -70,6 +72,7 @@ impl Mode {
                     "session" => &mut session,
                     "cookies" => &mut cookies,
                     "history" => &mut history,
+                    "transients" => &mut transients,
                     _ => return None,
                 };
                 if *enabled {
@@ -83,6 +86,7 @@ impl Mode {
             session,
             cookies,
             history,
+            transients,
         })
     }
 
@@ -137,9 +141,31 @@ impl Mode {
             session,
             cookies,
             history,
+            transients,
             ..
         } = self
         {
+            if transients {
+                checked(
+                    root,
+                    "vendor/laravel/framework/src/Illuminate/Container/Util.php",
+                    "61762b6832c5da1434e6ca6472688c4aa934fd0af130a2fc967ff0401f43ef5b",
+                )?;
+                insert(
+                    &mut container,
+                    "|| !isset($this->instances[$phpcKey])) {",
+                    include_str!("laravel/last-dependency.php.in"),
+                )?;
+                insert(
+                    &mut container,
+                    ": $this->make($concrete);",
+                    &include_str!("laravel/transients.php.in").replace("PHPC_NAMESPACE", namespace),
+                )?;
+                let finish = container.find("if (! $needsContextualBuild) {\n            $this->resolved[$abstract] = true;")
+                    .ok_or("missing Laravel resolution epilogue")?;
+                container.insert_str(finish, "phpcResolved: ");
+                println!("Laravel transient resolution enabled");
+            }
             if session || history {
                 session::specialize_store(root, session, history)?;
             }
@@ -239,6 +265,59 @@ fn specialize_http(root: &Path, namespace: &str, actions: &Actions) -> Result<()
 mod tests {
     use crate::{backend, ir::Program};
     use std::process::Command;
+
+    #[test]
+    fn transient_callback_guard_checks_live_types_without_autoloading() {
+        let out = tempfile::tempdir().unwrap();
+        let program = Program {
+            source: String::new(),
+            has_payload: false,
+            helper_namespace: "Fixture".to_owned(),
+            native: vec![],
+        };
+        backend::build_module(
+            &program,
+            out.path(),
+            backend::Target::Reusable,
+            super::Mode::parse("--laravel-http=transients").unwrap(),
+        )
+        .unwrap();
+        let output = Command::new("php")
+            .current_dir(out.path())
+            .args([
+                "-n",
+                "-d",
+                "extension=./native.so",
+                "-r",
+                r#"
+                use function Fixture\phpc_unobserved as clear;
+                interface Tagged {}
+                class Base {}
+                class Child extends Base implements Tagged {}
+                spl_autoload_register(function () { throw new Exception("autoload"); });
+                $obj = new Child;
+                $callbacks = ['Unknown'=>[], 'Late'=>[], 'stdClass'=>[]];
+                if (!clear('Child', $obj, $callbacks, [])) exit(1);
+                class_alias(Base::class, 'Late');
+                if (clear('Child', $obj, $callbacks, [])) exit(2);
+                foreach (['Child', 'child', 'bAse', 'Tagged', '\\Tagged', 'LATE', '', 3] as $type) {
+                    if (clear('Child', $obj, [$type=>[]], []) ||
+                        clear('Child', $obj, [], [$type=>[]])) exit(3);
+                }
+                if (clear('Base', $obj, [], []) || clear('Child', null, [], []) ||
+                    clear('Child', $obj, null, []) || clear([], $obj, [], [])) exit(4);
+                $many = [];
+                for ($i=0; $i<65; ++$i) $many["Other$i"] = [];
+                if (clear('Child', $obj, $many, [])) exit(5);
+            "#,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty() && output.stdout.is_empty(),
+            "{output:?}"
+        );
+    }
 
     // Exercise the generated extension even on hosts without Composer.
     #[test]

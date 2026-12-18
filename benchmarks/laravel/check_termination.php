@@ -217,6 +217,78 @@ function checkOverrides(Application $app): void {
     check('custom application', ['make Tail', '+Replacement', 'Replacement@0']);
 }
 
+interface Observed {}
+interface LastDependency {}
+final class Fresh implements LastDependency {}
+final class Consumer implements Observed {
+    public function __construct(public Dependency $first, public LastDependency $last) {
+        Step::$events[] = 'new '.$first->name;
+    }
+}
+
+function checkTransientPlans(): void {
+    $app = new Application();
+    $app->instance(Dependency::class, new Dependency('first'));
+    $app->bind(LastDependency::class, function () {
+        Step::$events[] = 'factory';
+        return new Fresh();
+    });
+    $first = $app->make(Consumer::class);
+    $second = $app->make(Consumer::class);
+    check('nested factory', ['factory', 'new first', 'factory', 'new first']);
+    if ($first->last === $second->last || !$app->resolved(Consumer::class)) {
+        throw new AssertionError('Transient dependency shared or parent not resolved');
+    }
+
+    $app->bind(LastDependency::class, function () {
+        Step::$events[] = 'throw';
+        throw new ConstructorFailure();
+    });
+    try {
+        $app->make(Consumer::class);
+        throw new AssertionError('Missing factory exception');
+    } catch (ConstructorFailure) {
+        check('no replay', ['throw']);
+    }
+    unset($app[LastDependency::class]);
+    try {
+        $app->make(Consumer::class);
+        throw new AssertionError('Missing interface unexpectedly resolved');
+    } catch (\Illuminate\Contracts\Container\BindingResolutionException $error) {
+        Step::$events[] = $error->getMessage();
+        check('build stack', ['Target [LastDependency] is not instantiable while building [Consumer].']);
+    }
+
+    $app->instance(Dependency::class, new Dependency('replacement'));
+    $app->bind(LastDependency::class, function ($app) {
+        $app->resolving(Observed::class, fn () => Step::$events[] = 'interface');
+        $app->afterResolving('LateConsumer', fn () => Step::$events[] = 'late');
+        return new Fresh();
+    });
+    $app->make(Consumer::class);
+    check('nested registration', ['new replacement', 'interface']);
+    class_alias(Consumer::class, 'LateConsumer');
+    $app->instance(LastDependency::class, new Fresh());
+    $app->make(Consumer::class);
+    check('new class alias', ['new replacement', 'interface', 'late']);
+
+    $app = new Application();
+    $app->make(Silent::class);
+    $app->make(Silent::class);
+    check('warm', ['+Silent', '+Silent']);
+    Silent::$onConstruct = function () use ($app) {
+        $app->resolving(fn () => Step::$events[] = 'global');
+        $app->afterResolving(fn () => Step::$events[] = 'global after');
+        $app->extend(Silent::class, function ($object) {
+            Step::$events[] = 'extend self';
+            return $object;
+        });
+    };
+    $app->make(Silent::class);
+    Silent::$onConstruct = null;
+    check('constructor registration', ['+Silent', 'extend self', 'global', 'global after']);
+}
+
 try {
     define('LARAVEL_START', microtime(true));
     require $argv[1].'/vendor/autoload.php';
@@ -226,6 +298,7 @@ try {
     $kernel->bootstrap();
     checkKernel($app, $kernel);
     checkOverrides($app);
+    checkTransientPlans();
 } catch (Throwable $error) {
     // Limit diagnostics to synthetic events. Framework traces may include secrets.
     $detail = $error instanceof AssertionError && $error->getFile() === __FILE__

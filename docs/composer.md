@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies` and `history`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history` and `transients`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -87,6 +87,14 @@ Use `--laravel-http=actions,session,cookies,history` for the [full comparison](.
 The original JSON functions handle other shapes, large values, GCM, subclasses and namespaced JSON overrides. Successful native calls clear the PHP JSON error state. A miss leaves it for the original function to update. `PHPC_ENVELOPE_TRACE=1` prints `phpc_envelope pack` or `phpc_envelope unpack` on a JSON hit. Unpack happens before authentication and can appear for a rejected cookie.
 
 **History.** Only the two literal previous URL and route writes on Laravel's exact session store change. The compiler replaces the general dotted-key setter when the attributes are an array, the parent key is absent or an array, and Arr is already loaded. Unexpected parent types and store subclasses keep the original calls. The request filters, proxy and URL handling, route lookup and dotted-key read precedence stay with Laravel. `PHPC_HISTORY_TRACE=1` reports `phpc_history url` and `phpc_history route` without values.
+
+### Transient services and middleware termination
+
+Use `--laravel-http=transients` alone or append `,transients` to the other HTTP options. This affects the exact Laravel Application throughout a request, including controller dependencies and middleware during handling and termination. It also checks the original Laravel 13.46.0 Container Util source. The [matched comparison](../benchmarks/laravel/transients.md) uses all five options.
+
+* A learned constructor plan may resolve its **last** required class dependency through the live container when all preceding arguments were available as instances. It pushes the enclosing class onto Laravel's build stack and pops it even on failure. Earlier misses use reflection. Once resolution starts there is no replay. The original constructor site remains in use, though nested exception traces can contain fewer resolution frames.
+* After construction, the compiler checks the current bindings, aliases, instances, extenders, cached scope decision and global callbacks. Only ordinary unbound classes already known to be transient qualify. A native helper tests the live resolving and after-resolving registrations against the actual class, parents, interfaces and aliases without autoloading. Callback maps above 64 entries each, numeric keys, applicable hooks and uncertain cases keep Laravel's normal finish with the same object. There is no cache of negative matches.
+* Every middleware still goes through `make`, including classes without a terminate method. Laravel keeps its resolved flag and parameter stack updates. `PHPC_TRANSIENT_TRACE=1` prints one `phpc_transient` line per successful post-construction shortcut. `PHPC_DI_TRACE=1` separately reports constructor plans.
 
 ## State and limits
 

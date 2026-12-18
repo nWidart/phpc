@@ -39,7 +39,8 @@ mod tests {
                 cookies: true,
                 history: true,
                 session: false,
-                actions: false
+                actions: false,
+                transients: false
             })
         ));
         for flags in [

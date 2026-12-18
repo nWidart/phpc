@@ -20,19 +20,43 @@ UNPACK = b"phpc_envelope unpack\n" * 2
 BODY = b'{"currency":"EUR","total":3699}\n'
 
 
+def transient_trace(requests):
+    # The first dispatch populates Laravel's scope map. Its termination and
+    # every subsequent dispatch and termination can use the native check.
+    route = [r"Illuminate\Cookie\Middleware\EncryptCookies",
+             r"Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse",
+             r"Illuminate\View\Middleware\ShareErrorsFromSession",
+             r"Illuminate\Foundation\Http\Middleware\PreventRequestForgery",
+             r"Illuminate\Routing\Middleware\SubstituteBindings",
+             r"App\Http\Middleware\QuoteCurrency"]
+    outer = [r"Illuminate\Http\Middleware\ValidatePathEncoding",
+             r"Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks",
+             r"Illuminate\Http\Middleware\TrustProxies",
+             r"Fruitcake\Cors\CorsService", r"Illuminate\Http\Middleware\HandleCors",
+             r"Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance",
+             r"Illuminate\Http\Middleware\ValidatePostSize",
+             r"Illuminate\Foundation\Http\Middleware\TrimStrings",
+             r"Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull"]
+    terminate = route + outer
+    dispatch = outer + route + [r"App\Services\Pricing"]
+    names = terminate + (dispatch + terminate) * (requests - 1)
+    return "".join(f"phpc_transient {name}\n" for name in names).encode()
+
+
 def bench(args, tmp, result):
     env = dict(PATH=os.environ["PATH"], APP_ENV="testing", APP_DEBUG="false",
                APP_KEY="base64:" + base64.b64encode(os.urandom(32)).decode(), TMPDIR=str(tmp))
     cases = {}
     probes = {"check_actions.php": 6, "check_middleware.php": 0, "check_cookies.php": 4,
-              "check_session.php": 0, "check_history.php": 0, "check_signature.php": 0}
+              "check_session.php": 0, "check_history.php": 0, "check_signature.php": 0,
+              "check_termination.php": 0, "check.php": 0}
     expected = {}
     for probe in probes:
         out, err, _ = launch(["php", "-n", HERE / probe, args.stock], tmp, env, PHPC_STATE_DIR=str(tmp / "stock"))
         if not out or err:
             raise ValueError(f"invalid stock {probe} result")
         expected[probe] = out
-    for label in ("base", "actions", "session", "both", "all"):
+    for label in ("base", "actions", "session", "both", "all", "transients"):
         pair = getattr(args, label)
         if not pair:
             continue
@@ -42,29 +66,42 @@ def bench(args, tmp, result):
         cases[label] = {"php": cli + [app / "request.php", "json"], "vm": [vm, "json"],
                         "resolve": cli + [HERE / "parameters.php", app]}
         result["samples_ns"][label] = {k: [] for k in cases[label]}
-        planned = label in ("actions", "both", "all")
-        session = label in ("session", "both", "all")
+        complete = label in ("all", "transients")
+        planned = complete or label in ("actions", "both")
+        session = complete or label in ("session", "both")
         state = dict(env, PHPC_STATE_DIR=str(tmp / label))
         for probe, hits in probes.items():
             out, err, _ = launch(cli + [HERE / probe, app], tmp, state, PHPC_ACTION_TRACE="1")
             if expected[probe] != out or err != ACTION * (hits if planned else 0):
                 raise ValueError(f"{label} {probe} mismatch: {err[:160]!r}")
+        if label == "transients":
+            out, err, _ = launch(cli + [HERE / "check_termination.php", app], tmp, state,
+                                 PHPC_DI_TRACE="1", PHPC_TRANSIENT_TRACE="1")
+            # Warm factory, nested registration, then an instance. Throwing
+            # factories must never reach the constructor trace or replay.
+            if (out != expected["check_termination.php"]
+                    or err.count(b"phpc_di construct Consumer\n") != 3
+                    or err.count(b"phpc_transient Consumer\n") != 1):
+                raise ValueError("Missing constructor plan or incorrect callback handling")
         for kind in ("php", "vm"):
             cmd = cases[label][kind] + ["3"]
             flags = {"PATH": ""} if kind == "vm" else {}
             for flag, proof in (("PHPC_TRACE", NATIVE * 3), ("PHPC_HTTP_TRACE", b"phpc_http native 7\n" * 5),
                                 ("PHPC_ACTION_TRACE", ACTION * 3 if planned else b""),
                                 ("PHPC_SESSION_TRACE", SESSION * 3 if session else b""),
-                                ("PHPC_HISTORY_TRACE", HISTORY * 3 if label == "all" else b""),
-                                ("PHPC_ENVELOPE_TRACE", PACK * 3 if label == "all" else b"")):
+                                ("PHPC_HISTORY_TRACE", HISTORY * 3 if complete else b""),
+                                ("PHPC_ENVELOPE_TRACE", PACK * 3 if complete else b""),
+                                ("PHPC_TRANSIENT_TRACE", transient_trace(3) if label == "transients" else b"")):
                 out, err, _ = launch(cmd, tmp, state, **flags, **{flag: "1"})
                 if out != BODY or err != proof:
                     raise ValueError(f"{label} {kind} {flag} failed: {err[:160]!r}")
             if kind == "vm":
                 out, err, _ = launch(cmd, tmp, state, PATH="", PHPC_VM_TRACE="1")
                 required = [b"/Routing/ControllerDispatcher.php\n"]
-                if label == "all":
+                if complete:
                     required += [b"/Session/Store.php\n", b"/Encryption/Encrypter.php\n"]
+                if label == "transients":
+                    required.append(b"/Container/Container.php\n")
                 if out != BODY or any(path not in err for path in required):
                     raise ValueError("Missing VM framework module")
     result["load_start"] = os.getloadavg()
@@ -108,16 +145,20 @@ def bench(args, tmp, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stock", type=lambda p: Path(p).resolve(), required=True)
-    for name in ("base", "actions", "session", "both", "all"):
+    for name in ("base", "actions", "session", "both", "all", "transients"):
         parser.add_argument("--"+name, nargs=2, metavar=("REUSABLE", "VM"), type=lambda p: Path(p).resolve())
     parser.add_argument("--rounds", default=20, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     parser.add_argument("--resolutions", default=10000, type=int)
     args = parser.parse_args()
-    if min(args.rounds, args.requests, args.resolutions) <= 0 or not (
-            args.base and (args.actions or args.session or args.both or args.all)
-            or args.both and args.all and not (args.actions or args.session)):
-        parser.error("require positive sample sizes and a comparison build")
+    if min(args.rounds, args.requests, args.resolutions) <= 0:
+        parser.error("require positive sample sizes")
+    if not args.base and (args.actions or args.session):
+        parser.error("individual action or session comparisons require --base")
+    if sum(bool(pair) for pair in (args.base, args.actions, args.session, args.both, args.all, args.transients)) < 2:
+        parser.error("provide at least two builds")
+    if args.transients and not args.all:
+        parser.error("--transients requires --all as a control")
     result = dict(failed=True, cpus=os.cpu_count(), order=[], samples_ns={}, stats={},
                   requests=args.requests, resolutions=args.resolutions, rounds=args.rounds)
     try:

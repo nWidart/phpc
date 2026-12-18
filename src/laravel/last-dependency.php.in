@@ -1,0 +1,13 @@
+<?php
+// The earlier arguments are already resolved instances. Resolve one final
+// required type through the live container, with the original build stack.
+// There is no replay once make() starts, even if a hook changes the bindings.
+if (\count($instances) + 1 === \count($phpcPlans[$concrete])) {
+    $this->buildStack[] = $concrete;
+    try {
+        $instances[] = $this->make($phpcType);
+    } finally {
+        \array_pop($this->buildStack);
+    }
+    break;
+}

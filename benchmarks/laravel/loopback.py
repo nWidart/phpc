@@ -14,7 +14,7 @@ import time
 
 sys.dont_write_bytecode = True
 from compare import HERE, NATIVE, summary
-from paired import ACTION, HISTORY, PACK, SESSION, UNPACK
+from paired import ACTION, HISTORY, PACK, SESSION, UNPACK, transient_trace
 
 
 def connected():
@@ -89,10 +89,11 @@ def sample(cmd, env, n, expected=b""):
 
 def bench(args, tmp, result):
     if args.vm_pair:
-        commands = {mode: [exe, "--embedded"] for mode, exe in zip(("both", "all"), args.vm_pair)}
+        labels = ("all", "transients") if args.compare_transients else ("both", "all")
+        commands = {mode: [exe, "--embedded"] for mode, exe in zip(labels, args.vm_pair)}
     else:
         commands = {"stock": ["php", "-n", HERE / "worker.php", args.stock]}
-        for mode in ("di", "http", "both", "all"):
+        for mode in ("di", "http", "both", "all", "transients"):
             root = getattr(args, mode)
             if not root:
                 continue
@@ -102,18 +103,23 @@ def bench(args, tmp, result):
     for mode, cmd in commands.items():
         state = dict(env, PHPC_STATE_DIR=str(tmp / mode))
         sample(cmd, dict(state, PHPC_TRACE="1"), 2, b"" if mode == "stock" else NATIVE * 6)
-        http = mode in ("http", "both", "all")
+        complete = mode in ("all", "transients")
+        planned = complete or mode == "both"
+        http = planned or mode == "http"
         sample(cmd, dict(state, PHPC_HTTP_TRACE="1"), 2, b"phpc_http native 7\n" * 11 if http else b"")
         if args.vm_pair:
             sample(cmd, dict(state, PHPC_VM_TRACE="1"), 2)
-        if "both" in commands:
-            sample(cmd, dict(state, PHPC_ACTION_TRACE="1"), 2, ACTION * 6 if mode in ("both", "all") else b"")
-            sample(cmd, dict(state, PHPC_SESSION_TRACE="1"), 2, SESSION * 6 if mode in ("both", "all") else b"")
+        if "both" in commands or "all" in commands:
+            sample(cmd, dict(state, PHPC_ACTION_TRACE="1"), 2, ACTION * 6 if planned else b"")
+            sample(cmd, dict(state, PHPC_SESSION_TRACE="1"), 2, SESSION * 6 if planned else b"")
         if "all" in commands:
             # First visit for each client has no cookies. Both are replayed on each subsequent GET.
             proof = PACK * 2 + (UNPACK + PACK) * 4
-            sample(cmd, dict(state, PHPC_ENVELOPE_TRACE="1"), 2, proof if mode == "all" else b"")
-            sample(cmd, dict(state, PHPC_HISTORY_TRACE="1"), 2, HISTORY * 6 if mode == "all" else b"")
+            sample(cmd, dict(state, PHPC_ENVELOPE_TRACE="1"), 2, proof if complete else b"")
+            sample(cmd, dict(state, PHPC_HISTORY_TRACE="1"), 2, HISTORY * 6 if complete else b"")
+        if "transients" in commands:
+            proof = transient_trace(6) if mode == "transients" else b""
+            sample(cmd, dict(state, PHPC_TRANSIENT_TRACE="1"), 2, proof)
         result["samples"][mode] = []
 
     result["load_start"] = os.getloadavg()
@@ -140,16 +146,22 @@ def main():
         parser.add_argument("--"+name, type=lambda s: Path(s).resolve())
     parser.add_argument("--both", type=lambda s: Path(s).resolve(), help="reusable HTTP with actions and session")
     parser.add_argument("--all", type=lambda s: Path(s).resolve(), help="add cookies and history to --both")
-    parser.add_argument("--vm-pair", nargs=2, type=lambda s: Path(s).resolve(), metavar=("BOTH", "ALL"),
+    parser.add_argument("--transients", type=lambda s: Path(s).resolve(), help="add transients to --all")
+    parser.add_argument("--compare-transients", action="store_true", help="use --vm-pair ALL TRANSIENTS")
+    parser.add_argument("--vm-pair", nargs=2, type=lambda s: Path(s).resolve(), metavar=("REFERENCE", "CANDIDATE"),
                         help="compare two standalone VM executables built with worker.php as entry")
     parser.add_argument("--rounds", default=12, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     args = parser.parse_args()
     if args.vm_pair:
-        if any((args.stock, args.di, args.http, args.both, args.all)):
+        if any((args.stock, args.di, args.http, args.both, args.all, args.transients)):
             parser.error("--vm-pair is a separate standalone comparison")
     elif not all((args.stock, args.di, args.http)):
         parser.error("provide --stock, --di and --http or --vm-pair")
+    if args.compare_transients and not args.vm_pair:
+        parser.error("--compare-transients requires --vm-pair")
+    if args.transients and not args.all:
+        parser.error("--transients requires --all")
     if args.all and not args.both:
         parser.error("--all requires --both for comparison")
     if min(args.rounds, args.requests) < 1:

@@ -1,0 +1,17 @@
+<?php
+// Recheck after construction. A constructor may install an extender, rebind
+// the class or register a callback. On a miss continue with this same object.
+if ($this::class === \Illuminate\Foundation\Application::class
+    && !$needsContextualBuild && $concrete === $abstract && \is_string($abstract)
+    && !isset($this->bindings[$abstract]) && !isset($this->instances[$abstract])
+    && !isset($this->aliases[$abstract]) && !isset($this->extenders[$abstract])
+    && \array_key_exists($abstract, $this->checkedForSingletonOrScopedAttributes)
+    && $this->checkedForSingletonOrScopedAttributes[$abstract] === null
+    && $this->globalResolvingCallbacks === [] && $this->globalAfterResolvingCallbacks === []
+    && \PHPC_NAMESPACE\phpc_unobserved($abstract, $object, $this->resolvingCallbacks, $this->afterResolvingCallbacks)) {
+    static $phpcTrace;
+    if ($phpcTrace ??= \getenv('PHPC_TRANSIENT_TRACE') === '1') {
+        \fprintf(\STDERR, "phpc_transient %s\n", $abstract);
+    }
+    goto phpcResolved;
+}
