@@ -33,6 +33,7 @@ pub enum RowKind {
     // Loaded once per iteration, before any branches in the body.
     Integer { slot: usize },
     Tested { slot: usize },
+    String,
     Array,
     StdClass,
 }
@@ -43,7 +44,24 @@ pub enum ArrayKey {
     Index(Value),
 }
 
+pub enum ConstantName {
+    Row,
+    Parameter(usize),
+}
+
 pub enum Step {
+    Constant {
+        dest: usize,
+        name: ConstantName,
+        late: bool,
+    },
+    FirstByte {
+        dest: usize,
+    },
+    StoreIndex {
+        index: Value,
+        value: Value,
+    },
     Append(Value),
     StoreKey(Value),
     Lookup {
@@ -164,6 +182,12 @@ pub struct Effects {
     pub uses_ord: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reads_properties: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uses_constant: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_constant: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub late_static: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub inlined_methods: usize,
     #[serde(skip_serializing_if = "is_zero")]
@@ -184,6 +208,7 @@ fn is_zero(value: &usize) -> bool {
 impl Effects {
     pub fn can_inline(&self) -> bool {
         self.inlined_methods == 0
+            && !self.uses_constant
             && !self.reads_properties
             && !self.iterates
             && !self.reads_rows

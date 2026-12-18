@@ -120,8 +120,10 @@ impl State {
     fn forget_writes(&mut self, steps: &[Step], writes: &mut [usize]) {
         for step in steps {
             match step {
-                Step::Append(_) | Step::StoreKey(_) => {}
-                Step::Set { dest, .. }
+                Step::Append(_) | Step::StoreKey(_) | Step::StoreIndex { .. } => {}
+                Step::Constant { dest, .. }
+                | Step::FirstByte { dest }
+                | Step::Set { dest, .. }
                 | Step::Exit { dest, .. }
                 | Step::Binary { dest, .. }
                 | Step::Lookup { dest, .. }
@@ -263,7 +265,7 @@ impl Analysis<'_> {
                 continue;
             }
             match *step {
-                Step::Append(_) | Step::StoreKey(_) => {}
+                Step::Append(_) | Step::StoreKey(_) | Step::StoreIndex { .. } => {}
                 Step::Join { .. } => unreachable!(),
                 Step::Exit { dest, value } => {
                     state.slots[dest] = state.get(value);
@@ -327,9 +329,10 @@ impl Analysis<'_> {
                         .map_or(i128::from(u32::MAX), |p| p.max_rows as i128);
                     self.iterations(state, body, None, count);
                 }
-                Step::Property { dest, .. } | Step::Lookup { dest, .. } => {
-                    state.slots[dest] = Bounds::ANY
-                }
+                Step::FirstByte { dest } => state.slots[dest] = Bounds(0, 255),
+                Step::Constant { dest, .. }
+                | Step::Property { dest, .. }
+                | Step::Lookup { dest, .. } => state.slots[dest] = Bounds::ANY,
                 Step::ReadString { dest, offset, .. } => {
                     state.slots[dest] = Bounds(0, if offset.is_some() { 255 } else { MAX });
                 }
