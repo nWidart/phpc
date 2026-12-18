@@ -29,6 +29,34 @@ fall back to the original PHP. Test both paths for every new compiler pattern.
 - For docs-only changes, verify links and examples. Always run
   `git diff --cached --check` and review the staged diff before committing.
 
+## Write benchmark reports
+
+- Put each new measured experiment in its own Markdown file under
+  [benchmarks](benchmarks/README.md) and link it from the index. Preserve earlier
+  results. Mark superseded reports historical and link to their replacements.
+- Start with a short `# Title`, then `**Result:**`, `**Setup:**` and `**Status:**`
+  (Current or Historical). Lead with what changed, the workload, baseline and
+  candidate values with units, and the practical takeaway. Include regressions,
+  mixed results and inconclusive runs. Keep detailed tables below the summary.
+- Record the run date, tested revisions, hardware and host load, OS, PHP and
+  framework versions, flags, fixture, warmup, sample count and timing boundaries.
+  Give reproduction commands and explain how you checked output and failures.
+  For latency include p50, p95 and worst stalls when available. Separate cold
+  starts from warm runs and isolated probes from whole applications.
+- Follow [Add a benchmark](website/README.md#add-a-benchmark) in the same PR.
+  Commit the report first so its publication SHA and timestamp are available
+  for [records.json](website/src/benchmarks/records.json). Keep these distinct
+  from the tested revisions and measurement date. Never invent missing data.
+  Update the matching entry when correcting an existing report.
+- Choose the workload and outcome from [the catalog](website/src/benchmarks/catalog.ts).
+  Give the chart a metric, units and direction. Check every label and value
+  against the report. Compare like-for-like runs only. Connect points in a
+  history chart only when the fixture, environment and timing boundaries match.
+  Show separate runs as separate pairs.
+- Run `npm ci` and `npm run build` in `website/`. Check the timeline order,
+  workload and outcome filters, chart values and links to the full report
+  and publication commit.
+
 ## Open the PR
 
 - Commit only task files. Follow [Conventional Commits](CONTRIBUTING.md#commits)
