@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/static-calls",
+    "published": "2026-12-18T19:03:07+01:00",
+    "measured": "2026-12-18",
+    "commit": "a8aba05",
+    "group": "native",
+    "outcome": "mixed",
+    "metric": "128 static pricing calls · median ns per basket · lower is better",
+    "rows": [["Stock PHP", 1593.70], ["Before inlining", 2307.26], ["Guarded loop", 130.58]],
+    "note": "The loop checks the helper once per basket. Empty and one-trip baskets regressed. Two trips beat the previous build but still trailed stock PHP."
+  },
+  {
     "source": "coverage/free-calls",
     "published": "2026-12-18T18:53:40+01:00",
     "measured": "2026-12-18",

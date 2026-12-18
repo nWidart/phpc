@@ -113,12 +113,16 @@ fn integer_properties(header: &[Token]) -> BTreeSet<&str> {
 
 const MODIFIERS: &[&str] = &["public", "private", "protected", "final", "static"];
 
-fn instance(prefix: &[Token]) -> bool {
-    !prefix
+fn method_modifiers(prefix: &[Token]) -> impl Iterator<Item = &str> {
+    prefix
         .iter()
         .rev()
         .take_while(|t| MODIFIERS.iter().any(|m| t.text.eq_ignore_ascii_case(m)))
-        .any(|t| t.text.eq_ignore_ascii_case("static"))
+        .map(|t| t.text.as_str())
+}
+
+fn instance(prefix: &[Token]) -> bool {
+    !method_modifiers(prefix).any(|m| m.eq_ignore_ascii_case("static"))
 }
 
 // Analyze only referenced declarations in the same lexical class. Each
@@ -237,10 +241,13 @@ pub(super) fn independent(
             {
                 // TOKEN_PARSE has validated the header, including extends and
                 // implements. Neither anonymous classes nor ::class have names.
-                class = rest
-                    .get(1)
-                    .filter(|t| t.kind == Kind::Name)
-                    .map(|t| &t.text);
+                class = rest.get(1).filter(|t| t.kind == Kind::Name).map(|t| {
+                    if namespace.is_empty() {
+                        t.text.clone()
+                    } else {
+                        format!("{namespace}\\{}", t.text)
+                    }
+                });
                 if class.is_some() {
                     fields = integer_properties(rest);
                     methods = method_summaries(rest, &fields, imports);
@@ -250,7 +257,7 @@ pub(super) fn independent(
                 let Some(name) = declaration(rest) else {
                     continue;
                 };
-                let member = class.filter(|_| braces == 1);
+                let member = class.as_deref().filter(|_| braces == 1);
                 let modifiers: &[&str] = if member.is_some() { MODIFIERS } else { &[] };
                 let reason = if (braces != 0 && member.is_none()) || controls != 0 {
                     "nested_scope"
@@ -263,7 +270,9 @@ pub(super) fn independent(
                         Scope::Independent
                     };
                     let mut parser = Parser::new(rest, &no_callees, &[], scope, imports);
-                    if member.is_some() && instance(&tokens[..i]) {
+                    parser.class = member;
+                    let is_instance = instance(&tokens[..i]);
+                    if member.is_some() && is_instance {
                         parser.methods = Some(&methods);
                         parser.properties = Some(&fields);
                     }
@@ -280,8 +289,14 @@ pub(super) fn independent(
                         }
                         if let Some(class) = member {
                             kernel.name = format!("{class}::{}", kernel.name);
-                        }
-                        if !namespace.is_empty() {
+                            if let super::Body::Integer(body) = &mut kernel.body {
+                                body.public_static = !is_instance
+                                    && !method_modifiers(&tokens[..i]).any(|m| {
+                                        m.eq_ignore_ascii_case("private")
+                                            || m.eq_ignore_ascii_case("protected")
+                                    });
+                            }
+                        } else if !namespace.is_empty() {
                             kernel.name = format!("{namespace}\\{}", kernel.name);
                         }
                         kernels.push(kernel);

@@ -13,7 +13,9 @@ HERE = Path(__file__).resolve().parent
 
 CASES = ["rate", "line", "pair", 0, 1, 16, 128]
 EXPECTED = {"rate": 7, "direct": 17, "line": 17, "pair": 41}
-EXPECTED.update({n: sum(7 * (i & 15) + 3 for i in range(n)) for n in CASES[3:]})
+STATIC_CASES = ["line", "single", "plain", 0, 1, 2, 4, 16, 128]
+EXPECTED.update(single=17, plain=0)
+EXPECTED.update({n: sum(7 * (i & 15) + 3 for i in range(n)) for n in STATIC_CASES[3:]})
 
 
 def run(argv, **variables):
@@ -58,7 +60,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--phpc", type=Path, default=HERE.parents[1] / "target/release/phpc")
-    parser.add_argument("--free", action="store_true", help="compare free functions with PHPC_COST_MODEL=1")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--static", action="store_true", help="compare cross-class static calls")
+    mode.add_argument("--free", action="store_true", help="compare free functions with PHPC_COST_MODEL=1")
     parser.add_argument("--rounds", type=int, default=30)
     parser.add_argument("--calls", type=int, default=20000)
     args = parser.parse_args()
@@ -66,7 +70,10 @@ def main():
         parser.error("use a positive multiple of six rounds and at least two calls")
     source = HERE / ("free_calls.php" if args.free else "method_calls.php")
     cases = CASES
-    if args.free:
+    if args.static:
+        source = HERE / "static_calls.php"
+        cases = STATIC_CASES
+    elif args.free:
         cases = ["rate", "direct", *CASES[1:]]
     report = dict(php=check_clean(run(["php", "-n", "-r", "echo PHP_VERSION;"])).decode(),
                   fixture=source.name, calls=args.calls, rounds=args.rounds, ns_per_call={})
@@ -78,7 +85,14 @@ def main():
             check_clean(run([compiler, "build", source, out], **options))
             commands[name] = [*extensions(out / "native.so"), out / "main.php"]
         sample(commands["php"], 1, cases=cases)
-        if args.free:
+        if args.static:
+            prefix = b"phpc_native_0 native\n" * 2 + b"phpc_native_1 native\n"
+            sample(commands["reference"], 1, prefix + b"phpc_native_0 native\n" * sum(cases[3:]),
+                   cases=cases)
+            sample(commands["candidate"], 1, prefix + b"phpc_native_0 native\n"
+                   + b"phpc_native_2 native\n" * len(cases[5:]),
+                   cases=cases)
+        elif args.free:
             sample(commands["reference"], 1, b"phpc_native_0 native\nphpc_native_1 native\n"
                    b"phpc_native_2 native\nphpc_native_3 native\n" + b"phpc_native_4 native\n" * 4,
                    cases=cases)

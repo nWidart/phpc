@@ -65,6 +65,20 @@ The profitability rule is deliberately narrow. A single property fetch or a meth
 - Four rounds resolve forward calls. A caller may expand at most 32 method calls within the existing instruction budget. An unresolved dependency leaves the caller in PHP.
 - The receiver must match the declaring class exactly, even for arithmetic without property access. On a subclass, Zend executes the original caller and chooses any overrides. Each expansion has fresh local slots and its own return target. Arguments run in order even if unused. Overflow or an invalid read replays the outer PHP body, preserving the original error location and frames.
 
+## Cross-class static calls
+
+A counted loop inside a named class method can expand a call such as `\Shop\Tariff::line($i & 15)`. The other class may appear later in the same file or in a [linked module](linked-calls.md). Try the [pricing fixture](../benchmarks/coverage/static_calls.php).
+
+~~~sh
+PHPC_ANALYSIS=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/static_calls.php 1
+~~~
+
+`Basket::total` reports one `effects.inlined_static_calls` site and a `shop\tariff::line` binding. The outer wrapper tests the integer loop bound before entering C. For zero or one planned iteration it runs the original body. For two or more, the extension checks each distinct binding once per entry. A skipped branch or early return can still mean fewer actual calls. The [measurements](../benchmarks/coverage/static-calls.md) show a remaining cost for small loops. This rule applies with either setting of `PHPC_COST_MODEL`.
+
+- Only a fully qualified class name and a literal method name qualify. The callee must be a directly declared public static method with one to four positional integer parameters, an integer result and a complete loop-free summary. Its free-function dependencies also need live bindings. A caller can expand up to 32 static sites within the instruction budget.
+- The loop limit must be an unconditionally typed integer parameter. Single calls outside the loop, imports used as class names, dynamic names, `self::`, `parent::` and `static::` stay in PHP. Zend still dispatches the outer method and handles overrides.
+- A missing class, incompatible method or overflow discards all native state. The original PHP body starts from its arguments, so only PHP can trigger an autoloader or throw a call error. A later invocation can use a newly loaded class.
+
 ## Free-function entry costs
 
 Set `PHPC_COST_MODEL=1` **when compiling** to leave simple free functions in Zend for direct calls. Without this option, the compiler retains their native entry points. Run the same command with and without the option to see which wrappers disappear.
@@ -97,7 +111,7 @@ Standard output keeps the usual array of selected kernels. The environment varia
 | `unsupported_signature` | Declaration outside the supported signatures |
 | `unsupported_body` | Body failed the arithmetic, control flow or resource checks |
 | `inline_only` | Direct calls stay in PHP under a method or free-function cost rule |
-| `unresolved_method` | No eligible same-class method summary is available |
+| `unresolved_method` | No eligible receiver or static method summary at this call site |
 | `unresolved_call` | A call has no permitted target in this pass |
 | `nested_scope` | Declaration inside an unsupported block or alternative control body |
 | `unsupported_context` | No proven declaration boundary, for example after an attribute |
