@@ -2,7 +2,7 @@
 
 This directory holds every phpc benchmark: the runners, the fixtures and the measured results. Each page opens with its result, its setup and its status.
 
-All published results come from one 16-core Apple M3 Max (macOS arm64) with PHP 8.4.29 NTS. The machine was often busy, and each page records its load. Compare numbers only within one page. Separate runs of the same workload can differ by more than the effect being measured.
+The reports use a 16-core Apple M3 Max (macOS arm64) with PHP 8.4.29 NTS unless otherwise noted. The machine was often busy, and each page records its load. Compare numbers only within one page. Separate runs of the same workload can differ by more than the effect being measured.
 
 The [same-class method comparison](coverage/method-calls.md) measures direct getters, two line calculations and loops from zero to 128 iterations.
 
@@ -23,6 +23,7 @@ The [same-class method comparison](coverage/method-calls.md) measures direct get
 
 | Page | Measures |
 |---|---|
+| [Scalar wrapper costs](coverage/scalar-calls.md) | Direct methods, string operations and arithmetic under two cost models on PHP 8.3 and 8.4. |
 | [Keeping loops missed by training](composer-profile/loops.md) | Warm two-rate quotes recovered to default speed. Cold results were mixed. |
 | [Held-out Composer call profiles (historical)](composer-profile/README.md) | Training on one shipping route slowed two-rate quotes by 10.4% versus default. Includes four locked controls. |
 | [Cross-class static calls](coverage/static-calls.md) | Live binding checks, short-loop cutoff and repeated pricing calls. |
