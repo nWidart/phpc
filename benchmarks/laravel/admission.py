@@ -1,6 +1,7 @@
 """Generate open-loop arrivals for the private Rust admission example."""
 import argparse
 import base64
+from contextlib import ExitStack
 import itertools
 import json
 import os
@@ -64,8 +65,10 @@ def verify(row, count, workers, queue):
             or row["peak"] > workers * (1 + queue)
             or any(row[k] < 0 for k in (*OUTCOMES, "dropped", "within_2ms", "transfers"))
             or row["transfers"] > row["validated"] - row["steps"][0]
-            or (row["policy"] != "shared" and row["transfers"])
+            or (row["policy"] not in ("shared", "memory") and row["transfers"])
             or (not row["dispatch_us"] and (row["deadline_rejected"] or row["expired"]))
+            or (row["dispatch_us"] == "adaptive" and not (
+                500_000 <= row["adaptive_budget_ns"]["p50"] <= row["adaptive_budget_ns"]["max"] <= 1_600_000))
             or not row["validated"]
             or row["scheduled_ns"]["over_2ms"] + row["within_2ms"] != row["validated"]):
         raise ValueError("missing responses, no completions or invalid admission accounting")
@@ -76,7 +79,14 @@ def sample(args, plan, policy, queue, burst, dispatch, cache):
     env = dict(os.environ, APP_KEY=key, PHPC_POOL_CACHE=cache)
     command = [args.driver, args.executable, policy, *map(str, (
         args.workers, queue, args.clients, args.offers, args.rate, burst, dispatch))]
-    with subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+    with ExitStack() as stack:
+        if policy == "memory":
+            from memory_owner import owner
+            directory = stack.enter_context(tempfile.TemporaryDirectory())
+            stack.enter_context(owner([str(args.executable.resolve(strict=True))], directory, key, cache=cache))
+            env["PHPC_SESSION_DIR"] = directory
+        proc = stack.enter_context(subprocess.Popen(
+            command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
         if proc.stdout.readline() != b"ready\n":
             raise ValueError("receiver warmup failed")
         try:
@@ -101,11 +111,23 @@ def summarize(rows):
                             for p in ("p50", "p95", "p99")} for k in ("cpu", "wall")}
     out["totals"] = {k: sum(row[k] for row in rows)
                      for k in ("dropped", *OUTCOMES, "within_2ms", "transfers")}
+    if rows[0]["dispatch_us"] == "adaptive":
+        out["adaptive_budget_ns"] = {p: median(row["adaptive_budget_ns"][p] for row in rows)
+                                     for p in ("p50", "p95", "p99")}
     offered = sum(row["received"] + row["dropped"] for row in rows)
     out["offered"] = offered
     out["within_2ms_fraction"] = out["totals"]["within_2ms"] / offered
     out["rejected"] = offered - out["totals"]["validated"]
     return out
+
+
+def dispatch_budget(value):
+    if value == "adaptive":
+        return value
+    budget = int(value)
+    if not 0 <= budget <= 2000:
+        raise argparse.ArgumentTypeError("dispatch budget must be 0..2000 or adaptive")
+    return budget
 
 
 def main():
@@ -119,17 +141,16 @@ def main():
     parser.add_argument("--rate", type=int, default=14000)
     parser.add_argument("--bursts", type=int, nargs="+", default=[1, 16])
     parser.add_argument("--queues", type=int, nargs="+", default=[0, 1, 3])
-    parser.add_argument("--policies", nargs="+", choices=("fixed", "least", "file", "shared"),
-                        default=["fixed", "least"], help="file pins sessions, shared allows movement")
-    parser.add_argument("--dispatch-us", type=int, nargs="+", default=[0],
-                        help="latest dispatch in microseconds from scheduled slot (0 disables expiry)")
+    parser.add_argument("--policies", nargs="+", choices=("fixed", "least", "file", "shared", "memory"),
+                        default=["fixed", "least"], help="file pins file sessions, shared and memory allow movement")
+    parser.add_argument("--dispatch-us", type=dispatch_budget, nargs="+", default=[0],
+                        help="latest dispatch from scheduled slot in microseconds, adaptive or 0 to disable expiry")
     parser.add_argument("--seed", type=int, default=17)
     args = parser.parse_args()
     if not (1 <= args.workers <= 32 and 1 <= args.clients <= 4096 and 1 <= args.offers <= 18000
             and 1 <= args.rate <= 1_000_000 and 1 <= args.rounds <= 100
             and all(1 <= b <= args.offers for b in args.bursts)
             and all(0 <= q <= 64 for q in args.queues)
-            and all(0 <= d <= 2000 for d in args.dispatch_us)
             and len(set(args.dispatch_us)) == len(args.dispatch_us)
             and len(set(args.policies)) == len(args.policies)
             and len(set(args.bursts)) == len(args.bursts) and len(set(args.queues)) == len(args.queues)):

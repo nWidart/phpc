@@ -1,5 +1,7 @@
 # Dispatch deadlines and shared Laravel sessions
 
+For the subsequent [shared-memory and adaptive deadline experiments](memory.md), use the same generator with the updated fixture.
+
 ## Runtime contract
 
 [Pool](../../src/pool/mod.rs) accepts an optional absolute Rust `Instant` through `try_submit_until(index, frame, deadline)` or `try_schedule_until(&mut session, frame, deadline)`. The original APIs keep their existing behavior.

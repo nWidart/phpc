@@ -127,7 +127,9 @@ The [worker lifecycle experiments](../benchmarks/laravel/lifecycle.md) cover coo
 
 [Independent load generation and session-aware admission](../benchmarks/laravel/admission.md) now account for every scheduled arrival, worker queue delay, rejected work, useful throughput and worker CPU time. Session handles pin to a worker generation by default and fail closed on ambiguous outcomes.
 
-[Dispatch deadlines and shared session storage](../benchmarks/laravel/deadlines.md) let queued requests expire before sending and opt individual sessions into least-loaded placement. Sequential Laravel file sessions survived clean worker replacement across stock and standalone processes. Next, test skewed traffic, independent clients presenting the same cookie, store failures and cross-process locking. Profile file I/O and compare shared backends with realistic cleanup. Investigate slow PHP child starts, request-scoped controller dependencies and application singletons before generalizing the worker. Preserve authentication, cookie validation and token checks.
+[Dispatch deadlines and shared session storage](../benchmarks/laravel/deadlines.md) let queued requests expire before sending and opt individual sessions into least-loaded placement. Sequential Laravel file sessions survived clean worker replacement across stock and standalone processes.
+
+[Shared-memory sessions and adaptive dispatch](../benchmarks/laravel/memory.md) add a bounded, volatile Laravel fixture with process-shared locks and a reusable service-time estimator. Four workers exercised concurrent updates, stale cookies and logout contention. Next, measure sustained hot-session contention and changing service costs. Compare durable backends, crash recovery and cleanup before production use. Investigate slow PHP child starts, request-scoped controller dependencies and application singletons before generalizing the worker. Preserve authentication, cookie validation and token checks.
 
 ## Decisions to revisit
 

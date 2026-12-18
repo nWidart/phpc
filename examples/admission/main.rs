@@ -3,7 +3,7 @@
 mod client;
 
 use client::Client;
-use phpc::pool::{Limits, Pending, Pool, Response, Session};
+use phpc::pool::{AdaptiveDeadline, Limits, Pending, Pool, Response, Session};
 use serde_json::{Value, json};
 use std::env;
 use std::io::{self, BufRead, Read, Write};
@@ -62,6 +62,8 @@ struct Job {
 
 #[derive(Default)]
 struct Report {
+    adaptive: Option<AdaptiveDeadline>,
+    budgets: Vec<u64>,
     stale: usize,
     deadline_rejected: usize,
     expired: usize,
@@ -102,6 +104,9 @@ impl Report {
         }
         self.steps[user.auth.step()] += 1;
         user.auth.check(&response)?;
+        if let Some(policy) = &mut self.adaptive {
+            policy.observe(&response);
+        }
         user.previous = (user.auth.step() != 0).then_some(worker);
         let end = admitted + response.elapsed.as_nanos() as u64;
         self.last = self.last.max(end);
@@ -139,13 +144,14 @@ enum Policy {
     Least,
     File,
     Shared,
+    Memory,
 }
 
 struct Config {
     limits: Limits,
     clients: usize,
     policy: Policy,
-    dispatch_us: u64,
+    dispatch_us: Option<u64>,
     offers: u64,
     rate: u64,
     burst: u64,
@@ -158,6 +164,10 @@ fn receive(pool: &Pool, cfg: &Config) -> Result<(Report, u64)> {
     let mut jobs: Vec<Job> = Vec::with_capacity(capacity);
     let mut report = Report {
         per_worker: vec![0; workers],
+        adaptive: cfg
+            .dispatch_us
+            .is_none()
+            .then(|| AdaptiveDeadline::new(Duration::from_nanos(TARGET))),
         ..Report::default()
     };
     let mut input = io::stdin().lock();
@@ -217,19 +227,27 @@ fn receive(pool: &Pool, cfg: &Config) -> Result<(Report, u64)> {
         }
         let frame = user.auth.request();
         if user.auth.step() == 0 {
-            user.session = if cfg.policy == Policy::Shared {
+            user.session = if matches!(cfg.policy, Policy::Shared | Policy::Memory) {
                 Session::shared()
             } else {
                 Session::default()
             };
         }
-        let deadline = if cfg.dispatch_us == 0 {
+        let budget = match &report.adaptive {
+            Some(policy) => {
+                let budget = policy.budget();
+                report.budgets.push(budget.as_nanos() as u64);
+                budget
+            }
+            None => Duration::from_micros(cfg.dispatch_us.unwrap()),
+        };
+        let deadline = if budget.is_zero() {
             None
         } else {
             // Reserve the remainder of the 2 ms target for PHP and transport.
             // Base the budget on the producer's slot, never receiver wakeup.
             let offset = due.checked_sub(anchor).ok_or("invalid arrival origin")?;
-            Some(start + Duration::from_nanos(offset) + Duration::from_micros(cfg.dispatch_us))
+            Some(start + Duration::from_nanos(offset) + budget)
         };
         let result = match (cfg.policy == Policy::Fixed, deadline) {
             (true, None) => pool.try_submit(id % workers, frame),
@@ -292,12 +310,17 @@ fn run() -> Result<Value> {
             queue: queue.parse()?,
             timeout: Duration::from_secs(60),
         },
-        dispatch_us: dispatch.parse()?,
+        dispatch_us: if dispatch == "adaptive" {
+            None
+        } else {
+            Some(dispatch.parse()?)
+        },
         policy: match policy.as_str() {
             "least" => Policy::Least,
             "fixed" => Policy::Fixed,
             "file" => Policy::File,
             "shared" => Policy::Shared,
+            "memory" => Policy::Memory,
             _ => return Err("invalid policy".into()),
         },
         clients: clients.parse()?,
@@ -305,7 +328,7 @@ fn run() -> Result<Value> {
         rate: rate.parse()?,
         burst: burst.parse()?,
     };
-    if cfg.dispatch_us > 2000
+    if cfg.dispatch_us.is_some_and(|us| us > 2000)
         || !(1..=4096).contains(&cfg.clients)
         || !(1..=18000).contains(&cfg.offers)
         || !(1..=1_000_000).contains(&cfg.rate)
@@ -317,7 +340,12 @@ fn run() -> Result<Value> {
     let dir = tempfile::tempdir()?;
     let key = env::var("APP_KEY")?;
     let cache = std::fs::canonicalize(env::var("PHPC_POOL_CACHE")?)?;
-    let sessions = dir.path().join("sessions");
+    let memory = cfg.policy == Policy::Memory;
+    let sessions = if memory {
+        std::fs::canonicalize(env::var("PHPC_SESSION_DIR")?)?
+    } else {
+        dir.path().join("sessions")
+    };
     let file = matches!(cfg.policy, Policy::File | Policy::Shared);
     if file {
         use std::os::unix::fs::DirBuilderExt;
@@ -337,7 +365,10 @@ fn run() -> Result<Value> {
             .current_dir(dir.path())
             .stderr(log.try_clone().unwrap())
             .arg("--auth-timed");
-        if file {
+        if memory {
+            cmd.env("PHPC_SESSION_MEMORY", "1");
+        }
+        if file || memory {
             cmd.env("PHPC_SESSION_DIR", &sessions);
         }
         cmd
@@ -370,6 +401,7 @@ fn run() -> Result<Value> {
         "deadline_rejected":report.deadline_rejected,"expired":report.expired,"transfers":report.transfers,
         "validated":accepted,"within_2ms":timely,"elapsed_ns":elapsed,"rps":rps(accepted),"goodput":rps(timely),
         "peak":report.peak,"per_worker":report.per_worker,"steps":report.steps,"worker_ns":worker,
+        "adaptive_budget_ns":stats(report.budgets),
         "producer_late_ns":stats(report.late),"ingress_ns":stats(report.ingress),
         "queue_ns":stats(report.queue),"scheduled_ns":stats(report.latency)}),
     )

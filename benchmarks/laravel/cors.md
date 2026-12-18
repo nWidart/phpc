@@ -77,7 +77,7 @@ bench=benchmarks/laravel
 out=$(mktemp -d)
 examples/frameworks/setup.sh "$out/projects"
 app="$out/projects/laravel"
-cp "$bench/auth.php" "$app/"
+cp "$bench/auth.php" "$bench/memory_owner.php" "$bench/memory_session.php" "$app/"
 flags=actions,session,cookies,history,transients,routes,wire,guards,factories,injected,gather
 for variant in base fast; do
   opts=$flags

@@ -45,7 +45,7 @@ out=$(mktemp -d)
 examples/frameworks/setup.sh "$out/projects"
 app="$out/projects/laravel"
 bench=benchmarks/laravel
-cp "$bench/auth.php" "$app/"
+cp "$bench/auth.php" "$bench/memory_owner.php" "$bench/memory_session.php" "$app/"
 flags=actions,session,cookies,history,transients,routes,wire,guards
 for build in before after; do
   opts=$flags

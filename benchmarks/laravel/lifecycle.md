@@ -55,7 +55,7 @@ for mode in recycle fresh; do
 done
 
 cp -R "$out/original" "$out/auth-project"
-cp benchmarks/laravel/auth.php "$out/auth-project/"
+cp benchmarks/laravel/auth.php benchmarks/laravel/memory_owner.php benchmarks/laravel/memory_session.php "$out/auth-project/"
 target/release/phpc standalone --composer-vm \
   --laravel-http=actions,session,cookies,history,transients,routes,wire \
   "$out/auth-project/auth.php" "$out/auth"

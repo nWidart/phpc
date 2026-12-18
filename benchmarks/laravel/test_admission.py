@@ -4,7 +4,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from admission import MESSAGE, emit, schedule, verify
+from admission import MESSAGE, dispatch_budget, emit, schedule, verify
 
 
 class AdmissionTest(unittest.TestCase):
@@ -50,6 +50,12 @@ class AdmissionTest(unittest.TestCase):
         timed = dict(row, policy="shared", dispatch_us=1500, transfers=5, busy=0, full=0,
                      expired=1, deadline_rejected=1)
         verify(timed, 10, 2, 1)
+        adaptive = dict(timed, policy="memory", dispatch_us=dispatch_budget("adaptive"),
+                        adaptive_budget_ns={"p50": 1200000, "max": 1500000})
+        verify(adaptive, 10, 2, 1)
+        for invalid in ({"p50": 400000, "max": 1200000}, {"p50": 1500000, "max": 1600001}):
+            with self.assertRaises(ValueError):
+                verify(dict(adaptive, adaptive_budget_ns=invalid), 10, 2, 1)
         for override in (dict(dispatch_us=0), dict(policy="file"), dict(transfers=6), dict(expired=0)):
             with self.assertRaises(ValueError):
                 verify({**timed, **override}, 10, 2, 1)

@@ -13,7 +13,11 @@ use Illuminate\Support\Facades\Facade;
 use Symfony\Component\HttpFoundation\Response;
 
 $timed = $argv === [$argv[0], '--auth-timed'];
-if ((!$timed && $argv !== [$argv[0], '--auth']) || !getenv('APP_KEY') || !getenv('PHPC_STATE_DIR')) {
+$owner = $argv === [$argv[0], '--memory-owner'];
+$memoryMode = getenv('PHPC_SESSION_MEMORY');
+if (($memoryMode !== false && ($memoryMode !== '1' || !getenv('PHPC_SESSION_DIR')))
+    || ($owner && !$memoryMode)
+    || (!$owner && !$timed && $argv !== [$argv[0], '--auth']) || !getenv('APP_KEY') || !getenv('PHPC_STATE_DIR')) {
     exit(2);
 }
 define('LARAVEL_START', microtime(true));
@@ -83,6 +87,7 @@ try {
     $app = require __DIR__.'/bootstrap/app.php';
     $kernel = $app->make(Kernel::class);
     $kernel->bootstrap();
+    $memory = null;
     $sessionDir = getenv('PHPC_SESSION_DIR');
     if ($sessionDir !== false) {
         if (!str_starts_with($sessionDir, '/') || is_link(rtrim($sessionDir, '/'))) {
@@ -97,9 +102,20 @@ try {
             }
         }
         $directoryId = sessionDirectoryId($sessionDir);
+        if ($memoryMode) {
+            require __DIR__.'/memory_owner.php';
+            if ($owner) {
+                MemoryOwner::serve($sessionDir);
+                exit(0);
+            }
+            require __DIR__.'/memory_session.php';
+            $memory = new MemorySession(MemoryOwner::attach($sessionDir), $sessionDir,
+                60 * $app['config']->get('session.lifetime'));
+            $app['session']->extend('probe-memory', static fn () => $memory);
+        }
         // The probe owns cleanup. Never sweep arbitrary files or log session paths.
         $app['config']->set([
-            'session.driver' => 'file', 'session.files' => $sessionDir,
+            'session.driver' => $memory ? 'probe-memory' : 'file', 'session.files' => $sessionDir,
             'session.lottery' => [0, 100], 'logging.default' => 'null',
         ]);
     }
@@ -149,7 +165,12 @@ try {
         if ($sessionDir !== false && sessionDirectoryId($sessionDir) !== $directoryId) {
             throw new RuntimeException();
         }
-        $response = $kernel->handle($request);
+        try {
+            $response = $kernel->handle($request);
+            $memory?->finish();
+        } finally {
+            $memory?->close();
+        }
         if ($timed) {
             $handled = hrtime(true);
         }

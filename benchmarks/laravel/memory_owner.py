@@ -24,10 +24,10 @@ def _ready(proc):
 
 
 @contextmanager
-def owner(command, directory, key):
+def owner(command, directory, key, *, cache=None):
     """Start before workers and stop after all workers have detached."""
     with tempfile.TemporaryDirectory() as state:
-        env = dict(PATH="", TMPDIR=state, PHPC_STATE_DIR=state,
+        env = dict(PATH="", TMPDIR=cache or state, PHPC_STATE_DIR=state,
                    APP_ENV="probe", APP_DEBUG="false", LOG_CHANNEL="stderr",
                    PHPC_SESSION_DIR=directory, PHPC_SESSION_MEMORY="1", APP_KEY=key)
         proc = subprocess.Popen(

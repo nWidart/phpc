@@ -2,8 +2,10 @@
 //! gets an independent connected loopback stream on stdin and stdout.
 //! No public listener. One caller-supplied frame must yield one response.
 //! A failed stream is retired, never restarted or replayed behind the caller.
+mod adaptive;
 mod protocol;
 mod session;
+pub use adaptive::AdaptiveDeadline;
 pub use session::Session;
 use std::sync::atomic::AtomicUsize;
 
