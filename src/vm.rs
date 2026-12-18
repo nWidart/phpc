@@ -1,6 +1,6 @@
 // Experimental trusted, local bundles. Hashes detect damage, not authorship.
 use crate::backend::{self, Target};
-use crate::{Result, digest, frontend, launch};
+use crate::{Result, digest, extensions, frontend, launch};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -22,6 +22,8 @@ struct Manifest {
     runtime: String,
     system_id: String,
     extension: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extensions: Option<extensions::Packaged>,
     entry: String,
     modules: BTreeMap<String, String>,
 }
@@ -112,12 +114,14 @@ echo PHP_VERSION, ':', hash_file('sha256', PHP_BINARY), ':',
     ]))
 }
 
-fn host_loader(root: &Path) -> Command {
+fn host_loader(root: &Path, extensions: Option<&extensions::Packaged>) -> Command {
     launch::loader(
         Path::new("php"),
         Path::new("opcache"),
         root,
         &root.join("native.so"),
+        &root.join("extensions"),
+        extensions.map_or(&[], extensions::Packaged::modules),
     )
 }
 
@@ -268,7 +272,13 @@ pub fn compile(
     })
 }
 
-pub fn pack(entry: &Path, out: &Path, modules: &[OsString], local: bool) -> Result<()> {
+pub fn pack(
+    entry: &Path,
+    out: &Path,
+    modules: &[OsString],
+    local: bool,
+    selection: &extensions::Selection,
+) -> Result<()> {
     let local_root = if local {
         if entry.is_symlink() {
             return Err("local entry cannot be a symlink".into());
@@ -285,10 +295,11 @@ pub fn pack(entry: &Path, out: &Path, modules: &[OsString], local: bool) -> Resu
     };
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().canonicalize()?;
+    let extensions = selection.package(&root)?;
     let app = compile(entry, modules, &root, local_root.as_deref(), None, || {
-        host_loader(&root)
+        host_loader(&root, extensions.as_ref())
     })?;
-    write_bundle(out, &root, app, local_root, None)
+    write_bundle(out, &root, app, local_root, None, extensions)
 }
 
 fn write_bundle(
@@ -297,17 +308,22 @@ fn write_bundle(
     app: Compiled,
     local_root: Option<String>,
     files: Option<files::Files>,
+    extensions: Option<extensions::Packaged>,
 ) -> Result<()> {
     let extension = root.join("native.so");
     let manifest = Manifest {
-        format: if files.is_some() {
-            3
-        } else if local_root.is_some() {
-            2
-        } else {
-            1
-        },
+        // Preserve the distinction between virtual, local and file-backed
+        // layouts. Old readers must reject bundles requiring extra modules.
+        format: (if extensions.is_some() { 3 } else { 0 })
+            + if files.is_some() {
+                3
+            } else if local_root.is_some() {
+                2
+            } else {
+                1
+            },
         files,
+        extensions,
         local_root,
         runtime: runtime()?,
         system_id: app.system_id,
@@ -320,6 +336,9 @@ fn write_bundle(
     fs::create_dir(out)?;
     if let Some(files) = &manifest.files {
         files.write(root, out)?;
+    }
+    if let Some(ext) = &manifest.extensions {
+        ext.write(root, out)?;
     }
     fs::copy(extension, out.join("native.so"))?;
     for module in manifest.modules.keys() {
@@ -344,7 +363,7 @@ fn verified(source: &Path, expected: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn stage(source: &Path, target: &Path, expected: &str) -> Result<()> {
+pub(crate) fn stage(source: &Path, target: &Path, expected: &str) -> Result<()> {
     let bytes = verified(source, expected)?;
     fs::create_dir_all(target.parent().unwrap())?;
     fs::write(target, bytes)?;
@@ -357,9 +376,15 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
         (
             manifest.format,
             manifest.local_root.is_some(),
-            manifest.files.is_some()
+            manifest.files.is_some(),
+            manifest.extensions.is_some()
         ),
-        (1, false, false) | (2, true, false) | (3, true, true)
+        (1, false, false, false)
+            | (2, true, false, false)
+            | (3, true, true, false)
+            | (4, false, false, true)
+            | (5, true, false, true)
+            | (6, true, true, true)
     ) || !manifest.modules.contains_key(&manifest.entry)
     {
         return Err("invalid VM bundle".into());
@@ -385,7 +410,10 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
         .transpose()?;
     let prefix = current.as_deref().unwrap_or(packed);
     let cache = root.join(&manifest.system_id).join(&prefix[1..]);
-    let mut cmd = host_loader(&root);
+    if let Some(ext) = &manifest.extensions {
+        ext.verify(bundle, &root)?;
+    }
+    let mut cmd = host_loader(&root, manifest.extensions.as_ref());
     for (module, hash) in &manifest.modules {
         let file = format!("{}.bin", module_name(module, module != &manifest.entry)?);
         let source = bundle.join("modules").join(&file);
@@ -397,6 +425,9 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
         if manifest.local_root.is_some() {
             register_local(&mut cmd, &format!("{prefix}/{module}"));
         }
+    }
+    if let Some(ext) = &manifest.extensions {
+        ext.check(&root)?;
     }
     if let Some(files) = &manifest.files
         && packed != prefix
@@ -421,6 +452,7 @@ pub fn compile_vendor(
     root: &Path,
     namespace: &str,
     project: &crate::project::Project,
+    shared: &[String],
 ) -> Result<(String, std::collections::BTreeSet<String>)> {
     use std::collections::BTreeSet;
     use std::io::Write;
@@ -443,6 +475,8 @@ pub fn compile_vendor(
             &runtime.join("opcache.so"),
             root,
             &root.join("native.so"),
+            &runtime,
+            shared,
         )
     };
     let system = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;

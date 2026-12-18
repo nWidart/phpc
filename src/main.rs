@@ -1,4 +1,5 @@
 mod backend;
+mod extensions;
 mod frontend;
 mod ir;
 mod laravel;
@@ -94,6 +95,7 @@ fn inspect(program: &ir::Program) -> Result<()> {
 
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
+    let extensions = extensions::Selection::parse(&mut args)?;
     let local = matches!(args.as_slice(), [cmd, flag, ..] if cmd == "pack" && flag == "--local");
     if local {
         args.remove(1);
@@ -113,10 +115,18 @@ fn cli() -> Result<ExitCode> {
         _ => laravel::Mode::Off,
     };
     match args.as_slice() {
+        [cmd] if cmd == "extensions" => {
+            extensions::report(None)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, flag, dir] if cmd == "extensions" && flag == "--extension-dir" => {
+            extensions::report(Some(dir.into()))?;
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd, input] if cmd == "discover" => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&project::discover(input.as_ref())?)?
+                serde_json::to_string_pretty(&project::discover_with(input.as_ref(), &extensions)?)?
             );
             Ok(ExitCode::SUCCESS)
         }
@@ -127,7 +137,7 @@ fn cli() -> Result<ExitCode> {
         [cmd, flag, input, out] if cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm") => {
             #[cfg(target_os = "macos")]
             {
-                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel)?;
+                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel, &extensions)?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -140,7 +150,7 @@ fn cli() -> Result<ExitCode> {
         [cmd, input, out, modules @ ..] if cmd == "standalone" => {
             #[cfg(target_os = "macos")]
             {
-                standalone::build(input.as_ref(), out.as_ref(), modules)?;
+                standalone::build(input.as_ref(), out.as_ref(), modules, &extensions)?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
@@ -151,12 +161,12 @@ fn cli() -> Result<ExitCode> {
             }
         }
         [cmd, flag, input, out, modules @ ..] if cmd == "pack" && flag == "--files" && !local => {
-            vm::pack_files(input.as_ref(), out.as_ref(), modules)?;
+            vm::pack_files(input.as_ref(), out.as_ref(), modules, &extensions)?;
             println!("Packed {}", Path::new(out).display());
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input, out, modules @ ..] if cmd == "pack" => {
-            vm::pack(input.as_ref(), out.as_ref(), modules, local)?;
+            vm::pack(input.as_ref(), out.as_ref(), modules, local, &extensions)?;
             println!("Packed {}", Path::new(out).display());
             Ok(ExitCode::SUCCESS)
         }
@@ -185,6 +195,7 @@ fn cli() -> Result<ExitCode> {
             };
             let mut php = Command::new("php");
             php.arg("-n");
+            extensions.configure(&mut php);
             let temp;
             if let Some(program) = program.filter(|p| !p.native.is_empty()) {
                 temp = tempfile::tempdir()?;
@@ -196,7 +207,9 @@ fn cli() -> Result<ExitCode> {
             let status = php.arg("-f").arg(input).arg("--").args(rest).status()?;
             Ok(php_exit(status))
         }
-        _ => Err("usage: phpc inspect <script.php>\n\
+        _ => Err("usage: phpc extensions [--extension-dir DIR]\n\
+             phpc run|discover|pack|standalone [--extensions name[,name...] [--extension-dir DIR]] ...\n\
+             phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\

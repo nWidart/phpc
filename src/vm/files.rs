@@ -39,7 +39,12 @@ fn text(path: &Path) -> Result<&str> {
     module_root(Some(path.to_str().ok_or("invalid bundle path")?))
 }
 
-pub(crate) fn pack(entry: &Path, out: &Path, args: &[OsString]) -> Result<()> {
+pub(crate) fn pack(
+    entry: &Path,
+    out: &Path,
+    args: &[OsString],
+    selection: &crate::extensions::Selection,
+) -> Result<()> {
     let base = entry
         .parent()
         .ok_or("missing entry directory")?
@@ -89,19 +94,27 @@ pub(crate) fn pack(entry: &Path, out: &Path, args: &[OsString]) -> Result<()> {
         };
         snapshot(path.to_str().ok_or("invalid file name")?)?;
     }
+    let extensions = selection.package(&root)?;
     let app = super::compile(
         &tree.join(name),
         &modules,
         &root,
         Some(prefix),
         Some(&base),
-        || super::host_loader(&root),
+        || super::host_loader(&root, extensions.as_ref()),
     )?;
     let files = Files {
         hashes,
         rewritten: digest(&fs::read(root.join("main.php"))?),
     };
-    super::write_bundle(out, &root, app, Some(prefix.to_owned()), Some(files))
+    super::write_bundle(
+        out,
+        &root,
+        app,
+        Some(prefix.to_owned()),
+        Some(files),
+        extensions,
+    )
 }
 
 impl Files {
@@ -156,7 +169,13 @@ impl Files {
             } else {
                 root.join("inputs").join(module)
             };
-            super::cache_module(super::host_loader(root), &namespace, &source, &path, true)?;
+            super::cache_module(
+                super::host_loader(root, manifest.extensions.as_ref()),
+                &namespace,
+                &source,
+                &path,
+                true,
+            )?;
             let artifact = root
                 .join(&manifest.system_id)
                 .join(&prefix[1..])

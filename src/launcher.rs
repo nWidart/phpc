@@ -412,6 +412,8 @@ fn run() -> io::Result<ExitCode> {
             &dir.join("opcache.so"),
             modules.as_ref().map_or(&work.0, |(path, _lock)| path),
             &native.join("native.so"),
+            &dir,
+            SHARED,
         );
         cmd.arg("-d")
             .arg(format!("extension_dir={}", dir.display()));
@@ -433,7 +435,9 @@ fn run() -> io::Result<ExitCode> {
         // Composer and framework code use real stat, glob and file reads.
         let project = project.unwrap();
         let mut cmd = std::process::Command::new(dir.join("php"));
-        cmd.args(["-n", "-d"])
+        cmd.arg("-n");
+        launch::extensions(&mut cmd, &dir, SHARED);
+        cmd.arg("-d")
             .arg(format!("extension_dir={}", dir.display()))
             .arg("-d")
             .arg(format!("extension={}", native.join("native.so").display()))

@@ -1,6 +1,6 @@
 // Build a host-architecture Mach-O. rustc embeds the staged files in signed,
 // read-only data, so no trailer or external archive utility is needed.
-use crate::{Result, backend::Target, launch, macos_runtime, vm};
+use crate::{Result, backend::Target, extensions::Selection, launch, macos_runtime, vm};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fmt::Write;
@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn stage_runtime(dir: &Path) -> Result<()> {
+fn stage_runtime(dir: &Path, extensions: &Selection) -> Result<()> {
     fs::create_dir(dir)?;
     let probe = Command::new("php")
         .args(["-n", "-r", r#"echo json_encode([PHP_BINARY, ini_get('extension_dir').'/opcache.so'], JSON_THROW_ON_ERROR);"#])
@@ -17,7 +17,13 @@ fn stage_runtime(dir: &Path) -> Result<()> {
         return Err("cannot locate the PHP runtime".into());
     }
     let [php, opcache]: [PathBuf; 2] = serde_json::from_slice(&probe.stdout)?;
-    macos_runtime::stage(&php, &opcache, dir)
+    macos_runtime::stage(&php, Some(&opcache), dir, extensions)?;
+    crate::extensions::probe(
+        &dir.join("php"),
+        dir,
+        &extensions.shared,
+        &extensions.required,
+    )
 }
 
 // macOS provides zlib for the packer, generated launcher and PHP extension.
@@ -95,6 +101,7 @@ fn payload(
     entry: &str,
     id: Option<&str>,
     project_vm: bool,
+    shared: &[String],
     files: impl Iterator<Item = String>,
 ) -> Result<String> {
     fs::create_dir(root.join("packed"))?;
@@ -126,6 +133,7 @@ fn payload(
         "];\nconst RUNTIME_CACHE: &str = \"phpc-runtime-{:x}\";",
         hash.finalize()
     )?;
+    writeln!(source, "const SHARED: &[&str] = &{shared:?};")?;
     writeln!(source, "const ID: Option<&str> = {id:?};")?;
     writeln!(source, "const PROJECT_VM: bool = {project_vm};")?;
     writeln!(source, "const ENTRY: &str = {entry:?};")?;
@@ -157,8 +165,9 @@ pub fn composer(
     output: &Path,
     project_vm: bool,
     laravel: crate::laravel::Mode,
+    extensions: &Selection,
 ) -> Result<()> {
-    let project = crate::project::discover(entry)?;
+    let project = crate::project::discover_with(entry, extensions)?;
     executable(output, |root| {
         let target = if project_vm {
             Target::Vm
@@ -166,7 +175,7 @@ pub fn composer(
             Target::Reusable
         };
         let namespace = project.stage(root, target, laravel)?;
-        stage_runtime(&root.join("runtime"))?;
+        stage_runtime(&root.join("runtime"), extensions)?;
         let mut files = project
             .files
             .iter()
@@ -174,7 +183,8 @@ pub fn composer(
             .collect::<Vec<_>>();
         let mut id = None;
         if project_vm {
-            let (system, modules) = vm::compile_vendor(root, &namespace, &project)?;
+            let (system, modules) =
+                vm::compile_vendor(root, &namespace, &project, &extensions.shared)?;
             files.retain(|file| !modules.contains(&file[4..]));
             files.extend(["modules.bin".into(), "modules.idx".into()]);
             id = Some(system);
@@ -184,15 +194,21 @@ pub fn composer(
             &project.entry,
             id.as_deref(),
             project_vm,
+            &extensions.shared,
             files.into_iter(),
         )
     })
 }
 
-pub fn build(entry: &Path, output: &Path, modules: &[OsString]) -> Result<()> {
+pub fn build(
+    entry: &Path,
+    output: &Path,
+    modules: &[OsString],
+    extensions: &Selection,
+) -> Result<()> {
     executable(output, |root| {
         let runtime = root.join("runtime");
-        stage_runtime(&runtime)?;
+        stage_runtime(&runtime, extensions)?;
         // Generate the file cache with exactly the binaries that will read it.
         let app = vm::compile(entry, modules, root, None, None, || {
             launch::loader(
@@ -200,6 +216,8 @@ pub fn build(entry: &Path, output: &Path, modules: &[OsString]) -> Result<()> {
                 &runtime.join("opcache.so"),
                 root,
                 &root.join("native.so"),
+                &runtime,
+                &extensions.shared,
             )
         })?;
         payload(
@@ -207,6 +225,7 @@ pub fn build(entry: &Path, output: &Path, modules: &[OsString]) -> Result<()> {
             &app.entry,
             Some(&app.system_id),
             false,
+            &extensions.shared,
             app.modules
                 .keys()
                 .map(|name| format!("{}/__phpc__/{name}.bin", app.system_id)),

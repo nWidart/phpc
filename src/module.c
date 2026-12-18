@@ -103,6 +103,16 @@ static zend_op_array *phpc_compile_file(zend_file_handle *file, int type)
 
 PHP_RINIT_FUNCTION(phpc)
 {
+    // PHP can continue after a startup warning about a missing shared module.
+    zval *required = cfg_get_entry(ZEND_STRL("phpc.required"));
+    if (required && Z_TYPE_P(required) == IS_ARRAY) {
+        zend_string *name;
+        ZEND_HASH_FOREACH_STR_KEY(Z_ARRVAL_P(required), name) {
+            if (name && !zend_hash_exists(&module_registry, name)) {
+                zend_error(E_ERROR, "phpc: required PHP extension unavailable: %s", ZSTR_VAL(name));
+            }
+        } ZEND_HASH_FOREACH_END();
+    }
     /* vm startup */
     /* json startup */
     /* envelope startup */

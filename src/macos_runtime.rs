@@ -187,7 +187,12 @@ impl Runtime<'_> {
     }
 }
 
-pub fn stage(php: &Path, opcache: &Path, out: &Path) -> Result<()> {
+pub fn stage(
+    php: &Path,
+    opcache: Option<&Path>,
+    out: &Path,
+    extensions: &crate::extensions::Selection,
+) -> Result<()> {
     if fs::read_dir(out)?.next().is_some() {
         return Err("runtime staging directory must be empty".into());
     }
@@ -198,7 +203,22 @@ pub fn stage(php: &Path, opcache: &Path, out: &Path) -> Result<()> {
         out: &out,
         names: BTreeMap::new(),
     };
-    let paths = runtime.copy_image(&php, "php", &[])?;
-    runtime.copy_image(&opcache.canonicalize()?, "opcache.so", &paths)?;
+    // Directory bundles retain the original host PHP and OPcache. Copy only
+    // the selected modules and their own library dependency graph there.
+    let paths = if let Some(opcache) = opcache {
+        let paths = runtime.copy_image(&php, "php", &[])?;
+        runtime.copy_image(&opcache.canonicalize()?, "opcache.so", &paths)?;
+        paths
+    } else {
+        Vec::new()
+    };
+    for module in &extensions.shared {
+        let name = format!("{module}.so");
+        runtime.copy_image(
+            &extensions.directory.join(&name).canonicalize()?,
+            &name,
+            &paths,
+        )?;
+    }
     Ok(())
 }

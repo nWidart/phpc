@@ -2,7 +2,24 @@
 use std::path::Path;
 use std::process::Command;
 
-pub fn loader(php: &Path, opcache: &Path, root: &Path, native: &Path) -> Command {
+pub fn extensions(cmd: &mut Command, dir: &Path, shared: &[impl AsRef<str>]) {
+    for name in shared {
+        let name = name.as_ref();
+        cmd.arg("-d")
+            .arg(format!("extension={}/{name}.so", dir.display()))
+            .arg("-d")
+            .arg(format!("phpc.required[{name}]=1"));
+    }
+}
+
+pub fn loader(
+    php: &Path,
+    opcache: &Path,
+    root: &Path,
+    native: &Path,
+    dir: &Path,
+    shared: &[impl AsRef<str>],
+) -> Command {
     let mut cmd = Command::new(php);
     cmd.args(["-n", "-d", "display_errors=stderr"])
         .arg("-d")
@@ -20,9 +37,9 @@ pub fn loader(php: &Path, opcache: &Path, root: &Path, native: &Path) -> Command
             "opcache.file_cache_consistency_checks=1",
         ])
         .arg("-d")
-        .arg(format!("opcache.file_cache={}", root.display()))
-        .arg("-d")
-        .arg(format!("extension={}", native.display()));
+        .arg(format!("opcache.file_cache={}", root.display()));
+    extensions(&mut cmd, dir, shared);
+    cmd.arg("-d").arg(format!("extension={}", native.display()));
     cmd
 }
 

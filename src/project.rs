@@ -22,6 +22,10 @@ pub struct Project {
 }
 
 pub fn discover(entry: &Path) -> Result<Project> {
+    discover_with(entry, &Default::default())
+}
+
+pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
     let entry = entry.canonicalize()?;
     let root = entry
         .ancestors()
@@ -29,9 +33,12 @@ pub fn discover(entry: &Path) -> Result<Project> {
         .find(|dir| dir.join("composer.json").is_file())
         .ok_or("no composer.json above entry")?;
     let script = include_str!("discover.php").strip_prefix("<?php").unwrap();
-    let result = Command::new("php")
+    let mut php = Command::new("php");
+    php.arg("-n");
+    extensions.configure(&mut php);
+    let result = php
         .current_dir(root)
-        .args(["-n", "-d", "display_errors=stderr", "-r", script, "--"])
+        .args(["-d", "display_errors=stderr", "-r", script, "--"])
         .arg(entry.strip_prefix(root)?)
         .output()?;
     if !result.status.success() || !result.stderr.is_empty() {
