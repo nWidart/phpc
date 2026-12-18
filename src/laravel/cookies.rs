@@ -45,6 +45,8 @@ mod tests {
                 routes: false,
                 guards: false,
                 factories: false,
+                injected: false,
+                gather: false,
                 wire: false
             })
         ));
@@ -54,6 +56,8 @@ mod tests {
             "cookies,cookies",
             "guards,guards",
             "factories,factories",
+            "injected,injected",
+            "gather,gather",
             "session,unknown",
             "actions,,history",
         ] {

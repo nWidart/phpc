@@ -49,6 +49,30 @@ final class Gap extends Step {}
 final class Space extends Step {}
 final class Tail extends Step {}
 
+// Use Laravel's unmodified sorter as the oracle, including equal interface
+// priorities and unranked gaps. All seven names are already loaded.
+function checkPermutations(Router $router): void {
+    $router->middlewarePriority = ['FirstRank', 'MiddleBase', 'LastRank', 'Lead'];
+    $count = 0;
+    $visit = static function ($prefix, $rest) use (&$visit, &$count, $router) {
+        if (!$rest) {
+            $expected = (new Illuminate\Routing\SortedMiddleware($router->middlewarePriority, $prefix))->all();
+            if ($router->resolveMiddleware($prefix) !== $expected) {
+                throw new AssertionError('order mismatch for '.implode(',', $prefix));
+            }
+            ++$count;
+            return;
+        }
+        foreach ($rest as $i => $name) {
+            $tail = $rest;
+            unset($tail[$i]);
+            $visit([...$prefix, $name], $tail);
+        }
+    };
+    $visit([], ['Lead', 'FirstStep', 'MiddleStep', 'LastStep', 'CombinedStep', 'Gap', 'Space']);
+    check('priority permutations', [$count], [5040]);
+}
+
 function checkOrder(Router $router): void {
     $route = $router->get('/order', fn () => 'ok')->middleware([
         'Lead', 'LastStep', 'Gap', 'MiddleStep', 'Space', 'FirstStep', 'Tail',
@@ -93,10 +117,28 @@ final class ProbeController {
     public function other() {}
 }
 
+class BasicController {
+    public function show() {}
+    #[WithoutMiddleware('Gap')]
+    public function filtered() {}
+}
+
+#[WithoutMiddleware('FirstBase')]
+class ExcludingController extends BasicController {}
+final class ChildController extends ExcludingController {}
+
 function checkExclusions(Router $router): void {
     $router->middlewarePriority = ['FirstRank', 'MiddleRank', 'LastRank'];
     $router->aliasMiddleware('omit', LastStep::class);
     $stack = ['LastStep', 'Gap', 'FirstStep', 'MiddleStep'];
+    $plain = $router->get('/plain', [BasicController::class, 'show'])->middleware($stack);
+    $filtered = $router->get('/filtered', [BasicController::class, 'filtered'])->middleware($stack);
+    $child = $router->get('/child', [ChildController::class, 'show'])->middleware($stack);
+    check('plain controller', $router->gatherRouteMiddleware($plain), ['FirstStep', 'MiddleStep', 'LastStep', 'Gap']);
+    $plain->withoutMiddleware('Gap');
+    check('live exclusion', $router->gatherRouteMiddleware($plain), ['FirstStep', 'MiddleStep', 'LastStep']);
+    check('method exclusion', $router->gatherRouteMiddleware($filtered), ['FirstStep', 'MiddleStep', 'LastStep']);
+    check('parent exclusion', $router->gatherRouteMiddleware($child), ['MiddleStep', 'LastStep', 'Gap']);
     $route = $router->get('/show', [ProbeController::class, 'show'])->middleware($stack);
     $other = $router->get('/other', [ProbeController::class, 'other'])->middleware($stack);
     $gather = fn () => $router->gatherRouteMiddleware($route);
@@ -187,6 +229,7 @@ try {
     $kernel->bootstrap();
     $router = $app['router'];
     checkOrder($router);
+    checkPermutations($router);
     checkExclusions($router);
     checkAutoload($router);
     checkLive($kernel, $router);

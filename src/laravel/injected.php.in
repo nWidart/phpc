@@ -1,0 +1,27 @@
+<?php
+if (isset($phpcPlans[$abstract])) {
+    // The source is pinned and the native guard checked the defining file.
+    // Keep references to names only. Check both dependencies before creating
+    // anything, so misses and type errors use the original constructor site.
+    $phpcPlan = $phpcPlans[$abstract];
+    $phpcType = $phpcPlan[1];
+    $phpcKey = $this->aliases[$phpcType] ?? $phpcType;
+    if (!\is_string($phpcKey) || isset($this->aliases[$phpcKey])
+        || !(($phpcFirst = $this->instances[$phpcKey] ?? null) instanceof $phpcType)) {
+        unset($phpcFirst);
+        goto phpcRegular;
+    }
+    if (isset($phpcPlan[2])) {
+        $phpcType = $phpcPlan[2];
+        $phpcKey = $this->aliases[$phpcType] ?? $phpcType;
+        if (!\is_string($phpcKey) || isset($this->aliases[$phpcKey])
+            || !(($phpcSecond = $this->instances[$phpcKey] ?? null) instanceof $phpcType)) {
+            unset($phpcFirst, $phpcSecond);
+            goto phpcRegular;
+        }
+    }
+    if ($phpcFactoryTrace ??= \getenv('PHPC_FACTORY_TRACE') === '1') {
+        \fprintf(\STDERR, "phpc_injected %s\n", $abstract);
+    }
+    return isset($phpcPlan[2]) ? new $abstract($phpcFirst, $phpcSecond) : new $abstract($phpcFirst);
+}

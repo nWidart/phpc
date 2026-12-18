@@ -82,10 +82,13 @@ def instrument(app, clear_sessions, middleware):
         # Leave routes, constructors, callbacks and terminators unchanged.
         patch(entry, [
             ("$t0 = hrtime(true);", """
+            $GLOBALS['gatherNs'] = $GLOBALS['gatherCount'] = 0;
             $GLOBALS['dispatchNs'] = $GLOBALS['terminateNs'] = 0;
             $GLOBALS['dispatchCount'] = $GLOBALS['terminateCount'] = 0;
             $t0 = hrtime(true);"""),
-            ("'case' =>", """'dispatch_make_ns' => $GLOBALS['dispatchNs'],
+            ("'case' =>", """'gather_ns' => $GLOBALS['gatherNs'],
+            'gather_count' => $GLOBALS['gatherCount'],
+            'dispatch_make_ns' => $GLOBALS['dispatchNs'],
             'terminate_make_ns' => $GLOBALS['terminateNs'],
             'dispatch_count' => $GLOBALS['dispatchCount'],
             'terminate_count' => $GLOBALS['terminateCount'],
@@ -94,6 +97,15 @@ def instrument(app, clear_sessions, middleware):
         root = app / "vendor/laravel/framework/src/Illuminate"
         if "phpc_pipeline(" in (root / "Pipeline/Pipeline.php").read_text():
             raise ValueError("--middleware requires a build without the lazy pipeline option")
+        gather = "return $this->resolveMiddleware($route->gatherMiddleware(), $route->excludedMiddleware());"
+        patch(root / "Routing/Router.php", [(gather, f"""
+            $started = hrtime(true);
+            try {{
+                {gather}
+            }} finally {{
+                $GLOBALS['gatherNs'] += hrtime(true) - $started;
+                ++$GLOBALS['gatherCount'];
+            }}""")])
         for file, call, phase in (
             ("Pipeline/Pipeline.php", "$pipe = $this->getContainer()->make($name);", "dispatch"),
             ("Foundation/Http/Kernel.php", "$instance = $this->app->make($name);", "terminate"),
@@ -123,7 +135,7 @@ def profile(build, cycles, clear_sessions, middleware):
     if len(rows) != (cycles + 1) * 18 or not all(r["rebinds"] for r in rows):
         raise ValueError("incomplete profile")
     rows = rows[18:]
-    if middleware and not all(r["dispatch_count"] and r["terminate_count"] for r in rows):
+    if middleware and not all(r["dispatch_count"] and r["terminate_count"] and r["gather_count"] == 2 for r in rows):
         raise ValueError("missing middleware samples, use the standard pipeline")
     by_case = collections.defaultdict(list)
     for row in rows:

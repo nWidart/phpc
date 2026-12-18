@@ -2,6 +2,28 @@ use super::{Result, checked, insert};
 use std::fs;
 use std::path::Path;
 
+const ROUTE: &str = "laravel/framework/src/Illuminate/Routing/Route.php";
+const ROUTE_HASH: &str = "09c9362619252a9f8cde31dc5ded6fd19fc0e38dafae711903aa17bb71169f2b";
+
+pub(super) fn specialize_gather(root: &Path) -> Result<()> {
+    let path = format!("vendor/{ROUTE}");
+    let mut route = checked(root, &path, ROUTE_HASH)?;
+    // Run the original attribute lookups, including parents and autoloading.
+    // Avoid the collection chain only when there is nothing to instantiate.
+    let lookup = "$reflectionMethod->getAttributes(WithoutMiddleware::class, ReflectionAttribute::IS_INSTANCEOF)";
+    let site = format!("return $attributes->merge(\n            {lookup}");
+    let start = route
+        .find(&site)
+        .ok_or("missing controller exclusion site")?;
+    let code = format!(
+        "$phpcExcluded = {lookup}; if ($this::class === self::class && $phpcExcluded === [] && $attributes->isEmpty()) return [];\n        return $attributes->merge($phpcExcluded"
+    );
+    route.replace_range(start..start + site.len(), &code);
+    fs::write(root.join(path), route)?;
+    println!("Laravel middleware priority ordering and controller exclusions enabled");
+    Ok(())
+}
+
 pub(super) fn specialize(root: &Path) -> Result<()> {
     const ABSTRACT: &str =
         "vendor/laravel/framework/src/Illuminate/Routing/AbstractRouteCollection.php";
@@ -24,10 +46,7 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
         "e7941f59abecc21e0cc085c3dcc1adc82d3413a9f5cbfdfa4821001d4e34f2b1",
     )?;
     for (file, hash) in [
-        (
-            "laravel/framework/src/Illuminate/Routing/Route.php",
-            "09c9362619252a9f8cde31dc5ded6fd19fc0e38dafae711903aa17bb71169f2b",
-        ),
+        (ROUTE, ROUTE_HASH),
         (
             "laravel/framework/src/Illuminate/Routing/Matching/UriValidator.php",
             "fc2719e907d4f933aaf0b74bbe2bbdd929bf4a90720d14d684ba19aeb10afdbc",

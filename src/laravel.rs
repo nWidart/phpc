@@ -2,6 +2,7 @@
 // Only the staged copies change. Preserve source line numbers for exceptions.
 mod actions;
 mod cookies;
+mod injected;
 mod routes;
 mod session;
 mod wire;
@@ -64,6 +65,8 @@ pub enum Mode {
         wire: bool,
         guards: bool,
         factories: bool,
+        injected: bool,
+        gather: bool,
     },
 }
 
@@ -75,6 +78,7 @@ impl Mode {
         let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
         let (mut transients, mut pipeline, mut routes, mut wire) = (false, false, false, false);
         let (mut guards, mut factories) = (false, false);
+        let (mut injected, mut gather) = (false, false);
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -88,6 +92,8 @@ impl Mode {
                     "wire" => &mut wire,
                     "guards" => &mut guards,
                     "factories" => &mut factories,
+                    "injected" => &mut injected,
+                    "gather" => &mut gather,
                     _ => return None,
                 };
                 if *enabled {
@@ -106,7 +112,9 @@ impl Mode {
             routes,
             wire,
             guards,
-            factories,
+            factories: factories || injected,
+            injected,
+            gather,
         })
     }
 
@@ -119,17 +127,16 @@ impl Mode {
         let mut container = checked(root, CONTAINER, CONTAINER_HASH)?;
         let make_site = "public function make($abstract, array $parameters = [])\n    {";
         // Prepend in reverse order so existing instances are always checked first.
-        if matches!(
-            self,
-            Mode::Http {
-                factories: true,
-                ..
-            }
-        ) {
+        if let Mode::Http {
+            factories: true,
+            injected,
+            ..
+        } = self
+        {
             insert(
                 &mut app,
                 make_site,
-                &include_str!("laravel/factories.php.in").replace("PHPC_NAMESPACE", namespace),
+                &injected::template(root, namespace, injected)?,
             )?;
             println!("Laravel constructorless middleware factories enabled");
         }
@@ -178,6 +185,7 @@ impl Mode {
             routes,
             wire,
             guards,
+            gather,
             ..
         } = self
         {
@@ -213,6 +221,9 @@ impl Mode {
             }
             if routes {
                 routes::specialize(root)?;
+            }
+            if gather {
+                routes::specialize_gather(root)?;
             }
             if wire {
                 wire::specialize(root, namespace)?;
@@ -485,6 +496,8 @@ namespace Illuminate\Auth {
                     class Factory extends Layer implements Illuminate\Contracts\Container\SelfBuilding {}
                     class Constructed extends Layer { function __construct() {} }
                     class Inherited extends Constructed {}
+                    if (plain('Constructed', [], [], 'different.php') ||
+                        plain('Layer', [], [], __FILE__) || !plain('Constructed', [], [], __FILE__)) exit(6);
                     class Finalized extends Layer { function __destruct() {} }
                     #[Example] class Annotated extends Layer {}
                     abstract class AbstractLayer extends Layer {}
@@ -653,6 +666,66 @@ if ($p->then(fn()=>0) !== 'fallback') exit(5);
     }
 
     // Exercise the generated extension even on hosts without Composer.
+    #[test]
+    fn gather_reorders_ranked_items_around_unranked_items() {
+        let out = tempfile::tempdir().unwrap();
+        let program = Program {
+            source: String::new(),
+            has_payload: false,
+            helper_namespace: "Fixture".to_owned(),
+            native: vec![],
+        };
+        backend::build_module(
+            &program,
+            out.path(),
+            backend::Target::Reusable,
+            super::Mode::parse("--laravel-http=gather").unwrap(),
+        )
+        .unwrap();
+        let output = Command::new("php")
+            .current_dir(out.path())
+            .env_remove("PHPC_HTTP_TRACE")
+            .args([
+                "-n",
+                "-d",
+                "extension=./native.so",
+                "-r",
+                r#"
+                use function Fixture\phpc_middleware as resolve;
+                interface Later {}
+                interface Earlier {}
+                class Base {}
+                class Alpha extends Base implements Later, Earlier {}
+                class Beta extends Base {}
+                class Gamma {}
+                class Gap {}
+                class Tail {}
+                spl_autoload_register(function () { throw new Exception("autoload"); });
+                $group = ['web'=>['alias','Gap','Gamma','Tail','Beta']];
+                $aliases = ['alias'=>'Alpha'];
+                $rank = ['Earlier','Base','Gamma','Later'];
+                if (resolve(['web'], $aliases, $group, $rank) !==
+                    ['Beta','Gamma','Alpha','Gap','Tail']) exit(1);
+                $rank[] = 'Beta';
+                if (resolve(['web'], $aliases, $group, $rank) !==
+                    ['Gamma','Alpha','Gap','Tail','Beta']) exit(2);
+                if (resolve(['Missing'], [], [], []) !== null) exit(3);
+                class_alias(Beta::class, 'Missing');
+                if (resolve(['Gamma','Missing'], [], [], ['Base','Gamma']) !== ['Missing','Gamma']) exit(4);
+                $names = [];
+                for ($i=0; $i<64; $i++) $names[] = "Item$i";
+                if (resolve(array_reverse($names), [], [], $names) !== $names) exit(5);
+                if (resolve(['Alpha','Alpha'], [], [], $rank) !== null) exit(6);
+                if (resolve(['Alpha:1'], [], [], $rank) !== null) exit(7);
+            "#,
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+
     #[test]
     fn native_middleware_accepts_only_proven_order_without_autoloading() {
         let out = tempfile::tempdir().unwrap();

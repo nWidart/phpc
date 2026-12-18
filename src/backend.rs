@@ -124,6 +124,7 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
     if let Mode::Http {
         transients,
         factories,
+        gather,
         ..
     } = laravel
     {
@@ -145,6 +146,9 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
                 "ZEND_NS_FE(\"{}\", phpc_unobserved, phpc_unobserved_args)",
                 program.helper_namespace
             )?;
+        }
+        if gather {
+            kernels.push_str("\n#define PHPC_GATHER 1\n");
         }
         kernels.push_str(include_str!("laravel/middleware.c"));
         writeln!(

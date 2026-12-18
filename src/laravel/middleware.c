@@ -1,13 +1,14 @@
 static bool phpc_http_trace;
 // Laravel 13.46.0 Router::resolveMiddleware, restricted to short, flat,
-// already ordered stacks. Never call an autoloader or a user callback here.
+// plain stacks. PHPC_GATHER also handles priority moves. Never call an autoloader or a user callback here.
 // A NULL result lets Laravel start from its original inputs.
 #define PHPC_STACK_LIMIT 64
 
 typedef struct {
     zend_string *names[PHPC_STACK_LIMIT];
     zend_string *priority[PHPC_STACK_LIMIT];
-    size_t count, priorities, last;
+    size_t count, priorities;
+    unsigned char ranks[PHPC_STACK_LIMIT];
 } phpc_stack;
 
 static bool phpc_plain_name(zval *value)
@@ -37,23 +38,45 @@ static bool phpc_append(phpc_stack *stack, zval *item, HashTable *aliases)
         if (zend_string_equals(name, stack->names[i])) return false;
     }
 
-    // SortedMiddleware considers the exact name first, then interfaces and
-    // parents. Let Laravel handle inherited priorities and any actual moves.
+    // SortedMiddleware tests the exact name, then class_implements() in
+    // declaration order, then class_parents() from nearest to furthest.
     size_t rank = phpc_priority(stack, name);
-    if (rank) {
-        if (rank < stack->last) return false;
-        stack->last = rank;
-    } else {
+    if (!rank) {
         zend_class_entry *ce = zend_lookup_class_ex(name, NULL, ZEND_FETCH_CLASS_NO_AUTOLOAD);
         if (!ce || !(ce->ce_flags & ZEND_ACC_LINKED)) return false;
-        for (uint32_t i = 0; i < ce->num_interfaces; i++) {
-            if (phpc_priority(stack, ce->interfaces[i]->name)) return false;
+        for (uint32_t i = 0; !rank && i < ce->num_interfaces; i++) {
+            rank = phpc_priority(stack, ce->interfaces[i]->name);
         }
-        for (ce = ce->parent; ce; ce = ce->parent) {
-            if (phpc_priority(stack, ce->name)) return false;
+        for (ce = ce->parent; !rank && ce; ce = ce->parent) {
+            rank = phpc_priority(stack, ce->name);
+        }
+#ifndef PHPC_GATHER
+        if (rank) return false;
+#endif
+    }
+
+    // The prefix is already ordered. Laravel repeatedly moves this item
+    // before the preceding higher rank, carrying intervening unranked items
+    // to the right. Compute the final insertion point in a single scan.
+    size_t at = stack->count;
+    if (rank) {
+        for (size_t i = at; i > 0; i--) {
+            if (!stack->ranks[i-1]) continue;
+            if (stack->ranks[i-1] <= rank) break;
+#ifndef PHPC_GATHER
+            return false;
+#else
+            at = i-1;
+#endif
         }
     }
-    stack->names[stack->count++] = name;
+    for (size_t i = stack->count; i > at; i--) {
+        stack->names[i] = stack->names[i-1];
+        stack->ranks[i] = stack->ranks[i-1];
+    }
+    stack->names[at] = name;
+    stack->ranks[at] = (unsigned char)rank;
+    stack->count++;
     return true;
 }
 

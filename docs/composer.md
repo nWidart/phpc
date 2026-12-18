@@ -56,13 +56,13 @@ This is a version-specific PHP specialization running under Zend. The generated 
 
 Use `phpc build --composer --laravel-http entry output` or `phpc standalone --composer-vm --laravel-http entry output`. This includes the DI changes. The source standalone accepts the same option after `--composer`. The compiler also checks the original Laravel 13.46.0 Router, MiddlewareNameResolver, SortedMiddleware, both Pipeline files and the HTTP Kernel before rewriting those files.
 
-For the exact Router, the generated C extension expands plain string aliases and one level of groups from live arrays. It returns a fresh list when names are unique and already in priority order. It reads no more than 64 inputs, 64 priorities and 64 expanded names. The original resolver loads Laravel's sorting classes first. The helper does no autoloading. When a priority lookup would need a missing class, an inherited priority or a reorder, PHP resolves the original inputs. Exclusions, closures, parameters, references in inspected values, nested groups and duplicate names also take the regular path. There is no cross-request list cache.
+By default, for the exact Router, the generated C extension expands plain string aliases and one level of groups from live arrays. It returns a fresh list when names are unique and already in priority order. It reads no more than 64 inputs, 64 priorities and 64 expanded names. The original resolver loads Laravel's sorting classes first. The helper does no autoloading. When a priority lookup would need a missing class, an inherited priority or a reorder, PHP resolves the original inputs. Exclusions, closures, parameters, references in inspected values, nested groups and duplicate names also take the regular path. There is no cross-request list cache.
 
 The staged HTTP pipeline and kernel skip parameter splitting for ordinary class names. Laravel still resolves the middleware instances separately during handling and termination and retains the original calls, callbacks and exception handling. `PHPC_HTTP_TRACE=1` writes `phpc_http native N` for each successful native resolution of N names. It is separate from application kernel and VM tracing. For the fixture, the first dispatch runs in PHP, followed by one native resolution at termination and two per warm request. This mode does not turn a Laravel application into a persistent server. See the [request checks](../benchmarks/laravel/README.md).
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards` and `factories`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards`, `factories`, `injected` and `gather`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -103,6 +103,16 @@ Use `--laravel-http=factories` or append `,factories` to an HTTP option list. Th
 On subsequent calls, the native guard checks the canonical name of an already loaded concrete PHP class. Constructors, destructors, class attributes, custom object creation, unresolved class constants and `SelfBuilding` use the ordinary path. The guard checks live callback types without autoloading, including parents and interfaces. It shares the 64-entry limit per callback map with `transients`. The two options work independently.
 
 The staged PHP code requires the exact application class, no arguments or contextual bindings, and a resolved, unbound transient. Aliases, deferred providers, extenders, before hooks, global hooks and applicable resolving or after-resolving callbacks rule out direct creation. On a hit, PHP runs `new $abstract` inside `make`. No middleware object is cached. Termination still resolves every middleware in Laravel's order and checks for a `terminate` method. `PHPC_FACTORY_TRACE=1` prints one `phpc_factory ClassName` line per hit. See [measurements and callback tests](../benchmarks/laravel/factories.md).
+
+### Injected middleware and route gathering
+
+`--laravel-http=injected` includes `factories`. It adds seven source-checked Laravel 13.46.0 constructors that only store one or two required services. They belong to Authenticate, EncryptCookies, AddQueuedCookiesToResponse, ShareErrorsFromSession, PreventRequestForgery, PreventRequestsDuringMaintenance and SubstituteBindings. The native guard checks the defining file against the running framework root, including the logical root for compiled VM modules. A class supplied from a different file cannot qualify by name alone.
+
+Each call checks the same container conditions as `factories`. It reads current aliases and instances and checks each service against the constructor's contract. PHP runs the original constructor with those objects. Subclasses, missing services, longer alias chains, incompatible values and observable hooks stay on the normal path. Errors there retain the Container constructor call site. Only class names, source paths and service types are stored in the plan. `PHPC_FACTORY_TRACE=1` prints `phpc_injected ClassName` for each hit.
+
+`--laravel-http=gather` extends the baseline HTTP resolver to inherited priorities and moves. An exact class match wins. Otherwise the first matching interface in declaration order wins, followed by the nearest matching parent. For each inversion, the helper inserts the item immediately before the earliest higher-ranked predecessor, moving intervening unranked entries as Laravel does. The original size limits, autoload and unsupported-input fallbacks still apply. The router gathers separately in dispatch and termination, reading live aliases, groups, exclusions and priorities both times. On the exact Route class a source-checked shortcut skips an empty collection transformation after Laravel has read all class and method exclusion attributes.
+
+The two options can run independently or together. See [measurements and differential tests](../benchmarks/laravel/injected.md).
 
 ### Lazy routing pipeline
 

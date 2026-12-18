@@ -10,6 +10,7 @@ use Illuminate\Contracts\Routing\Registrar;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Middleware\SubstituteBindings;
@@ -159,6 +160,34 @@ try {
     checkInjection(AddQueuedCookiesToResponse::class, QueueingFactory::class, 'cookie', 'cookies', $jar);
     checkInjection(EncryptCookies::class, Encrypter::class, 'encrypter', 'encrypter', $encrypter);
     checkInjection(SubstituteBindings::class, Registrar::class, 'router', 'router', $router);
+
+    // A hit on the first dependency must not commit to a bad second one.
+    $pair = new Application();
+    $pair->instance('encrypter', $encrypter);
+    $class = PreventRequestForgery::class;
+    $appField = new ReflectionProperty($class, 'app');
+    $cryptoField = new ReflectionProperty($class, 'encrypter');
+    $cold = $pair->make($class);
+    $changed = clone $encrypter;
+    $pair->instance('encrypter', $changed);
+    $warm = $pair->make($class);
+    check($cold !== $warm && $appField->getValue($warm) === $pair &&
+        $cryptoField->getValue($cold) === $encrypter && $cryptoField->getValue($warm) === $changed,
+        'two live dependencies');
+    $pair->instance('encrypter', new stdClass());
+    try {
+        $pair->make($class);
+        check(false, 'accepted invalid second dependency');
+    } catch (TypeError $error) {
+        $caller = $error->getTrace()[0];
+        $build = new ReflectionMethod(Container::class, 'build');
+        check(str_contains($error->getMessage(), 'Argument #2 ($encrypter)') &&
+            $caller['file'] === $build->getFileName() && $caller['line'] >= $build->getStartLine()
+            && $caller['line'] <= $build->getEndLine(), 'second dependency caller');
+        echo 'second dependency TypeError from ', basename($caller['file']), ':', $caller['line'], "\n";
+    }
+    $pair->instance('encrypter', $encrypter);
+    check($cryptoField->getValue($pair->make($class)) === $encrypter, 'second dependency recovery');
 
     final class CountingQueue extends AddQueuedCookiesToResponse
     {
