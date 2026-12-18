@@ -1,8 +1,9 @@
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
 use crate::Result;
-use crate::ir::Program;
+use crate::ir::{Body, Kernel, Program};
 use crate::parser::{self, Token};
 
 // Have the target PHP validate and tokenize the exact bytes we will rewrite.
@@ -136,7 +137,9 @@ impl Unit {
     }
 
     fn lower(self) -> Program {
-        let native = self.functions(Default::default(), true);
+        let native = self
+            .analyze(Default::default(), true)
+            .select(&BTreeSet::new());
         let digest = crate::digest(self.source.as_bytes());
         Program {
             has_payload: self.has_payload(),
@@ -146,7 +149,7 @@ impl Unit {
         }
     }
 
-    pub fn functions(&self, imports: parser::Imports, report: bool) -> Vec<crate::ir::Kernel> {
+    pub fn analyze(&self, imports: parser::Imports, report: bool) -> Candidates {
         let tokens = self.tokens.as_deref().unwrap_or_default();
         let mut skipped = (report
             && std::env::var_os("PHPC_INSPECT_SKIPS").as_deref() == Some("1".as_ref()))
@@ -159,12 +162,50 @@ impl Unit {
             }
             Vec::new()
         };
-        if let Some(report) = skipped {
+        Candidates {
+            kernels: native,
+            skipped,
+        }
+    }
+}
+
+pub struct Candidates {
+    pub kernels: Vec<Kernel>,
+    skipped: Option<Vec<parser::Skipped>>,
+}
+
+impl Candidates {
+    // Defer entry selection until every caller has expanded its callees.
+    // A linked guard needs the original target wrapper even for tiny bodies.
+    pub fn select(mut self, required: &BTreeSet<String>) -> Vec<Kernel> {
+        if std::env::var_os("PHPC_COST_MODEL").as_deref() == Some("1".as_ref()) {
+            let mut ids = Vec::with_capacity(self.kernels.len());
+            let mut next = 0;
+            self.kernels.retain_mut(|kernel| {
+                ids.push(next);
+                if kernel.small_function() && !required.contains(&kernel.name.to_ascii_lowercase())
+                {
+                    if let Some(report) = &mut self.skipped {
+                        report.push(parser::Skipped::inline_only(kernel));
+                    }
+                    return false;
+                }
+                // Both refer only to earlier kernels which must be retained.
+                match &mut kernel.body {
+                    Body::Json(plan) => plan.consumer = ids[plan.consumer],
+                    Body::JsonResponse { decoder, .. } => *decoder = ids[*decoder],
+                    Body::Integer(_) => {}
+                }
+                next += 1;
+                true
+            });
+        }
+        if let Some(report) = self.skipped {
             eprintln!(
                 "{}",
                 serde_json::to_string(&report).expect("serializable skip report")
             );
         }
-        native
+        self.kernels
     }
 }

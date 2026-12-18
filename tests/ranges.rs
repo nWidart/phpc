@@ -248,6 +248,7 @@ fn parcel_guards_reach_the_outer_loop_even_after_type_tests_fold() {
         outer["effects"],
         json!({
             "bindings":[r"parcel\blocks",r"parcel\price",r"parcel\roundup"],
+            "inlined_functions":3,
             "linked_depth":3,"reads_rows":true,"iterates":true,"requires_is_int":true,"uses_intdiv":true
         })
     );

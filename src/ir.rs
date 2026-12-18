@@ -127,6 +127,8 @@ pub struct Effects {
     pub reads_properties: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub inlined_methods: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub inlined_functions: usize,
     pub iterates: bool,
     pub reads_rows: bool,
     pub linked_depth: usize,
@@ -143,6 +145,7 @@ impl Effects {
 
     pub fn include(&mut self, callee: &Self, external: bool) {
         self.bindings.extend(callee.bindings.iter().cloned());
+        self.inlined_functions += callee.inlined_functions;
         self.requires_is_int |= callee.requires_is_int;
         self.uses_intdiv |= callee.uses_intdiv;
         self.linked_depth = self
@@ -168,6 +171,22 @@ impl Kernel {
             Body::Integer(body) => Some(body),
             Body::Json(_) | Body::JsonResponse { .. } => None,
         }
+    }
+
+    // Estimate the removed PHP work on the expanded body. Keep loops,
+    // inlined calls, control flow and builtin operations out of this rule.
+    pub fn small_function(&self) -> bool {
+        !self.name.contains("::")
+            && self.integer().is_some_and(|body| {
+                body.effects.inlined_functions == 0
+                    && body.effects.bindings.is_empty()
+                    && !body.effects.uses_intdiv
+                    && body.steps.len() <= 2
+                    && body
+                        .steps
+                        .iter()
+                        .all(|step| matches!(step, Step::Binary { .. }))
+            })
     }
 
     pub fn has_loop(&self) -> bool {

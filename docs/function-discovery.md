@@ -65,6 +65,19 @@ The profitability rule is deliberately narrow. A single property fetch or a meth
 - Four rounds resolve forward calls. A caller may expand at most 32 method calls within the existing instruction budget. An unresolved dependency leaves the caller in PHP.
 - The receiver must match the declaring class exactly, even for arithmetic without property access. On a subclass, Zend executes the original caller and chooses any overrides. Each expansion has fresh local slots and its own return target. Arguments run in order even if unused. Overflow or an invalid read replays the outer PHP body, preserving the original error location and frames.
 
+## Free-function entry costs
+
+Set `PHPC_COST_MODEL=1` **when compiling** to leave simple free functions in Zend for direct calls. Without this option, the compiler retains their native entry points. Run the same command with and without the option to see which wrappers disappear.
+
+~~~sh
+PHPC_COST_MODEL=1 PHPC_INSPECT_SKIPS=1 target/release/phpc inspect benchmarks/coverage/free_calls.php
+PHPC_COST_MODEL=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/free_calls.php 1
+~~~
+
+The rule applies to one or two integer arithmetic or bitwise operations with no calls. It keeps division, branches, loops, methods and any function used by a linked binding guard. A caller that eliminates a PHP call can be worth compiling even when its expanded arithmetic fits the same budget. The compiler counts transitive free-function expansions in `effects.inlined_functions` under `PHPC_ANALYSIS=1`. A missing count means zero.
+
+In the example, `rate` and `direct` stay in PHP. The compiler still expands `rate` inside `line`, `pair` and `total`. Each of these has a native entry and can replay its original body on overflow. Selection happens after linking, so a single-file inspection can omit a wrapper that a multi-file application needs. Kernel numbers are local to the build. Always use its matching extension.
+
 ## Explaining skips
 
 ~~~sh
@@ -83,7 +96,7 @@ Standard output keeps the usual array of selected kernels. The environment varia
 | `unsupported_header` | Missing or unrecognized strict file header |
 | `unsupported_signature` | Declaration outside the supported signatures |
 | `unsupported_body` | Body failed the arithmetic, control flow or resource checks |
-| `inline_only` | Direct calls stay in PHP under the method cost rule |
+| `inline_only` | Direct calls stay in PHP under a method or free-function cost rule |
 | `unresolved_method` | No eligible same-class method summary is available |
 | `unresolved_call` | A call has no permitted target in this pass |
 | `nested_scope` | Declaration inside an unsupported block or alternative control body |

@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/free-calls",
+    "published": "2026-12-18T18:53:40+01:00",
+    "measured": "2026-12-18",
+    "commit": "86cfbbe",
+    "group": "native",
+    "outcome": "gain",
+    "metric": "Direct multiply and add · median ns per call · lower is better",
+    "rows": [["Stock PHP", 9.33], ["Default", 16.02], ["Cost model", 9.31]],
+    "note": "The opt-in rule kept simple arithmetic in PHP. Inlined callers and loops changed little. Empty loops remained slower than stock PHP."
+  },
+  {
     "source": "coverage/method-calls",
     "published": "2026-12-18T18:40:08+01:00",
     "measured": "2026-12-18",
