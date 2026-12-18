@@ -2,6 +2,8 @@
 
 The [Unix pool](../../src/pool/mod.rs) keeps a fixed number of child processes alive. Each has one private loopback TCP connection inherited on stdin and stdout. An ephemeral listener connects the two ends and closes before launch. The [driver](../../examples/pool/main.rs) uses one independent client thread per worker. This measures a local application worker behind a client, excluding a public HTTP server, TLS, a proxy, network distance and a database.
 
+See [worker startup, replacement and authentication](lifecycle.md) for concurrent cache extraction, the fresh-client recycling experiment and a separate authenticated workload.
+
 ## Results on macOS arm64
 
 PHP 8.4.29 NTS, Laravel 13.46.0 and 16 logical CPUs. The package contained 77 Composer packages, 4,818 vendor VM modules and two native application methods. Both preflights observed 381 VM loads. All 2,217,600 timed requests across the two sweeps passed. One-minute host load rose from 16.14 to 22.59 in the ascending sweep and moved from 20.64 to 18.45 in the descending sweep, reaching 28.0. All workers and clients shared the host.

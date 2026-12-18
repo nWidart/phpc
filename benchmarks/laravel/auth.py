@@ -6,11 +6,13 @@ and move the fixture aside. Run auth.py MOVED_FIXTURE/auth.php [STANDALONE].
 """
 import argparse
 import base64
+from contextlib import contextmanager
 import http.client
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -48,24 +50,24 @@ def request(client, path, jar, status, expected, *, token=None):
     return {**jar, **cookies}
 
 
-def scenario(client):
+def scenario(client, send=request):
     jars = {}
 
     def check(slot, path, before, after, visit):
         expected = dict(before=before, after=after, visit=visit, rotated=before != after)
-        jars[slot] = request(client, path, jars.get(slot, {}), 200, expected)
+        jars[slot] = send(client, path, jars.get(slot, {}), 200, expected)
 
     check("a", "/who", None, None, 1)
     check("a", "/login/1", None, 1, 2)
     check("guest", "/who", None, None, 1)
     check("b", "/who", None, None, 1)
-    jars["b"] = request(client, "/login/2", jars["b"], 419, {"message": "CSRF token mismatch."},
+    jars["b"] = send(client, "/login/2", jars["b"], 419, {"message": "CSRF token mismatch."},
                         token=jars["a"]["XSRF-TOKEN"])
     check("b", "/login/2", None, 2, 2)
     check("a", "/private", 1, 1, 3)
-    jars["guest"] = request(client, "/private", jars["guest"], 401, {"message": "Unauthenticated."})
+    jars["guest"] = send(client, "/private", jars["guest"], 401, {"message": "Unauthenticated."})
     check("b", "/private", 2, 2, 3)
-    jars["a"] = request(client, "/fail", jars["a"], 409, {"message": "Conflict for 1"})
+    jars["a"] = send(client, "/fail", jars["a"], 409, {"message": "Conflict for 1"})
     check("guest", "/who", None, None, 2)
     check("b", "/private", 2, 2, 4)
     check("a", "/private", 1, 1, 5)  # Failed action also incremented the session.
@@ -77,27 +79,37 @@ def scenario(client):
     check("b", "/private", 2, 2, 6)
 
 
-def run(label, command):
+@contextmanager
+def worker(label, command, cache=None, key=None):
     with tempfile.TemporaryDirectory() as state:
         # Keep CSRF enabled. Laravel skips verification under APP_ENV=testing.
-        env = dict(PATH="", TMPDIR=state, PHPC_STATE_DIR=state, PHPC_POOL_CACHE=state,
+        env = dict(PATH="", TMPDIR=cache or state, PHPC_STATE_DIR=state,
                    APP_ENV="probe", APP_DEBUG="false", LOG_CHANNEL="stderr",
-                   APP_KEY="base64:" + base64.b64encode(os.urandom(32)).decode())
+                   APP_KEY=key or "base64:" + base64.b64encode(os.urandom(32)).decode())
         client, server = connected()
         client.settimeout(60)
         with client, server, tempfile.TemporaryFile(dir=state) as log, subprocess.Popen(
-            command + ["--auth"], stdin=server, stdout=server, stderr=log, cwd=state, env=env
+            command + ["--auth"], stdin=server, stdout=server, stderr=log, cwd=state, env=env,
+            start_new_session=True,
         ) as proc:
             server.close()
             try:
-                scenario(client)
+                yield client
                 client.shutdown(socket.SHUT_WR)
                 if proc.wait(timeout=10) or log.tell() or client.recv(1):
                     raise RuntimeError(f"{label}: worker exit, stderr or framing failure")
             finally:
                 if proc.poll() is None:
-                    proc.kill()
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                     proc.wait()
+
+
+def run(label, command):
+    with worker(label, command) as client:
+        scenario(client)
     print(f"{label}: auth isolation passed", flush=True)
 
 
