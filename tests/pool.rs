@@ -64,6 +64,8 @@ fn admission_bounds_include_active_and_waiting_work() {
     echo str_repeat("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na",2);
     if(fgets(STDIN)!=="c\n")exit(5);
     echo "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nc";
+    // Stay alive until finish() closes the request stream, like a real worker.
+    if(fgets(STDIN)!==false || !feof(STDIN))exit(6);
     "#;
     let marker = dir.path().join("waiting");
     let pool = Pool::spawn(limits(), |_| {
