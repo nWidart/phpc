@@ -39,6 +39,19 @@ final class ProbeScope {
     public bool $used = false;
 }
 
+// Pin the private directory for this worker's lifetime. Laravel treats a
+// missing session file as a guest, so detect a lost directory before dispatch.
+function sessionDirectoryId(string $path): array {
+    clearstatcache(true, $path);
+    $stat = @lstat($path);
+    if (!$stat || ($stat['mode'] & 0170000) !== 0040000  // Directory, never a symlink.
+        || ($stat['mode'] & 0777) !== 0700 || $stat['uid'] !== posix_geteuid()
+        || !is_readable($path) || !is_writable($path) || !is_executable($path)) {
+        throw new RuntimeException();
+    }
+    return [$stat['dev'], $stat['ino']];
+}
+
 function readRequest(string $line): Request {
     if (!preg_match('~\A(GET /(?:who|private|fail)|POST /(?:login/[12]|logout)) HTTP/1\.1\r\n\z~', $line, $match)
         || fgets(STDIN, 128) !== "Host: localhost\r\n"
@@ -70,6 +83,26 @@ try {
     $app = require __DIR__.'/bootstrap/app.php';
     $kernel = $app->make(Kernel::class);
     $kernel->bootstrap();
+    $sessionDir = getenv('PHPC_SESSION_DIR');
+    if ($sessionDir !== false) {
+        if (!str_starts_with($sessionDir, '/') || is_link(rtrim($sessionDir, '/'))) {
+            throw new RuntimeException();
+        }
+        $sessionDir = realpath($sessionDir);
+        foreach ([__DIR__, getenv('PHPC_STATE_DIR')] as $private) {
+            $root = realpath($private);
+            if (!$sessionDir || !$root || str_starts_with($sessionDir.'/', $root.'/')
+                || str_starts_with($root.'/', $sessionDir.'/')) {
+                throw new RuntimeException();
+            }
+        }
+        $directoryId = sessionDirectoryId($sessionDir);
+        // The probe owns cleanup. Never sweep arbitrary files or log session paths.
+        $app['config']->set([
+            'session.driver' => 'file', 'session.files' => $sessionDir,
+            'session.lottery' => [0, 100], 'logging.default' => 'null',
+        ]);
+    }
     $app['config']->set('auth.providers.users', ['driver' => 'probe']);
     Auth::provider('probe', static fn () => new ProbeUsers());
     $app->scoped(ProbeScope::class);
@@ -113,6 +146,9 @@ try {
             $start = hrtime(true);
         }
         $request = readRequest($line);
+        if ($sessionDir !== false && sessionDirectoryId($sessionDir) !== $directoryId) {
+            throw new RuntimeException();
+        }
         $response = $kernel->handle($request);
         if ($timed) {
             $handled = hrtime(true);
@@ -122,7 +158,7 @@ try {
             $terminated = hrtime(true);
         }
 
-        // StartSession saved the array backend. Discard the live attributes,
+        // StartSession saved the session. Discard the live attributes,
         // both caches of the session guard, and per-request resolutions.
         $request->session()->flush();
         $app['cookie']->flushQueuedCookies();
