@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/parser-app",
+    "published": "2026-12-19T00:05:56+01:00",
+    "measured": "2026-12-19",
+    "commit": "d149f8d",
+    "group": "native",
+    "outcome": "mixed",
+    "metric": "Index 46 PSR-7 files with one parser · warm median ms per pass · lower is better",
+    "rows": [["Stock PHP", 41.79], ["SDK CLI", 68.42], ["Reusable Zend", 41.47], ["Reusable native", 41.35], ["Embedded Zend", 62.86], ["Embedded native", 62.57]],
+    "note": "The standalone CLI indexed 46 files in 80.01 ms versus 114.34 ms for stock PHP. The warm pass took longer. Native token maps helped when constructing a parser for each file and made little difference with one shared parser."
+  },
+  {
     "source": "coverage/scalar-calls",
     "published": "2026-12-18T22:56:09+01:00",
     "measured": "2026-12-18",
