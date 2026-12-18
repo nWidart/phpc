@@ -446,10 +446,19 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                     self.expect("int")?;
                     self.nullable.insert(params.len());
                 }
-                "int" if self.peek()? == "|" => {
+                "int" | "string" if self.peek()? == "|" => {
                     self.expect("|")?;
-                    self.expect("null")?;
-                    self.nullable.insert(params.len());
+                    match (kind, self.take()?.text.as_str()) {
+                        ("int", "null") => {
+                            self.nullable.insert(params.len());
+                        }
+                        ("int", "string") | ("string", "int") if self.scope != Scope::Method => {
+                            // Zend validates the union. As with mixed, only an
+                            // explicit is_int edge proves the slot is an integer.
+                            self.mixed.insert(params.len());
+                        }
+                        _ => return None,
+                    }
                 }
                 "int" => (),
                 "string" => {
