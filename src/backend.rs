@@ -8,6 +8,7 @@ use crate::Result;
 use crate::ir::{
     Body, Comparison, IntegerBody, JsonField, JsonPlan, Kernel, Op, Program, RowKind, Step, Value,
 };
+use crate::laravel::Mode;
 
 pub fn rewrite(program: &Program, offset: usize) -> String {
     let mut php = String::new();
@@ -51,13 +52,13 @@ pub enum Target {
 
 pub fn emit(program: Program, out: &Path, target: Target) -> Result<()> {
     if !program.native.is_empty() || target == Target::Vm {
-        build_module(&program, out, target, false)?;
+        build_module(&program, out, target, Mode::Off)?;
     }
     fs::write(out.join("main.php"), rewrite(&program, 0))?;
     Ok(())
 }
 
-pub fn build_module(program: &Program, out: &Path, target: Target, http: bool) -> Result<()> {
+pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode) -> Result<()> {
     let mut fields = BTreeMap::new();
     let mut kernels = String::new();
     let mut entries = String::new();
@@ -94,7 +95,18 @@ pub fn build_module(program: &Program, out: &Path, target: Target, http: bool) -
         )?;
     }
     let mut template = include_str!("module.c").to_owned();
-    if http {
+    if matches!(laravel, Mode::Http { cookies: true, .. }) {
+        kernels.push_str(include_str!("laravel/envelope.c"));
+        for name in ["phpc_unpack", "phpc_pack"] {
+            writeln!(
+                entries,
+                "ZEND_NS_FE(\"{}\", {name}, {name}_args)",
+                program.helper_namespace
+            )?;
+        }
+        template = template.replace("/* envelope startup */", "phpc_envelope_startup();");
+    }
+    if matches!(laravel, Mode::Http { .. }) {
         kernels.push_str(include_str!("laravel/middleware.c"));
         writeln!(
             entries,

@@ -2,7 +2,7 @@
 
 On the full web route the standalone VM with `--laravel-http` reached 4,419 warm requests/s. This was 7.6% above DI alone and 15.9% above the ordinary VM build in the same run. The native helper resolves middleware names. Laravel still executes the middleware and kernel termination.
 
-The [controller injection and session comparison](specializations.md) tests two further options against this HTTP baseline, including individual request timings with returning clients.
+The [controller injection and session comparison](specializations.md) tests two further options against this HTTP baseline, including individual request timings with returning clients. The [cookie and URL history comparison](cookies.md) measures the next two options and exercises the standalone VM over loopback.
 
 ## Reproduce
 

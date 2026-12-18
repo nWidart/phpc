@@ -532,6 +532,9 @@ fn laravel_modes_reject_an_unrecognized_framework_without_touching_the_installat
         ("--laravel-http=actions", "actions"),
         ("--laravel-http=session", "session"),
         ("--laravel-http=actions,session", "both"),
+        ("--laravel-http=cookies", "cookies"),
+        ("--laravel-http=history", "history"),
+        ("--laravel-http=actions,session,cookies,history", "all"),
     ] {
         let result = phpc()
             .current_dir(root)

@@ -7,8 +7,9 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 
 define('LARAVEL_START', microtime(true));
-require $argv[1].'/vendor/autoload.php';
-$app = require $argv[1].'/bootstrap/app.php';
+$root = $argv[1] === '--embedded' ? __DIR__ : $argv[1];
+require $root.'/vendor/autoload.php';
+$app = require $root.'/bootstrap/app.php';
 $kernel = $app->make(Kernel::class);
 $count = (int) $argv[2];
 $identity = [];

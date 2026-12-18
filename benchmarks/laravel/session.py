@@ -61,19 +61,25 @@ def run(build, state, requests, case, trace=False):
 
 
 def bench(args, tmp, result):
-    build = args.build.resolve()
+    builds = {"": args.build.resolve()}
+    if args.compare:
+        builds["compare_"] = args.compare.resolve()
     cases = ["fresh", "returning"]
-    for case in cases:
-        data = run(build, tmp / f"trace-{case}", 2, case, trace=True)
-        result.update(php=data["php"], laravel=data["laravel"])
+    for prefix, build in builds.items():
+        for case in cases:
+            data = run(build, tmp / f"trace-{prefix}{case}", 2, case, trace=True)
+            result.update(php=data["php"], laravel=data["laravel"])
 
-    samples = {case: collections.defaultdict(list) for case in cases}
+    samples = {prefix + case: collections.defaultdict(list) for case in cases for prefix in builds}
     result["load_start"] = os.getloadavg()
     for i in range(args.rounds):
-        order = cases[::-1] if i % 2 else cases
-        result["order"].append(order)
-        for case in order:
-            rows = run(build, tmp / f"{i}-{case}", args.requests, case)["samples"]
+        order = [(prefix, case) for case in cases for prefix in builds]
+        if i % 2:
+            order.reverse()
+        result["order"].append([prefix + case for prefix, case in order])
+        for prefix, pattern in order:
+            case = prefix + pattern
+            rows = run(builds[prefix], tmp / f"{i}-{case}", args.requests, pattern)["samples"]
             for row in rows:
                 row["startup"] = row["get_session"] + row["start_session"]
                 gc_case = "gc_sweep" if row.pop("sweep") else "gc_miss"
@@ -93,6 +99,7 @@ def bench(args, tmp, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
+    parser.add_argument("--compare", type=Path, help="alternate with this second reusable build")
     parser.add_argument("--rounds", default=6, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     args = parser.parse_args()

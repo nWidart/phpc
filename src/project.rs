@@ -139,12 +139,7 @@ impl Project {
             }
         }
         laravel.specialize(&app, &merged.helper_namespace, &actions)?;
-        backend::build_module(
-            &merged,
-            out,
-            target,
-            matches!(laravel, crate::laravel::Mode::Http { .. }),
-        )?;
+        backend::build_module(&merged, out, target, laravel)?;
         println!(
             "{} packages, {} files, {} native functions",
             self.packages.len(),

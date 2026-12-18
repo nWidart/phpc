@@ -13,7 +13,6 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
     const START: &str =
         "vendor/laravel/framework/src/Illuminate/Session/Middleware/StartSession.php";
     const TIME: &str = "vendor/laravel/framework/src/Illuminate/Support/InteractsWithTime.php";
-    const STORE: &str = "vendor/laravel/framework/src/Illuminate/Session/Store.php";
     let mut start = checked(
         root,
         START,
@@ -24,11 +23,6 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
         TIME,
         "ee4ef3a2e714fa539b223287a3a62b618b1d3a9e44f2e1f92981f2c3e2773ad5",
     )?;
-    let mut store = checked(
-        root,
-        STORE,
-        "dd40f966a7a1bdcc12c7e37a37cfe4518d34a93fe7929cbd0f140b13457e1dce",
-    )?;
     for (file, hash) in [
         (
             "laravel/framework/src/Illuminate/Support/Carbon.php",
@@ -37,10 +31,6 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
         (
             "laravel/framework/src/Illuminate/Foundation/Http/Middleware/PreventRequestForgery.php",
             "3a953bd263f17638a4020a8f4f447d0b958723cce85cc378925dca07630c5a30",
-        ),
-        (
-            "laravel/framework/src/Illuminate/Collections/Arr.php",
-            "9da6dc4a87f77d70a3cb5f341ff712954ef7490fb8b28a45504ac37e80e819ed",
         ),
         (
             "laravel/framework/src/Illuminate/Collections/Collection.php",
@@ -89,14 +79,41 @@ pub(super) fn specialize(root: &Path) -> Result<()> {
             &body[5..]
         ),
     )?;
-    insert(
-        &mut store,
-        "public function ageFlashData()\n    {",
-        include_str!("flash.php.in"),
-    )?;
     fs::write(root.join(START), start)?;
     fs::write(root.join(TIME), time)?;
-    fs::write(root.join(STORE), store)?;
     println!("Laravel session shortcuts enabled");
+    Ok(())
+}
+
+pub(super) fn specialize_store(root: &Path, session: bool, history: bool) -> Result<()> {
+    const STORE: &str = "vendor/laravel/framework/src/Illuminate/Session/Store.php";
+    let mut store = checked(
+        root,
+        STORE,
+        "dd40f966a7a1bdcc12c7e37a37cfe4518d34a93fe7929cbd0f140b13457e1dce",
+    )?;
+    checked(
+        root,
+        "vendor/laravel/framework/src/Illuminate/Collections/Arr.php",
+        "9da6dc4a87f77d70a3cb5f341ff712954ef7490fb8b28a45504ac37e80e819ed",
+    )?;
+    if session {
+        insert(
+            &mut store,
+            "public function ageFlashData()\n    {",
+            include_str!("flash.php.in"),
+        )?;
+    }
+    if history {
+        for (method, field) in [("Url", "url"), ("Route", "route")] {
+            insert(
+                &mut store,
+                &format!("public function setPrevious{method}(${field})\n    {{"),
+                &include_str!("history.php.in").replace("PHPC_FIELD", field),
+            )?;
+        }
+        println!("Laravel session history writes enabled");
+    }
+    fs::write(root.join(STORE), store)?;
     Ok(())
 }

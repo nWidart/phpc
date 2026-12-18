@@ -1,6 +1,7 @@
 // Opt-in specialization of audited Laravel 13.46.0 framework paths.
 // Only the staged copies change. Preserve source line numbers for exceptions.
 mod actions;
+mod cookies;
 mod session;
 use crate::{Result, digest};
 pub use actions::Actions;
@@ -48,20 +49,41 @@ fn insert(source: &mut String, marker: &str, template: &str) -> Result<()> {
 pub enum Mode {
     Off,
     Di,
-    Http { actions: bool, session: bool },
+    Http {
+        actions: bool,
+        session: bool,
+        cookies: bool,
+        history: bool,
+    },
 }
 
 impl Mode {
     pub fn parse(flag: &str) -> Option<Self> {
-        let (actions, session) = match flag {
-            "--laravel-di" => return Some(Self::Di),
-            "--laravel-http" => (false, false),
-            "--laravel-http=actions" => (true, false),
-            "--laravel-http=session" => (false, true),
-            "--laravel-http=actions,session" | "--laravel-http=session,actions" => (true, true),
-            _ => return None,
-        };
-        Some(Self::Http { actions, session })
+        if flag == "--laravel-di" {
+            return Some(Self::Di);
+        }
+        let (mut actions, mut session, mut cookies, mut history) = (false, false, false, false);
+        if flag != "--laravel-http" {
+            for name in flag.strip_prefix("--laravel-http=")?.split(',') {
+                let enabled = match name {
+                    "actions" => &mut actions,
+                    "session" => &mut session,
+                    "cookies" => &mut cookies,
+                    "history" => &mut history,
+                    _ => return None,
+                };
+                if *enabled {
+                    return None;
+                }
+                *enabled = true;
+            }
+        }
+        Some(Self::Http {
+            actions,
+            session,
+            cookies,
+            history,
+        })
     }
 
     pub fn specialize(self, root: &Path, namespace: &str, actions: &Actions) -> Result<()> {
@@ -111,9 +133,21 @@ impl Mode {
             "$reflector?->getAttributes() ?? [], $instance = new $concrete(...$instances)",
         );
         container.insert_str(call, "phpcConstruct: ");
-        if let Mode::Http { session, .. } = self {
+        if let Mode::Http {
+            session,
+            cookies,
+            history,
+            ..
+        } = self
+        {
+            if session || history {
+                session::specialize_store(root, session, history)?;
+            }
             if session {
                 session::specialize(root)?;
+            }
+            if cookies {
+                cookies::specialize(root, namespace)?;
             }
             specialize_http(root, namespace, actions)?;
         }
@@ -216,7 +250,13 @@ mod tests {
             helper_namespace: "Fixture".to_owned(),
             native: vec![],
         };
-        backend::build_module(&program, out.path(), backend::Target::Reusable, true).unwrap();
+        backend::build_module(
+            &program,
+            out.path(),
+            backend::Target::Reusable,
+            super::Mode::parse("--laravel-http").unwrap(),
+        )
+        .unwrap();
         let output = Command::new("php")
             .current_dir(out.path())
             .env("PHPC_HTTP_TRACE", "1")

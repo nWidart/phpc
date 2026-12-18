@@ -1,0 +1,13 @@
+<?php
+// The two literal Arr::set paths always write nested keys, even when
+// Arr::get would prefer a literal dotted key. Preserve existing siblings.
+if ($this::class === self::class && \is_array($this->attributes)
+    && (!\array_key_exists('_previous', $this->attributes) || \is_array($this->attributes['_previous']))
+    && \class_exists(Arr::class, false)) {
+    static $phpcTrace;
+    if ($phpcTrace ??= \getenv('PHPC_HISTORY_TRACE') === '1') {
+        \fwrite(\STDERR, "phpc_history PHPC_FIELD\n");
+    }
+    $this->attributes['_previous']['PHPC_FIELD'] = $PHPC_FIELD;
+    return;
+}

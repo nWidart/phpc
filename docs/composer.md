@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Add `=actions`, `=session` or `=actions,session` to opt into the additional PHP specializations. For example, to build the [fixture](../examples/frameworks/README.md) with both options, use the following commands after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies` and `history`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -77,6 +77,16 @@ Each hit calls the live container in order and skips the second lookup if the fi
 **Sessions.** This mode pins additional Laravel 13.46.0 and Carbon 3.15.2 sources. It specializes positive integer cookie delays up to 31,536,000 seconds on the exact Laravel Carbon class in UTC. Each calculation reads the clock and current lifetime and uses a PHP `DateInterval` with Carbon's `rawAdd`. The session date factory, expiry on close, XSRF handling, random generation and encryption stay in place. Other time zones, missing interval classes, custom PCRE limits and pending regex errors use the original Carbon math. No timestamp or session data is cached by the compiler.
 
 When the exact session store has no flash metadata, or exactly the empty old/new lists, a guarded update avoids generic collection and dotted-key operations. Active flash messages, dotted-key collisions and custom stores use Laravel's implementation. `PHPC_SESSION_TRACE=1` reports `cookie`, `xsrf` and `flash` hits separately. The [matched benchmark](../benchmarks/laravel/specializations.md) checks both returning and fresh sessions. As with the other staged PHP paths, profiler calls, local variables and stack traces can differ. These tests cover the fixture and the pinned classes, with no assurance for replacement autoloaders or arbitrary long-running state.
+
+### Cookie encoding and URL history
+
+Use `--laravel-http=actions,session,cookies,history` for the [full comparison](../benchmarks/laravel/cookies.md). Each new option also works independently. Like the other Laravel options, they require exact source hashes and modify staged files only.
+
+**Cookies.** The compiler inserts a native JSON codec into Laravel 13.46.0's exact `Encrypter` class. This affects other uses of that class too. It recognizes the fixed field order, 24-byte encoded IV, 64-byte MAC, empty tag and unescaped printable ASCII of the usual CBC envelope. The cap is 8,192 bytes of JSON before outer base64 encoding. The helpers do no authentication and never receive the key. Laravel still generates the IV, validates the payload and tag, checks MACs across all configured keys, calls OpenSSL and validates cookie names. The compiler retains no cookie data across calls.
+
+The original JSON functions handle other shapes, large values, GCM, subclasses and namespaced JSON overrides. Successful native calls clear the PHP JSON error state. A miss leaves it for the original function to update. `PHPC_ENVELOPE_TRACE=1` prints `phpc_envelope pack` or `phpc_envelope unpack` on a JSON hit. Unpack happens before authentication and can appear for a rejected cookie.
+
+**History.** Only the two literal previous URL and route writes on Laravel's exact session store change. The compiler replaces the general dotted-key setter when the attributes are an array, the parent key is absent or an array, and Arr is already loaded. Unexpected parent types and store subclasses keep the original calls. The request filters, proxy and URL handling, route lookup and dotted-key read precedence stay with Laravel. `PHPC_HISTORY_TRACE=1` reports `phpc_history url` and `phpc_history route` without values.
 
 ## State and limits
 

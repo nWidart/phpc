@@ -14,6 +14,9 @@ from compare import HERE, NATIVE, launch, summary
 
 ACTION = b"phpc_action App\\Http\\Controllers\\QuoteController::__invoke\n"
 SESSION = b"phpc_session xsrf\nphpc_session cookie\nphpc_session flash\n"
+HISTORY = b"phpc_history url\nphpc_history route\n"
+PACK = b"phpc_envelope pack\n" * 2
+UNPACK = b"phpc_envelope unpack\n" * 2
 BODY = b'{"currency":"EUR","total":3699}\n'
 
 
@@ -22,14 +25,14 @@ def bench(args, tmp, result):
                APP_KEY="base64:" + base64.b64encode(os.urandom(32)).decode(), TMPDIR=str(tmp))
     cases = {}
     probes = {"check_actions.php": 6, "check_middleware.php": 0, "check_cookies.php": 4,
-              "check_session.php": 0, "check_signature.php": 0}
+              "check_session.php": 0, "check_history.php": 0, "check_signature.php": 0}
     expected = {}
     for probe in probes:
         out, err, _ = launch(["php", "-n", HERE / probe, args.stock], tmp, env, PHPC_STATE_DIR=str(tmp / "stock"))
         if not out or err:
             raise ValueError(f"invalid stock {probe} result")
         expected[probe] = out
-    for label in ("base", "actions", "session", "both"):
+    for label in ("base", "actions", "session", "both", "all"):
         pair = getattr(args, label)
         if not pair:
             continue
@@ -39,8 +42,8 @@ def bench(args, tmp, result):
         cases[label] = {"php": cli + [app / "request.php", "json"], "vm": [vm, "json"],
                         "resolve": cli + [HERE / "parameters.php", app]}
         result["samples_ns"][label] = {k: [] for k in cases[label]}
-        planned = label in ("actions", "both")
-        session = label in ("session", "both")
+        planned = label in ("actions", "both", "all")
+        session = label in ("session", "both", "all")
         state = dict(env, PHPC_STATE_DIR=str(tmp / label))
         for probe, hits in probes.items():
             out, err, _ = launch(cli + [HERE / probe, app], tmp, state, PHPC_ACTION_TRACE="1")
@@ -51,14 +54,19 @@ def bench(args, tmp, result):
             flags = {"PATH": ""} if kind == "vm" else {}
             for flag, proof in (("PHPC_TRACE", NATIVE * 3), ("PHPC_HTTP_TRACE", b"phpc_http native 7\n" * 5),
                                 ("PHPC_ACTION_TRACE", ACTION * 3 if planned else b""),
-                                ("PHPC_SESSION_TRACE", SESSION * 3 if session else b"")):
+                                ("PHPC_SESSION_TRACE", SESSION * 3 if session else b""),
+                                ("PHPC_HISTORY_TRACE", HISTORY * 3 if label == "all" else b""),
+                                ("PHPC_ENVELOPE_TRACE", PACK * 3 if label == "all" else b"")):
                 out, err, _ = launch(cmd, tmp, state, **flags, **{flag: "1"})
                 if out != BODY or err != proof:
                     raise ValueError(f"{label} {kind} {flag} failed: {err[:160]!r}")
             if kind == "vm":
                 out, err, _ = launch(cmd, tmp, state, PATH="", PHPC_VM_TRACE="1")
-                if out != BODY or b"/Routing/ControllerDispatcher.php\n" not in err:
-                    raise ValueError("Missing VM dispatcher")
+                required = [b"/Routing/ControllerDispatcher.php\n"]
+                if label == "all":
+                    required += [b"/Session/Store.php\n", b"/Encryption/Encrypter.php\n"]
+                if out != BODY or any(path not in err for path in required):
+                    raise ValueError("Missing VM framework module")
     result["load_start"] = os.getloadavg()
     for i in range(args.rounds):
         names = list(cases)
@@ -87,10 +95,11 @@ def bench(args, tmp, result):
                     raise ValueError("invalid timer")
                 result["samples_ns"][label][kind].append(elapsed / n)
     result["load_end"] = os.getloadavg()
+    result["reference"] = next(iter(cases))
     for label, samples in result["samples_ns"].items():
         result["stats"][label] = {}
         for kind, ns in samples.items():
-            baseline = result["samples_ns"]["base"][kind]
+            baseline = result["samples_ns"][result["reference"]][kind]
             differences = [a-b for a, b in zip(baseline, ns)]
             result["stats"][label][kind] = dict(ns=summary(ns), per_second=1e9/statistics.mean(ns),
                 wins=sum(d > 0 for d in differences), paired_saved_ns=statistics.median(differences))
@@ -99,14 +108,15 @@ def bench(args, tmp, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stock", type=lambda p: Path(p).resolve(), required=True)
-    for name in ("base", "actions", "session", "both"):
-        parser.add_argument("--"+name, nargs=2, metavar=("REUSABLE", "VM"), type=lambda p: Path(p).resolve(),
-                            required=name == "base")
+    for name in ("base", "actions", "session", "both", "all"):
+        parser.add_argument("--"+name, nargs=2, metavar=("REUSABLE", "VM"), type=lambda p: Path(p).resolve())
     parser.add_argument("--rounds", default=20, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     parser.add_argument("--resolutions", default=10000, type=int)
     args = parser.parse_args()
-    if min(args.rounds, args.requests, args.resolutions) <= 0 or not (args.actions or args.session or args.both):
+    if min(args.rounds, args.requests, args.resolutions) <= 0 or not (
+            args.base and (args.actions or args.session or args.both or args.all)
+            or args.both and args.all and not (args.actions or args.session)):
         parser.error("require positive sample sizes and a comparison build")
     result = dict(failed=True, cpus=os.cpu_count(), order=[], samples_ns={}, stats={},
                   requests=args.requests, resolutions=args.resolutions, rounds=args.rounds)

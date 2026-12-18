@@ -14,7 +14,7 @@ import time
 
 sys.dont_write_bytecode = True
 from compare import HERE, NATIVE, summary
-from paired import ACTION, SESSION
+from paired import ACTION, HISTORY, PACK, SESSION, UNPACK
 
 
 def connected():
@@ -56,8 +56,10 @@ def request(sock, cookies):
 
 def sample(cmd, env, n, expected=b""):
     client, server = connected()
-    with client, server, subprocess.Popen(cmd + [str(n + 4)], stdin=server, stdout=server,
-                                         stderr=subprocess.PIPE, env=env) as proc:
+    # A full VM trace can exceed a pipe buffer before the first response.
+    with client, server, tempfile.TemporaryFile() as log, subprocess.Popen(
+        cmd + [str(n + 4)], stdin=server, stdout=server, stderr=log, env=env
+    ) as proc:
         server.close()
         jars = [None, None]
         times = []
@@ -74,27 +76,44 @@ def sample(cmd, env, n, expected=b""):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-        if proc.returncode or proc.stderr.read() != expected or client.recv(1):
+        log.seek(0)
+        trace = log.read()
+        if "PHPC_VM_TRACE" in env:
+            if not all(path in trace for path in (b"/Encryption/Encrypter.php\n", b"/Session/Store.php\n")):
+                raise ValueError("Missing VM framework module")
+            trace = b"".join(line for line in trace.splitlines(True) if not line.startswith(b"phpc_vm "))
+        if proc.returncode or trace != expected or client.recv(1):
             raise ValueError(f"worker exit, trace or framing failure (status {proc.returncode})")
     return dict(wall_ns=wall, latency_ns=times)
 
 
 def bench(args, tmp, result):
-    commands = {"stock": ["php", "-n", HERE / "worker.php", args.stock]}
-    for mode in ("di", "http", "both"):
-        root = getattr(args, mode)
-        if not root:
-            continue
-        commands[mode] = ["php", "-n", "-d", f"extension={root}/native.so", HERE / "worker.php", root / "app"]
-    env = dict(PATH=os.environ["PATH"], APP_ENV="testing", APP_DEBUG="false", LOG_CHANNEL="stderr",
+    if args.vm_pair:
+        commands = {mode: [exe, "--embedded"] for mode, exe in zip(("both", "all"), args.vm_pair)}
+    else:
+        commands = {"stock": ["php", "-n", HERE / "worker.php", args.stock]}
+        for mode in ("di", "http", "both", "all"):
+            root = getattr(args, mode)
+            if not root:
+                continue
+            commands[mode] = ["php", "-n", "-d", f"extension={root}/native.so", HERE / "worker.php", root / "app"]
+    env = dict(PATH="" if args.vm_pair else os.environ["PATH"], APP_ENV="testing", APP_DEBUG="false", LOG_CHANNEL="stderr",
                APP_KEY="base64:" + base64.b64encode(os.urandom(32)).decode(), TMPDIR=str(tmp))
     for mode, cmd in commands.items():
         state = dict(env, PHPC_STATE_DIR=str(tmp / mode))
         sample(cmd, dict(state, PHPC_TRACE="1"), 2, b"" if mode == "stock" else NATIVE * 6)
-        sample(cmd, dict(state, PHPC_HTTP_TRACE="1"), 2, b"phpc_http native 7\n" * 11 if mode in ("http", "both") else b"")
-        if args.both:
-            sample(cmd, dict(state, PHPC_ACTION_TRACE="1"), 2, ACTION * 6 if mode == "both" else b"")
-            sample(cmd, dict(state, PHPC_SESSION_TRACE="1"), 2, SESSION * 6 if mode == "both" else b"")
+        http = mode in ("http", "both", "all")
+        sample(cmd, dict(state, PHPC_HTTP_TRACE="1"), 2, b"phpc_http native 7\n" * 11 if http else b"")
+        if args.vm_pair:
+            sample(cmd, dict(state, PHPC_VM_TRACE="1"), 2)
+        if "both" in commands:
+            sample(cmd, dict(state, PHPC_ACTION_TRACE="1"), 2, ACTION * 6 if mode in ("both", "all") else b"")
+            sample(cmd, dict(state, PHPC_SESSION_TRACE="1"), 2, SESSION * 6 if mode in ("both", "all") else b"")
+        if "all" in commands:
+            # First visit for each client has no cookies. Both are replayed on each subsequent GET.
+            proof = PACK * 2 + (UNPACK + PACK) * 4
+            sample(cmd, dict(state, PHPC_ENVELOPE_TRACE="1"), 2, proof if mode == "all" else b"")
+            sample(cmd, dict(state, PHPC_HISTORY_TRACE="1"), 2, HISTORY * 6 if mode == "all" else b"")
         result["samples"][mode] = []
 
     result["load_start"] = os.getloadavg()
@@ -118,14 +137,24 @@ def bench(args, tmp, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("stock", "di", "http"):
-        parser.add_argument("--"+name, type=lambda s: Path(s).resolve(), required=True)
+        parser.add_argument("--"+name, type=lambda s: Path(s).resolve())
     parser.add_argument("--both", type=lambda s: Path(s).resolve(), help="reusable HTTP with actions and session")
+    parser.add_argument("--all", type=lambda s: Path(s).resolve(), help="add cookies and history to --both")
+    parser.add_argument("--vm-pair", nargs=2, type=lambda s: Path(s).resolve(), metavar=("BOTH", "ALL"),
+                        help="compare two standalone VM executables built with worker.php as entry")
     parser.add_argument("--rounds", default=12, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     args = parser.parse_args()
+    if args.vm_pair:
+        if any((args.stock, args.di, args.http, args.both, args.all)):
+            parser.error("--vm-pair is a separate standalone comparison")
+    elif not all((args.stock, args.di, args.http)):
+        parser.error("provide --stock, --di and --http or --vm-pair")
+    if args.all and not args.both:
+        parser.error("--all requires --both for comparison")
     if min(args.rounds, args.requests) < 1:
         parser.error("positive round and request counts required")
-    result = dict(failed=True, cpus=os.cpu_count(), requests=args.requests, rounds=args.rounds,
+    result = dict(failed=True, standalone=bool(args.vm_pair), cpus=os.cpu_count(), requests=args.requests, rounds=args.rounds,
                   order=[], samples={}, stats={})
     try:
         with tempfile.TemporaryDirectory() as tmp:

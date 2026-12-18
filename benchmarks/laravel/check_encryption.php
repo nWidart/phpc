@@ -101,7 +101,8 @@ function verify(Encrypter $cipher, string $previous, array $batch): void
     $bytes[-33] = $bytes[-33] ^ "\x01";
     $packet['value'] = base64_encode($bytes);
     foreach (['', '!invalid!', base64_encode('{'), base64_encode('{}'),
-              base64_encode(json_encode($badMac)), base64_encode(json_encode($packet))] as $bad) {
+              base64_encode(json_encode($badMac, JSON_UNESCAPED_SLASHES)),
+              base64_encode(json_encode($packet, JSON_UNESCAPED_SLASHES))] as $bad) {
         readCookies($middleware, ['custom_name' => $bad], ['custom_name' => null]);
     }
 
@@ -112,6 +113,39 @@ function verify(Encrypter $cipher, string $previous, array $batch): void
     readCookies($middleware, $reset, VALUES);
 }
 
+// Exactly one compact CBC packet should hit both native helpers. The
+// noncanonical JSON must still decrypt and every other case uses Laravel.
+function checkCodec(Encrypter $cipher): void
+{
+    $message = ["binary\0" => "\xff/", 'count' => 42];
+    json_decode('[');
+    $packet = $cipher->encrypt($message);
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        throw new RuntimeException('JSON error after encoding');
+    }
+    json_decode('[');
+    if ($cipher->decrypt($packet) !== $message || json_last_error() !== JSON_ERROR_NONE) {
+        throw new RuntimeException('Invalid serialized round trip');
+    }
+
+    $fields = payload($packet);
+    $legacy = $fields;
+    unset($legacy['tag']);
+    foreach ([$legacy, array_reverse($fields), $fields + ['extra' => true]] as $other) {
+        if ($cipher->decrypt(base64_encode(json_encode($other, JSON_THROW_ON_ERROR))) !== $message) {
+            throw new RuntimeException('Noncanonical payload failed');
+        }
+    }
+    $key = $cipher->getKey();
+    $custom = new class($key, 'AES-256-CBC') extends Encrypter {};
+    foreach ([[$cipher, str_repeat('x', 8192)], [new Encrypter($key, 'AES-256-GCM'), 'gcm'],
+              [$custom, 'subclass']] as [$engine, $plain]) {
+        if ($engine->decryptString($engine->encryptString($plain)) !== $plain) {
+            throw new RuntimeException('Fallback round trip failed');
+        }
+    }
+}
+
 try {
     if (stream_isatty(STDOUT) || extension_loaded('phpc') !== ($argv[2] === 'build')) {
         throw new RuntimeException('Expected private driver and matching runtime');
@@ -120,7 +154,10 @@ try {
     [[$key, $previous], $batch] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
     $previous = hex2bin($previous);
     $cipher = new Encrypter(hex2bin($key), 'AES-256-CBC');
-    if ($argv[3] === 'issue') {
+    if ($argv[3] === 'codec') {
+        checkCodec($cipher);
+        echo '"ok"';
+    } elseif ($argv[3] === 'issue') {
         $old = issue(new EncryptCookies(new Encrypter($previous, 'AES-256-CBC')));
         $middleware = new EncryptCookies($cipher);
         $first = issue($middleware);
