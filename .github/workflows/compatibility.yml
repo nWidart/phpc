@@ -17,6 +17,9 @@ on:
       - 'tests/vm.rs'
       - '!**/*.md'
       - '!**/*.mdx'
+      - '.github/workflows/mac-runner.yml'
+      - '.github/mac-runner.sh'
+      - '.github/test-mac-runner.sh'
       - '.github/workflows/compatibility.yml'
   push:
     branches: [main]
@@ -27,6 +30,10 @@ permissions:
   contents: read
 
 jobs:
+  mac:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/mac-runner.yml
+
   offline:
     runs-on: ubuntu-24.04-arm
     strategy:
@@ -54,19 +61,27 @@ jobs:
       - name: Fetch locked Rust dependencies
         run: cargo fetch --locked
       - name: Check offline parity and controls
-        run: python3 -B compatibility/ci/run.py ${{ matrix.php }} --jobs 2
+        shell: bash
+        run: |
+          dir=target/compatibility/${{ matrix.php }}
+          mkdir -p "$dir"
+          python3 -B compatibility/ci/run.py ${{ matrix.php }} --jobs 2 2>&1 | tee "$dir/check.log"
       - name: Preserve compatibility reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: compatibility-php-${{ matrix.php }}
-          path: target/compatibility/${{ matrix.php }}/*.json
+          path: |
+            target/compatibility/${{ matrix.php }}/*.json
+            target/compatibility/${{ matrix.php }}/check.log
+          retention-days: 30
           if-no-files-found: error
 
   # The standalone smoke check uses the macOS extracting launcher and
   # sandbox-exec, so it runs on macOS only.
   smoke-macos:
-    runs-on: macos-15
+    needs: mac
+    runs-on: ${{ github.run_attempt == 1 && needs.mac.outputs.runner || 'macos-15' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -78,7 +93,7 @@ jobs:
           persist-credentials: false
       - name: Prepare PHP and locked Rust dependencies
         run: |
-          brew install php@${{ matrix.php }}
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then brew install php@${{ matrix.php }}; fi
           echo "$(brew --prefix php@${{ matrix.php }})/bin" >> "$GITHUB_PATH"
           cargo fetch --locked
       - name: Build release compiler
@@ -93,8 +108,8 @@ jobs:
           retention-days: 1
 
   fresh-mac:
-    needs: smoke-macos
-    runs-on: macos-15
+    needs: [mac, smoke-macos]
+    runs-on: ${{ github.run_attempt == 1 && needs.mac.outputs.runner || 'macos-15' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -109,4 +124,14 @@ jobs:
           name: standalone-php-${{ matrix.php }}
           path: ${{ runner.temp }}/smoke
       - name: Run relocated binaries without installing PHP or Rust
-        run: python3 -B compatibility/extensions/smoke.py check "$RUNNER_TEMP/smoke"
+        id: smoke
+        shell: bash
+        run: python3 -B compatibility/extensions/smoke.py check "$RUNNER_TEMP/smoke" 2>&1 | tee smoke.log
+      - name: Publish relocation check log
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: relocation-php-${{ matrix.php }}
+          path: smoke.log
+          if-no-files-found: error
+          retention-days: 30

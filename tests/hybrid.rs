@@ -149,10 +149,14 @@ fn unsupported_functions_and_non_strict_files_stay_in_zend() {
     for source in [
         "<?php function f(int $a, int $b): int {return $a+$b;} echo f('2', 4);",
         "<?php declare(strict_types=1); function f(int $a,int $b): int { return $a / $b; } echo f(8,2);",
-        "<?php declare(strict_types=1); class C { function f(int $a,int $b): int {return $a+$b;} } echo (new C)->f(6,7);",
     ] {
         compare(source, "");
     }
+    // Implicit public visibility has the same body eligibility as explicit public.
+    compare(
+        "<?php declare(strict_types=1); class C { function f(int $a,int $b): int {return $a+$b;} } echo (new C)->f(6,7);",
+        "phpc_native_0 native\n",
+    );
 }
 
 #[test]

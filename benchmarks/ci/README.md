@@ -41,7 +41,10 @@ toolchains.
 The workflow writes the summary to the job page and uploads `base.json`,
 `head.json`, `comparison.json`, `summary.md` and every raw harness report
 under `raw/` as the `benchmark-results` artifact. For pull requests from this
-repository it also posts or updates one comment. Fork pull requests get only
+repository it also posts or updates one comment. Both the job summary and
+comment link to the artifact, which includes `compare.log` even if the
+comparison stops before writing its reports. Downloads expire after 30 days.
+Fork pull requests get only
 the job summary and artifact, because their token cannot write comments.
 
 Each row merges the samples from all rounds. Times are per launch for cold

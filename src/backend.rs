@@ -319,6 +319,11 @@ fn value(v: Value) -> String {
     }
 }
 
+fn key_id(keys: &mut BTreeMap<String, usize>, name: &str) -> usize {
+    let next = keys.len();
+    *keys.entry(name.to_owned()).or_insert(next)
+}
+
 fn emit_region(
     c: &mut String,
     id: usize,
@@ -327,6 +332,19 @@ fn emit_region(
     json: Option<&JsonPlan>,
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
+    if body.effects.reads_properties {
+        let class = name.split_once("::").expect("property in method").0;
+        let id = key_id(fields, class);
+        writeln!(
+            c,
+            "    zend_object *receiver = phpc_receiver(execute_data, phpc_keys[{id}]);"
+        )?;
+        writeln!(c, "    if (!receiver) goto fallback;")?;
+        // A Property instruction owns a fresh, immutable destination. Reuse
+        // it across loop iterations only after this path has actually run.
+        // A replay, interrupt or return discards every local immediately.
+        writeln!(c, "    bool loaded[{}] = {{false}};", body.slots)?;
+    }
     let proofs = ranges::prove(body, json);
     if !proofs.is_empty() {
         // Interval proofs assume the full signed 64-bit zend_long domain.
@@ -453,6 +471,16 @@ fn emit_steps(
                 checked += emit_steps(c, body, &format!("{indent}    "), json, proofs, fields)?;
                 writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
             }
+            Step::Property { dest, ref name } => {
+                let id = key_id(fields, name);
+                writeln!(
+                    c,
+                    "{indent}if (!loaded[{dest}]) {{\n\
+                     {indent}    if (!phpc_integer_property(receiver, phpc_keys[{id}], &v{dest})) goto fallback;\n\
+                     {indent}    loaded[{dest}] = true;\n\
+                     {indent}}}"
+                )?;
+            }
             Step::Field { dest, ref key } => {
                 if let Some(plan) = json {
                     let offset = plan
@@ -463,8 +491,7 @@ fn emit_steps(
                     writeln!(c, "{indent}v{dest} = values[2 * row + {offset}];")?;
                     continue;
                 }
-                let next = fields.len();
-                let id = fields.entry(key.clone()).or_insert(next);
+                let id = key_id(fields, key);
                 writeln!(
                     c,
                     "{indent}zval *field{dest} = zend_hash_find_known_hash(fields, phpc_keys[{id}]);"
@@ -548,24 +575,28 @@ fn emit_kernel(
     for p in body.nullable.iter().chain(&body.mixed) {
         writeln!(c, "    bool nonint{p};")?;
     }
-    writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
-    for p in 0..n {
-        if body.mixed.contains(&p) {
-            writeln!(c, "        Z_PARAM_ZVAL(raw{p})")?;
-            continue;
+    if n == 0 {
+        writeln!(c, "    ZEND_PARSE_PARAMETERS_NONE();")?;
+    } else {
+        writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
+        for p in 0..n {
+            if body.mixed.contains(&p) {
+                writeln!(c, "        Z_PARAM_ZVAL(raw{p})")?;
+                continue;
+            }
+            if body.nullable.contains(&p) {
+                writeln!(c, "        Z_PARAM_LONG_OR_NULL(v{p}, nonint{p})")?;
+                continue;
+            }
+            let parse = if body.array_param == Some(p) {
+                "Z_PARAM_ARRAY_HT"
+            } else {
+                "Z_PARAM_LONG"
+            };
+            writeln!(c, "        {parse}(v{p})")?;
         }
-        if body.nullable.contains(&p) {
-            writeln!(c, "        Z_PARAM_LONG_OR_NULL(v{p}, nonint{p})")?;
-            continue;
-        }
-        let parse = if body.array_param == Some(p) {
-            "Z_PARAM_ARRAY_HT"
-        } else {
-            "Z_PARAM_LONG"
-        };
-        writeln!(c, "        {parse}(v{p})")?;
+        writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
     }
-    writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
     if body.effects.requires_is_int {
         writeln!(c, "    if (!phpc_has_is_int()) goto fallback;")?;
     }

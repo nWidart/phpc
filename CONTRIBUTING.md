@@ -1,6 +1,6 @@
 # Contributing to phpc
 
-Thanks for your interest. phpc is an experimental prototype, so open an issue before you start a large change.
+Only repository collaborators can open pull requests. Everyone can open an issue to report a bug or propose a change.
 
 ## Set up
 
@@ -20,6 +20,8 @@ Commit subjects are checked on all pull requests and pushes to `main`. Other wor
 - Tests, examples, compatibility fixtures and benchmark scripts trigger the workflows that use them. Each workflow also checks changes to its own configuration.
 - Documentation changes skip compiler tests and benchmarks. Site sources and Markdown reports under `benchmarks/` trigger the [documentation build](website/README.md).
 
+Run these checks locally before pushing code.
+
 ```sh
 cargo fmt --check
 cargo test --locked
@@ -33,15 +35,35 @@ If your change affects what PHP code does, run the [PHP compatibility suite](com
 python3 compatibility/phpt.py
 ```
 
+## Mac CI
+
+For the owner’s first run on a branch in this repository, **CI** and **PHP compatibility** each select `phpc-mac` if the host reported it idle in the last 90 seconds. Each job gets a disposable VM. Jobs can queue behind one another. Forks, other authors, missing or stale signals and reruns use GitHub-hosted `macos-15`. If the Mac sleeps after selection, cancel the waiting run and rerun it on GitHub. Release builds always use GitHub-hosted runners.
+
+The host sets `PHPC_MAC_IDLE_AT` to the current Unix time while idle and zero when busy. Stop the host service and let the signal expire before changing collaborator access. Anyone who can modify a workflow can target a runner directly.
+
 ## Rules for compiled code
 
 - A compiled function must give the same result, output and errors as stock PHP. When a check fails at run time, fall back to the original PHP code.
 - Add a test for every new pattern the compiler accepts, and for its fallback.
 - Keep code that phpc cannot prove safe in Zend.
 
+## Review CI results
+
+Open a PR check and follow the link to its workflow run. Under **Artifacts**,
+download the reports for that run. GitHub keeps these for 30 days, including
+logs from checks that ran and failed.
+
+- **Benchmarks** – `benchmark-results` includes the comparison log, Markdown
+  summary and raw measurements when available. The job summary and same-repository
+  PR comment link directly to the download.
+- **CI** – `checks-linux` and `checks-macos` contain test output. Linux also
+  includes the formatting check.
+- **PHP compatibility** – `compatibility-php-<version>` includes the check log
+  and JSON reports. `relocation-php-<version>` contains the fresh Mac smoke log.
+
 ## Performance changes
 
-Changes to the compiler, benchmark harness or benchmark fixtures run the [PR benchmarks](benchmarks/ci/README.md), which compare your branch with its base. The results appear in the job summary and in a PR comment. Shared runners are noisy, so treat small differences as no change.
+Changes to the compiler, benchmark harness or benchmark fixtures run the [PR benchmarks](benchmarks/ci/README.md), which compare your branch with its base. The results appear in the job summary and, for branches in this repository, in a PR comment. Shared runners are noisy, so treat small differences as no change.
 
 For a claim about performance, add or update a page under [benchmarks](benchmarks/README.md). Open it with the same **Result**, **Setup** and **Status** lines as the other pages. State losses as plainly as wins.
 

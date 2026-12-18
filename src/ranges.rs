@@ -124,6 +124,7 @@ impl State {
                 Step::Set { dest, .. }
                 | Step::Exit { dest, .. }
                 | Step::Binary { dest, .. }
+                | Step::Property { dest, .. }
                 | Step::Field { dest, .. }
                 | Step::Join { dest } => self.slots[*dest] = Bounds::ANY,
                 Step::Branch { yes, no, .. } => {
@@ -311,6 +312,7 @@ impl Analysis<'_> {
                         .map_or(i128::from(u32::MAX), |p| p.max_rows as i128);
                     self.iterations(state, body, None, count);
                 }
+                Step::Property { dest, .. } => state.slots[dest] = Bounds::ANY,
                 Step::Field { dest, ref key } => {
                     state.slots[dest] = self
                         .json

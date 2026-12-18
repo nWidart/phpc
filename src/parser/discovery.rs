@@ -1,7 +1,6 @@
-// Continue after the original function/import/final-class prefix. Only this
-// pass crosses arbitrary statements, so only absolute calls are eligible.
+// Scan beyond the prefix without inheriting its local inlining assumptions.
 use super::{Kernel, Kind, Parser, Scope, Token};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(serde::Serialize)]
 pub struct Skipped {
@@ -57,6 +56,51 @@ fn alternative(header: &[Token]) -> bool {
     true
 }
 
+fn boundary(prefix: &[Token], modifiers: &[&str], member: bool) -> bool {
+    for token in prefix.iter().rev() {
+        if !modifiers.iter().any(|m| token.text.eq_ignore_ascii_case(m)) {
+            return matches!(token.kind, Kind::Semicolon | Kind::CloseBrace)
+                || (member && token.kind == Kind::OpenBrace);
+        }
+    }
+    true
+}
+
+// A syntax filter only. The live class entry remains authoritative for
+// ownership, type, hooks and layout, including promoted properties.
+fn integer_properties(header: &[Token]) -> BTreeSet<&str> {
+    let mut fields = BTreeSet::new();
+    let mut depth = 0;
+    for (i, token) in header.iter().enumerate() {
+        match token.kind {
+            Kind::OpenBrace => depth += 1,
+            Kind::CloseBrace if depth <= 1 => break,
+            Kind::CloseBrace => depth -= 1,
+            Kind::Variable
+                if depth == 1 && i >= 2 && header[i - 1].text.eq_ignore_ascii_case("int") =>
+            {
+                let mut visible = false;
+                for modifier in header[..i - 1].iter().rev() {
+                    match modifier.text.to_ascii_lowercase().as_str() {
+                        "readonly" | "final" => (),
+                        "public" | "protected" | "private" | "var" => visible = true,
+                        "static" => {
+                            visible = false;
+                            break;
+                        }
+                        _ => break,
+                    }
+                }
+                if visible {
+                    fields.insert(&token.text[1..]);
+                }
+            }
+            _ => {}
+        }
+    }
+    fields
+}
+
 pub(super) fn independent(
     namespace: &str,
     tokens: &[Token],
@@ -67,11 +111,18 @@ pub(super) fn independent(
     let no_callees = HashMap::new();
     let mut braces = 0usize;
     let mut controls = 0usize;
+    let mut class = None;
+    let mut fields = BTreeSet::new();
     for (i, token) in tokens.iter().enumerate() {
         let rest = &tokens[i..];
         match token.kind {
             Kind::OpenBrace => braces += 1,
-            Kind::CloseBrace if braces > 0 => braces -= 1,
+            Kind::CloseBrace if braces > 0 => {
+                braces -= 1;
+                if braces == 0 {
+                    class = None;
+                }
+            }
             // The first namespace's opening brace was removed with the header.
             Kind::CloseBrace => break,
             Kind::Control if braces == 0 && alternative(&rest[1..]) => controls += 1,
@@ -81,22 +132,57 @@ pub(super) fn independent(
                 };
                 controls = depth;
             }
+            Kind::Class
+                if braces == 0
+                    && controls == 0
+                    && boundary(&tokens[..i], &["abstract", "final", "readonly"], false) =>
+            {
+                // TOKEN_PARSE has validated the header, including extends and
+                // implements. Neither anonymous classes nor ::class have names.
+                class = rest
+                    .get(1)
+                    .filter(|t| t.kind == Kind::Name)
+                    .map(|t| &t.text);
+                if class.is_some() {
+                    fields = integer_properties(rest);
+                }
+            }
             Kind::Function => {
                 let Some(name) = declaration(rest) else {
                     continue;
                 };
-                let reason = if braces != 0 || controls != 0 {
+                let member = class.filter(|_| braces == 1);
+                let modifiers: &[&str] = if member.is_some() {
+                    &["public", "private", "protected", "final", "static"]
+                } else {
+                    &[]
+                };
+                let reason = if (braces != 0 && member.is_none()) || controls != 0 {
                     "nested_scope"
-                } else if i > 0 && !matches!(tokens[i - 1].kind, Kind::Semicolon | Kind::CloseBrace)
-                {
-                    // In particular, leave attributed declarations alone.
+                } else if !boundary(&tokens[..i], modifiers, member.is_some()) {
                     "unsupported_context"
                 } else {
-                    // No JSON patterns or unqualified calls after a gap:
-                    // imports can redirect even a global builtin like intdiv.
-                    let mut parser =
-                        Parser::new(rest, &no_callees, &[], Scope::Independent, imports);
+                    let scope = if member.is_some() {
+                        Scope::Method
+                    } else {
+                        Scope::Independent
+                    };
+                    let mut parser = Parser::new(rest, &no_callees, &[], scope, imports);
+                    if member.is_some()
+                        && !tokens[..i]
+                            .iter()
+                            .rev()
+                            .take_while(|t| {
+                                modifiers.iter().any(|m| t.text.eq_ignore_ascii_case(m))
+                            })
+                            .any(|t| t.text.eq_ignore_ascii_case("static"))
+                    {
+                        parser.properties = Some(&fields);
+                    }
                     if let Some(mut kernel) = parser.function() {
+                        if let Some(class) = member {
+                            kernel.name = format!("{class}::{}", kernel.name);
+                        }
                         if !namespace.is_empty() {
                             kernel.name = format!("{namespace}\\{}", kernel.name);
                         }

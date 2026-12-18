@@ -33,7 +33,7 @@ foreach ($tokens as $i => $token) {
         // Braces in literal text never affect the class nesting level.
         ord('{'), T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES => 'OpenBrace',
         ord('}') => 'CloseBrace', ord(';') => 'Semicolon',
-        T_PUBLIC => 'Public', T_FUNCTION => 'Function',
+        T_CLASS => 'Class', T_FUNCTION => 'Function',
         T_NAMESPACE => 'Namespace', T_DECLARE => 'Declare',
         ord('(') => 'OpenParen', ord(')') => 'CloseParen', ord(':') => 'Colon',
         T_IF, T_FOR, T_FOREACH, T_WHILE, T_SWITCH => 'Control',

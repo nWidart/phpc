@@ -141,7 +141,7 @@ var_dump($c->earlier(6), $c->shadowed(8), $c(3), $c->effect(4), $GLOBALS['x'], $
 }
 
 #[test]
-fn only_strict_top_level_final_classes_in_the_prefix_are_considered() {
+fn strict_top_level_classes_can_follow_statements() {
     for prefix in [
         "<?php ",
         "<?php declare(strict_types=1); echo 1; ",
@@ -150,9 +150,12 @@ fn only_strict_top_level_final_classes_in_the_prefix_are_considered() {
         let source = format!(
             "{prefix}final class C {{ public function f(int $x): int {{ return $x + 1; }} }}"
         );
-        assert!(inspect(&source).is_empty());
+        assert_eq!(
+            inspect(&source).len(),
+            usize::from(prefix.contains("strict_types"))
+        );
     }
-    assert!(inspect("<?php declare(strict_types=1); class C { public function f(int $x): int { return $x + 1; } }").is_empty());
+    assert_eq!(inspect("<?php declare(strict_types=1); class C { public function f(int $x): int { return $x + 1; } }").len(), 1);
 }
 
 #[test]
