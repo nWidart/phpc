@@ -1,0 +1,24 @@
+FROM rust:1.99-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential pkg-config autoconf \
+      bison re2c git ca-certificates python3 libxml2-dev libonig-dev libssl-dev \
+      libsqlite3-dev zlib1g-dev && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
+COPY Cargo.toml Cargo.lock ./
+COPY src/ src/
+RUN cargo build --release --locked --jobs 2
+
+COPY experiments/embedded/ experiments/embedded/
+RUN rev="$(python3 -B -c 'from experiments.embedded.build import REV; print(REV)')" && \
+    git init -q /php-src && \
+    git -C /php-src fetch --depth=1 https://github.com/php/php-src.git "$rev" && \
+    git -C /php-src checkout --detach FETCH_HEAD && \
+    test "$(git -C /php-src rev-parse HEAD)" = "$rev"
+RUN --network=none PHPC_JOBS=2 python3 -B experiments/embedded/build.py /php-src /sdk
+ENV PHPC_EMBED_RUNTIME=/sdk/install
+COPY examples/demo.php examples/demo.php
+RUN --network=none target/release/phpc standalone --embedded --auto-extensions examples/demo.php /demo && chmod 555 /demo
+COPY compatibility/*.py compatibility/match.php compatibility/
+COPY compatibility/upstream/ compatibility/upstream/
+USER 65534:65534

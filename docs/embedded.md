@@ -44,6 +44,25 @@ docker run --rm --network none --read-only --user 65534:65534 \
 
 For tests, put `$PHPC_EMBED_RUNTIME/bin` first on PATH and install Composer 2. Run `ldd` only on trusted output. The ELF includes PHP, OPcache, generated code and VM images, and relies on the target's dynamic loader and system libraries. The demo ran as an unprivileged user in a separate read-only Debian container with networking disabled. It needed libc, libm and zlib. The relocated Symfony CLI ran in a second Debian container with libxml2 and libonig5 installed, without PHP or Composer. Other selections may require libssl, libcrypto, libsqlite3 or their dependencies. Deploy to a compatible glibc userland. No musl or fully static build has been verified.
 
+### Manual Linux x86-64 check
+
+Run [Reviewed PHP on Linux x86-64](../.github/workflows/embedded-linux.yml)
+from the Actions tab on `main`. This job runs only on manual dispatch. The
+[Debian builder](../experiments/embedded/linux.Dockerfile) compiles the
+locked release compiler, fetches the exact PHP commit from the SDK builder
+and builds the SDK and demo offline. Both container images use pinned
+multi-platform digests. The package repositories still supply build tools.
+
+The clean Debian container receives only the demo, with an empty PATH,
+read-only filesystem, unprivileged user and no network. Output and exit
+status must match the SDK CLI. The trace must show the VM entry, both native
+calls and the overflow fallback. A separate restricted container uses a
+writable temporary filesystem for the [90 reviewed PHPTs](../compatibility/upstream/README.md).
+It receives no host mounts, credentials or network. The job checks the SDK
+identity and requires 90 strict matches in each mode. Only the path-free
+report is uploaded. A manual run on the native runner is needed to verify
+x86-64 support.
+
 ### Runtime profile
 
 The build produces a normal CLI and shared OPcache for generating bytecode, plus a static library for linking applications. The compiler selects that CLI and its php-config for embedded builds. The [available profile](../experiments/embedded/configure.sh) includes mbstring, OpenSSL, XML, sessions, fileinfo, PDO and SQLite. Other extensions such as curl, intl, GD and MySQL are absent. Review discovery warnings and test the code paths you need. The builder does not bundle external data such as CA stores or OpenSSL providers. Review licenses and distribution requirements before shipping any runtime.
