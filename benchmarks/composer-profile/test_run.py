@@ -53,6 +53,16 @@ class Comparison(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize.samples(data, "case", 0)
 
+    def test_previous_samples_require_both_profile_policies(self):
+        row = dict(order=["previous", "profiled", "stock", "default"],
+                   samples={"case": [[1, 12000], [1, 4000], [1, 3000], [1, 2000]]})
+        data = {"batch": 2, "rounds": [row], "previous_sha256": "abc"}
+        self.assertEqual(summarize.samples(data, "case", 1),
+                         dict(stock=[1.5], default=[1], profiled=[2], previous=[6]))
+        row["order"][0] = "profiled"
+        with self.assertRaises(ValueError):
+            summarize.samples(data, "case", 1)
+
     def test_nearest_rank_tail(self):
         self.assertEqual(summarize.distribution(range(30, 0, -1)), (15.5, 29, 30))
 

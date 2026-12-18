@@ -75,8 +75,9 @@ def project(base, name):
     return root
 
 
-def build(compiler, base, name, train):
-    root = project(base, name)
+def build(compiler, base, name, train, *, legacy=False, root=None):
+    if root is None:
+        root = project(base, name)
     entry = root / "main.php"
     profile = base / "calls.json"
     oracle = coverage.check_clean(coverage.run([*coverage.extensions(), entry, train]))
@@ -101,7 +102,7 @@ def build(compiler, base, name, train):
     if name == "shipping" and [(d["function"], d["calls"], d["reason"], d["emit"])
                                for d in decisions] != [
             (r"Shipping\domestic", 1, "observed", True),
-            (r"Shipping\express", 0, "unobserved", False)]:
+            (r"Shipping\express", 0, "unobserved" if legacy else "unobserved_loop", not legacy)]:
         raise ValueError(f"shipping selection changed: {decisions}")
     return builds, dict(decisions=decisions, train_sha256=digest(train.encode()),
                         training_output_sha256=digest(oracle))
@@ -115,9 +116,10 @@ def command(build, value, *extra):
 def oracle_for(name, case, builds, value):
     actual = coverage.check_clean(coverage.run(command(builds["stock"], value)))
     if name == "shipping":
-        totals = {"domestic": 394752}
-        if case == "compare":
-            totals["express"] = 921088
+        weight = {"empty": 0, "short": 14, "domestic": 131584, "compare": 131584}[case]
+        totals = {"domestic": weight * 3}
+        if case != "domestic":
+            totals["express"] = weight * 7
         expected = ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
                     + json.dumps(totals, separators=(",", ":"))).encode()
     else:
@@ -145,7 +147,7 @@ def preflight(name, case, builds, value, observer, oracle, count):
         if any(state != "native" for _, state in events):
             raise ValueError(f"{case}: unexpected fallback or replay")
         if name == "shipping":
-            wanted = [r"Shipping\domestic"] + ([r"Shipping\express"] if case == "compare" else [])
+            wanted = [r"Shipping\domestic"] + ([r"Shipping\express"] if case != "domestic" else [])
             if {r["function"]: r["calls"] for r in rows if r["file"] == entry} != dict.fromkeys(wanted, 1):
                 raise ValueError(f"{case}: missing shipping calls")
             hits = Counter({kernels[i][2]: n for (i, _), n in events.items()})
@@ -172,7 +174,9 @@ def overflow(builds):
     oracle = coverage.check_clean(coverage.run(command(builds["stock"], value)))
     if not oracle.startswith(b"TypeError: Shipping\\domestic():"):
         raise ValueError(f"expected a caught overflow: {oracle!r}")
-    for mode in MODES[1:]:
+    for mode in builds:
+        if mode == "stock":
+            continue
         p = coverage.run(command(builds[mode], value), PHPC_TRACE="1")
         if coverage.checked_output(p, oracle) != b"phpc_native_0 fallback\n":
             raise ValueError(f"{mode}: expected one overflow fallback")
@@ -204,11 +208,18 @@ def snapshot():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phpc", type=Path, default=HERE.parents[1] / "target/release/phpc")
-    parser.add_argument("--rounds", type=int, default=30)
+    strategy = parser.add_mutually_exclusive_group()
+    strategy.add_argument("--legacy", action="store_true", help="expect the original count-only policy")
+    strategy.add_argument("--previous", type=Path, help="add a count-only compiler for paired shipping runs")
+    parser.add_argument("--rounds", type=int)
     parser.add_argument("--count", type=int, default=100)
     args = parser.parse_args()
-    if args.rounds <= 0 or args.rounds % 6 or args.count <= 0:
-        parser.error("use a positive multiple of six rounds and a positive batch size")
+    modes = (*MODES, "previous") if args.previous else MODES
+    orders = list(itertools.permutations(modes))
+    if args.rounds is None:
+        args.rounds = 24 if args.previous else 30
+    if args.rounds <= 0 or args.rounds % len(orders) or args.count <= 0:
+        parser.error(f"use a positive multiple of {len(orders)} rounds and a positive batch size")
     compiler = args.phpc.resolve()
     lock = APPS / "composer.lock"
     if coverage.packages(lock) != coverage.packages(APPS / "vendor/composer/installed.json"):
@@ -222,7 +233,21 @@ def main():
         coverage.compile_observer(observer)
         jobs = {}
         for name, (train, cases) in inputs().items():
-            builds, report["plans"][name] = build(compiler, base / name, name, train)
+            if args.previous and name != "shipping":
+                continue
+            builds, report["plans"][name] = build(compiler, base / name, name, train, legacy=args.legacy)
+            if args.previous:
+                previous = args.previous.resolve()
+                report["previous_sha256"] = digest(previous.read_bytes())
+                # Train separately on the same staged app. Profiles are compiler-bound.
+                old = base / "previous"
+                old.mkdir()
+                baseline, report["plans"]["previous"] = build(
+                    previous, old, name, train, legacy=True, root=builds["stock"][0])
+                if baseline["default"][2] != builds["default"][2]:
+                    raise ValueError("compilers disagree on default shipping candidates")
+                builds["previous"] = baseline["profiled"]
+                cases.update(empty=shipment("compare", []), short=shipment("compare", [2, 5, 7]))
             if name == "shipping":
                 report["plans"][name]["overflow"] = overflow(builds)
             for case, value in cases.items():
@@ -231,7 +256,6 @@ def main():
                 oracle = oracle_for(name, case, builds, value)
                 report["cases"][case] = preflight(name, case, builds, value, observer, oracle, args.count)
                 jobs[case] = ({m: command(b, value) for m, b in builds.items()}, oracle)
-        orders = list(itertools.permutations(MODES))
         for i in range(args.rounds):
             order = orders[i % len(orders)]
             row = dict(start=snapshot(), order=order, samples={})
