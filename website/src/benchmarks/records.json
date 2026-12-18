@@ -1,5 +1,16 @@
 [
   {
+    "source": "composer-profile/README",
+    "published": "2026-12-18T21:27:09+01:00",
+    "measured": "2026-12-18",
+    "commit": "0920291",
+    "group": "native",
+    "outcome": "loss",
+    "metric": "Warm two-rate quote for 1,024 parcels · median µs per request · lower is better",
+    "rows": [["Stock PHP", 51.09], ["Default", 42.15], ["Profiled", 46.52]],
+    "note": "Domestic-only training left the express calculation in PHP. Two-rate quotes took 10.4% longer than default and lost all 30 pairs. The domestic route and four controls showed no clear gain."
+  },
+  {
     "source": "coverage/static-calls",
     "published": "2026-12-18T19:03:07+01:00",
     "measured": "2026-12-18",

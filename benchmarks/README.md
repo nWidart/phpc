@@ -23,6 +23,7 @@ The [same-class method comparison](coverage/method-calls.md) measures direct get
 
 | Page | Measures |
 |---|---|
+| [Held-out Composer call profiles](composer-profile/README.md) | Training on one shipping route slowed two-rate quotes by 10.4% versus default. Includes four locked controls. |
 | [Cross-class static calls](coverage/static-calls.md) | Live binding checks, short-loop cutoff and repeated pricing calls. |
 | [Free-function wrappers](coverage/free-calls.md) | Direct arithmetic, inlined helpers and the cost of entering native code. |
 | [Whole-loop results](loops.md) | Loops compiled as one native call, loop size crossover, CLI startup. |
