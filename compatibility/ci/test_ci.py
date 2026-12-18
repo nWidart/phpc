@@ -137,6 +137,19 @@ class Comparisons(unittest.TestCase):
 
 
 class OfflineGate(unittest.TestCase):
+    def test_stdlib_uses_checker_verdict_and_same_compiler(self):
+        data = report(case(status="FAIL"))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run.subprocess, "run") as child:
+            output = Path(tmp) / "stdlib-controls.json"
+            for code in (0, 1):
+                child.return_value = subprocess.CompletedProcess([], code, json.dumps(data))
+                ok = run.run_stdlib(["--controls"], data, data["phpc_sha256"], output)
+                self.assertEqual(ok, code == 0)
+                self.assertIn("--controls", child.call_args.args[0])
+                self.assertEqual(json.loads(output.read_text())["summary"], data["summary"])
+            with self.assertRaisesRegex(ValueError, "different PHP or compiler"):
+                run.run_stdlib([], data, "c" * 64, output)
+
     def test_config_version_and_binary_identity(self):
         runtime = json.dumps(dict(version="8.3.38", php=sys.executable))
         for version, binary in (("8.4.29", sys.executable), ("8.3.38", __file__)):

@@ -22,12 +22,14 @@ done
 
 For one installation already on PATH, use
 `python3 -B compatibility/ci/run.py 8.4`. The default is one PHPT worker.
-The maximum is two. The driver enforces a 30-second deadline per subprocess.
+The maximum is two. The language driver enforces a 30-second deadline per subprocess.
 The check verifies the requested minor, exact `php-config --version` and
 identity of `php-config --php-binary` with the running CLI. It checks tokenizer
 and OPcache, builds the release compiler offline with the lockfile, runs
-the [driver controls](../test_phpt.py) and [CI tests](test_ci.py), then runs
-the unmodified [PHPT driver](../phpt.py) four times.
+the [driver controls](../test_phpt.py), [CI tests](test_ci.py) and
+[application runner controls](../applications/test_runner.py), then runs
+the [PHPT driver](../phpt.py) and [standard library helper](../stdlib/README.md).
+The helper uses one worker and a 45-second deadline per subprocess.
 
 | Report | Required outcome |
 | --- | --- |
@@ -35,6 +37,14 @@ the unmodified [PHPT driver](../phpt.py) four times.
 | `local.json` | Same requirements with original paths and files present |
 | `files.json` | The moved file-backed bundle passes the relocation case |
 | `controls.json` | Exactly three intentional failures as described below |
+| `stdlib.json` | All 25 originals pass except the expected PHP 8.3 array search skip |
+| `stdlib-controls.json` | The stock expectation mismatch and matching compile rejection are both detected |
+
+The same command runs the [offline application fixture](../applications/README.md)
+including a modified asset, and the [Rust extension tests](../../docs/extensions.md)
+against the selected PHP. Platform-specific extension checks depend on the
+modules installed. The macOS shared module checks require a separate `intl.so`.
+The optional upstream PHP and Composer suites remain separate from this job.
 
 The gate checks test identities and stock exits, including 17 for shutdown
 and 255 for runtime diagnostics. Review changes to the fixture list when
@@ -45,8 +55,9 @@ rejection, and a successful run followed by a matching compile diagnostic.
 That last case must remain a **VM failure** because no bundle executed.
 
 Each invocation replaces its reports in `target/compatibility/<minor>/`.
-`gate.json` includes the environment, suite totals, per-mode counts,
-diagnostic counts and regression details. Exit 0 means the policy passed,
+`gate.json` includes the environment, language suite totals, per-mode counts,
+diagnostic counts and regression details. Its `checks` field records the
+standard library, application and extension results. Exit 0 means the policy passed,
 1 means a regression and 2 means setup, build, harness tests or report
 validation failed. CI uploads these files even after a failure.
 

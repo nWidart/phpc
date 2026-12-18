@@ -1,5 +1,21 @@
 # PHP language parity
 
+For the [combined offline regression checks](ci/README.md), select the
+matching PHP CLI and `php-config` on PATH and run the following from the
+repository root, substituting `8.3` when testing PHP 8.3.
+
+~~~sh
+python3 -B compatibility/ci/run.py 8.4 --jobs 2
+~~~
+
+This includes the language fixtures, [standard library](stdlib/README.md)
+fixtures, [extension tests](../docs/extensions.md) and the self-contained
+[application checks](applications/README.md). The standard library and
+application guides also describe separate runs with trusted upstream PHP,
+Symfony, Laravel and Composer installations.
+
+## Language fixtures
+
 Run the 27 original CLI cases from the repository root. The driver uses Python
 3.9+ (standard library), a Unix host, and the same PHP CLI, matching
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](../docs/bundles.md).

@@ -26,6 +26,7 @@ SUITES = {
     "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt"],
     "controls": ["--php-src", COMPAT, *CONTROLS],
 }
+STDLIB = {"stdlib": [], "stdlib-controls": ["--controls"]}
 
 
 def probe(*args):
@@ -108,6 +109,23 @@ def run_suite(suite, args, environment, output):
                 regressions=problems)
 
 
+def run_stdlib(flags, environment, compiler_hash, output):
+    # check.py owns the allowed skip and the two intentional failures.
+    # Its exit code describes the check, while the JSON is the raw PHPT run.
+    proc = subprocess.run([sys.executable, COMPAT / "stdlib/check.py", *flags],
+                          stdout=subprocess.PIPE)
+    if proc.returncode not in (0, 1):
+        proc.check_returncode()
+    report = json.loads(proc.stdout)
+    validate(report)
+    require(all(report[key] == environment[key] for key in ("version", "php"))
+            and report["phpc_sha256"] == compiler_hash,
+            "standard library used a different PHP or compiler")
+    report["environment"] = environment
+    output.write_text(json.dumps(report, indent=2) + "\n")
+    return proc.returncode == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("minor", choices=("8.3", "8.4"))
@@ -117,15 +135,15 @@ def main():
     os.environ.update(PYTHONDONTWRITEBYTECODE="1", CARGO_TARGET_DIR=str(ROOT / "target"))
     output = ROOT / "target/compatibility" / args.minor
     output.mkdir(exist_ok=True, parents=True)
-    for name in (*SUITES, "gate"):
+    for name in (*SUITES, *STDLIB, "gate"):
         (output / f"{name}.json").unlink(missing_ok=True)
 
-    result = dict(status="ok", minor=args.minor, suites={})
+    result = dict(status="ok", minor=args.minor, suites={}, checks={})
     try:
         environment = result["environment"] = preflight(args.minor)
         subprocess.run(["cargo", "build", "--release", "--offline", "--locked", "--jobs", "2"],
                        check=True)
-        for test in (COMPAT / "test_phpt.py", HERE / "test_ci.py"):
+        for test in (COMPAT / "test_phpt.py", HERE / "test_ci.py", COMPAT / "applications/test_runner.py"):
             subprocess.run([sys.executable, test], check=True)
         for suite in SUITES:
             print(f"PHP {args.minor} {suite}", flush=True)
@@ -135,6 +153,20 @@ def main():
             if data["regressions"]:
                 result["status"] = "regression"
                 print(json.dumps(data["regressions"], indent=2), file=sys.stderr)
+        compiler_hash = result["suites"]["relocatable"]["phpc_sha256"]
+        for name, flags in STDLIB.items():
+            ok = run_stdlib(flags, environment, compiler_hash, output / f"{name}.json")
+            result["checks"][name] = "ok" if ok else "regression"
+        checks = {
+            "applications": [sys.executable, COMPAT / "applications/run.py"],
+            "extensions": ["cargo", "test", "--offline", "--locked", "--release", "--jobs", "2",
+                           "--test", "extensions", "--", "--test-threads=1", "--nocapture"],
+        }
+        for name, command in checks.items():
+            ok = subprocess.run(command).returncode == 0
+            result["checks"][name] = "ok" if ok else "regression"
+        if "regression" in result["checks"].values():
+            result["status"] = "regression"
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result.update(status="error", error=str(exc))
         print(exc, file=sys.stderr)
