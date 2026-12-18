@@ -2,6 +2,103 @@
 
 Use Docker with BuildKit and Linux containers. The experimental images target **linux/amd64** and **linux/arm64**. Use a native builder for the deployment platform. Docker runs Composer, PHP, phpc and the linker inside the builder. The app runs in a single container with a Rust listener and PHP workers.
 
+## Start an existing app with Compose
+
+Use a trusted checkout with `public/index.php`, `composer.json` and `composer.lock`. For [Laravel 13](laravel-web.md), also commit `package.json`, `package-lock.json` and the Vite sources. The Laravel starter expects `npm run build` to produce `public/build/manifest.json`. Check [extension requirements](web-sdk.md#check-extension-requirements) first. Use modern Docker Compose with raw env files and `--wait`.
+
+### Download the starter
+
+Only Docker and basic file tools are needed on the host. Choose **one** archive from a trusted [release](https://github.com/nWidart/phpc/releases) with `phpc-web-images.txt` and download its matching `.sha256` file too.
+
+- `phpc-docker-composer.tar.gz` for plain Composer with ready-to-serve public assets.
+- `phpc-docker-laravel.tar.gz` for a trusted Laravel app with Vite. Review the [build steps](#build-credentials-and-trust) before running it.
+
+In a fresh download directory outside the checkout, verify and unpack the archive. Substitute `laravel` for `composer` as needed.
+
+```sh
+name=phpc-docker-composer
+sha256sum -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz"
+ls -la "$name"
+```
+
+On macOS use `shasum -a 256 -c`. Compare the four files with your project first. Copy `Dockerfile`, `.dockerignore`, `compose.yaml` and `.env.docker.example` into the app root only where absent. Merge any differences manually. Check for alternate Compose files, automatic overrides and a `Dockerfile.dockerignore` that would override the exclusions. The release CLI generates these downloads with both index digests already in the Dockerfile.
+
+### Generate the same files with phpc
+
+Alternatively, save the [release pins](#pin-both-images) at `../phpc-web-images.txt` or append `--images PATH`. In the app root run one command.
+
+```sh
+phpc init --docker
+# Or for a trusted Laravel app with Vite
+phpc init --docker --trust-laravel
+```
+
+Generation runs no application code. It leaves identical files alone and restores missing ones. A conflicting file, symlink, alternate Compose filename or Dockerfile-specific ignore file stops generation before any writes. Generate into an empty directory to compare upgrades. The command never edits Git settings or runtime configuration.
+
+Before the first release with these assets, developers can [build a local pair](#build-a-local-pair) and append `--local` instead of supplying pins. This writes the mutable names `phpc-builder:local` and `phpc-runtime:local`. Use a builder with those local images loaded and reserve this option for testing.
+
+### Configure and start
+
+1. Add `/.env.docker` to the project's `.gitignore` before storing credentials. Check `git check-ignore -v .env.docker` and ensure it isn't already tracked. Keep the example free of secrets. Review `.dockerignore` for custom secrets, data and caches. It excludes `.env*`, dependencies, storage, SQLite files, bootstrap caches and stale Vite outputs. Keep downloads, dumps and private files outside the context.
+2. Keep any existing `.env.docker`. For a new file use `(umask 077; set -C; cat .env.docker.example > .env.docker)`. Use unquoted `KEY=value` lines. Compose and `docker run --env-file` pass these settings at runtime. Restrict Docker access and avoid logging resolved Compose configuration.
+3. For Laravel, supply the existing stable `APP_KEY` from your secret store and set `APP_URL`, [drivers and service addresses](laravel-web.md#runtime-state). Use DNS names reachable from the container, such as `DB_HOST=db` for a MySQL service on the same network. Loopback refers to the app container itself. Provision the schema independently. Choose `SESSION_DRIVER=file` and `CACHE_STORE=file` only if appropriate. No keys or databases are created by the starter. For plain PHP file sessions, point `session_save_path()` at a private directory on the state volume before starting a session.
+4. Choose a unique, stable Compose project name per app and environment so replacements reuse the correct volume. Compose can read the checkout's `.env` for interpolation. Disable that behavior for this starter.
+
+```sh
+export COMPOSE_PROJECT_NAME=my-site-trial COMPOSE_DISABLE_ENV_FILE=1
+docker compose up --build --wait
+docker compose ps
+docker compose exec app /app/site healthcheck
+```
+
+Open [the app](http://127.0.0.1:8000/). The probe checks worker readiness. Check the real page, CSS and JavaScript responses too. Submit a form, run `docker compose up --force-recreate --no-build --wait` and revisit with the same cookies. Keep the key and volume stable. Use `docker compose down` to stop and remove the containers. **Avoid `down -v`** because it removes the named state volume.
+
+The default mapping is `127.0.0.1:8000:8080`. Set `PHPC_PUBLISH_PORT` and/or `PORT` in the shell invoking Compose to change the host and container ports respectively. Compose sets the listener and mapping together. For a reverse proxy, save this as `compose.override.yaml` after reviewing any existing overrides. Join the proxy and required services to the same pre-created private Docker network, forward to `app:8080` at the default port and terminate TLS there.
+
+```yaml
+services:
+  app:
+    ports: !reset []
+    networks: [proxy]
+networks:
+  proxy:
+    external: true
+    name: my-private-network
+```
+
+### Build credentials and trust
+
+The builder installs locked production packages without Composer scripts or plugins, then generates the optimized autoloader after copying sources. The Laravel variant installs locked frontend dependencies with install scripts disabled, runs the project's Vite build with vendor templates available, then copies the output before `phpc build --web --trust-laravel`. Review the lockfiles, scripts, providers, Blade code and [Laravel audit](laravel-web.md#build-and-run). The frontend can access the network. The final autoloader and compiler run offline. Use a disposable builder without production credentials. Review built assets for embedded configuration.
+
+For private packages, supply short-lived read-only credentials outside the build context. The Dockerfile mounts them only for the corresponding install. For Compose add the following to your override, deleting both `npmrc` references for plain Composer. Protect the builder and its caches, which can retain private packages.
+
+```yaml
+services:
+  app:
+    build:
+      secrets: [composer_auth, npmrc]
+secrets:
+  composer_auth:
+    file: ../auth.json
+  npmrc:
+    file: ../npmrc
+```
+
+### Deploy without Compose
+
+From the same checkout with the starter, run `docker build -t my-site:trial .`. For private dependencies add `--secret id=composer_auth,src=../auth.json` and, for private npm packages, `--secret id=npmrc,src=../npmrc` before the final dot. Run the image with the same runtime configuration and a dedicated state volume.
+
+```sh
+image=my-site:trial
+docker run -d --name my-site --read-only --tmpfs /tmp:mode=1777,size=64m \
+  --mount type=volume,source=my-site-state,target=/var/lib/phpc \
+  --cap-drop=ALL --security-opt=no-new-privileges --stop-timeout=10 \
+  --env-file .env.docker -p 127.0.0.1:8000:8080 "$image"
+docker exec my-site /app/site healthcheck
+```
+
+After testing, distribute the same application image through your registry. Set `image` to its full repository reference with the registry-reported `@sha256:…` digest on the destination and repeat the run command without rebuilding. On managed platforms let the platform inject `PORT`, secrets and service addresses. Route to that internal port, keep the same writable mounts and use the binary probe. For local port overrides, [match the mapping to the listener](#run-on-a-read-only-filesystem).
+
 ## Pin both images
 
 Choose a trusted [release](https://github.com/nWidart/phpc/releases) that includes `phpc-web-images.txt`. Save that file outside your app directory and keep it with your deployment configuration. Use the `builder=` and `runtime=` entries together. These are immutable multi-platform references for `ghcr.io/nwidart/phpc-builder` and `ghcr.io/nwidart/phpc-runtime`. The four architecture-specific lines identify the underlying images. Each version tag matches the [web SDK](web-sdk.md) from that release.

@@ -82,7 +82,7 @@ phpc build --web -o ./site
 ./site
 ```
 
-Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](docs/web.md#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, limitations and the HTTP smoke test. To build and serve with only Docker installed, use the [paired images](docs/docker.md).
+Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](docs/web.md#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, limitations and the HTTP smoke test. To build and serve with only Docker installed, use the [Compose starter](docs/docker.md#start-an-existing-app-with-compose) or [paired images](docs/docker.md#pin-both-images).
 
 ## Compile a Laravel app
 

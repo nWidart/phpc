@@ -127,6 +127,23 @@ jobs:
             test -f "$name"
             sha256sum --strict -c "$name.sha256"
           done
+      - name: Generate the Docker starters with the release CLI and verified indexes
+        working-directory: dist
+        run: |
+          cli="phpc-$GITHUB_REF_NAME-x86_64-unknown-linux-gnu"
+          sha256sum --strict -c "$cli.tar.gz.sha256"
+          work=$(mktemp -d)
+          tar -xzf "$cli.tar.gz" -C "$work" "$cli/phpc"
+          pins="$PWD/phpc-web-images.txt"
+          for variant in composer laravel; do
+            name="phpc-docker-$variant"
+            mkdir "$work/$name"
+            flags=()
+            if [ "$variant" = laravel ]; then flags+=(--trust-laravel); fi
+            (cd "$work/$name" && "$work/$cli/phpc" init --docker "${flags[@]}" --images "$pins")
+            tar -czf "$name.tar.gz" -C "$work" "$name"
+            sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          done
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
