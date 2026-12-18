@@ -197,3 +197,111 @@ fn dropping_idle_worker_does_not_wait_for_ignored_eof() {
     drop(pool);
     assert!(start.elapsed() < Duration::from_secs(2));
 }
+
+#[test]
+fn recycle_drains_the_old_generation_and_preserves_siblings() {
+    let pool = Pool::spawn(
+        Limits {
+            workers: 2,
+            ..limits()
+        },
+        |_| php(ECHO),
+    )
+    .unwrap();
+    let first = pool.try_submit(0, b"one\n".to_vec()).unwrap();
+    let discarded = pool.try_submit(0, b"discard\n".to_vec()).unwrap();
+    let last = pool.try_submit(0, b"last\n".to_vec()).unwrap();
+    let sibling = pool.try_submit(1, b"other\n".to_vec()).unwrap();
+    drop(discarded);
+    pool.recycle(0, php(ECHO)).unwrap();
+    let fresh = pool.try_submit(0, b"new\n".to_vec()).unwrap();
+    let next = pool.try_submit(1, b"next\n".to_vec()).unwrap();
+    pool.finish().unwrap();
+    let body =
+        |ticket: phpc::pool::Pending| String::from_utf8(ticket.wait().unwrap().body).unwrap();
+    let first = body(first);
+    let sibling = body(sibling);
+    let fresh = body(fresh);
+    assert_eq!(body(last), first.replace(":1:one", ":3:last"));
+    assert_eq!(body(next), sibling.replace(":1:other", ":2:next"));
+    assert!(fresh.ends_with(":1:new"));
+    assert_ne!(fresh.split(':').next(), first.split(':').next());
+}
+
+#[test]
+fn failed_recycling_requires_explicit_recovery() {
+    let pool = Pool::spawn(limits(), |_| php("fgets(STDIN); exit(7);")).unwrap();
+    assert_eq!(
+        pool.recycle(9, php(ECHO)).unwrap_err().kind(),
+        ErrorKind::InvalidInput
+    );
+    let failed = pool.try_submit(0, vec![10]).unwrap();
+    assert!(pool.recycle(0, php(ECHO)).is_err());
+    assert!(failed.wait().is_err());
+    assert_eq!(
+        pool.try_submit(0, vec![10]).err().unwrap().kind(),
+        ErrorKind::BrokenPipe
+    );
+    assert!(
+        pool.recycle(0, Command::new("/no/such/phpc/worker"))
+            .is_err()
+    );
+    assert!(pool.try_submit(0, vec![10]).is_err());
+    pool.recycle(0, php(ECHO)).unwrap();
+    let next = pool.try_submit(0, b"again\n".to_vec()).unwrap();
+    pool.finish().unwrap();
+    assert!(next.wait().unwrap().body.ends_with(b":1:again"));
+}
+
+#[test]
+fn recycling_one_slot_does_not_block_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let draining = dir.path().join("draining");
+    let gate = dir.path().join("release");
+    let pool = Pool::spawn(
+        Limits {
+            workers: 2,
+            ..limits()
+        },
+        |i| {
+            if i == 1 {
+                return php(ECHO);
+            }
+            let mut cmd = php(r#"
+            while(fgets(STDIN)!==false) exit(3);
+            touch($argv[1]);
+            while (!file_exists($argv[2])) usleep(1000);
+        "#);
+            cmd.arg(&draining).arg(&gate);
+            cmd
+        },
+    )
+    .unwrap();
+    std::thread::scope(|scope| {
+        let retired = scope.spawn(|| pool.recycle(0, php(ECHO)));
+        let start = Instant::now();
+        while !draining.exists() {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            pool.try_submit(0, vec![10]).err().unwrap().kind(),
+            ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            pool.recycle(0, php(ECHO)).unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+        let live = pool
+            .try_submit(1, b"live\n".to_vec())
+            .unwrap()
+            .wait()
+            .unwrap();
+        assert!(live.body.ends_with(b":1:live"));
+        std::fs::write(&gate, b"").unwrap();
+        retired.join().unwrap().unwrap();
+    });
+    let next = pool.try_submit(0, b"new\n".to_vec()).unwrap();
+    pool.finish().unwrap();
+    assert!(next.wait().unwrap().body.ends_with(b":1:new"));
+}

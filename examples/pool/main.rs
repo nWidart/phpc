@@ -6,6 +6,7 @@ use std::env;
 use std::io::{self, Write};
 use std::process::Command;
 use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -112,26 +113,56 @@ impl Client {
 
 struct Sample {
     start: Instant,
+    replacement: Duration,
     end: Instant,
     times: Vec<(u64, u64)>,
 }
 
 struct Lane {
     index: usize,
+    replace: Option<Command>,
     clients: [Client; 4],
     returning: bool,
     depth: usize,
 }
 
 impl Lane {
-    fn run(&mut self, pool: &Pool, count: usize, warm: bool, gate: &Barrier) -> io::Result<Sample> {
+    fn run(
+        &mut self,
+        pool: &Pool,
+        count: usize,
+        warm: bool,
+        gate: &Barrier,
+        shared: Option<&AtomicUsize>,
+    ) -> io::Result<Sample> {
         let mut pending = VecDeque::with_capacity(self.depth);
         let mut times = Vec::with_capacity(count);
         let mut next = 0;
         gate.wait();
         let start = Instant::now();
-        for _ in 0..count {
-            while next < count && pending.len() < self.depth {
+        // Only fresh clients can move between processes. Other lanes draw
+        // from the same finite budget while this one waits for readiness.
+        let replacement = if let Some(command) = self.replace.take() {
+            pool.recycle(self.index, command)?;
+            let probe = self.clients[0].request(0, b'q', false);
+            let response = pool.try_submit(self.index, probe)?.wait()?;
+            self.clients[0].check(&response, b'q', false)?;
+            start.elapsed()
+        } else {
+            Duration::ZERO
+        };
+        loop {
+            while pending.len() < self.depth {
+                if let Some(budget) = shared {
+                    if budget
+                        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                        .is_err()
+                    {
+                        break;
+                    }
+                } else if next == count {
+                    break;
+                }
                 let slot = next % 4;
                 let code = if self.returning && !(warm && next < 4) {
                     CYCLE[next % CYCLE.len()]
@@ -142,7 +173,9 @@ impl Lane {
                 pending.push_back((slot, code, pool.try_submit(self.index, bytes)?));
                 next += 1;
             }
-            let (slot, code, ticket) = pending.pop_front().unwrap();
+            let Some((slot, code, ticket)) = pending.pop_front() else {
+                break;
+            };
             let response = ticket.wait()?;
             self.clients[slot].check(&response, code, self.returning)?;
             times.push((
@@ -152,6 +185,7 @@ impl Lane {
         }
         Ok(Sample {
             start,
+            replacement,
             end: Instant::now(),
             times,
         })
@@ -160,10 +194,14 @@ impl Lane {
 
 fn round(pool: &Pool, lanes: &mut [Lane], requests: usize, warm: bool) -> io::Result<Vec<Sample>> {
     let gate = Barrier::new(lanes.len());
+    let shared = lanes
+        .iter()
+        .any(|lane| lane.replace.is_some())
+        .then(|| AtomicUsize::new(requests * lanes.len()));
     thread::scope(|scope| {
         let threads: Vec<_> = lanes
             .iter_mut()
-            .map(|lane| scope.spawn(|| lane.run(pool, requests, warm, &gate)))
+            .map(|lane| scope.spawn(|| lane.run(pool, requests, warm, &gate, shared.as_ref())))
             .collect();
         threads
             .into_iter()
@@ -182,11 +220,12 @@ fn stats(mut values: Vec<u64>) -> Value {
 fn run() -> Result<Value, Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [path, mode, workers, window, queue, requests, rounds] = args.as_slice() else {
-        return Err("usage: pool EXECUTABLE fresh|returning WORKERS WINDOW QUEUE REQUESTS_PER_WORKER ROUNDS".into());
+        return Err("usage: pool EXECUTABLE fresh|returning|recycle WORKERS WINDOW QUEUE REQUESTS_PER_WORKER ROUNDS".into());
     };
+    let recycle = mode == "recycle";
     let returning = match mode.as_str() {
         "returning" => true,
-        "fresh" => false,
+        "fresh" | "recycle" => false,
         _ => return Err("invalid workload".into()),
     };
     let workers = workers.parse::<usize>()?;
@@ -215,6 +254,25 @@ fn run() -> Result<Value, Box<dyn std::error::Error>> {
     for _ in 0..workers {
         logs.push(tempfile::tempfile()?);
     }
+    let command = |i: usize, generation: usize| {
+        let mut cmd = Command::new(&path);
+        cmd.env_clear()
+            .env("PATH", "")
+            .env("TMPDIR", &cache)
+            .env("APP_KEY", &key)
+            .env("APP_ENV", "testing")
+            .env("APP_DEBUG", "false")
+            .env("LOG_CHANNEL", "stderr")
+            .env("GOMAXPROCS", "1")
+            .env(
+                "PHPC_STATE_DIR",
+                dir.path().join(format!("{i}-{generation}")),
+            )
+            .current_dir(dir.path())
+            .stderr(logs[i].try_clone().unwrap())
+            .arg(if returning { "--returning" } else { "--pool" });
+        cmd
+    };
     let launch = Instant::now();
     let pool = Pool::spawn(
         Limits {
@@ -223,26 +281,12 @@ fn run() -> Result<Value, Box<dyn std::error::Error>> {
             queue,
             timeout: Duration::from_secs(30),
         },
-        |i| {
-            let mut cmd = Command::new(&path);
-            cmd.env_clear()
-                .env("PATH", "")
-                .env("TMPDIR", &cache)
-                .env("APP_KEY", &key)
-                .env("APP_ENV", "testing")
-                .env("APP_DEBUG", "false")
-                .env("LOG_CHANNEL", "stderr")
-                .env("GOMAXPROCS", "1")
-                .env("PHPC_STATE_DIR", dir.path().join(i.to_string()))
-                .current_dir(dir.path())
-                .stderr(logs[i].try_clone().unwrap())
-                .arg(if returning { "--returning" } else { "--pool" });
-            cmd
-        },
+        |i| command(i, 0),
     )?;
     let mut lanes: Vec<_> = (0..workers)
         .map(|index| Lane {
             index,
+            replace: None,
             clients: Default::default(),
             returning,
             depth: window + queue,
@@ -253,13 +297,22 @@ fn run() -> Result<Value, Box<dyn std::error::Error>> {
     let mut samples = Vec::new();
     let mut times = Vec::new();
     let mut elapsed = Duration::ZERO;
-    for _ in 0..rounds {
+    for index in 0..rounds {
+        if recycle {
+            let slot = index % workers;
+            lanes[slot].replace = Some(command(slot, index + 1));
+        }
         let group = round(&pool, &mut lanes, requests, false)?;
         let wall = group.iter().map(|s| s.end).max().unwrap()
             - group.iter().map(|s| s.start).min().unwrap();
+        let readiness = group.iter().map(|s| s.replacement).max().unwrap();
+        let per_worker: Vec<_> = group.iter().map(|s| s.times.len()).collect();
         elapsed += wall;
         let batch: Vec<_> = group.into_iter().flat_map(|s| s.times).collect();
-        samples.push(json!({"wall_ns":wall.as_nanos(),"rps":batch.len() as f64/wall.as_secs_f64(),
+        if batch.len() != requests * workers {
+            return Err("incomplete round".into());
+        }
+        samples.push(json!({"wall_ns":wall.as_nanos(),"replacement_ready_ns":readiness.as_nanos(),"per_worker":per_worker,"rps":batch.len() as f64/wall.as_secs_f64(),
             "latency_ns":stats(batch.iter().map(|t|t.0).collect()),"queue_ns":stats(batch.iter().map(|t|t.1).collect())}));
         times.extend(batch);
     }

@@ -11,7 +11,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -97,9 +97,50 @@ struct Worker {
     task: Option<JoinHandle<io::Result<()>>>,
 }
 
+impl Worker {
+    fn spawn(index: usize, limits: Limits, mut cmd: Command) -> io::Result<Self> {
+        let (socket, peer) = connected()?;
+        cmd.process_group(0)
+            .stdin(OwnedFd::from(peer.try_clone()?))
+            .stdout(OwnedFd::from(peer));
+        let queue = Arc::new(Queue::default());
+        let jobs = Arc::clone(&queue);
+        let cancel = socket.try_clone()?;
+        socket.set_write_timeout(Some(limits.timeout))?;
+        let mut process = Process(Some(cmd.spawn()?));
+        // The thread owns the process guard even on an early I/O error.
+        let task = thread::Builder::new()
+            .name(format!("phpc-worker-{index}"))
+            .spawn(move || {
+                let result = exchange(socket, &jobs, limits);
+                if result.is_err() {
+                    jobs.close(true);
+                }
+                result?;
+                if jobs.state.lock().unwrap().cancelled {
+                    return Err(broken());
+                }
+                process.finish(limits.timeout)
+            })?;
+        Ok(Self {
+            queue,
+            socket: cancel,
+            task: Some(task),
+        })
+    }
+
+    fn join(&mut self) -> io::Result<()> {
+        self.task
+            .take()
+            .ok_or_else(broken)?
+            .join()
+            .unwrap_or_else(|_| Err(broken()))
+    }
+}
+
 pub struct Pool {
-    workers: Vec<Worker>,
-    capacity: usize,
+    workers: Vec<RwLock<Worker>>,
+    limits: Limits,
 }
 
 fn broken() -> io::Error {
@@ -123,38 +164,11 @@ impl Pool {
         }
         let mut pool = Self {
             workers: Vec::new(),
-            capacity: limits.window + limits.queue,
+            limits,
         };
         for index in 0..limits.workers {
-            let (socket, peer) = connected()?;
-            let mut cmd = command(index);
-            cmd.process_group(0)
-                .stdin(OwnedFd::from(peer.try_clone()?))
-                .stdout(OwnedFd::from(peer));
-            let queue = Arc::new(Queue::default());
-            let jobs = Arc::clone(&queue);
-            let cancel = socket.try_clone()?;
-            socket.set_write_timeout(Some(limits.timeout))?;
-            let mut process = Process(Some(cmd.spawn()?));
-            // The thread owns the process guard even on an early I/O error.
-            let task = thread::Builder::new()
-                .name(format!("phpc-worker-{index}"))
-                .spawn(move || {
-                    let result = exchange(socket, &jobs, limits);
-                    if result.is_err() {
-                        jobs.close(true);
-                    }
-                    result?;
-                    if jobs.state.lock().unwrap().cancelled {
-                        return Err(broken());
-                    }
-                    process.finish(limits.timeout)
-                })?;
-            pool.workers.push(Worker {
-                queue,
-                socket: cancel,
-                task: Some(task),
-            });
+            pool.workers
+                .push(RwLock::new(Worker::spawn(index, limits, command(index))?));
         }
         Ok(pool)
     }
@@ -172,11 +186,13 @@ impl Pool {
                 "invalid frame size",
             ));
         }
+        // Don't wait behind a draining generation. Other slots remain live.
+        let worker = worker.try_read().map_err(|_| io::ErrorKind::WouldBlock)?;
         let mut state = worker.queue.state.lock().unwrap();
         if state.closing {
             return Err(broken());
         }
-        if state.waiting.len() + state.active >= self.capacity {
+        if state.waiting.len() + state.active >= self.limits.window + self.limits.queue {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let (reply, result) = mpsc::sync_channel(1);
@@ -189,20 +205,39 @@ impl Pool {
         Ok(Pending(result))
     }
 
+    /// Drain and reap one generation before spawning the next at the same
+    /// index. Only recycle at an application boundary where losing all
+    /// process-local state is safe. Unread tickets keep their original result.
+    ///
+    /// A concurrent submission or recycle can cause WouldBlock before drain.
+    /// Submissions to this slot during drain also return WouldBlock.
+    /// An exit or spawn failure stops here with the slot closed. Calling
+    /// recycle again explicitly starts a replacement without replaying work.
+    /// Success means the child was spawned, not that it has finished booting.
+    pub fn recycle(&self, index: usize, command: Command) -> io::Result<()> {
+        let worker = self
+            .workers
+            .get(index)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "worker index"))?;
+        let mut worker = worker.try_write().map_err(|_| io::ErrorKind::WouldBlock)?;
+        if worker.task.is_some() {
+            worker.queue.close(false);
+            worker.join()?;
+        }
+        *worker = Worker::spawn(index, self.limits, command)?;
+        Ok(())
+    }
+
     /// Stop admission, drain accepted jobs and require a clean EOF and exit.
     pub fn finish(mut self) -> io::Result<()> {
-        for worker in &mut self.workers {
+        for slot in &mut self.workers {
+            let worker = slot.get_mut().unwrap_or_else(|e| e.into_inner());
             worker.queue.close(false);
         }
         let mut result = Ok(());
-        for worker in &mut self.workers {
-            let joined = worker
-                .task
-                .take()
-                .unwrap()
-                .join()
-                .unwrap_or_else(|_| Err(broken()));
-            result = result.and(joined);
+        for slot in &mut self.workers {
+            let worker = slot.get_mut().unwrap_or_else(|e| e.into_inner());
+            result = result.and(worker.join());
         }
         result
     }
@@ -210,11 +245,13 @@ impl Pool {
 
 impl Drop for Pool {
     fn drop(&mut self) {
-        for worker in &mut self.workers {
+        for slot in &mut self.workers {
+            let worker = slot.get_mut().unwrap_or_else(|e| e.into_inner());
             worker.queue.close(true);
             let _ = worker.socket.shutdown(Shutdown::Both);
         }
-        for worker in &mut self.workers {
+        for slot in &mut self.workers {
+            let worker = slot.get_mut().unwrap_or_else(|e| e.into_inner());
             if let Some(task) = worker.task.take() {
                 let _ = task.join();
             }
