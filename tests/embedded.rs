@@ -1,0 +1,134 @@
+#![cfg(target_os = "macos")]
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+const MAIN: &str = r#"<?php
+declare(strict_types=1);
+function add(int $x, int $y): int { return $x + $y; }
+register_shutdown_function(function () { echo "shutdown\n"; });
+echo getmypid(), " ", php_sapi_name(), " ", getcwd(), "\n";
+echo $argc, " ", implode("|", $argv), "\n";
+if ($_SERVER['argv'] !== $argv || $argv[0] !== __FILE__) exit(1);
+fwrite(STDOUT, fgets(STDIN));
+
+include_once 'lib/helper.php';
+include_once __DIR__ . '/lib/./helper.php';
+$lib = __DIR__ . '/lib';
+if (!is_dir($lib) || !is_file("$lib/helper.php") || file_exists("$lib/missing.php")
+    || scandir($lib) !== ['.', '..', 'helper.php', 'unused.php']
+    || get_included_files() !== [__FILE__, "$lib/helper.php"]) exit(2);
+$ref = new ReflectionFunction('answer');
+echo $ref->getFileName(), ":", $ref->getStartLine(), " ", answer(), "\n";
+try { add(PHP_INT_MAX, 1); }
+catch (TypeError $e) { echo $e->getMessage(), "\n"; }
+fwrite(STDERR, "stderr\n");
+exit(23);
+"#;
+
+const HELPER: &str = r#"<?php
+function answer() { return add(40, 2); }
+if ((include_once 'helper.php') !== true) exit(3);
+"#;
+
+fn check_cli(mut cmd: Command, cwd: &Path, source: &Path, stderr: &str) {
+    let mut child = cmd
+        .current_dir(cwd)
+        .args(["-d", "display_errors=0", "-r", "two words", "--"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    child.stdin.take().unwrap().write_all(b"stdin\n").unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert_eq!(result.status.code(), Some(23), "{result:?}");
+    let source = source.display();
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout),
+        format!(
+            "{pid} cli {}\n6 {source}/main.php|-d|display_errors=0|-r|two words|--\n\
+             stdin\n{source}/lib/helper.php:2 42\n\
+             add(): Return value must be of type int, float returned\nshutdown\n",
+            cwd.display()
+        )
+    );
+    assert_eq!(String::from_utf8_lossy(&result.stderr), stderr);
+}
+
+#[test]
+fn embedded_cli_runs_in_process_without_sources_or_scratch_files() {
+    let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping embedded CLI test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    let runtime = Path::new(&runtime).canonicalize().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let src = root.join("source");
+    let cwd = root.join("caller");
+    let dest = root.join("moved");
+    fs::create_dir_all(src.join("lib")).unwrap();
+    fs::create_dir(&cwd).unwrap();
+    fs::create_dir(&dest).unwrap();
+    fs::write(src.join("main.php"), MAIN).unwrap();
+    fs::write(src.join("lib/helper.php"), HELPER).unwrap();
+    fs::write(src.join("lib/unused.php"), "<?php exit(4);").unwrap();
+
+    let mut stock = Command::new("php");
+    stock.arg("-n").arg(src.join("main.php"));
+    check_cli(stock, &cwd, &src, "stderr\n");
+
+    let build = |out: &str, extra: Option<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_phpc"))
+            .current_dir(&src)
+            .env("PHPC_EMBED_RUNTIME", &runtime)
+            .args([
+                "standalone",
+                "--embedded",
+                "main.php",
+                out,
+                "lib/helper.php",
+                "lib/unused.php",
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    fs::write(src.join("bad.php"), "<?php function broken(").unwrap();
+    for module in ["bad.php", "missing.php"] {
+        let result = build("tool", Some(module));
+        assert!(!result.status.success(), "{result:?}");
+        assert!(!src.join("tool").exists());
+    }
+    fs::write(src.join("existing"), b"keep").unwrap();
+    let result = build("existing", None);
+    assert!(!result.status.success(), "{result:?}");
+    assert_eq!(fs::read(src.join("existing")).unwrap(), b"keep");
+
+    let result = build("tool", None);
+    assert!(result.status.success(), "{result:?}");
+    let binary = dest.join("renamed tool");
+    fs::rename(src.join("tool"), &binary).unwrap();
+    fs::remove_dir_all(&src).unwrap();
+
+    let mut embedded = Command::new(&binary);
+    embedded
+        .env_clear()
+        .env("TMPDIR", root.join("nonexistent"))
+        .env("PHPC_VM_TRACE", "1")
+        .env("PHPC_TRACE", "1");
+    check_cli(
+        embedded,
+        &cwd,
+        Path::new("/__phpc__"),
+        "phpc_vm main.php\nphpc_vm lib/helper.php\n\
+         phpc_native_0 native\nphpc_native_0 fallback\nstderr\n",
+    );
+    assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+}
