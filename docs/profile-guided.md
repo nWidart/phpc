@@ -123,7 +123,8 @@ express rate that later processes thousands of parcels. Keeping the loop
 trades some generated code and possible overhead on short inputs for native
 execution on that path. This rule applies to all three profile modes,
 including with `PHPC_COST_MODEL=1`. A linked guard or JSON dependency
-takes precedence in the report. No trip counts are collected.
+takes precedence in the report. No trip counts are collected. See the
+[shipping comparison](../benchmarks/composer-profile/loops.md) for the tradeoffs.
 
 Selection runs after inlining. A removed entry can still contribute its
 body to another kernel. All original native checks and PHP replay paths

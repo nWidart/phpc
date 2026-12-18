@@ -4,7 +4,7 @@
 
 **Setup:** On 2026-12-18 we ran stock PHP 8.4.29 NTS and two reusable builds from the same [release compiler](https://github.com/nWidart/phpc/commit/1050aba3c342f3144734432a211329f1cd3b69cb) at `1050aba` on an Apple M3 Max, 16 logical CPUs, 128 GiB, macOS 27.2.1 arm64. Composer 2.10.3 installed the locked dependencies. Python 3.15.3 drove 30 serial rounds. One-minute load fell from 12.90 to 10.34.
 
-**Status:** Current for the tested compiler. These are local CLI workloads. The shipping case tests a deliberately incomplete training set. It cannot predict how often real applications miss a profitable wrapper.
+**Status:** Historical. See [the follow-up comparison](loops.md) for the compiler that keeps unseen loops. These are local CLI workloads. The shipping case tests a deliberately incomplete training set. It cannot predict how often real applications miss a profitable wrapper.
 
 ## Selection and coverage
 
@@ -154,7 +154,7 @@ git archive 1050aba3c342f3144734432a211329f1cd3b69cb | tar -xf - -C "$base"
 composer install --working-dir=benchmarks/coverage/apps \
   --prefer-dist --no-dev --no-plugins --no-scripts --no-interaction
 python3 -B benchmarks/composer-profile/test_run.py
-python3 -B benchmarks/composer-profile/run.py --phpc "$base/target/release/phpc" \
+python3 -B benchmarks/composer-profile/run.py --legacy --phpc "$base/target/release/phpc" \
   --rounds 30 --count 100 > "$base/run.json"
 python3 -B benchmarks/composer-profile/summarize.py "$base/run.json"
 ~~~
