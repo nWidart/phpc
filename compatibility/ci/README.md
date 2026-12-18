@@ -1,0 +1,93 @@
+# Continuous PHP compatibility checks
+
+The [workflow](../../.github/workflows/compatibility.yml) runs one hosted macOS
+job per PHP minor on pushes and pull requests. It installs PHP and fetches the
+locked Rust dependencies before running the offline check. The jobs use a
+read-only repository token, disable persisted checkout credentials and have
+no upstream checkout, shared cache or secrets configured.
+
+## Reproduce the matrix
+
+Use Python 3.9+, Rust with edition 2024 support, a C compiler and the
+[VM prerequisites](../../docs/bundles.md). Cache dependencies once with
+`cargo fetch --locked` if needed. From the repository root with both
+Homebrew versions installed, run the jobs in sequence.
+
+~~~sh
+for minor in 8.3 8.4; do
+    PATH="$(brew --prefix php@$minor)/bin:$PATH" \
+        python3 -B compatibility/ci/run.py "$minor" --jobs 2 || exit 1
+done
+~~~
+
+For one installation already on PATH, use
+`python3 -B compatibility/ci/run.py 8.4`. The default is one PHPT worker.
+The maximum is two. The driver enforces a 30-second deadline per subprocess.
+The check verifies the requested minor, exact `php-config --version` and
+identity of `php-config --php-binary` with the running CLI. It checks tokenizer
+and OPcache, builds the release compiler offline with the lockfile, runs
+the [driver controls](../test_phpt.py) and [CI tests](test_ci.py), then runs
+the unmodified [PHPT driver](../phpt.py) four times.
+
+| Report | Required outcome |
+| --- | --- |
+| `relocatable.json` | All [listed fixtures](fixtures.txt) pass run and VM, except the PHP 8.3 property-hook skip |
+| `local.json` | Same requirements with original paths and files present |
+| `files.json` | The moved file-backed bundle passes the relocation case |
+| `controls.json` | Exactly three intentional failures as described below |
+
+The gate checks test identities and stock exits, including 17 for shutdown
+and 255 for runtime diagnostics. Review changes to the fixture list when
+adding or removing cases. A new skip, unsupported case, missing selection
+or failed comparison fails the gate. The negative suite must observe the
+wrong stock expectation, a successful run followed by the specific payload
+rejection, and a successful run followed by a matching compile diagnostic.
+That last case must remain a **VM failure** because no bundle executed.
+
+Each invocation replaces its reports in `target/compatibility/<minor>/`.
+`gate.json` includes the environment, suite totals, per-mode counts,
+diagnostic counts and regression details. Exit 0 means the policy passed,
+1 means a regression and 2 means setup, build, harness tests or report
+validation failed. CI uploads these files even after a failure.
+
+## Compare individual reports
+
+Save a reviewed suite report outside the output directory before rerunning
+the gate. Compare like modes, for example with PHP 8.4 local reports.
+
+~~~sh
+python3 compatibility/ci/compare.py baseline.json target/compatibility/8.4/local.json > changes.json
+~~~
+
+The comparator reads two driver reports, never a gate summary. It validates
+the denominator, unique paths, hashes, stock and mode outcomes, and counts.
+It writes JSON to stdout and returns one of the following exit codes.
+
+- **0** means no regression. Existing failures may remain. New passes are allowed.
+- **1** identifies dropped cases, new failures, skips or unsupported results,
+  lost run or VM passes, changed stock exits, or lost matching diagnostics
+  without successful VM execution. Driver-reported signals and timeouts in
+  the candidate fail even for previously failing cases. A nonzero exit alone
+  cannot establish a signal. Classification relies on the driver's reason
+  text and the visible portion of any child diagnostic.
+- **2** rejects invalid or incomparable reports. PHP path and full version,
+  mode flags, worker count, deadline, memory policy and common case hashes
+  (including external sources and staged dependencies) must match. Gate
+  reports also compare platform, architecture, PHP and OPcache hashes and
+  `php-config` path. Compiler paths and hashes may differ. The driver stages
+  relative test paths, so checkout locations can change.
+
+### Optional trusted upstream evidence
+
+Use the [explicit upstream instructions](../README.md#selected-upstream-tests)
+only with reviewed compiler and test revisions in a separate disposable,
+resource-limited environment without credentials or network access. Never
+run a pull request checkout or its binaries there. Do not mount trusted
+suites in pull request jobs. Neither CI nor the offline entry point fetches,
+discovers or runs external suites.
+
+The same comparator accepts two saved raw `phpt.py --json` reports from
+these runs, including reports with known failures. Raw reports lack the
+extra environment fingerprint. Retain the checkout revision and toolchain
+details separately and use the same host and runtime for both. Keep these
+reports private since diagnostic samples can contain paths or program data.

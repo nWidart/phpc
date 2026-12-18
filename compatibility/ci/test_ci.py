@@ -1,0 +1,168 @@
+"""Regression controls using synthetic reports and faults at the phpc boundary."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from compare import compare, validate
+import run
+
+
+def case(name="a.phpt", status="PASS", **values):
+    row = dict(test=name, sha256="a" * 64, status=status)
+    if status == "PASS":
+        row.update(stock_exit=0, run="PASS", vm="PASS")
+    else:
+        row["reason"] = "stock EXPECT mismatch"
+    return dict(row, **values)
+
+
+def report(*rows):
+    def counts(field, *keys):
+        return {key: sum(row.get(field) == key for row in rows) for key in keys}
+
+    return dict(php="/bin/php", version="8.3.38", phpc="/bin/phpc", phpc_sha256="b" * 64,
+                root="/tests", local=False, files=False, jobs=1, timeout=30,
+                allow_unlimited_memory=False, results=list(rows),
+                summary=dict(selected=len(rows), **counts("status", "PASS", "FAIL", "SKIP", "UNSUPPORTED")),
+                modes={m: counts(m, "PASS", "FAIL") for m in ("run", "vm")},
+                pack_diagnostics=counts("pack_diagnostic", "MATCH", "DIFFER"))
+
+
+class Comparisons(unittest.TestCase):
+    def test_equal_counts_hide_replacements_and_new_failures(self):
+        old = report(case(), case("b.phpt", "FAIL"))
+        new = report(case("b.phpt"), case("c.phpt", "FAIL"))
+        self.assertEqual(old["summary"], new["summary"])
+        changes = compare(old, new)["regressions"]
+        self.assertEqual([(r["test"], r["issues"][0]["kind"]) for r in changes],
+                         [("a.phpt", "dropped"), ("c.phpt", "fail")])
+
+    def test_new_and_existing_cases_must_not_lose_coverage(self):
+        for status in ("SKIP", "FAIL", "UNSUPPORTED"):
+            bad = case(status=status)
+            for before, after in ((report(case()), report(bad)),
+                                  (report(case("b.phpt")), report(case("b.phpt"), bad))):
+                self.assertEqual(compare(before, after)["status"], "regression")
+                self.assertEqual(compare(after, before)["status"],
+                                 "ok" if len(after["results"]) == 1 else "regression")
+        self.assertEqual(compare(report(case(status="FAIL")), report(case(status="UNSUPPORTED")))["status"],
+                         "regression")
+
+    def test_diagnostics_do_not_replace_execution(self):
+        passed = report(case(stock_exit=255))
+        diagnostic = case(status="FAIL", stock_exit=255, run="PASS", vm="FAIL",
+                          pack_diagnostic="MATCH", reason="vm pack exit 255, ...")
+        rejected = report(diagnostic)
+        self.assertEqual(compare(passed, rejected)["status"], "regression")
+        self.assertEqual(compare(rejected, passed)["status"], "ok")
+        for change in (dict(pack_diagnostic="DIFFER"), dict(run="FAIL")):
+            self.assertEqual(compare(rejected, report(dict(diagnostic, **change)))["status"], "regression")
+        with self.assertRaises(ValueError):
+            validate(report(case(stock_exit=255, pack_diagnostic="MATCH")))
+
+    def test_environment_and_inputs_must_match(self):
+        before = report(case())
+        for key, value in dict(version="8.3.39", php="/other/php", files=True, local=True,
+                               timeout=15, jobs=2, allow_unlimited_memory=True,
+                               environment={"machine": "arm64"}).items():
+            self.assertEqual(compare(before, dict(before, **{key: value}))["status"], "incomparable")
+        for key, value in dict(sha256="c" * 64, fixtures={"d.inc": "d" * 64},
+                               source_sha256="e" * 64).items():
+            self.assertEqual(compare(before, report(case(**{key: value})))["status"], "incomparable")
+        self.assertEqual(compare(before, dict(before, phpc_sha256="f" * 64))["status"], "ok")
+
+    def test_incomplete_or_inconsistent_reports_are_invalid(self):
+        for bad in (report(), report(case(), case()), report(case(run="FAIL")),
+                    report(case(status="FAIL", stock_exit=0)), dict(report(case()), summary={}),
+                    dict(report(case()), modes={}), dict(report(case()), pack_diagnostics={})):
+            with self.assertRaises(ValueError):
+                compare(report(case()), bad)
+
+    def test_real_process_faults_are_not_ordinary_known_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.phpt").write_text("--TEST--\nfault\n--FILE--\n<?php echo 42;\n--EXPECT--\n42\n")
+            tool = root / "phpc"
+            tool.write_text('#!/bin/sh\nif [ "$1" = run ]; then kill -TERM $$; fi\nsleep 30\n')
+            tool.chmod(0o700)
+            proc = subprocess.run([sys.executable, run.COMPAT / "phpt.py", "--json", "--phpc", tool,
+                                   "--php-src", root, "--timeout", "2", "a.phpt"],
+                                  capture_output=True, timeout=12)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            actual = json.loads(proc.stdout)
+            previous = deepcopy(actual)
+            previous["results"][0]["reason"] = "run stdout byte 0 | vm pack exit 1"
+            self.assertEqual(compare(previous, actual)["regressions"][0]["issues"], [
+                {"kind": "signal", "stage": "run", "signal": 15},
+                {"kind": "timeout", "stage": "pack"}])
+
+    def test_signals_are_distinct_from_intentional_nonzero_exits(self):
+        passed = report(case(stock_exit=137))
+        self.assertEqual(compare(passed, passed)["status"], "ok")
+        row = case(status="FAIL", reason="stock EXPECT mismatch, got b'signal 9'")
+        self.assertEqual(compare(report(row), report(row))["status"], "ok")
+        for reason in ("stock signal 9, stderr b''", "vm exec timed out after 2s",
+                       "stock EXPECT mismatch | CLEAN signal 9, stderr b''"):
+            bad = report(dict(row, reason=reason))
+            self.assertEqual(compare(bad, bad)["status"], "regression")
+
+    def test_signalled_php_child_wrapped_by_phpc(self):
+        baseline = case(status="FAIL", stock_exit=0, run="FAIL", vm="PASS", reason="run exit 1 (stock 0)")
+        reason = ("run exit 143 (stock 0), stderr byte 0, stock b'', "
+                  "got b'phpc: PHP terminated by signal 15\\n'")
+        actual = compare(report(baseline), report(dict(baseline, reason=reason)))
+        self.assertEqual(actual["regressions"][0]["issues"],
+                         [{"kind": "signal", "stage": "run", "signal": 15}])
+
+    def test_cli_json_and_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            baseline, candidate = Path(tmp) / "baseline", Path(tmp) / "candidate"
+            baseline.write_text(json.dumps(report(case())))
+            for value, code, status in (
+                (report(case()), 0, "ok"),
+                (report(case(status="FAIL")), 1, "regression"),
+                (dict(report(case()), files=True), 2, "incomparable"),
+                ({}, 2, "invalid"),
+            ):
+                candidate.write_text(json.dumps(value))
+                proc = subprocess.run([sys.executable, run.HERE / "compare.py", baseline, candidate],
+                                      capture_output=True, timeout=5)
+                self.assertEqual(proc.returncode, code, proc.stderr)
+                self.assertEqual(json.loads(proc.stdout)["status"], status)
+
+
+class OfflineGate(unittest.TestCase):
+    def test_config_version_and_binary_identity(self):
+        runtime = json.dumps(dict(version="8.3.38", php=sys.executable))
+        for version, binary in (("8.4.29", sys.executable), ("8.3.38", __file__)):
+            with patch.object(run, "probe", side_effect=[runtime, version, binary]):
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    run.preflight("8.3")
+
+    def test_missing_and_unexpected_fixtures(self):
+        cases = {"other.phpt": case("other.phpt")}
+        problems = run.check_suite("files", cases, "8.3")
+        self.assertEqual({p["kind"] for p in problems}, {"dropped", "unreviewed"})
+        hooks = "property-hooks.phpt"
+        cases = {hooks: case(hooks, "SKIP", reason="skip requires PHP 8.4")}
+        for minor, expected in (("8.3", False), ("8.4", True)):
+            problems = run.check_suite("local", cases, minor)
+            self.assertEqual(any(p["test"] == hooks for p in problems), expected)
+
+    def test_wrong_failure_cannot_satisfy_negative_controls(self):
+        for row in (case(status="FAIL", reason="stock timed out after 1s"), case()):
+            cases = {name: dict(row, test=name) for name in run.CONTROLS}
+            self.assertEqual(len(run.check_suite("controls", cases, "8.4")), 3)
+        name = "controls/wrong.phpt"
+        reason = run.CONTROLS[name][2] + " | CLEAN timed out after 30s"
+        problems = run.check_suite("controls", {name: case(name, "FAIL", reason=reason)}, "8.4")
+        self.assertIn(name, [p["test"] for p in problems])
+
+
+if __name__ == "__main__":
+    unittest.main()

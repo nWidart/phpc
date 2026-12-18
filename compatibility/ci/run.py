@@ -1,0 +1,148 @@
+"""Run the offline compatibility gate for one PHP minor on PATH."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+
+from compare import hazards, require, validate
+
+
+HERE = Path(__file__).resolve().parent
+COMPAT = HERE.parent
+ROOT = COMPAT.parent
+CONTROLS = {
+    "controls/wrong.phpt": (None, None, "stock EXPECT mismatch, expected b'yes', got b'no'"),
+    "controls/payload.phpt": (
+        0, None, "vm pack exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\\n'"),
+    "ci/controls/compile-error.phpt": (255, "MATCH", "vm pack exit 255,"),
+}
+SUITES = {
+    "relocatable": [],
+    "local": ["--local"],
+    "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt"],
+    "controls": ["--php-src", COMPAT, *CONTROLS],
+}
+
+
+def probe(*args):
+    return subprocess.check_output(args, timeout=15, text=True).strip()
+
+
+def preflight(minor):
+    config = shutil.which("php-config")
+    require(config, "php-config missing from PATH")
+    runtime = json.loads(probe("php", "-n", "-d", "zend_extension=opcache", "-r", """
+        if (!extension_loaded('tokenizer') || !extension_loaded('Zend OPcache')) exit(1);
+        echo json_encode(['php' => PHP_BINARY, 'version' => PHP_VERSION,
+            'php_sha256' => hash_file('sha256', PHP_BINARY),
+            'opcache_sha256' => hash_file('sha256', ini_get('extension_dir').'/opcache.so')]);
+    """))
+    version = runtime["version"]
+    require(version.startswith(minor + "."), f"expected PHP {minor}, found {version}")
+    require(probe(config, "--version") == version
+            and Path(probe(config, "--php-binary")).samefile(runtime["php"]),
+            f"php-config {config} does not match {runtime['php']} {version}")
+    require(runtime["php_sha256"] and runtime["opcache_sha256"], "cannot fingerprint runtime")
+    return dict(runtime, php_config=str(Path(config).resolve()), system=platform.system(),
+                machine=platform.machine())
+
+
+def check_suite(suite, cases, minor):
+    if suite == "controls":
+        expected = set(CONTROLS)
+    elif suite == "files":
+        expected = {"relocation.phpt"}
+    else:
+        expected = set((HERE / "fixtures.txt").read_text().splitlines())
+    problems = []
+    for name in sorted(expected | cases.keys()):
+        row = cases.get(name, {})
+        if not row:
+            kind = "dropped"
+        elif name not in expected:
+            kind = "unreviewed"
+        elif suite == "controls":
+            code, diagnostic, reason = CONTROLS[name]
+            if (row["status"] == "FAIL" and row.get("stock_exit") == code
+                    and row.get("pack_diagnostic") == diagnostic
+                    and row.get("run") == ("PASS" if code is not None else None)
+                    and not list(hazards(row))
+                    and (row["reason"].startswith(reason) if diagnostic else row["reason"] == reason)):
+                continue
+            kind = "unexpected_control"
+        elif minor == "8.3" and name == "property-hooks.phpt":
+            if row["status"] == "SKIP" and row["reason"] == "skip requires PHP 8.4":
+                continue
+            kind = "unexpected_hook_result"
+        elif row["status"] != "PASS":
+            kind = row["status"].lower()
+        elif row["stock_exit"] != {"diagnostics.phpt": 255, "shutdown.phpt": 17}.get(name, 0):
+            kind = "stock_exit"
+        else:
+            continue
+        problems.append(dict(test=name, kind=kind, hazards=list(hazards(row)) if row else [],
+                             actual=row))
+    return problems
+
+
+def run_suite(suite, args, environment, output):
+    proc = subprocess.run([sys.executable, COMPAT / "phpt.py", "--json", "--jobs", str(args.jobs),
+                           "--timeout", "30", *SUITES[suite]], stdout=subprocess.PIPE)
+    report = json.loads(proc.stdout)
+    cases = validate(report)
+    require(proc.returncode == int(bool(report["summary"]["FAIL"] or not report["summary"]["PASS"])),
+            f"unexpected driver exit {proc.returncode}")
+    require(all(report[key] == environment[key] for key in ("version", "php"))
+            and report["local"] == (suite == "local") and report["files"] == (suite == "files")
+            and not report["allow_unlimited_memory"] and report["timeout"] == 30
+            and report["jobs"] == args.jobs, "unexpected driver environment")
+    report["environment"] = environment
+    output.write_text(json.dumps(report, indent=2) + "\n")
+    problems = check_suite(suite, cases, args.minor)
+    return dict(summary=report["summary"], modes=report["modes"],
+                pack_diagnostics=report["pack_diagnostics"], phpc_sha256=report["phpc_sha256"],
+                regressions=problems)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("minor", choices=("8.3", "8.4"))
+    parser.add_argument("--jobs", type=int, default=1, choices=(1, 2))
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    os.environ.update(PYTHONDONTWRITEBYTECODE="1", CARGO_TARGET_DIR=str(ROOT / "target"))
+    output = ROOT / "target/compatibility" / args.minor
+    output.mkdir(exist_ok=True, parents=True)
+    for name in (*SUITES, "gate"):
+        (output / f"{name}.json").unlink(missing_ok=True)
+
+    result = dict(status="ok", minor=args.minor, suites={})
+    try:
+        environment = result["environment"] = preflight(args.minor)
+        subprocess.run(["cargo", "build", "--release", "--offline", "--locked", "--jobs", "2"],
+                       check=True)
+        for test in (COMPAT / "test_phpt.py", HERE / "test_ci.py"):
+            subprocess.run([sys.executable, test], check=True)
+        for suite in SUITES:
+            print(f"PHP {args.minor} {suite}", flush=True)
+            data = run_suite(suite, args, environment, output / f"{suite}.json")
+            result["suites"][suite] = data
+            print(data["summary"], flush=True)
+            if data["regressions"]:
+                result["status"] = "regression"
+                print(json.dumps(data["regressions"], indent=2), file=sys.stderr)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        result.update(status="error", error=str(exc))
+        print(exc, file=sys.stderr)
+    path = output / "gate.json"
+    path.write_text(json.dumps(result, indent=2) + "\n")
+    print(f"{result['status']}: {path}")
+    return {"ok": 0, "regression": 1, "error": 2}[result["status"]]
+
+
+if __name__ == "__main__":
+    sys.exit(main())
