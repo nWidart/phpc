@@ -238,20 +238,59 @@ echo (new App\DoubleIt)->times(number(),21);
     fs::remove_dir_all(&app).unwrap();
     let moved = root.join("moved executable");
     fs::rename(root.join("tool"), &moved).unwrap();
-    let check = || {
-        let run = Command::new(&moved)
+    let launch = |trace| {
+        let mut command = Command::new(&moved);
+        command
             .current_dir(&root)
             .env_clear()
             .env("TMPDIR", &scratch)
             .env("PATH", "")
-            .env("PHPC_TRACE", "1")
-            .output()
-            .unwrap();
+            .env("PHPC_TRACE", "1");
+        if trace {
+            command.env("PHPC_CACHE_TRACE", "1");
+        }
+        let run = command.output().unwrap();
         assert!(run.status.success(), "{run:?}");
         assert_eq!(run.stdout, b"42");
-        assert_eq!(run.stderr, b"phpc_native_0 native\n");
+        let stderr = String::from_utf8(run.stderr).unwrap();
+        if !trace {
+            assert_eq!(stderr, "phpc_native_0 native\n");
+        }
+        stderr
     };
-    check();
+    let check = || {
+        launch(false);
+    };
+    let gate = std::sync::Barrier::new(4);
+    let output = std::thread::scope(|scope| {
+        let jobs: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    gate.wait();
+                    launch(true)
+                })
+            })
+            .collect();
+        jobs.into_iter()
+            .map(|job| job.join().unwrap())
+            .collect::<String>()
+    });
+    let count = |expected: &str| output.lines().filter(|line| *line == expected).count();
+    for tree in ["runtime", "native", "project"] {
+        assert_eq!(
+            count(&format!("phpc_cache phpc-{tree} published")),
+            1,
+            "{output}"
+        );
+        assert_eq!(
+            count(&format!("phpc_cache phpc-{tree} verified")),
+            3,
+            "{output}"
+        );
+    }
+    assert_eq!(count("phpc_native_0 native"), 4);
+    assert_eq!(output.lines().count(), 16);
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 3);
     let project = fs::read_dir(&scratch)
         .unwrap()
         .map(|f| f.unwrap().path().join("app"))
@@ -259,7 +298,7 @@ echo (new App\DoubleIt)->times(number(),21);
         .unwrap();
     check();
     write(&project, "src/injected.php", "injected");
-    check();
+    assert!(launch(true).contains("phpc_cache phpc-project private\n"));
     fs::remove_file(project.join("src/injected.php")).unwrap();
     let path = project.join("vendor/demo/b/index.php");
     let script = fs::read_to_string(&path).unwrap();

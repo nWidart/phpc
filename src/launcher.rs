@@ -298,19 +298,72 @@ fn module_cache(parent: &Path, owner: u32, id: &str) -> io::Result<(PathBuf, fs:
     Ok((dir, lock))
 }
 
+// Creating a sibling directory elects one publisher for a missing tree.
+// The marker never authorizes reuse. All readers still verify the payload.
+// Only its creator removes it, and only while empty.
+struct Publishing(PathBuf);
+
+impl Drop for Publishing {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+fn coordinate(cache: &Path, owner: u32) -> Option<Publishing> {
+    use std::time::{Duration, Instant};
+    let marker = cache.with_extension("installing");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if !matches!(fs::symlink_metadata(cache), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+            return None;
+        }
+        match fs::DirBuilder::new().mode(0o700).create(&marker) {
+            Ok(()) => return Some(Publishing(marker)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
+        }
+        // Never follow a foreign marker or wait indefinitely for a failed
+        // publisher. A stale marker can delay only a missing cache.
+        if Instant::now() >= deadline {
+            return None;
+        }
+        match fs::symlink_metadata(&marker) {
+            Ok(m) if m.is_dir() && m.uid() == owner && m.mode() & 0o077 == 0 => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            _ => return None,
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn cached(parent: &Path, work: &Path, key: &str, files: &[FileData]) -> io::Result<PathBuf> {
     let cache = parent.join(key);
-    if matches_cache(&cache, fs::metadata(work)?.uid(), files).unwrap_or(false) {
+    let owner = fs::metadata(work)?.uid();
+    let _publisher = coordinate(&cache, owner);
+    let trace = |action: &str| {
+        if env::var_os("PHPC_CACHE_TRACE").is_some() {
+            eprintln!("phpc_cache {} {action}", key.rsplit_once('-').unwrap().0);
+        }
+    };
+    // Also check after winning the marker. Another launcher may have
+    // finished and removed its marker between our lookup and mkdir.
+    if matches_cache(&cache, owner, files).unwrap_or(false) {
+        trace("verified");
         return Ok(cache);
     }
     let fresh = work.join(key);
     fs::DirBuilder::new().mode(0o700).create(&fresh)?;
     unpack(&fresh, files)?;
-    // A concurrent first launch or damaged existing cache is harmless.
-    // Run our private copy if we cannot publish this complete directory.
-    match fs::rename(&fresh, &cache) {
-        Ok(()) => Ok(cache),
-        Err(_) => Ok(fresh),
+    // A timeout or unusable marker keeps the original uncoordinated path.
+    // Leave even an empty damaged directory untouched.
+    if matches!(fs::symlink_metadata(&cache), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        && fs::rename(&fresh, &cache).is_ok()
+    {
+        trace("published");
+        Ok(cache)
+    } else {
+        trace("private");
+        Ok(fresh)
     }
 }
 

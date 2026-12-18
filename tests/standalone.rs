@@ -103,6 +103,24 @@ exit(23);
         .find(|p| p.join("native.so").is_file())
         .unwrap()
         .join("native.so");
+    // Markers are just coordination hints. Never follow a symlink, hang
+    // forever after a crashed publisher or remove someone else's marker.
+    let native_dir = native.parent().unwrap();
+    let marker = native_dir.with_extension("installing");
+    fs::remove_dir_all(native_dir).unwrap();
+    symlink(cache, &marker).unwrap();
+    invoke();
+    assert!(marker.is_symlink() && native.is_file());
+    fs::remove_file(&marker).unwrap();
+    fs::remove_dir_all(native_dir).unwrap();
+    fs::create_dir(&marker).unwrap();
+    fs::set_permissions(&marker, fs::Permissions::from_mode(0o700)).unwrap();
+    let started = std::time::Instant::now();
+    invoke();
+    assert!(started.elapsed().as_secs() >= 3);
+    assert!(marker.is_dir() && native.is_file());
+    fs::remove_dir(&marker).unwrap();
+
     fs::write(&native, b"damaged").unwrap();
     invoke();
     assert_eq!(fs::read(native).unwrap(), b"damaged");
