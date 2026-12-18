@@ -31,7 +31,7 @@ target/release/phpc audit path/to/console.php
 target/release/phpc standalone --composer-vm --no-source path/to/console.php target/my-command
 ~~~
 
-The strict build rejects unsupported source-bearing files and templates. Inspect the audit warnings too. Dynamic resource discovery and source inspection have limits. The launcher extracts a private cache on startup.
+The strict build rejects unsupported source-bearing files and templates. Review audit warnings and use an optional [resource policy](docs/source-free.md#select-extensionless-scripts-and-omit-unused-resources) for specific extensionless PHP commands or unused documentation and generator stubs. Dynamic resource discovery and source inspection have limits. The launcher extracts a private cache on startup.
 
 ## Try a JSON checkout
 
@@ -82,7 +82,7 @@ Eligible arithmetic functions take one to four parameters, return `int` and fini
 - Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
 - Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Both arms must initialize a new local before it can be read after the branch. Only the chosen arm executes.
 - At most one loop at function scope. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.
-- Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use either array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
+- Alternatively, `foreach ($items as $item)` iterates by value in PHP order. Use [integer values](docs/integer-reductions.md) directly, array fields such as `$item['quantity']` or plain `stdClass` properties such as `$item->quantity` throughout a loop. Names must be literal ASCII identifiers. A missing or non-integer field, a reference, a custom or lazy object, or an unexpected row type triggers replay in PHP. Only fields reached on the chosen path are checked.
 - Positional calls to earlier eligible functions without loops in the same namespace. The compiler inlines their instructions, including checks on intermediate results and unused arguments. This removes calls from the native loop.
 
 A separate [JSON pattern](examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
@@ -137,11 +137,11 @@ target/release/phpc pack examples/demo.php demo.vm
 PHPC_TRACE=1 target/release/phpc exec demo.vm add
 ~~~
 
-This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Only run trusted bundles. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
+This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Only run trusted bundles. For physical filenames and source reads, [pack --local](docs/bundles.md#keep-the-original-paths) keeps the compiled bundle tied to the original tree. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
 
 ## PHP language compatibility
 
-The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` and relocated explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. It includes 24 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
+The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for a separate comparison against physical filenames. It includes 28 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
 
 ## Performance and roadmap
 

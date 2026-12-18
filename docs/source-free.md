@@ -18,11 +18,34 @@ The audit runs [Composer discovery](composer.md#discovery) and PHP tokenization 
 - `entry` and `warnings` identify the selected script and unresolved discovery assumptions.
 - `plan.modules` lists the entry, including an extensionless one, and discovered PHP, PHP-numbered, PHTML and INC files eligible for VM compilation. This includes the generated Composer loader, eager files, configuration, application code and vendor scripts outside the optimized class map.
 - `plan.resources` lists the original resource bytes that would remain readable.
+- `plan.excluded` lists the paths deliberately omitted by a resource policy. Without a policy it is empty.
 - `plan.blocked` maps each rejected file to its reason. Blade templates, embedded compiler payloads, unparseable modules, unsupported paths and PHP opening tags in unclassified resources stop the strict build. Even examples in documentation can trigger this conservative check.
 
-The builder repeats the check on staged files after applying native rewrites. Every proposed module must produce bytecode before the executable can be published. Zend can still run the original logic inside a compiled module if a native check fails. Other build modes keep their existing source policies.
+The builder repeats the check on staged files after applying native rewrites. Every proposed module must produce bytecode before the executable can be published. Compiler warnings are recorded for replay when a module loads. Unused modules stay quiet. Zend can still run the original logic inside a compiled module if a native check fails. Other build modes keep their existing source policies.
 
 The inventory covers discovered files. Dynamic code can still open external files, use extensions or generate code at runtime. Review discovery warnings and test the actual application without the original tree. This mode does not sandbox the application, prove dependency completeness or prevent it from generating new PHP. Module names currently use ASCII letters, digits, dot, underscore, slash, hyphen and @, with no double dots and fewer than 1,024 bytes.
+
+## Select extensionless scripts and omit unused resources
+
+Review the complete inventory first. A production CLI might need to load an extensionless command while never reading a Markdown example or a code generator stub. Supply a JSON object with exact, project-relative paths from the audit. Either array may be omitted.
+
+~~~json
+{
+  "modules": ["lang/command"],
+  "exclude": ["lang/example.md", "lang/model.stub"]
+}
+~~~
+
+~~~sh
+target/release/phpc audit --policy policy.json path/to/main.php
+target/release/phpc standalone --composer-vm --no-source --policy policy.json path/to/main.php target/my-command
+~~~
+
+- Each added module must be extensionless and start with a PHP opening tag, optionally after a shebang. It still has to parse and compile. The entry is already a module by default.
+- Only files ending in lowercase `.md` or `.stub` can be excluded. Discovery protects the entry, Composer eager files, recognized class map targets and recognized literal includes. It cannot infer arbitrary dynamic reads, plugin use or future generator commands. Review each exclusion for the specific workload.
+- Unknown fields, glob patterns, repeated paths, paths outside the inventory and conflicts are errors. Omitted resources are absent from both the executable payload and its virtual directory index.
+
+The [offline exercise](../tests/resource_policy.rs) removes the build tree and checks the moved executable, including both file visibility and the compiled command. Test your own application with the same policy and without access to the build tree.
 
 ## Logical paths
 
@@ -38,4 +61,4 @@ On macOS arm64, a moved Symfony Console 7.4.27 executable produced the same subt
 
 The [offline Composer tests](../tests/source_free.rs) delete the original project and exercise non-optimized PSR-4 loading, eager functions, config, assets, dynamic method calls and reflection. The [VM tests](../tests/vm.rs) compare independent scripts with stock PHP across generators, fibers, enums, attributes, exceptions, references, magic methods and virtual file operations.
 
-The Laravel 13.48.0 release fixture remains on the mixed path. The audit listed 6,139 module candidates, 424 resources and 174 blockers. These were 80 Blade templates and 94 files containing PHP tags, including generator stubs, documentation and extensionless commands. Build-time template handling and an explicit resource policy are still needed. Silently dropping them could change behavior.
+The Laravel 13.48.0 release fixture remains on the mixed path. The audit listed 6,139 module candidates, 424 resources and 174 blockers. These were 80 Blade templates and 94 files containing PHP tags, including generator stubs, documentation and extensionless commands. A trial policy selected five extensionless commands and excluded 81 stubs and eight documentation files. A second audit listed 6,144 module candidates, 424 resources, 89 exclusions and the 80 Blade blockers. This was an inventory experiment only. A source-free Laravel build still needs a template solution and workload-specific checks on every exclusion.

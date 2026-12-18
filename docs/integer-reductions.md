@@ -39,3 +39,38 @@ The iteration variable must be fresh and read-only. Key bindings, by-reference i
 The native loop visits values in PHP iteration order, skipping deleted entries and ignoring keys. It checks each value before running the body, even if a branch would skip its use. A reference (including a reference to an integer), any other non-integer, arithmetic overflow or an exceptional division discards all partial results. Zend runs the original body from the beginning with the original arguments, preserving PHP conversions, warnings and exceptions. A late failure can therefore cost nearly two passes.
 
 A subsequent `declare` directive, including `declare(ticks=1)`, stops function discovery so tick callbacks remain under Zend's control. The loop checks for a pending VM interrupt on the first value and every 1,024 values thereafter. Detection also triggers replay. Exact signal timing can differ from stock PHP.
+
+## Measure warm execution
+
+Run the [paired comparison](../benchmarks/reductions.py) from the repository root with the usual PHP, Rust and C toolchain.
+
+~~~sh
+for mode in plain opcache jit; do
+    python3 -B benchmarks/reductions.py --mode "$mode" > "/tmp/reductions-$mode.json" || exit 1
+done
+~~~
+
+The [fixture](../benchmarks/reductions.php) multiplies each integer by three and sums the products. It constructs the input once before timing. Each PHP process runs two untimed batches followed by one measured batch. Each of 20 rounds runs both stock PHP and a reusable hybrid build, alternating which goes first. Timings include the PHP caller, wrapper and any replay. They exclude process startup, array construction and output. The JIT mode uses PHP's tracing JIT in both processes. Activation does not establish whether PHP compiled a particular function.
+
+The driver checks the actual PHP mode, error output, exit status, checksum and an untimed dispatch trace. For a late miss, the same array ends in a numeric string. It yields the same checksum but must trigger fallback. Timing failures are counted and cause a nonzero exit. The JSON reports raw batch times in nanoseconds, nearest-rank percentiles, maximum, wins, paired median savings per call and host load. Divide batch times by `calls` for the mean per call in each batch. These distributions cannot estimate the tail latency of individual calls.
+
+### Local measurement on PHP 8.4.29
+
+On macOS arm64, all 480 timed batches passed. Each time cell shows p50 / p95 / max in nanoseconds per call. Wins count pairs in which the hybrid build took less time. The 16-thread machine was heavily loaded, with one-minute load averages between 187 and 232 at mode boundaries. Treat these numbers as directional. Repeat on a quiet host before sizing workloads or setting thresholds.
+
+| PHP mode | Values | Stock ns | Hybrid ns | Wins |
+| --- | ---: | ---: | ---: | ---: |
+| plain | 1 | 24.25 / 49.84 / 64.80 | 20.49 / 27.46 / 33.84 | 17/20 |
+| plain | 16 | 117.61 / 294.12 / 818.05 | 37.70 / 80.06 / 107.29 | 20/20 |
+| plain | 1024 | 5898.90 / 8157.62 / 10846.67 | 967.69 / 2036.23 / 9693.81 | 19/20 |
+| plain | 1024 with replay | 5929.40 / 9351.15 / 11017.52 | 6922.38 / 13206.19 / 18204.15 | 3/20 |
+| opcache | 1 | 19.15 / 79.83 / 103.98 | 16.82 / 72.79 / 154.34 | 12/20 |
+| opcache | 16 | 108.38 / 321.67 / 975.75 | 32.80 / 66.49 / 73.20 | 20/20 |
+| opcache | 1024 | 5558.88 / 33125.62 / 65168.27 | 957.56 / 1177.96 / 1361.27 | 20/20 |
+| opcache | 1024 with replay | 5593.90 / 19969.40 / 68124.19 | 6588.71 / 8184.67 / 8724.48 | 4/20 |
+| jit | 1 | 8.94 / 10.44 / 21.95 | 9.46 / 82.65 / 172.27 | 3/20 |
+| jit | 16 | 33.96 / 66.14 / 116.74 | 21.90 / 26.83 / 60.92 | 19/20 |
+| jit | 1024 | 1716.50 / 7563.54 / 18937.25 | 948.69 / 1319.56 / 2116.19 | 19/20 |
+| jit | 1024 with replay | 1745.02 / 8289.23 / 19540.15 | 2732.46 / 50770.00 / 78352.83 | 2/20 |
+
+Long integer loops benefited in every mode. A late numeric string cost the hybrid build an extra traversal, and one-element calls also lost to PHP's tracing JIT in most pairs. These results cover a warm arithmetic function. Application throughput, startup and request handling need separate measurements.
