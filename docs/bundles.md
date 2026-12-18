@@ -9,13 +9,21 @@ phpc pack path/to/main.php app.vm lib/math.php lib/messages.php
 phpc exec app.vm --flag "two words"
 ~~~
 
-The output directory must be new. List every supporting module relative to the entry's directory. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative PHP filenames. It rejects parent traversal, duplicate modules and embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
+The output directory must be new. List every supporting module relative to the entry's directory. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal, duplicate modules and embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements. Only the entry gets native kernels. Dependencies run as Zend bytecode.
 
 ## Paths and autoloading
 
 The entry above sees `/__phpc__/main.php` as its filename and first argument. Use `require __DIR__ . '/lib/math.php';` for a bundled module. The loader normalizes dot segments under `/__phpc__/` and preserves include-once identity. A private launcher file satisfies the CLI's initial open. Zend compiles the virtual entry as the primary script so there is no extra require frame in backtraces.
 
 These virtual paths support loading PHP code. They do not form a general filesystem. Ordinary file reads, stat checks, bare relative includes, resources and writable paths still depend on the host. Use an authoritative Composer class map to avoid filesystem discovery. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
+
+INI parsing uses PHP's normal file loader. A virtual path has no readable source behind it. Keep INI files and other data on disk and pass a physical path. Repack existing bundles and rebuild standalone binaries to pick up changes to the embedded loader.
+
+## Diagnostics
+
+Execution follows `php -n` for error display. The packer asks OPcache to record compiler warnings so PHP reports them at module load time, including in dependencies. Fatal compile errors still reject the bundle. Explicit writes to stderr stay on stderr. On Unix, `phpc run` and `phpc exec` report child signals and exit with 128 plus the signal number.
+
+The [language parity suite](../compatibility/README.md) compares stock PHP with both modes, including the exit status and each output stream.
 
 ## Runtime checks
 

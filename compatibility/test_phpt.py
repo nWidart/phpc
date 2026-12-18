@@ -73,6 +73,10 @@ class Controls(unittest.TestCase):
         self.assertEqual(proc.returncode, code, proc.stderr)
         report = json.loads(proc.stdout)
         self.assertEqual(report["summary"]["selected"], len(cases))
+        for mode in ("run", "vm"):
+            for status in ("PASS", "FAIL"):
+                observed = sum(row.get(mode) == status for row in report["results"])
+                self.assertEqual(report["modes"][mode][status], observed)
         rows = {r["test"]: r for r in report["results"]}
         self.assertEqual(list(rows), sorted(cases))
         return report["summary"], rows
@@ -83,7 +87,7 @@ class Controls(unittest.TestCase):
             "Zend/tests/ok.phpt": CASE.replace("\n", "\r\n"),
             "wrong.phpt": CASE.replace("answer=%d", "other=%d"),
             "skip.phpt": CASE.replace("--FILE--", "--SKIPIF--\n<?php die('skip reason'); ?>\n--FILE--"),
-            "ini.phpt": CASE + "--INI--\nprecision=3\n",
+            "ini.phpt": CASE + "--INI--\nauto_prepend_file=fixture.php\n",
             "missing.phpt": CASE + "--EXTENSIONS--\nimpossible_module\n",
         })
         self.assertEqual(summary, {"selected": 5, "PASS": 1, "FAIL": 1, "SKIP": 2, "UNSUPPORTED": 1})
@@ -123,7 +127,7 @@ class Controls(unittest.TestCase):
         self.assertIn("SKIPIF exit 2", rows["bad.phpt"]["reason"])
 
     def test_no_pass_is_not_success(self):
-        summary, _ = self.suite({"unsupported.phpt": CASE + "--CLEAN--\n"})
+        summary, _ = self.suite({"unsupported.phpt": CASE + "--XFAIL--\n"})
         self.assertEqual(summary["UNSUPPORTED"], 1)
         self.suite({"ok.phpt": CASE}, 0)
 
@@ -139,7 +143,7 @@ class Controls(unittest.TestCase):
         self.assertFalse((self.base / "phpc.log").exists())
 
     def test_unsupported_syntax(self):
-        for text in [CASE + "--FILE--\n", CASE + "--EXPECT--\n", CASE.replace("%d", "%r.*%r"),
+        for text in [CASE + "--FILE--\n", CASE + "--EXPECT--\n", CASE.replace("%d", "%r.*"),
                      CASE.replace("--FILE--", "--FILE_EXTERNAL--"), "garbage"]:
             with self.assertRaises(phpt.Unsupported):
                 phpt.parse(text.encode())
@@ -153,6 +157,60 @@ class Controls(unittest.TestCase):
             phpt.check_expectation({fmt: expected}, actual, self.root, 3)
             with self.assertRaises(phpt.Failure):
                 phpt.check_expectation({fmt: expected}, actual + b"!", self.root, 3)
+
+    def test_fileeof_omits_trailing_line_breaks(self):
+        sections = phpt.parse(CASE.replace("--FILE--", "--FILEEOF--").encode())
+        self.assertTrue(sections["FILE"].endswith(b"?>"))
+        with self.assertRaises(phpt.Unsupported):
+            phpt.parse((CASE + "--FILEEOF--\n").encode())
+
+    def test_ini_is_scoped_and_passed_through_phpc(self):
+        body = CASE.replace('echo "answer=42\\n"', "echo 'answer=', ini_get('precision')")
+        self.suite({"one.phpt": body.replace("%d", "5") + "--INI--\nprecision=5\n",
+                    "two.phpt": body.replace("%d", "9") + "--INI--\nprecision=9\n"}, 0, "--jobs", "2")
+        for option in ("extension=some.so", "precision=2;echo", "memory_limit=-1",
+                       "memory_limit=257M", "error_reporting=${FOO}"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.ini_flags(option.encode())
+
+    def test_cleanup_must_succeed_in_every_mode(self):
+        log = self.base / "clean.log"
+        case = CASE + f"--CLEAN--\n<?php file_put_contents('{log}', 'x', FILE_APPEND); ?>\n"
+        self.suite({"cleanup.phpt": case}, 0)
+        self.assertEqual(log.read_text(), "xxx")
+        _, rows = self.suite({"error.phpt": CASE + "--CLEAN--\n<?php exit(9); ?>\n"})
+        self.assertIn("CLEAN exit 9", rows["error.phpt"]["reason"])
+
+    def test_clean_error_does_not_hide_a_timeout(self):
+        case = CASE.replace("echo", "sleep(20); echo") + "--CLEAN--\n<?php exit(8); ?>\n"
+        _, rows = self.suite({"both.phpt": case}, 1, "--timeout", "1")
+        self.assertIn("stock timed out", rows["both.phpt"]["reason"])
+        self.assertIn("CLEAN exit 8", rows["both.phpt"]["reason"])
+
+    def test_inc_files_stay_in_the_test_directory(self):
+        (self.root / "sub").mkdir()
+        (self.root / "sub/a.inc").write_text("<?php include __DIR__ . '/b.inc';")
+        (self.root / "sub/b.inc").write_text("<?php require_once __DIR__ . '/a.inc'; include 'c.inc';")
+        (self.root / "sub/c.inc").write_text("<?php echo 2;")
+        (self.root / "plain.inc").write_text("<?php echo 1;")
+        (self.root / "other.inc").write_text("not selected")
+        files, modules = phpt.fixtures(self.root / "x.phpt",
+            b"<?php require 'plain.inc'; include_once __DIR__ . '/sub/a.inc';")
+        self.assertEqual(set(map(str, files)), {"plain.inc", "sub/a.inc", "sub/b.inc", "sub/c.inc"})
+        self.assertEqual(modules, ["sub/a.inc", "sub/b.inc"])
+        outside = self.base / "outside.inc"
+        outside.write_text("outside")
+        (self.root / "link.inc").symlink_to(outside)
+        for name in ("../outside.inc", "link.inc"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.fixtures(self.root / "x.phpt", f"<?php include '{name}';".encode())
+
+    def test_expectf_raw_regions_and_nul(self):
+        fmt = {"EXPECTF": rb"literal. %r[A-Z]{2}%r%0%d"}
+        phpt.check_expectation(fmt, b"literal. AB\x004", self.root, 3)
+        for bad in (b"literal! AB\x004", b"literal. A\x004", b"literal. AB4"):
+            with self.assertRaises(phpt.Failure):
+                phpt.check_expectation(fmt, bad, self.root, 3)
 
     def test_only_exact_vm_roots_are_mapped(self):
         def check(want, got, vm=True):

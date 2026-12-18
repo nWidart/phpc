@@ -26,8 +26,8 @@ pub struct Compiled {
     pub modules: BTreeMap<String, String>,
 }
 
-fn module_name(name: &str) -> Result<&str> {
-    if !name.ends_with(".php")
+fn module_name(name: &str, dependency: bool) -> Result<&str> {
+    if !(name.ends_with(".php") || (dependency && name.ends_with(".inc")))
         || name.contains("..")
         || name.split('/').any(|part| part.is_empty() || part == ".")
         || !name
@@ -103,11 +103,12 @@ pub fn compile(
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or("invalid entry")?,
+        false,
     )?;
     let mut sources = BTreeMap::new();
     sources.insert(name, root.join("main.php"));
     for file in modules {
-        let module = module_name(file.to_str().ok_or("invalid module")?)?;
+        let module = module_name(file.to_str().ok_or("invalid module")?, true)?;
         if sources
             .insert(module, base.join(module).canonicalize()?)
             .is_some()
@@ -217,7 +218,7 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
     )?;
     let cache = root.join(&manifest.system_id).join("__phpc__");
     for (module, hash) in &manifest.modules {
-        let file = format!("{}.bin", module_name(module)?);
+        let file = format!("{}.bin", module_name(module, module != &manifest.entry)?);
         stage(&bundle.join("modules").join(&file), &cache.join(file), hash)?;
     }
     let status = launch::application(
@@ -245,7 +246,7 @@ pub fn compile_vendor(
         .vendor_classes
         .iter()
         .filter(|path| {
-            module_name(path).is_ok()
+            module_name(path, false).is_ok()
                 && path.len() < 1024
                 && !path.ends_with(".blade.php")
                 && *path != &project.entry
