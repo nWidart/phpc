@@ -1,0 +1,312 @@
+//! Bounded pool of trusted, ordered HTTP/1.1 fixture workers. Each process
+//! gets an independent connected loopback stream on stdin and stdout.
+//! No public listener. One caller-supplied frame must yield one response.
+//! A failed stream is retired, never restarted or replayed behind the caller.
+mod protocol;
+
+use std::collections::VecDeque;
+use std::io::{self, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::os::fd::OwnedFd;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub workers: usize,
+    /// Maximum unanswered frames on a worker's socket.
+    pub window: usize,
+    /// Additional outstanding requests allowed per worker.
+    pub queue: usize,
+    pub timeout: Duration,
+}
+
+pub struct Response {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    /// Admission to beginning the socket write.
+    pub queued: Duration,
+    /// Admission to complete frame, including queueing.
+    pub elapsed: Duration,
+}
+
+pub struct Pending(Receiver<Response>);
+
+impl Pending {
+    pub fn wait(self) -> io::Result<Response> {
+        self.0.recv().map_err(|_| broken())
+    }
+}
+
+struct Job {
+    frame: Vec<u8>,
+    submitted: Instant,
+    reply: SyncSender<Response>,
+}
+
+#[derive(Default)]
+struct State {
+    waiting: VecDeque<Job>,
+    active: usize,
+    closing: bool,
+    cancelled: bool,
+}
+
+#[derive(Default)]
+struct Queue {
+    state: Mutex<State>,
+    ready: Condvar,
+}
+
+impl Queue {
+    fn close(&self, cancel: bool) {
+        let mut state = self.state.lock().unwrap();
+        state.closing = true;
+        if cancel {
+            state.cancelled = true;
+            state.waiting.clear();
+        }
+        self.ready.notify_one();
+    }
+
+    fn next(&self, window: usize) -> Option<Job> {
+        let mut state = self.state.lock().unwrap();
+        loop {
+            if state.active < window
+                && let Some(job) = state.waiting.pop_front()
+            {
+                state.active += 1;
+                return Some(job);
+            }
+            if state.closing && state.waiting.is_empty() {
+                return None;
+            }
+            state = self.ready.wait(state).unwrap();
+        }
+    }
+}
+
+struct Worker {
+    queue: Arc<Queue>,
+    socket: TcpStream,
+    task: Option<JoinHandle<io::Result<()>>>,
+}
+
+pub struct Pool {
+    workers: Vec<Worker>,
+    capacity: usize,
+}
+
+fn broken() -> io::Error {
+    io::Error::new(io::ErrorKind::BrokenPipe, "worker unavailable")
+}
+
+impl Pool {
+    /// Configure an independent child per index. The pool owns stdin/stdout
+    /// and the process group. The caller configures environment and stderr.
+    pub fn spawn(limits: Limits, mut command: impl FnMut(usize) -> Command) -> io::Result<Self> {
+        if !(1..=32).contains(&limits.workers)
+            || !(1..=8).contains(&limits.window)
+            || limits.queue > 64
+            || limits.timeout.is_zero()
+            || limits.timeout > Duration::from_secs(120)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid pool limits",
+            ));
+        }
+        let mut pool = Self {
+            workers: Vec::new(),
+            capacity: limits.window + limits.queue,
+        };
+        for index in 0..limits.workers {
+            let (socket, peer) = connected()?;
+            let mut cmd = command(index);
+            cmd.process_group(0)
+                .stdin(OwnedFd::from(peer.try_clone()?))
+                .stdout(OwnedFd::from(peer));
+            let queue = Arc::new(Queue::default());
+            let jobs = Arc::clone(&queue);
+            let cancel = socket.try_clone()?;
+            socket.set_write_timeout(Some(limits.timeout))?;
+            let mut process = Process(Some(cmd.spawn()?));
+            // The thread owns the process guard even on an early I/O error.
+            let task = thread::Builder::new()
+                .name(format!("phpc-worker-{index}"))
+                .spawn(move || {
+                    let result = exchange(socket, &jobs, limits);
+                    if result.is_err() {
+                        jobs.close(true);
+                    }
+                    result?;
+                    if jobs.state.lock().unwrap().cancelled {
+                        return Err(broken());
+                    }
+                    process.finish(limits.timeout)
+                })?;
+            pool.workers.push(Worker {
+                queue,
+                socket: cancel,
+                task: Some(task),
+            });
+        }
+        Ok(pool)
+    }
+
+    /// The caller selects a stable worker for stateful traffic. Admission
+    /// never waits for space. WouldBlock means no bytes have been sent.
+    pub fn try_submit(&self, index: usize, frame: Vec<u8>) -> io::Result<Pending> {
+        let worker = self
+            .workers
+            .get(index)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "worker index"))?;
+        if frame.is_empty() || frame.len() > 16384 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid frame size",
+            ));
+        }
+        let mut state = worker.queue.state.lock().unwrap();
+        if state.closing {
+            return Err(broken());
+        }
+        if state.waiting.len() + state.active >= self.capacity {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let (reply, result) = mpsc::sync_channel(1);
+        state.waiting.push_back(Job {
+            frame,
+            submitted: Instant::now(),
+            reply,
+        });
+        worker.queue.ready.notify_one();
+        Ok(Pending(result))
+    }
+
+    /// Stop admission, drain accepted jobs and require a clean EOF and exit.
+    pub fn finish(mut self) -> io::Result<()> {
+        for worker in &mut self.workers {
+            worker.queue.close(false);
+        }
+        let mut result = Ok(());
+        for worker in &mut self.workers {
+            let joined = worker
+                .task
+                .take()
+                .unwrap()
+                .join()
+                .unwrap_or_else(|_| Err(broken()));
+            result = result.and(joined);
+        }
+        result
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        for worker in &mut self.workers {
+            worker.queue.close(true);
+            let _ = worker.socket.shutdown(Shutdown::Both);
+        }
+        for worker in &mut self.workers {
+            if let Some(task) = worker.task.take() {
+                let _ = task.join();
+            }
+        }
+    }
+}
+
+fn connected() -> io::Result<(TcpStream, TcpStream)> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let socket = TcpStream::connect(listener.local_addr()?)?;
+    let (peer, address) = listener.accept()?;
+    if address != socket.local_addr()? {
+        return Err(broken());
+    }
+    socket.set_nodelay(true)?;
+    peer.set_nodelay(true)?;
+    Ok((socket, peer))
+}
+
+// Keep the write side live even while waiting for the first response.
+// A single reader owns the ordered stream and restores one credit per
+// complete response, including when a caller abandoned its ticket.
+fn exchange(socket: TcpStream, queue: &Queue, limits: Limits) -> io::Result<()> {
+    let mut output = socket.try_clone()?;
+    let mut input = BufReader::new(socket);
+    let (sent, replies) = mpsc::sync_channel(limits.window);
+    thread::scope(|scope| -> io::Result<()> {
+        let writer = thread::Builder::new().spawn_scoped(scope, move || -> io::Result<()> {
+            while let Some(job) = queue.next(limits.window) {
+                let start = Instant::now();
+                output.write_all(&job.frame)?;
+                sent.send((job, start)).map_err(|_| broken())?;
+            }
+            Ok(())
+        })?;
+        let read = (|| -> io::Result<()> {
+            for (job, start) in replies {
+                let mut response = protocol::read(&mut input, start + limits.timeout)?;
+                response.queued = start - job.submitted;
+                response.elapsed = job.submitted.elapsed();
+                queue.state.lock().unwrap().active -= 1;
+                queue.ready.notify_one();
+                let _ = job.reply.send(response);
+            }
+            Ok(())
+        })();
+        if read.is_err() {
+            queue.close(true);
+            let _ = input.get_ref().shutdown(Shutdown::Both);
+        }
+        writer.join().map_err(|_| broken())??;
+        read
+    })?;
+    input.get_ref().shutdown(Shutdown::Write)?;
+    input.get_ref().set_read_timeout(Some(limits.timeout))?;
+    if input.read(&mut [0])? != 0 {
+        return Err(io::Error::other("unexpected trailing response"));
+    }
+    Ok(())
+}
+
+// The standalone launcher itself spawns PHP. On failure stop the entire
+// private process group before reaping its leader, never just the launcher.
+struct Process(Option<Child>);
+impl Process {
+    fn finish(&mut self, timeout: Duration) -> io::Result<()> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.0.as_mut().unwrap().try_wait()? {
+                self.0.take();
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(format!("worker {status}")))
+                };
+            }
+            if Instant::now() >= deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            // SAFETY: this unreaped child is the leader of the private group
+            // created with process_group(0). Its PID cannot yet be reused.
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            let _ = child.wait();
+        }
+    }
+}

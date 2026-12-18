@@ -4,6 +4,8 @@ On the full web route the standalone VM with `--laravel-http` reached 4,419 warm
 
 The [controller injection and session comparison](specializations.md) tests two further options against this HTTP baseline, including individual request timings with returning clients. The [cookie and URL history comparison](cookies.md) measures the next two options and exercises the standalone VM over loopback. The [transient service comparison](transients.md) measures repeated construction during dispatch and kernel termination with those options enabled. The [pipeline comparison](pipeline.md) covers full chains, short circuits, a CORS preflight and the quote route. The [mixed route comparison](routes.md) measures matching, parameter binding and exception handling with live and compiled route collections. The [transport benchmark](transport.md) compares header processing, local sockets and HTTP/1.1 request scheduling with four returning clients.
 
+The [persistent worker pool](pool.md) compares standalone PHP, stock PHP, Go and Rust over the same loopback transport at 1–16 workers. A separate returning-client sweep checks Laravel session continuity and measures the cost of queueing.
+
 ## Reproduce
 
 Use the [framework prerequisites](../../examples/frameworks/README.md), macOS standalone tools and Python 3.9+. The optional Go and Rust harnesses came from the earlier Laravel comparison. Their dependency locks select framework versions 0.4.0. Use Go 1.27 and Rust 1.99 to reproduce these builds. For PHP-only runs omit the peer builds and both peer flags.

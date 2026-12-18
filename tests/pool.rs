@@ -1,0 +1,199 @@
+#![cfg(unix)]
+use phpc::pool::{Limits, Pool};
+use std::io::ErrorKind;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+fn php(code: &str) -> Command {
+    let mut child = Command::new("php");
+    child.args(["-n", "-r", code]);
+    child
+}
+fn limits() -> Limits {
+    Limits {
+        workers: 1,
+        window: 2,
+        queue: 1,
+        timeout: Duration::from_secs(3),
+    }
+}
+const ECHO: &str = r#"
+$i=0;
+while ($s=fgets(STDIN)) {
+    $body = getmypid().":".(++$i).":".trim($s);
+    echo "HTTP/1.1 200 OK\r\nContent-Length: ".strlen($body)."\r\n\r\n".$body;
+}
+"#;
+
+#[test]
+fn workers_have_independent_state_and_drain_on_finish() {
+    let pool = Pool::spawn(
+        Limits {
+            workers: 2,
+            ..limits()
+        },
+        |_| php(ECHO),
+    )
+    .unwrap();
+    let a = pool.try_submit(0, b"one\n".to_vec()).unwrap();
+    let b = pool.try_submit(1, b"two\n".to_vec()).unwrap();
+    drop(pool.try_submit(0, b"discard\n".to_vec()).unwrap());
+    let c = pool.try_submit(0, b"three\n".to_vec()).unwrap();
+    pool.finish().unwrap();
+    let a = String::from_utf8(a.wait().unwrap().body).unwrap();
+    let b = String::from_utf8(b.wait().unwrap().body).unwrap();
+    let c = String::from_utf8(c.wait().unwrap().body).unwrap();
+    let pid = a.split_once(':').unwrap().0;
+    assert_ne!(pid, b.split_once(':').unwrap().0);
+    assert!(a.ends_with(":1:one") && b.ends_with(":1:two"));
+    assert_eq!(c, format!("{pid}:3:three"));
+}
+
+#[test]
+fn admission_bounds_include_active_and_waiting_work() {
+    // Hold the first two requests until the caller explicitly opens the gate.
+    let dir = tempfile::tempdir().unwrap();
+    let gate = dir.path().join("ready");
+    let script = r#"
+    $a=fgets(STDIN);
+    $b=fgets(STDIN);
+    file_put_contents($argv[1], 'waiting');
+    while(!file_exists($argv[2])) usleep(1000);
+    $read=[STDIN]; $write=$except=null;
+    if(stream_select($read,$write,$except,0,0)!==0)exit(4);
+    echo str_repeat("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na",2);
+    if(fgets(STDIN)!=="c\n")exit(5);
+    echo "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nc";
+    "#;
+    let marker = dir.path().join("waiting");
+    let pool = Pool::spawn(limits(), |_| {
+        let mut cmd = php(script);
+        cmd.arg(&marker).arg(&gate);
+        cmd
+    })
+    .unwrap();
+    let first = pool.try_submit(0, b"a\n".to_vec()).unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    let jobs = [
+        first,
+        pool.try_submit(0, b"b\n".to_vec()).unwrap(),
+        pool.try_submit(0, b"c\n".to_vec()).unwrap(),
+    ];
+    let start = Instant::now();
+    while !marker.exists() {
+        assert!(start.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        pool.try_submit(0, b"d\n".to_vec()).err().unwrap().kind(),
+        ErrorKind::WouldBlock
+    );
+    std::fs::write(gate, b"").unwrap();
+    let replies: Vec<_> = jobs.into_iter().map(|j| j.wait().unwrap()).collect();
+    assert_eq!(replies[2].body, b"c");
+    assert!(replies[2].queued >= replies[0].queued);
+    pool.finish().unwrap();
+}
+
+#[test]
+fn malformed_frames_and_stalls_are_terminal_and_never_replayed() {
+    for s in [
+        "Content-Length: 3\\r\\n\\r\\nx",
+        "Content-Length: 1\\r\\nContent-Length: 1\\r\\n\\r\\nx",
+        "Transfer-Encoding: chunked\\r\\nContent-Length: 0\\r\\n\\r\\n",
+        "Content-Length: 65537\\r\\n\\r\\n",
+        "X: y\\r\\n\\r\\n",
+        "Content-Length: 0\\n\\n",
+        "",
+    ] {
+        let start = Instant::now();
+        let pool = Pool::spawn(
+            Limits {
+                timeout: Duration::from_millis(400),
+                ..limits()
+            },
+            |_| {
+                if s.is_empty() {
+                    php("fgets(STDIN);sleep(10);")
+                } else {
+                    php(&format!(r#"fgets(STDIN); echo "HTTP/1.1 200 OK\r\n{s}";"#))
+                }
+            },
+        )
+        .unwrap();
+        let first = pool.try_submit(0, vec![10]).unwrap();
+        let next = pool.try_submit(0, vec![10]).unwrap();
+        assert!(first.wait().is_err());
+        assert!(next.wait().is_err());
+        assert!(pool.finish().is_err());
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
+}
+
+#[test]
+fn invalid_limits_and_frames_never_reach_a_worker() {
+    for invalid in [
+        Limits {
+            workers: 0,
+            ..limits()
+        },
+        Limits {
+            workers: 33,
+            ..limits()
+        },
+        Limits {
+            queue: 65,
+            ..limits()
+        },
+        Limits {
+            window: 0,
+            ..limits()
+        },
+        Limits {
+            window: 9,
+            ..limits()
+        },
+        Limits {
+            timeout: Duration::ZERO,
+            ..limits()
+        },
+    ] {
+        assert!(Pool::spawn(invalid, |_| panic!()).is_err());
+    }
+    let pool = Pool::spawn(limits(), |_| php(ECHO)).unwrap();
+    assert!(pool.try_submit(1, vec![1]).is_err());
+    assert!(pool.try_submit(0, vec![]).is_err());
+    assert!(pool.try_submit(0, vec![0; 16385]).is_err());
+    pool.finish().unwrap();
+}
+
+#[test]
+fn broken_peer_does_not_cancel_healthy_drain() {
+    let pool = Pool::spawn(
+        Limits {
+            workers: 2,
+            ..limits()
+        },
+        |i| {
+            if i == 0 {
+                php("fgets(STDIN);exit(1);")
+            } else {
+                php(&format!("usleep(150000);{ECHO}"))
+            }
+        },
+    )
+    .unwrap();
+    let bad = pool.try_submit(0, vec![10]).unwrap();
+    let good = pool.try_submit(1, b"survivor\n".to_vec()).unwrap();
+    assert!(bad.wait().is_err());
+    assert!(pool.finish().is_err());
+    assert!(good.wait().unwrap().body.ends_with(b":1:survivor"));
+}
+
+#[test]
+fn dropping_idle_worker_does_not_wait_for_ignored_eof() {
+    let pool = Pool::spawn(limits(), |_| php("sleep(10);")).unwrap();
+    let start = Instant::now();
+    drop(pool);
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
