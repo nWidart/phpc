@@ -31,6 +31,9 @@ case "$1" in
         exec php -n -f "$2" -- ;;
     pack)
         case "$2" in
+            */same.php) echo answer=42; exit 255 ;;
+            */diff.php) echo answer=41; exit 255 ;;
+            */partial.php) mkdir "$3"; echo answer=42; exit 255 ;;
             */broken.php) echo 'no bundle' >&2; exit 8 ;;
         esac
         mkdir "$3"
@@ -114,6 +117,17 @@ class Controls(unittest.TestCase):
         self.assertIn("pack exit 8", rows["broken.phpt"]["reason"])
         self.assertIn("no bundle", rows["broken.phpt"]["reason"])
         self.assertEqual((self.base / "phpc.log").read_text(), "run\npack\n")
+
+    def test_pack_diagnostic_is_separate_from_vm_success(self):
+        cases = {name + ".phpt": CASE.replace("exit(17)", "exit(255)")
+                 for name in ("same", "diff", "partial")}
+        counts, rows = self.suite(cases)
+        self.assertEqual(counts["FAIL"], 3)
+        self.assertEqual(rows["same.phpt"]["pack_diagnostic"], "MATCH")
+        self.assertEqual(rows["diff.phpt"]["pack_diagnostic"], "DIFFER")
+        self.assertNotIn("pack_diagnostic", rows["partial.phpt"])
+        self.assertTrue(all(r["vm"] == "FAIL" for r in rows.values()))
+        self.assertNotIn("exec", (self.base / "phpc.log").read_text())
 
     def test_deadline_and_continuation(self):
         _, rows = self.suite({"timeout.phpt": CASE, "z.phpt": CASE}, 1, "--timeout", "1")

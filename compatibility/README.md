@@ -119,6 +119,12 @@ or no passes. Exit 2 indicates a selection, argument or preflight error.
    An invalid program can now match stock in run mode and still fail VM
    because PHP cannot produce bytecode for a compile-time fatal error.
 
+JSON separately records `pack_diagnostic` for exit 255 with diagnostic output
+and no bundle. MATCH requires the exact stock exit code, stdout and stderr
+without any path translation. DIFFER means at least one differs. Both count
+as VM failures because no compiled program ran. `pack_diagnostics` totals the
+two groups.
+
 Every subprocess has a 15-second deadline by default. A timeout kills its
 process group. Signals, timeouts and streams larger than 4 MiB fail the
 stage. Output is captured in temporary files and checked after execution,

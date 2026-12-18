@@ -21,7 +21,7 @@ INI parsing uses PHP's normal file loader. A virtual path has no readable source
 
 ## Diagnostics
 
-Execution follows `php -n` for error display. The packer asks OPcache to record compiler warnings so PHP reports them at module load time, including in dependencies. Fatal compile errors still reject the bundle. Explicit writes to stderr stay on stderr. On Unix, `phpc run` and `phpc exec` report child signals and exit with 128 plus the signal number.
+Execution follows `php -n` for error display. The packer asks OPcache to record compiler warnings so PHP reports them at module load time, including in dependencies. Fatal compile errors still reject the bundle. When tokenization or module compilation fails, phpc checks the original file with `php -n -l` without executing it. If PHP confirms a compile error, phpc reports the CLI diagnostic with the original absolute path and exits 255. It omits the lint command’s final summary. Other build failures retain the phpc diagnostic. Explicit writes to stderr stay on stderr. On Unix, `phpc run` and `phpc exec` report child signals and exit with 128 plus the signal number.
 
 The [language parity suite](../compatibility/README.md) compares stock PHP with both modes, including the exit status and each output stream.
 
