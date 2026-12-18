@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
 import socket
 import subprocess
 import sys
@@ -32,7 +33,7 @@ def gone(pid):
     return False
 
 
-class Transport(unittest.TestCase):
+class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         build = subprocess.check_output(
@@ -43,20 +44,43 @@ class Transport(unittest.TestCase):
                     if name.endswith("/libphpc_server_v1.a")]
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        cls.consumer = Path(tmp.name) / "consumer"
+        cls.binary = Path(tmp.name) / "server"
         libs = ["-liconv"] if sys.platform == "darwin" else ["-ldl", "-lrt", "-lutil"]
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Iinclude",
-                        "tests/consumer.c", archive, *libs, "-lpthread", "-lm",
-                        "-o", cls.consumer], cwd=ROOT, check=True)
+                        "-I../src/embedded/web", "-Itests", *cls.sources, archive, *libs, "-lpthread", "-lm",
+                        "-o", cls.binary], cwd=ROOT, check=True)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.log = Path(tmp.name) / "events"
 
+    def events(self):
+        return self.log.read_text().splitlines()
+
+    def workers(self):
+        return [int(line.split()[0]) for line in self.events() if line.endswith(" boot")]
+
+    def connect(self):
+        return socket.create_connection(self.address, timeout=8)
+
+    def exchange(self, raw, method="GET"):
+        with self.connect() as client:
+            client.sendall(raw)
+            with http.client.HTTPResponse(client, method=method) as response:
+                response.begin()
+                return response.status, response.headers, response.read()
+
+    def get(self, path="/", method="GET"):
+        return self.exchange(f"{method} {path} HTTP/1.1\r\nHost: test\r\n\r\n".encode(), method)
+
+
+class Transport(ServerTest):
+    sources = ["tests/consumer.c"]
+
     def start(self, *, address="", port=0, timeout=5000, request=0, response=0,
               worker=WORKER, startup="", error=None):
-        args = [self.consumer, worker, address, str(port), str(timeout),
+        args = [self.binary, worker, address, str(port), str(timeout),
                 str(request), str(response)]
         env = dict(os.environ, EVENTS=str(self.log), STARTUP=startup)
         if error:
@@ -87,25 +111,6 @@ class Transport(unittest.TestCase):
         for pid in self.workers():
             self.assertTrue(gone(pid), f"worker {pid} still exists")
         return out, err
-
-    def events(self):
-        return self.log.read_text().splitlines()
-
-    def workers(self):
-        return [int(line.split()[0]) for line in self.events() if line.endswith(" boot")]
-
-    def connect(self):
-        return socket.create_connection(self.address, timeout=8)
-
-    def exchange(self, raw, method="GET"):
-        with self.connect() as client:
-            client.sendall(raw)
-            with http.client.HTTPResponse(client, method=method) as response:
-                response.begin()
-                return response.status, response.headers, response.read()
-
-    def get(self, path="/", method="GET"):
-        return self.exchange(f"{method} {path} HTTP/1.1\r\nHost: test\r\n\r\n".encode(), method)
 
     def test_startup_and_reservation(self):
         self.start(address="localhost", error=b"numeric IP")
@@ -277,6 +282,19 @@ class Transport(unittest.TestCase):
         self.assertTrue(gone(self.workers()[-1]))
         self.assertEqual(self.get()[2], b"ok")
 
+    def test_worker_death_during_stalled_upload(self):
+        self.start(timeout=20000)
+        with self.connect() as client:
+            client.sendall(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\na")
+            wait_for(lambda: self.events()[-1].endswith(" receiving"))
+            os.kill(self.workers()[0], signal.SIGKILL)
+            client.settimeout(3)
+            with http.client.HTTPResponse(client) as response:
+                response.begin()
+                self.assertEqual(response.status, 502)
+        self.assertEqual(self.get("/after")[2], b"ok")
+        self.assertEqual(len(self.workers()), 2)
+
     def test_deadline_while_writing_to_worker(self):
         self.start(timeout=1500, request=32 << 20)
         with self.connect() as client:
@@ -329,6 +347,217 @@ class Transport(unittest.TestCase):
                 self.assertEqual(self.get()[0], 503)
         wait_for(lambda: gone(self.workers()[0]))
         self.assertEqual(self.get()[2], b"ok")
+
+
+class Supervisor(ServerTest):
+    sources = ["../src/embedded/web/site.c", "tests/site.c"]
+
+    def start(self, *args, **env):
+        self.proc = subprocess.Popen([self.binary, "--port", "0", *args], cwd=self.log.parent,
+                                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True)
+        self.addCleanup(self.stop)
+        self.assertTrue(select.select([self.proc.stdout], [], [], 5)[0])
+        line = self.proc.stdout.readline()
+        self.assertTrue(line.startswith(b"Listening on http://127.0.0.1:"), line)
+        self.port = int(line.rsplit(b":", 1)[1])
+        self.address = ("127.0.0.1", self.port)
+
+    def stop(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+        try:
+            out, err = self.proc.communicate(timeout=7)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.communicate()
+            raise
+        self.assertEqual(self.proc.returncode, 0, (out, err))
+        for pid in self.workers():
+            self.assertTrue(gone(pid), f"worker {pid} still exists")
+
+    def ready(self):
+        result = subprocess.run([self.binary, "healthcheck"], cwd=self.log.parent,
+                                env={"PORT": str(self.port)}, capture_output=True, timeout=4)
+        return result.returncode == 0
+
+    def send(self, path):
+        client = self.connect()
+        self.addCleanup(client.close)
+        client.sendall(GET.replace(b"/ ", path.encode() + b" "))
+        return client
+
+    def read(self, client):
+        with http.client.HTTPResponse(client) as response:
+            response.begin()
+            return response.status, response.read()
+
+    def hold(self):
+        before = len(self.events())
+        client = self.send("/hold")
+        wait_for(lambda: any(e.endswith(" /hold") for e in self.events()[before:]))
+        return client
+
+    def touch(self, name):
+        path = self.log.with_name(name)
+        path.touch()
+        return path
+
+    def test_settings_and_private_probe(self):
+        for args, env, message in [
+            ([], {"PHPC_WORKERS": "0"}, b"PHPC_WORKERS"),
+            (["--workers", "65"], {}, b"--workers"),
+            (["--workers", "1", "--workers", "2"], {}, b"duplicate"),
+            (["--queue", "1025"], {}, b"--queue"),
+            (["--timeout-ms", "0"], {}, b"--timeout-ms"),
+            (["--queue-timeout-ms", "-1"], {}, b"--queue-timeout-ms"),
+            (["--drain-timeout-ms"], {}, b"--drain-timeout-ms"),
+            ([], {"PORT": "bad"}, b"PORT"),
+            ([], {"PHPC_HOST": "hostname"}, b"PHPC_HOST"),
+        ]:
+            with self.subTest(args=args, env=env):
+                result = subprocess.run([self.binary, *args], cwd=self.log.parent, env=env,
+                                        capture_output=True, timeout=4)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertFalse(result.stdout)
+        self.start("--host", "127.0.0.1", "--workers", "1", PHPC_HOST="bad",
+                   PORT="bad", PHPC_WORKERS="bad")
+        self.assertTrue(self.ready())
+        self.assertEqual(len(self.events()), 1)
+        self.assertEqual(self.get("/healthcheck")[2], b"/healthcheck")
+        self.proc.terminate()
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertFalse(self.ready())
+
+    def test_concurrent_fast_and_slow(self):
+        self.start("--queue", "0", PHPC_WORKERS="2")
+        slow = self.hold()
+        self.assertEqual(self.get("/fast")[2], b"/fast")
+        self.assertEqual(len(set(e.split()[0] for e in self.events() if " /" in e)), 2)
+        second = self.hold()
+        self.assertTrue(self.ready())
+        self.assertEqual(self.get("/excess")[0], 503)
+        self.assertEqual(self.get("/test.css")[2], b"body{}")
+        self.assertEqual(self.get("/test.css", "HEAD")[1]["Content-Length"], "6")
+        self.assertEqual(self.get("/test.css", "POST")[0], 503)
+        self.assertFalse(any("/test.css" in e for e in self.events()))
+        self.touch("release")
+        for client in (slow, second):
+            self.assertEqual(self.read(client), (200, b"/hold"))
+        self.assertFalse(any("/excess" in e for e in self.events()))
+        self.assertEqual(len(self.workers()), 2)
+
+    def test_queue_cancellation_and_saturation(self):
+        self.start("--workers", "1", "--queue", "1")
+        active = self.hold()
+        cancelled = self.send("/cancelled")
+        rejected = self.send("/excess")
+        self.assertEqual(self.read(rejected)[0], 503)
+        cancelled.shutdown(socket.SHUT_WR)
+        self.assertEqual(cancelled.recv(1), b"")
+        # A new request can take the cancelled waiter's place before the
+        # active exchange ends. An additional request is still rejected.
+        queued = self.send("/queued")
+        self.assertEqual(self.get("/excess")[0], 503)
+        self.touch("release")
+        self.assertEqual(self.read(active), (200, b"/hold"))
+        self.assertEqual(self.read(queued), (200, b"/queued"))
+        self.assertEqual([e.split()[1] for e in self.events()], ["boot", "/hold", "/queued"])
+
+    def test_queued_upload_disconnect_releases_capacity(self):
+        self.start("--workers", "1", "--queue", "1")
+        active = self.hold()
+        with self.connect() as cancelled:
+            cancelled.sendall(b"POST /cancelled HTTP/1.1\r\nHost: test\r\n"
+                              b"Content-Length: 40000\r\n\r\npartial")
+            self.assertEqual(self.get("/excess")[0], 503)
+            cancelled.shutdown(socket.SHUT_WR)
+            cancelled.settimeout(2)
+            # The supervisor notices EOF while Hyper has paused body reads.
+            while cancelled.recv(1024):
+                pass
+        queued = self.send("/queued")
+        self.touch("release")
+        self.assertEqual(self.read(active), (200, b"/hold"))
+        self.assertEqual(self.read(queued), (200, b"/queued"))
+        self.assertEqual([e.split()[1] for e in self.events()], ["boot", "/hold", "/queued"])
+
+    def test_queue_timeout_never_dispatches(self):
+        self.start("--workers", "1", "--queue", "1", "--queue-timeout-ms", "200")
+        active = self.hold()
+        waiting = self.send("/expired")
+        self.assertFalse(select.select([waiting], [], [], .05)[0])
+        self.assertEqual(self.read(waiting)[0], 503)
+        self.touch("release")
+        self.assertEqual(self.read(active)[0], 200)
+        self.assertEqual(self.get("/after")[2], b"/after")
+        self.assertFalse(any("/expired" in e for e in self.events()))
+
+    def test_idle_failure_and_bounded_restarts(self):
+        self.start(PHPC_WORKERS="3")
+        self.assertEqual(len(self.workers()), 3)
+        deny = self.touch("deny")
+        pid = self.workers()[0]
+        os.kill(pid, signal.SIGKILL)
+        wait_for(lambda: gone(pid))
+        self.assertFalse(self.ready())
+        self.assertEqual(self.get("/survivor")[2], b"/survivor")
+        wait_for(lambda: len(self.workers()) >= 4)
+        time.sleep(.2)
+        self.assertEqual(len(self.workers()), 4)
+        deny.unlink()
+        wait_for(self.ready)
+        self.assertEqual(len(self.workers()), 5)
+
+    def test_no_replay_before_or_after_headers(self):
+        self.start("--workers", "1")
+        self.assertEqual(self.get("/crash", "POST")[0], 502)
+        client = self.send("/partial")
+        with http.client.HTTPResponse(client) as response:
+            response.begin()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.read(8), b"/partial")
+            self.touch("release")
+            with self.assertRaises(http.client.IncompleteRead):
+                response.read()
+        self.assertEqual(self.get("/after")[2], b"/after")
+        events = [e.split()[1] for e in self.events() if " /" in e]
+        self.assertEqual(events, ["/crash", "/partial", "/after"])
+
+    def test_ctrl_c_drains_active_and_rejects_waiters(self):
+        self.start("--workers", "1", "--queue", "1")
+        active = self.hold()
+        waiting = self.send("/waiting")
+        self.assertEqual(self.get("/excess")[0], 503)
+        os.killpg(self.proc.pid, signal.SIGINT)
+        self.assertEqual(self.read(waiting)[0], 503)
+        self.assertFalse(self.ready())
+        with self.assertRaises(ConnectionRefusedError):
+            self.connect()
+        self.touch("release")
+        self.assertEqual(self.read(active), (200, b"/hold"))
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertFalse(any("/waiting" in e for e in self.events()))
+
+    def test_term_during_startup_reaps_unready_workers(self):
+        self.touch("delay")
+        self.proc = subprocess.Popen([self.binary, "--port", "0"], cwd=self.log.parent,
+                                     env={}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(self.stop)
+        wait_for(lambda: self.log.exists() and len(self.workers()) == 2)
+        self.proc.terminate()
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertEqual(self.proc.stdout.read(), b"")
+
+    def test_term_deadline_reaps_all_workers(self):
+        self.start("--drain-timeout-ms", "250")
+        self.assertEqual(len(self.workers()), 2)
+        self.hold()
+        self.hold()
+        self.proc.terminate()
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertIn(b"shutdown deadline", self.proc.stderr.readline())
 
 
 if __name__ == "__main__":

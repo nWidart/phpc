@@ -80,7 +80,7 @@ phpc build --web -o ./site
 ./site
 ```
 
-Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a reusable PHP worker and [public assets](docs/web.md#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, Docker, limitations and the HTTP smoke test.
+Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](docs/web.md#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, Docker, limitations and the HTTP smoke test.
 
 ## Compile a Laravel app
 
@@ -156,7 +156,7 @@ Pass the same environment variables as for the build directory.
 
 ## Tradeoffs
 
-- **Experimental web server.** `build --web` serves one application request at a time. Rust serves packaged assets while PHP is busy. TLS and general Laravel web deployments remain open. The [worker pool](benchmarks/laravel/pool.md) is a separate benchmark harness.
+- **Experimental web server.** [`build --web`](docs/web.md) serves concurrent requests with a bounded pool of PHP processes. Rust serves packaged assets while PHP is busy. TLS and general Laravel web deployments remain open. The [Laravel pool benchmark](benchmarks/laravel/pool.md) uses a separate harness.
 - **Little native code in typical apps.** Most application and framework code runs in Zend at stock speed.
 - **Tiny calls get slower.** A native call costs more than a few PHP operations, so very short loops lose.
 - **Slow first launch with the macOS launcher.** `phpc standalone` without `--embedded` unpacks a PHP runtime on first launch, which took 1.9 s.

@@ -1,6 +1,8 @@
 //! C entry points for the supervisor. See include/phpc_server.h and README.md.
 mod assets;
+mod control;
 mod http;
+mod pool;
 mod protocol;
 mod site;
 mod worker;
@@ -33,6 +35,10 @@ struct Config {
     assets: assets::Manifest,
     worker: PathBuf,
     bind: SocketAddr,
+    workers: usize,
+    queue: usize,
+    queue_timeout: Duration,
+    drain_timeout: Duration,
     timeout: Duration,
     request_bytes: u64,
     response_bytes: u64,
@@ -54,15 +60,21 @@ impl ServerConfig {
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| io::Error::other("expected a numeric IP address"))?
         };
+        let timeout = Duration::from_millis(if self.timeout_ms == 0 {
+            TIMEOUT_MS
+        } else {
+            self.timeout_ms.into()
+        });
         Ok(Config {
             assets: assets::Manifest::default(),
             worker: OsStr::from_bytes(path.to_bytes()).into(),
             bind: SocketAddr::new(ip, self.port),
-            timeout: Duration::from_millis(if self.timeout_ms == 0 {
-                TIMEOUT_MS
-            } else {
-                self.timeout_ms.into()
-            }),
+            // Keep the C v1 contract, including immediate stop.
+            workers: 1,
+            queue: 0,
+            queue_timeout: timeout,
+            drain_timeout: Duration::ZERO,
+            timeout,
             request_bytes: if self.request_bytes == 0 {
                 REQUEST_BYTES
             } else {
@@ -92,24 +104,10 @@ fn start(config: Config) -> io::Result<(Server, u16)> {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
-                runtime.block_on(async {
-                    let listener = tokio::net::TcpListener::bind(config.bind)
-                        .await
-                        .map_err(|e| io::Error::other(format!("bind {}: {e}", config.bind)))?;
-                    let port = listener.local_addr()?.port();
-                    let worker =
-                        tokio::time::timeout(config.timeout, worker::Worker::start(&config.worker))
-                            .await
-                            .map_err(|_| io::Error::other("worker readiness timed out"))?
-                            .map_err(|e| io::Error::other(format!("start worker: {e}")))?;
-                    if ready.send(Ok(port)).is_ok() {
-                        tokio::select! {
-                            _ = stop => (),
-                            _ = http::serve(listener, config, worker) => (),
-                        }
-                    }
-                    Ok(())
-                })
+                runtime.block_on(http::serve(config, stop, |address| {
+                    ready.send(Ok(address.port())).map_err(io::Error::other)?;
+                    Ok(None)
+                }))
             };
             if let Err(error) = run() {
                 let _ = ready.send(Err(error));

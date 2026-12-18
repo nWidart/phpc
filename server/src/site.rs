@@ -1,43 +1,15 @@
 //! Entry point linked into a web executable only.
 mod bridge;
+mod options;
 
-use crate::{Config, REQUEST_BYTES, RESPONSE_BYTES, TIMEOUT_MS, start};
+use crate::{control, http};
 use std::env;
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::io::{self, Write};
-use std::net::{IpAddr, SocketAddr};
 use std::os::fd::FromRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
-
-fn address(args: &[&str]) -> io::Result<SocketAddr> {
-    let mut host = None;
-    let mut port = None;
-    let mut args = args.iter().copied();
-    while let Some(flag) = args.next() {
-        match (flag, args.next()) {
-            ("--host", Some(s)) if host.is_none() => host = Some(s),
-            ("--port", Some(s)) if port.is_none() => port = Some(s),
-            _ => return Err(io::Error::other("usage: site [--host IP] [--port PORT]")),
-        }
-    }
-    let setting = |arg: Option<&str>, key, default: &str| match arg {
-        Some(s) => Ok(s.to_owned()),
-        None => match env::var(key) {
-            Ok(s) => Ok(s),
-            Err(env::VarError::NotPresent) => Ok(default.to_owned()),
-            Err(_) => Err(io::Error::other(format!("invalid {key}"))),
-        },
-    };
-    let ip: IpAddr = setting(host, "PHPC_HOST", "127.0.0.1")?
-        .parse()
-        .map_err(|_| io::Error::other("expected a numeric IP address for --host or PHPC_HOST"))?;
-    let port = setting(port, "PORT", "8000")?
-        .parse()
-        .map_err(|_| io::Error::other("expected 0..65535 for --port or PORT"))?;
-    Ok(SocketAddr::new(ip, port))
-}
+use tokio::signal::unix::{SignalKind, signal};
 
 fn inherited_socket() -> io::Result<UnixStream> {
     let fd = env::var("PHPC_WORKER_FD")
@@ -60,48 +32,39 @@ fn inherited_socket() -> io::Result<UnixStream> {
 
 fn site(args: &[&str], run: bridge::Run, public: &'static [u8]) -> io::Result<c_int> {
     let executable = env::current_exe()?;
-    // Block termination before starting threads, so sigwait can shut down
-    // the supervisor and reap its child. Undo the inherited mask on exec.
-    let mut signals = unsafe { std::mem::zeroed() };
-    let worker = args == ["--phpc-worker"];
-    unsafe {
-        libc::sigemptyset(&mut signals);
-        libc::sigaddset(&mut signals, libc::SIGINT);
-        libc::sigaddset(&mut signals, libc::SIGTERM);
-        let how = if worker {
-            libc::SIG_UNBLOCK
-        } else {
-            libc::SIG_BLOCK
-        };
-        let rc = libc::pthread_sigmask(how, &signals, std::ptr::null_mut());
-        if rc != 0 {
-            return Err(io::Error::from_raw_os_error(rc));
-        }
-    }
-    if worker {
+    if args == ["--phpc-worker"] {
         let path = CString::new(executable.as_os_str().as_bytes())?;
         return Ok(bridge::serve(inherited_socket()?, &path, run));
     }
-    let mut bind = address(args)?;
-    let (server, port) = start(Config {
-        assets: crate::assets::Manifest::parse(public)?,
-        worker: executable,
-        bind,
-        timeout: Duration::from_millis(TIMEOUT_MS),
-        request_bytes: REQUEST_BYTES,
-        response_bytes: RESPONSE_BYTES,
-    })?;
-    bind.set_port(port);
-    let result = writeln!(io::stdout(), "Listening on http://{bind}").and_then(|_| {
-        let mut signal = 0;
-        let rc = unsafe { libc::sigwait(&signals, &mut signal) };
-        if rc != 0 {
-            return Err(io::Error::from_raw_os_error(rc));
-        }
-        Ok(0)
-    });
-    server.stop();
-    result
+    let probe = args.strip_prefix(&["healthcheck"]);
+    let config = options::parse(executable.clone(), probe.unwrap_or(args), public)?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            if probe.is_some() {
+                control::check(&executable, config.bind)
+                    .await
+                    .map_err(|e| io::Error::other(format!("healthcheck {}: {e}", config.bind)))?;
+                return Ok(0);
+            }
+            let mut interrupt = signal(SignalKind::interrupt())?;
+            let mut terminate = signal(SignalKind::terminate())?;
+            let stop = async {
+                tokio::select! {
+                    _ = interrupt.recv() => (),
+                    _ = terminate.recv() => (),
+                }
+            };
+            http::serve(config, stop, |address| {
+                let socket = control::Control::bind(&executable, address)
+                    .map_err(|e| io::Error::other(format!("bind control socket: {e}")))?;
+                writeln!(io::stdout(), "Listening on http://{address}")?;
+                Ok(Some(socket))
+            })
+            .await?;
+            Ok(0)
+        })
 }
 
 /// # Safety

@@ -1,4 +1,5 @@
 """Compare a relocated embedded web app with the SDK's stock CLI server."""
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -148,7 +150,7 @@ class Web(unittest.TestCase):
         self.assertNotIn(b"excluded-from-web-binary", self.site.read_bytes())
         (self.live / "app.css").write_text("wrong bytes")
         (self.live / "missing.js").write_text("never serve cwd")
-        port = self.start("--port", "0")
+        port = self.start("--port", "0", "--workers", "1", "--queue", "0")
         for name, (mime, data) in files.items():
             self.check_asset(port, "/" + name.replace(" ", "%20") + "?v=1&x=%2F", mime, data)
         oversized = {"Content-Length": str(8 * 1024 * 1024 + 1)}
@@ -165,6 +167,7 @@ class Web(unittest.TestCase):
             busy.request("GET", "/hold")
             response = busy.getresponse()
             self.assertEqual(response.read(4), b"busy")
+            self.assertEqual(request(port, "GET", "/report.v2")[0][0], 503)
             self.check_asset(port, "/app.css", *files["app.css"])
             self.assertEqual((self.live / "dispatch").read_bytes(), b"xx")
             (self.live / "release").touch()
@@ -231,6 +234,42 @@ class Web(unittest.TestCase):
         (public / "styles.css").write_text("body {} <?php echo 'source';")
         rejected(b"PHP tag in web asset")
 
+    def test_pool(self):
+        (self.app / "index.php").write_text("""<?php
+            header('X-Worker: '.getmypid());
+            if ($_SERVER['REQUEST_URI'] === '/slow') {
+                file_put_contents('busy', (string)getmypid());
+                while (!file_exists('release')) usleep(10000);
+            }
+            echo $_SERVER['REQUEST_URI'];
+        """)
+        self.deploy("--auto-extensions")
+        port = self.start("--workers", "2", "--queue", "0", PORT="0", PHPC_WORKERS="bad")
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            slow = executor.submit(request, port, "GET", "/slow")
+            try:
+                busy = self.live / "busy"
+                deadline = time.monotonic() + 5
+                while not busy.exists() and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertTrue(busy.exists())
+                subprocess.run([self.site, "healthcheck", "--port", str(port)],
+                               cwd=self.live, env=DEPLOY, timeout=5, check=True)
+                fast, other = request(port, "GET", "/healthcheck")
+                self.assertEqual(fast[2], b"/healthcheck")
+                self.assertIsNotNone(other)
+                self.assertFalse(slow.done())
+            finally:
+                (self.live / "release").touch()
+            actual, pid = slow.result()
+            self.assertEqual(actual[2], b"/slow")
+            self.assertEqual(pid, busy.read_text())
+            self.assertNotEqual(pid, other)
+        self.stop()
+        for worker in (pid, other):
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(worker), 0)
+
     def test_worker_failure_before_readiness(self):
         (self.app / "front.php").write_text("<?php echo 'must never execute';")
         (self.app / "unused.php").write_text("<?php echo 'unused-web-image-marker';")
@@ -286,7 +325,7 @@ class Web(unittest.TestCase):
         self.assertEqual(expected[2][2], b"done")
         self.assertEqual(expected[4][0], 500)
         self.deploy("--auto-extensions")
-        port = self.start(PORT="0")
+        port = self.start(PORT="0", PHPC_WORKERS="1")
         pids = set()
         for case, reference in zip(cases, expected):
             actual, pid = request(port, *case)

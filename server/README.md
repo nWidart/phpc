@@ -1,14 +1,15 @@
 # HTTP supervisor for web executables
 
-This Unix static library owns the TCP listener and one reusable worker. Tokio
-runs Hyper HTTP/1.1 on a supervisor thread. Tower supplies connection metadata
+This Unix static library owns the TCP listener and a bounded pool of PHP
+processes. Tokio runs Hyper HTTP/1.1 on a supervisor thread. Tower supplies connection metadata
 to a single Axum handler. Web executables answer public asset hits in Rust.
 All other accepted requests go to the same PHP entry point, which owns routing.
 No PHP development server or external FastCGI service is involved.
 
 [Build a web executable](../docs/web.md) to link the [site entry](src/site.rs)
 and [blocking worker bridge](src/site/bridge.rs) to the embedded PHP adapter.
-The Python [worker](tests/worker.py) is a test peer for the transport alone.
+The Python [worker](tests/worker.py) tests the transport. A [C test worker](tests/site.c)
+exercises the web executable's entry point, pool, probes and signals without PHP.
 
 ## Build and test
 
@@ -34,6 +35,18 @@ the target's native linker flags with
 
 ## Start and stop
 
+For a web executable, configure the [pool and deadlines](../docs/web.md#run-the-executable)
+at launch. All processes must send READY before the server announces its port.
+The `healthcheck` command probes that listener and the entire pool over a Unix
+socket identified by user, executable and bound address. Both ends check the
+peer user. Linux uses an abstract address so a read-only container needs no
+socket directory. macOS uses a private directory under `/tmp`. The two-second
+probe deadline also covers connecting. SIGTERM or Ctrl-C closes admission and
+lets active connections finish within the drain deadline. Workers use separate
+process groups so a foreground interrupt reaches the supervisor first.
+
+The public C v1 entry point keeps one worker, no extra queue and immediate
+stop. It leaves signals to the host and creates no probe socket.
 Zero-initialize `phpc_server_config_v1` and set `worker_path` to the executable
 that implements worker mode. Use its absolute path for re-execution. Strings
 need only remain valid during `phpc_server_start_v1`. A null address selects
@@ -154,20 +167,26 @@ or zero process exit without RESPONSE_END never completes an exchange.
 | `request_bytes` | 8 MiB | Total decoded request bytes |
 | `response_bytes` | 64 MiB | Total worker response data bytes, including suppressed HEAD data |
 
-The listener admits up to 64 connections, one request per connection. A busy
-worker returns 503 without queuing a second exchange. The supervisor awaits
-socket writes during upload and polls response frames as Hyper can send them.
-A slow client or worker therefore applies backpressure in either direction.
+The listener handles one request per connection. It accepts up to 64 connections
+or the admission limit plus one, whichever is larger. After HTTP validation
+the pool caps outstanding requests at workers plus queue slots. Waiters
+acquire the next idle channel in FIFO order. A full admission queue, a queue
+timeout or shutdown returns 503 before dispatch. A cancelled waiter releases
+its reservation. The supervisor awaits socket writes during upload and polls
+response frames as Hyper can send them, applying backpressure in either direction.
 
-The deadline covers reading the HTTP head and body, starting a replacement,
-worker I/O and sending the response. A blocked connection gets at most 100 ms
-extra to flush the result. Oversized requests get 413, worker failures before
+The connection deadline covers reading the HTTP head and body, waiting for
+a worker, worker I/O and sending the response. A blocked connection gets
+at most 100 ms extra to flush the result. Oversized requests get 413, worker failures before
 response headers get 502 and an expired dispatch gets 504 when still writable.
 An incomplete head may simply time out. After streaming begins, failure closes
 the connection without a successful chunk terminator.
 
 If an exchange is interrupted before a valid RESPONSE_END, the supervisor
-discards the socket and kills and reaps the worker. An exited worker or one
-with unsolicited data pending at reuse is also discarded. A later request
-can start a fresh process. **Never retry the affected request**, even if no
-response bytes reached the client. The application may have committed effects.
+discards the socket and kills and reaps the worker. The supervisor checks
+idle workers every 250 ms and again before dispatch. EOF or unsolicited data
+retires the process. Each empty slot has one restart task. It waits 250 ms
+before launching a replacement, doubling the delay after failed starts up
+to five seconds. Each attempt has the configured readiness deadline. Other
+workers keep serving requests. **Never retry the affected request**, even if
+no response bytes reached the client. The application may have committed effects.
