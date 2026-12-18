@@ -1,6 +1,6 @@
 # Command reference
 
-Run `phpc` with no arguments to print the usage summary. Every command that writes output needs a new output path. phpc fails if the path exists.
+Run `phpc` with no arguments to print the usage summary. Build commands need a new output path. The Docker starter can also restore missing files.
 
 ## Commands
 
@@ -11,6 +11,7 @@ Run `phpc` with no arguments to print the usage summary. Every command that writ
 | `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |
 | `phpc profile --composer <entry> <new-profile.json> [-- args...]` | Runs a trusted Composer entry and records [application call counts](profile-guided.md#composer-applications). |
 | `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](composer.md). |
+| `phpc init --docker [--trust-laravel] [--images FILE\|--local]` | [Generate a Docker starter](docker.md#generate-the-same-files-with-phpc) for Composer or Laravel with Vite. |
 | `phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]` | [Preview an installed Composer project](serve.md) with a cached web build. |
 | `phpc build --web [--public-root DIR] [--composer] [entry.php] -o FILE` | Builds a [web executable](web.md) with a Rust HTTP server and embedded PHP. |
 | `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |

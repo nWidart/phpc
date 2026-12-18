@@ -1,4 +1,5 @@
 mod backend;
+mod docker;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod embedded;
 mod extensions;
@@ -101,6 +102,10 @@ fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     let extensions = extensions::Selection::parse(&mut args)?;
     match args.as_slice() {
+        [cmd, flag, rest @ ..] if cmd == "init" && flag == "--docker" => {
+            docker::init(rest)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         [cmd, mode, flag, path, input, out]
             if cmd == "build" && mode == "--composer" && flag == "--profile" =>
         {
@@ -317,6 +322,7 @@ fn cli() -> Result<ExitCode> {
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
              phpc profile --composer <entry> <new-profile.json> [-- args...]\n\
              phpc build --composer --profile <profile.json> <entry> <new-directory>\n\
+             phpc init --docker [--trust-laravel] [--images FILE | --local]\n\
              phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]\n\
              phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--public-root DIR] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
              phpc build --profile <profile.json> <script.php> <new-directory>\n\
