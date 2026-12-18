@@ -136,10 +136,11 @@ This is conservative static selection. Names in dead code, vendor packages, stri
 ## Internal web worker
 
 The [web adapter](../src/embedded/web/web.c) is a private link target for a
-dedicated PHP 8.4.29 NTS process. The [test host](../tests/fixtures/web/host.c)
-provides `main` and the [callbacks](../src/embedded/web/web.h). There is no
-listener or public command for this target. The embedded CLI still uses the
-CLI SAPI.
+dedicated PHP 8.4.29 NTS process. [Web builds](web.md) link the
+[Rust server](../server/README.md) and its [worker bridge](../server/src/site/bridge.rs).
+The [test host](../tests/fixtures/web/host.c) exercises the same
+[callbacks](../src/embedded/web/web.h) in isolation. The embedded CLI keeps
+the CLI SAPI.
 
 The [producer](../src/embedded/web/producer.c) and worker share a
 [SAPI profile](../src/embedded/web/profile.h) and the same full or selected

@@ -6,8 +6,9 @@ to a single Axum handler. Every accepted application request goes to the same
 worker entry point, including unknown paths and methods. The application owns
 routing. No PHP development server or external FastCGI service is involved.
 
-The included [worker](tests/worker.py) is a test peer. The embedded PHP adapter,
-the executable's worker mode and public CLI integration are separate work.
+[Build a web executable](../docs/web.md) to link the [site entry](src/site.rs)
+and [blocking worker bridge](src/site/bridge.rs) to the embedded PHP adapter.
+The Python [worker](tests/worker.py) is a test peer for the transport alone.
 
 ## Build and test
 
@@ -26,7 +27,7 @@ against the public header and drives real loopback connections. It uses only
 the Python standard library. The worker checks its inherited descriptors and
 can simulate blocked I/O, malformed messages and process failures.
 
-For a web executable, include [phpc_server.h](include/phpc_server.h) and link
+For a separate C host, include [phpc_server.h](include/phpc_server.h) and link
 `server/target/release/libphpc_server_v1.a` after the calling objects. Obtain
 the target's native linker flags with
 `cargo rustc --manifest-path server/Cargo.toml --locked --release -- --print native-static-libs`.
@@ -91,7 +92,7 @@ fields, extra bytes and unexpected frames.
 
 1. Method, raw origin-form target including any query, `HTTP/1.1` and `http`,
    each as a field. The target starts with `/`. Percent escapes must be complete
-   hex pairs. Fragments, backslashes and absolute URLs are rejected. Preserve
+   hex pairs. Reject `%00` in the path, fragments, backslashes and absolute URLs. Preserve
    escaped separators, repeated keys and a trailing question mark.
 2. Local IP field and u16 port, then peer IP field and u16 port. IPs are numeric
    text from the accepted socket. Forwarding headers do not change them.
@@ -99,7 +100,7 @@ fields, extra bytes and unexpected frames.
    Outer header whitespace is stripped. Values and body chunks are bytes.
 
 Require one Host with a nonempty ASCII host name or bracketed IPv6 literal
-and an optional decimal u16 port. For the future SAPI bridge, derive
+and an optional decimal u16 port. In the SAPI bridge, derive
 `server_name` from Host without its port or IPv6 brackets, using the local
 IP when a host name is unavailable. Keep the original Host for `HTTP_HOST`
 and use the local port for `SERVER_PORT`. Split the query on the first literal
