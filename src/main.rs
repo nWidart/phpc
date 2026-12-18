@@ -11,6 +11,7 @@ mod macos_runtime;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod packaging;
 mod parser;
+mod profile;
 mod project;
 mod ranges;
 mod source;
@@ -102,6 +103,30 @@ fn inspect(program: &ir::Program) -> Result<()> {
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     let extensions = extensions::Selection::parse(&mut args)?;
+    match args.as_slice() {
+        [cmd, flag, path, input, _] if cmd == "build" && flag == "--profile" => {
+            profile::request(path.as_ref(), false, input.as_ref(), &[])?;
+            args.drain(1..3);
+        }
+        [cmd, mode, flag, path, input, _, modules @ ..]
+            if cmd == "standalone" && mode == "--embedded" && flag == "--profile" =>
+        {
+            if input.to_string_lossy().starts_with('-') {
+                return Err(
+                    "profiled embedded builds require explicit files and default settings".into(),
+                );
+            }
+            profile::request(path.as_ref(), true, input.as_ref(), modules)?;
+            args.drain(2..4);
+        }
+        [cmd, flag, input, out, rest @ ..] if cmd == "profile" && flag == "--embedded" => {
+            return profile::collect(true, input.as_ref(), out.as_ref(), rest);
+        }
+        [cmd, input, out, rest @ ..] if cmd == "profile" && input != "--embedded" => {
+            return profile::collect(false, input.as_ref(), out.as_ref(), rest);
+        }
+        _ => {}
+    }
     let strict = args.len() >= 3
         && args[0] == "standalone"
         && args[1] == "--composer-vm"
@@ -259,6 +284,9 @@ fn cli() -> Result<ExitCode> {
         }
         _ => Err("usage: phpc extensions [--extension-dir DIR]\n\
              phpc run|discover|pack|standalone [--extensions name[,name...] [--extension-dir DIR]] ...\n\
+             phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
+             phpc build --profile <profile.json> <script.php> <new-directory>\n\
+             phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
