@@ -64,8 +64,26 @@ fn schedule(pool: &Pool, session: &mut Session, name: &str) -> Pending {
         .unwrap()
 }
 
+fn schedule_with_deadline(pool: &Pool, session: &mut Session, name: &str) -> Pending {
+    pool.try_schedule_until(
+        session,
+        format!("{name}\n").into_bytes(),
+        Instant::now() + Duration::from_secs(5),
+    )
+    .unwrap()
+}
+
 fn rejected(pool: &Pool, session: &mut Session, kind: ErrorKind) {
     let result = pool.try_schedule(session, b"rejected\n".to_vec());
+    assert_eq!(result.err().unwrap().kind(), kind);
+}
+
+fn rejected_with_deadline(pool: &Pool, session: &mut Session, kind: ErrorKind) {
+    let result = pool.try_schedule_until(
+        session,
+        b"rejected\n".to_vec(),
+        Instant::now() + Duration::from_secs(5),
+    );
     assert_eq!(result.err().unwrap().kind(), kind);
 }
 
@@ -146,6 +164,7 @@ fn saturation_neither_moves_a_pinned_session_nor_binds_a_new_one() {
     wait_for(&dir, "hold-owner");
     let queued = pool.try_submit(owner, b"queued\n".to_vec()).unwrap();
     rejected(&pool, &mut pinned, ErrorKind::WouldBlock);
+    rejected_with_deadline(&pool, &mut pinned, ErrorKind::WouldBlock);
     assert_eq!(pinned.worker(), Some(owner));
 
     let mut peer = Session::default();
@@ -278,4 +297,149 @@ fn polling_releases_the_session_only_after_receiving_its_reply() {
     rejected(&pool, &mut session, ErrorKind::WouldBlock);
     reply(next, 0, 3, "after-poll");
     pool.finish().unwrap();
+}
+
+#[test]
+fn expired_submission_neither_binds_the_session_nor_reaches_php() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = pool(&dir, 1, 0);
+    for (sequence, mut session) in [(1, Session::default()), (2, Session::shared())] {
+        let result = pool.try_schedule_until(&mut session, b"expired\n".to_vec(), Instant::now());
+        assert_eq!(result.err().unwrap().kind(), ErrorKind::TimedOut);
+        assert_eq!(session.worker(), None);
+        reply(schedule(&pool, &mut session, "retry"), 0, sequence, "retry");
+    }
+    pool.finish().unwrap();
+}
+
+#[test]
+fn queued_expiry_skips_the_wire_and_releases_sessions_only_on_consumption() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = pool(&dir, 1, 3);
+    let hold = pool.try_submit(0, b"hold-window\n".to_vec()).unwrap();
+    wait_for(&dir, "hold-window");
+
+    let mut pinned = Session::default();
+    let mut shared = Session::shared();
+    let deadline = Instant::now() + Duration::from_millis(100);
+    let waiting = pool
+        .try_schedule_until(&mut pinned, b"expired-wait\n".to_vec(), deadline)
+        .unwrap();
+    let mut polled = pool
+        .try_schedule_until(&mut shared, b"expired-poll\n".to_vec(), deadline)
+        .unwrap();
+    let barrier = pool.try_submit(0, b"hold-barrier\n".to_vec()).unwrap();
+    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+    release(&dir);
+    reply(hold, 0, 1, "hold-window");
+    // Bound the wait for the writer to restore its credit and pass both jobs.
+    wait_for(&dir, "hold-barrier");
+    reply(barrier, 0, 2, "hold-barrier");
+    rejected(&pool, &mut pinned, ErrorKind::WouldBlock);
+    rejected(&pool, &mut shared, ErrorKind::WouldBlock);
+    assert_eq!(waiting.wait().err().unwrap().kind(), ErrorKind::TimedOut);
+    assert_eq!(polled.try_wait().err().unwrap().kind(), ErrorKind::TimedOut);
+
+    reply(schedule(&pool, &mut pinned, "retry"), 0, 3, "retry");
+    let next = schedule(&pool, &mut shared, "retry-poll");
+    drop(polled);
+    rejected(&pool, &mut shared, ErrorKind::WouldBlock);
+    reply(next, 0, 4, "retry-poll");
+    pool.finish().unwrap();
+}
+
+#[test]
+fn deadline_does_not_cancel_an_in_flight_response() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = pool(&dir, 1, 1);
+    let mut session = Session::default();
+    // Start PHP before the timed request. The marker proves it read the frame.
+    reply(schedule(&pool, &mut session, "warm"), 0, 1, "warm");
+    let deadline = Instant::now() + Duration::from_millis(150);
+    let mut ticket = pool
+        .try_schedule_until(&mut session, b"hold-sent\n".to_vec(), deadline)
+        .unwrap();
+    wait_for(&dir, "hold-sent");
+    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+    assert!(ticket.try_wait().unwrap().is_none());
+    rejected(&pool, &mut session, ErrorKind::WouldBlock);
+    release(&dir);
+    reply(ticket, 0, 2, "hold-sent");
+    reply(schedule(&pool, &mut session, "after"), 0, 3, "after");
+    pool.finish().unwrap();
+}
+
+#[test]
+fn shared_sessions_reconsider_load_on_each_admission_but_never_overlap() {
+    for admit in [schedule, schedule_with_deadline] {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = pool(&dir, 2, 1);
+        let mut session = Session::shared();
+        let first = admit(&pool, &mut session, "start");
+        let owner = session.worker().unwrap();
+        let hold = pool.try_submit(owner, b"hold-owner\n".to_vec()).unwrap();
+        wait_for(&dir, "hold-owner");
+        // The first reply is ready but unread. A peer is completely idle.
+        rejected(&pool, &mut session, ErrorKind::WouldBlock);
+        rejected_with_deadline(&pool, &mut session, ErrorKind::WouldBlock);
+        assert_eq!(session.worker(), Some(owner));
+        reply(first, owner, 1, "start");
+
+        // The original worker has spare queue capacity. Rotation alone or
+        // spilling only on saturation would both get this wrong.
+        for sequence in 1..=2 {
+            let ticket = admit(&pool, &mut session, "light");
+            assert_eq!(session.worker(), Some(1 - owner));
+            reply(ticket, 1 - owner, sequence, "light");
+        }
+        release(&dir);
+        reply(hold, owner, 2, "hold-owner");
+        pool.finish().unwrap();
+    }
+}
+
+#[test]
+fn shared_session_survives_clean_recycle_but_cannot_change_pools() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = pool(&dir, 1, 1);
+    let other = pool(&dir, 1, 1);
+    let mut session = Session::shared();
+    let first = schedule(&original, &mut session, "original");
+    original.recycle(0, worker(0, &dir)).unwrap();
+    rejected(&original, &mut session, ErrorKind::WouldBlock);
+    reply(first, 0, 1, "original");
+    reply(
+        schedule_with_deadline(&original, &mut session, "replacement"),
+        0,
+        1,
+        "replacement",
+    );
+    rejected(&other, &mut session, ErrorKind::BrokenPipe);
+    rejected_with_deadline(&other, &mut session, ErrorKind::BrokenPipe);
+    original.finish().unwrap();
+    other.finish().unwrap();
+}
+
+#[test]
+fn shared_sessions_cannot_fail_over_after_losing_a_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = pool(&dir, 2, 1);
+    let mut lost = Session::shared();
+    let failed = schedule_with_deadline(&pool, &mut lost, "fail");
+    let owner = lost.worker().unwrap();
+    wait_for(&dir, "fail");
+    let queued = pool.try_submit(owner, b"queued\n".to_vec()).unwrap();
+    release(&dir);
+    assert_eq!(failed.wait().err().unwrap().kind(), ErrorKind::BrokenPipe);
+    assert_eq!(queued.wait().err().unwrap().kind(), ErrorKind::BrokenPipe);
+    rejected(&pool, &mut lost, ErrorKind::BrokenPipe);
+    rejected_with_deadline(&pool, &mut lost, ErrorKind::BrokenPipe);
+
+    let mut abandoned = Session::shared();
+    drop(schedule(&pool, &mut abandoned, "abandoned"));
+    rejected(&pool, &mut abandoned, ErrorKind::BrokenPipe);
+    let mut fresh = Session::shared();
+    reply(schedule(&pool, &mut fresh, "live"), 1 - owner, 2, "live");
+    rejected(&pool, &mut abandoned, ErrorKind::BrokenPipe);
+    assert!(pool.finish().is_err());
 }
