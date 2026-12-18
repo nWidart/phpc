@@ -1,5 +1,9 @@
 # Controller arguments and session processing
 
+**Result:** Session specialization gave the clear gain: the standalone VM rose from 4,461 to 4,770 requests/s (+6.9%), and 4,782 with actions too. Controller argument resolution fell from 2.953 to 1.638 µs in isolation, but actions alone changed full-route throughput by only +0.1% to +1.3%. Over loopback the combined build had more requests above 2 ms in the first run (22 vs 5).\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, Carbon 3.15.2. Baseline HTTP build from `3c2908e`.\
+**Status:** Current.
+
 The [HTTP build](../../docs/composer.md#experimental-laravel-http) already specializes service construction and middleware lists. This experiment separates two further changes. The compiler generates an argument list for eligible controllers and lets the container supply both arguments. Session mode specializes two cookie expiry calculations and the empty flash-data case. These paths run under Zend. The middleware list helper and the two application arithmetic methods run in native code in every variant.
 
 ## Reproduce

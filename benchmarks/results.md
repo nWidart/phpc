@@ -1,6 +1,10 @@
 # Local release baseline
 
-Measured on macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS at commit `78f0472`, using the [default runner](README.md). These are reusable builds. They exclude the experimental bundle loader. One-minute load averages went from 13.20 to 11.24. All 24 rows passed with zero failures. Each row has 20 samples, so p99 is also the maximum. OS caches may be warm.
+**Result:** Stock PHP ran the arithmetic warm batches faster in all three modes, for example 0.394 ms vs 0.726 ms at p50 with tracing JIT. The dynamic control stayed within 3% of stock. The updated standalone launcher started in 55.04 ms at the median, level with 55.81 ms for the stock PHP CLI and down from 99.76 ms for the earlier launcher.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, commit `78f0472`.\
+**Status:** Historical: superseded by [Whole-loop results](loops.md).
+
+The run used the [default runner](methodology.md). These are reusable builds. They exclude the experimental bundle loader. One-minute load averages went from 13.20 to 11.24. All 24 rows passed with zero failures. Each row has 20 samples, so p99 is also the maximum. OS caches may be warm.
 
 The arithmetic build took 268 ms and produced 51,286 runtime bytes plus generated C. The dynamic-only build took 61 ms and emitted 411 bytes of PHP. Trace preflight verified multiply and add on the native path and silence for the dynamic control.
 

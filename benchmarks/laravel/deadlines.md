@@ -1,5 +1,9 @@
 # Dispatch deadlines and shared Laravel sessions
 
+**Result:** A 1.5 ms dispatch deadline helped file sessions most: at 14,000 offered/s, pinned file sessions went from 52.7% to 71.6% timely. Moving sessions between workers did not improve latency on its own. At 28,000/s a 1 ms budget kept 11,837 timely responses/s, but 24,707 of 43,200 slots got no response.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29, Laravel 13.46.0. Eight workers, 64 clients.\
+**Status:** Current.
+
 For the subsequent [shared-memory and adaptive deadline experiments](memory.md), use the same generator with the updated fixture.
 
 ## Runtime contract

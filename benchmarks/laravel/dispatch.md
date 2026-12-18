@@ -1,5 +1,9 @@
 # Callable dispatch and private directory checks
 
+**Result:** On one worker, both changes cut server time from 260.06 to 253.03 µs per request, a paired median saving of 6.01 µs. The private directory check still cost 20.06 µs. On eight standalone workers, timely throughput rose 2.0%, from 18,211 to 18,573/s.\
+**Setup:** Shared macOS arm64 host, 16 logical CPUs, PHP 8.4.29, Laravel 13.46.0. Previous build `324f730`.\
+**Status:** Current.
+
 The [dispatch option](../../docs/composer.md#callable-dispatch-and-request-patterns) specializes plain callable dependencies and single-pattern requests. The [authentication fixture](auth.php) independently combines read, write and search permission checks with POSIX access. Each request still clears the path cache, calls lstat and checks directory type, owner, mode and the original device and inode. A missing posix_access falls back to the three individual checks. No access result is cached.
 
 ## Single worker

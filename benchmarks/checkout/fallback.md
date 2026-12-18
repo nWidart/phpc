@@ -1,8 +1,8 @@
 # Escaped JSON keys and fallback costs
 
-This comparison predates native duplicate handling. See [duplicate keys and validation errors](duplicates.md) for results with the newer reader.
-
-For 50,000 checkout orders, the biggest gain came from keeping valid escaped keys on the native path. An escaped metadata key at the end of each order took 91 ms at p50, down from 396 ms. Escaping the list name and a field on every item took 116 ms, down from 379 ms. Literal fields were effectively unchanged.
+**Result:** For 50,000 checkout orders, keeping valid escaped keys on the native path gave the biggest gain. An escaped metadata key on each order took 90.89 ms at p50, down from 396.26 ms, and escaped list and field names took 116.47 ms, down from 378.50 ms. Literal fields were effectively unchanged, and late duplicates improved only 1.6% to 3.4%.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, CLI OPcache and JIT off. Builds `dc88e73` (previous) and `3696e66` (updated).\
+**Status:** Historical: superseded by [Duplicate JSON keys and validation errors](duplicates.md).
 
 The [reader](../../src/json.c) compares decoded characters with the schema as it validates the key. Literal keys still have an inlined byte comparison. Neither path allocates a decoded name. See [native dispatch](../../examples/checkout/README.md#native-dispatch) for examples and limits.
 
@@ -35,7 +35,7 @@ The metadata case spells `note` as `"\u006eote"` on each order. The schema case 
 
 ## Reproduce
 
-From the repository root with the [benchmark toolchain](../README.md), use a fresh directory for both trusted builds. This leaves the working tree unchanged.
+From the repository root with the [benchmark toolchain](../methodology.md), use a fresh directory for both trusted builds. This leaves the working tree unchanged.
 
 ~~~sh
 out=$(mktemp -d)

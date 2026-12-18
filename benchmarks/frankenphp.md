@@ -1,10 +1,12 @@
 # Embedded checkout CLI
 
-On this busy Mac, FrankenPHP started faster and phpc processed the
-buffered batch faster. This measures [embedded php-cli](https://frankenphp.dev/docs/embed/)
-and a standalone release build at 0d72791. It says nothing about HTTP workers.
+**Result:** FrankenPHP started faster: one order with a reused cache took 37.0 ms vs 69.3 ms for phpc. phpc processed the buffered batch faster: 150,000 orders took 126.2 ms vs 324.1 ms. A phpc first launch with an empty cache took 1911.0 ms.\
+**Setup:** Apple M3 Max, 16 cores, Darwin 27.2 arm64, PHP 8.4.29 on both sides, FrankenPHP 1.14.2, phpc standalone release build at `0d72791`. Busy host.\
+**Status:** Current.
 
-Apple M3 Max, 16 cores, Darwin 27.2 arm64, PHP 8.4.29 on both sides.
+This measures [embedded php-cli](https://frankenphp.dev/docs/embed/)
+and a standalone phpc release build. It says nothing about HTTP workers.
+
 One-minute load fell from 180 to 89 during the run. Treat the ratios as
 directional. Repeat on an idle host before drawing deployment conclusions.
 

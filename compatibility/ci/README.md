@@ -1,6 +1,6 @@
 # Continuous PHP compatibility checks
 
-The [workflow](../../.github/workflows/compatibility.yml) runs two macOS jobs per PHP minor on pushes, pull requests and manual dispatch. It installs PHP and fetches the
+The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job and two macOS smoke jobs per PHP minor on pushes, pull requests and manual dispatch. Each job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
 locked Rust dependencies before running the offline check. The jobs use a
 read-only repository token, disable persisted checkout credentials and have
 no upstream checkout, shared cache or secrets configured.
@@ -10,7 +10,7 @@ no upstream checkout, shared cache or secrets configured.
 Use Python 3.9+, Rust with edition 2024 support, a C compiler and the
 [VM prerequisites](../../docs/bundles.md). Cache dependencies once with
 `cargo fetch --locked` if needed. From the repository root with both
-Homebrew versions installed, run the jobs in sequence.
+Homebrew versions installed on macOS, run the jobs in sequence.
 
 ~~~sh
 for minor in 8.3 8.4; do
@@ -18,6 +18,8 @@ for minor in 8.3 8.4; do
         python3 -B compatibility/ci/run.py "$minor" --jobs 2 || exit 1
 done
 ~~~
+
+On Linux, use the same `php:<minor>-cli-bookworm` image and install step as the workflow.
 
 For one installation already on PATH, use
 `python3 -B compatibility/ci/run.py 8.4`. The default is one PHPT worker.
@@ -64,15 +66,15 @@ standard library, application and extension results. Exit 0 means the policy pas
 1 means a regression and 2 means setup, build, harness tests or report
 validation failed. CI uploads these files even after a failure.
 
-## Separate macOS runner
+## macOS standalone smoke check
 
-After the gate, each builder creates a [standalone smoke artifact](../../docs/extensions.md)
-and uploads the tool and manifest for one day. The `fresh-mac` job downloads
-only the matching minor's artifact from the same run on a new macOS runner
-of the same architecture. It checks out the same revision for the checker.
-There is no PHP or Rust installation step in this job. The checker uses
-a renamed copy with an empty PATH and sandbox restrictions, then checks
-cold and warm launches and recovery from shared module damage.
+The [standalone smoke artifact](../../docs/extensions.md) uses the extracting
+standalone launcher and `/usr/bin/sandbox-exec`, which exist only on macOS.
+For each PHP minor, the `smoke-macos` job installs Homebrew PHP on `macos-15`,
+builds the release compiler and the smoke artifact, and uploads the tool and
+manifest for one day. The `fresh-mac` job downloads only the matching minor's
+artifact on a new macOS runner of the same architecture. It checks out the
+same revision for the checker and installs no PHP or Rust.
 
 To exercise the transfer locally after running the gate, use a fresh
 directory and simulate artifact transport dropping executable permissions.
@@ -85,7 +87,9 @@ chmod 600 "$work/download/tool"
 python3 -B compatibility/extensions/smoke.py check "$work/download"
 ~~~
 
-The local check uses the same Mac. It cannot establish behavior on another host.
+The checker uses a renamed copy with an empty PATH and sandbox restrictions,
+then checks cold and warm launches and recovery from shared module damage.
+A local check uses the same Mac. It cannot establish behavior on another host.
 
 ## Compare individual reports
 

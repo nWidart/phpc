@@ -1,6 +1,10 @@
 # CORS construction and worker stalls
 
-**A fresh CORS pair cost about 75% less to resolve on the authenticated fixture.** Whole-request savings were smaller. At high offered rates, a client waiting for the previous response could miss many subsequent deadlines. Looking only at completed request throughput obscures that delay.
+**Result:** Resolving both HandleCors instances took 2.79 µs vs 11.19 µs per request. Whole-request savings were smaller: server time fell from 244.32 to 237.50 µs, and median run throughput rose from 15,096 to 15,587 requests/s. Under paced load the results did not show a consistent tail improvement.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0.\
+**Status:** Current.
+
+At high offered rates, a client waiting for the previous response could miss many subsequent deadlines. Looking only at completed request throughput obscures that delay.
 
 ## CORS semantics and isolation
 

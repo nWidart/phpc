@@ -1,6 +1,8 @@
 # Standalone startup with Symfony and Laravel
 
-These results predate compression. See the [follow-up comparison](compact.md) for executable size, verification time and startup with compressed modules.
+**Result:** With the Composer VM build, a cached Laravel JSON launch took 167.96 ms at the median, vs 357.30 ms for the previous standalone and 234.88 ms with four-worker checks. The cost is size and first-launch time: the Laravel executable grew from 79,689,472 to 135,021,536 bytes, and the first JSON launch took 1.48 s vs 0.79 s.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Symfony Console 7.4.27, Laravel Framework 13.46.0. Baseline executables from `cba4697`.\
+**Status:** Historical: superseded by [Compact standalone archives](compact.md).
 
 ## Reproduce
 
@@ -58,7 +60,7 @@ Verification still accounts for nearly as much time as the PHP child. The smalle
 
 ### First launch and size
 
-Each variant had a separate empty temporary directory. First launches below are **single observations** in seconds with sandboxing and native tracing enabled. The console populated the runtime cache. Artisan and JSON each began with a new project cache. Blade then reused the JSON executable. OS file caches, signature checks and host load can affect these observations.
+Each variant had a separate empty temporary directory. First launches below are **single observations** in seconds with sandboxing and native tracing enabled. The console populated the runtime cache. Artisan and JSON each began with a new project cache. Blade then reused the JSON executable. OS file caches, signature checks and host load can affect these observations. The "Previous source" builds match [frameworks.md](frameworks.md), but this is a separate run, so its first launches differ from that page (3.77 s vs 7.80 s for the console). Compare first launches only within one table.
 
 | First sandboxed launch | Previous source | Updated source | Composer VM |
 |---|---:|---:|---:|

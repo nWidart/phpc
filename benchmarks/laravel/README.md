@@ -1,6 +1,10 @@
 # Warm Laravel quote requests
 
-On the full web route the standalone VM with `--laravel-http` reached 4,419 warm requests/s. This was 7.6% above DI alone and 15.9% above the ordinary VM build in the same run. The native helper resolves middleware names. Laravel still executes the middleware and kernel termination.
+**Result:** On the full web route the standalone VM with `--laravel-http` reached 4,419 warm requests/s, vs 4,107 with DI alone and 3,814 for the ordinary VM build. The Go and Rust harnesses still ran 8.3× and 12.6× as many requests per second, with a different request lifecycle. Over loopback TCP the HTTP build reached 2,453 requests/s vs 2,297 for stock PHP.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS with JIT off, Laravel 13.46.0. Optional Go 1.27 and Rust 1.99 peer harnesses.\
+**Status:** Current.
+
+The native helper resolves middleware names. Laravel still executes the middleware and kernel termination.
 
 The [controller injection and session comparison](specializations.md) tests two further options against this HTTP baseline, including individual request timings with returning clients. The [cookie and URL history comparison](cookies.md) measures the next two options and exercises the standalone VM over loopback. The [transient service comparison](transients.md) measures repeated construction during dispatch and kernel termination with those options enabled. The [pipeline comparison](pipeline.md) covers full chains, short circuits, a CORS preflight and the quote route. The [mixed route comparison](routes.md) measures matching, parameter binding and exception handling with live and compiled route collections. The [transport benchmark](transport.md) compares header processing, local sockets and HTTP/1.1 request scheduling with four returning clients.
 

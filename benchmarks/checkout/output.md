@@ -1,5 +1,9 @@
 # JSON response encoding and output writes
 
+**Result:** For 50,000 orders the native response with buffered output took 117.34 ms at p50 vs 578.36 ms for plain PHP with immediate writes. Grouping writes gave the larger gain: buffering cut the native response median by 17.6%, while native encoding cut a further 3.1%. Host load was high, and the standalone p95 rose from 346 to 389 ms with buffering.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. Compiler and CLI at `8c0bd84`, previous build from `14af91c`. Busy host.\
+**Status:** Current.
+
 The [checkout program](../../examples/checkout/README.md) emits one JSON line per order. The new response helper shares the decoder and pricing calculation, formats the signed total with Zend's integer formatter and writes the result into a single string. PHP writes that string only after the helper succeeds. The opt-in buffered mode accumulates complete lines until the block reaches 64 KiB, then writes the block. EOF flushes any remainder. Keep immediate writes for request-response protocols.
 
 ## End-to-end results
@@ -59,7 +63,7 @@ A separate [single-document test](cli.py) used one 64-item cart. Plain PHP took 
 
 ## Reproduce
 
-From the repository root, use the [benchmark toolchain](../README.md). The optional previous-build control requires local commit `14af91c`. Omit that build and the `--baseline` argument to measure only the current implementation.
+From the repository root, use the [benchmark toolchain](../methodology.md). The optional previous-build control requires local commit `14af91c`. Omit that build and the `--baseline` argument to measure only the current implementation.
 
 ~~~sh
 out=$(mktemp -d)

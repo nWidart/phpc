@@ -37,13 +37,13 @@ def bench(args, tmp, result):
                OTEL_SDK_DISABLED="true", LOG_CHANNEL="stderr", TMPDIR=str(tmp))
     php = {"stock": (["php", "-n"], args.stock)}
     for label, root in (("control", args.control), ("di", args.di)):
-        php[label] = (["php", "-n", "-d", f"extension={root}/native.so"], root / "app")
+        if root:
+            php[label] = (["php", "-n", "-d", f"extension={root}/native.so"], root / "app")
     if args.http:
         php["http"] = (["php", "-n", "-d", f"extension={args.http}/native.so"], args.http / "app")
     cases = {k: cmd + [app / "request.php", "json"] for k, (cmd, app) in php.items()}
-    cases.update(vm=[args.vm, "json"], vm_di=[args.vm_di, "json"])
-    if args.vm_http:
-        cases["vm_http"] = [args.vm_http, "json"]
+    cases.update({k: [path, "json"] for k, path in (("vm", args.vm), ("vm_di", args.vm_di),
+                                                        ("vm_http", args.vm_http)) if path})
     peers = {k: [getattr(args, k)] for k in ("go", "rust") if getattr(args, k)}
     cases.update(peers)
     envs = {k: dict(env, PHPC_STATE_DIR=str(tmp / ("state-" + k))) for k in cases}
@@ -133,7 +133,7 @@ def bench(args, tmp, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("stock", "control", "di", "vm", "vm-di", "http", "vm-http", "go", "rust"):
-        parser.add_argument("--"+name, type=lambda s: Path(s).resolve(), required=name not in ("go", "rust", "http", "vm-http"))
+        parser.add_argument("--"+name, type=lambda s: Path(s).resolve(), required=name in ("stock", "control"))
     parser.add_argument("--rounds", default=20, type=int)
     parser.add_argument("--requests", default=1000, type=int)
     parser.add_argument("--phase-rounds", default=6, type=int)

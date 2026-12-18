@@ -1,6 +1,10 @@
 # Input and extra JSON properties
 
-The previous reader replayed an entire order in PHP on seeing an unused field. With `"note":"gift"` at the end of every order, the new reader cut median time for 50,000 orders from 481 ms to 133 ms. It checks each ignored value without allocating decoded objects. [Supported fields and fallback rules](../../examples/checkout/README.md#native-dispatch) apply in both single-document and batch modes.
+**Result:** With an unused `"note":"gift"` field on every order, the new reader cut median time for 50,000 orders from 480.98 ms to 132.95 ms, 72.4% less. Without extra fields, file input ended 2.82 ms slower than the previous build. The producer mattered most: a writer sending up to 64 KiB at a time took 130.87 ms vs 230.20 ms for Python's default pipe.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS. Builds `0bc7adf` (previous) and `265ec50` (current). Input controls from `14af91c`.\
+**Status:** Historical: superseded by [JSON response encoding and output writes](output.md).
+
+The previous reader replayed an entire order in PHP on seeing an unused field. The new reader checks each ignored value without allocating decoded objects. [Supported fields and fallback rules](../../examples/checkout/README.md#native-dispatch) apply in both single-document and batch modes.
 
 ## Separate input delivery from PHP read size
 

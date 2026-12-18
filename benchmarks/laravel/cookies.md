@@ -1,5 +1,9 @@
 # Laravel encrypted cookies and URL history
 
+**Result:** Each targeted phase got faster: decrypting both cookies took 13.50 µs vs 14.21 µs, and URL tracking 5.63 µs vs 6.50 µs. Whole requests gained little: fresh-client VM throughput rose from 4,723 to 4,813 requests/s. Over TCP, throughput improved by about 1%, with no consistent tail improvement.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, Carbon 3.15.2. Reference request builds from `ab41bf0`. Busy host.\
+**Status:** Current.
+
 The reference build (`both`) enables controller actions and session specialization. The candidate (`all`) adds the [encrypted envelope codec and history writes](../../docs/composer.md#cookie-encoding-and-url-history). Both use the complete web middleware stack. Only the JSON processing around Laravel encryption runs in new native code. The history writes are generated PHP. No keys, cookie prefixes or encrypted responses are cached.
 
 ## Reproduce

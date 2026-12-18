@@ -1,6 +1,10 @@
 # Tiny arithmetic dispatch
 
-From the repository root with the [baseline toolchain](../README.md), run
+**Result:** Before whole-loop compilation, plain PHP took 38.84 ns per iteration through the native wrappers vs 20.50 ns through the original PHP functions, 1.89× as long. Direct helper calls took 14.91 ns but omit overflow fallback.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, release `e3085db`.\
+**Status:** Historical: superseded by [Whole-loop results](../loops.md).
+
+From the repository root with the [baseline toolchain](../methodology.md), run
 
 ```sh
 python3 benchmarks/dispatch/compare.py > /tmp/dispatch.json

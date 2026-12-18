@@ -1,6 +1,10 @@
 # Fresh middleware on authenticated requests
 
-The [factories option](../../docs/composer.md#fresh-middleware-factories) reduced time in middleware resolution in all six paired profiles. In a separate eight-worker benchmark the standalone executable handled **16,212 authenticated requests/s**, up 4.1% from the [guard-enabled baseline](guards.md). It won six of eight pairs on a shared macOS arm64 host. Expect the result to depend on middleware, hooks and host load.
+**Result:** The [factories option](../../docs/composer.md#fresh-middleware-factories) reduced middleware resolution time in all six paired profiles, for example 22.53 to 20.46 µs during dispatch. With eight workers the standalone executable handled 16,212 authenticated requests/s vs 15,575 for the [guard-enabled baseline](guards.md). Single-worker profiles showed no consistent improvement in total request time.\
+**Setup:** Shared macOS arm64 host, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0.\
+**Status:** Current.
+
+The candidate won six of eight pairs. Expect the result to depend on middleware, hooks and host load.
 
 ## What changed
 
@@ -25,7 +29,7 @@ Both builds made 13–15 measured dispatch calls and 14–15 termination calls p
 
 ## Standalone throughput and latency
 
-PHP 8.4.29 NTS, Laravel 13.46.0, 16 logical CPUs. One-minute load moved from 11.10 to 13.77. Eight independent clients each ran one warmup scenario and 100 measured scenarios per process. Eight alternating pairs completed 230,400 measured requests with zero failures. Each worker had one outstanding request. No tracing or profiling was active.
+PHP 8.4.29 NTS, Laravel 13.46.0, 16 logical CPUs. One-minute load moved from 11.10 to 13.77. Eight independent clients each ran one warmup scenario and 100 measured scenarios per process. The baseline uses the same options as the guarded build in [guards.md](guards.md), but that page ran 200 scenarios per client in a separate run and measured 15,375 requests/s. Compare the two rows below with each other, not with that page. Eight alternating pairs completed 230,400 measured requests with zero failures. Each worker had one outstanding request. No tracing or profiling was active.
 
 | Standalone | Requests/s | p50 | p95 | p99 | Maximum | Over 2 ms |
 |---|---:|---:|---:|---:|---:|---:|

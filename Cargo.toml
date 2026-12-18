@@ -2,6 +2,13 @@
 name = "phpc"
 version = "0.1.0"
 edition = "2024"
+description = "Compile eligible PHP to checked native code and package PHP applications, with fallback to Zend"
+license = "MIT"
+repository = "https://github.com/nWidart/phpc"
+readme = "README.md"
+keywords = ["php", "compiler", "laravel", "symfony", "native"]
+categories = ["compilers", "command-line-utilities", "development-tools"]
+include = ["/src/**", "/README.md", "/LICENSE", "/Cargo.toml", "/Cargo.lock"]
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }

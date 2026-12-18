@@ -1,6 +1,10 @@
 # Laravel worker startup, replacement and authentication
 
-Measured on macOS arm64 with 16 logical CPUs, PHP 8.4.29 NTS and Laravel 13.46.0. All runs used local inherited TCP connections, array sessions and in-memory cache. Each experiment measures a different workload. Only compare results within an experiment.
+**Result:** Coordinated extraction cut an eight-worker launch into an empty directory from 2,611 ms to 2,360 ms at the median. Rotating one worker per round kept 29,967 requests/s vs 33,411 with all eight kept. On authenticated requests the standalone VM handled 10,073 requests/s vs 8,795 for stock PHP.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0. Previous launcher from `31b41fb`.\
+**Status:** Current.
+
+All runs used local inherited TCP connections, array sessions and in-memory cache. Each experiment measures a different workload. Only compare results within an experiment.
 
 ## Concurrent startup
 

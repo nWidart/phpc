@@ -33,6 +33,9 @@ def invoke(cmd, trace=None):
 
 
 def release():
+    # PHPC_BINARY runs this harness against a prebuilt compiler, such as an older commit's.
+    if os.environ.get("PHPC_BINARY"):
+        return Path(os.environ["PHPC_BINARY"]).resolve(strict=True), 0
     cmd = ["cargo", "build", "--release", "--locked", "--message-format=json-render-diagnostics"]
     start = time.perf_counter_ns()
     build = subprocess.run(cmd, cwd=HERE.parent, stdout=subprocess.PIPE, check=True)

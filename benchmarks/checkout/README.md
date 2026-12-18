@@ -1,8 +1,12 @@
 # Warm checkout calls
 
+**Result:** With the original array rows, compiled pricing priced a 64-line cart in 764.84 ns vs 2910.75 ns for plain PHP, 3.81× faster. With tracing JIT the gain shrank to 1.61× (749.13 ns vs 1208.13 ns). For a single order, the standalone CLI and stock PHP were within 2%: 55.90 ms vs 56.72 ms.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, release compiler and fixture `b67a962`.\
+**Status:** Historical: superseded by [JSON response encoding and output writes](output.md).
+
 For full-process measurements with fresh JSON orders, see [end-to-end batches](batch.md).
 
-From the repository root, use the [benchmark toolchain](../README.md)
+From the repository root, use the [benchmark toolchain](../methodology.md)
 with 64-bit PHP. Run on an idle machine and record the commit with the JSON.
 
 ~~~sh

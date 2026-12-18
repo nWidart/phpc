@@ -1,5 +1,9 @@
 # Laravel route matching, binding and exceptions
 
+**Result:** With 128 added routes, the routes option raised live-table kernel throughput 11.4% and 11.8% in two runs and won all 24 kernel pairs. A live 404 search dropped from 54.58 to 26.54 µs. Small-table TCP throughput fell in both runs (−1.0% and −3.2%), and compiled TCP results changed direction.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0.\
+**Status:** Current.
+
 The [routes option](../../docs/composer.md#route-matching) specializes the staged PHP. It reduces work on long route scans and during alternate HTTP method checks. It leaves the binding and exception handlers in Laravel.
 
 The [fixture](routes.php) sends seven GETs in a fixed cycle to a warm Laravel 13.46.0 kernel with the normal global middleware and web group. It covers the existing quote controller, a late static endpoint, a parameterized route with an explicit SKU binder and implicit string-backed enum, an invalid enum, a second successful binding with SKU `0`, a missing path and a POST-only path. Three requests in seven return errors. This deliberately stresses failure paths. A production workload with fewer misses or many early matches may see much less benefit.

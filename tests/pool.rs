@@ -90,10 +90,14 @@ fn admission_bounds_include_active_and_waiting_work() {
         pool.try_submit(0, b"d\n".to_vec()).err().unwrap().kind(),
         ErrorKind::WouldBlock
     );
+    // The third request cannot reach the socket before the gate opens, so its
+    // queue time covers at least the wait since its own submission. Comparing
+    // with the first request's queue time instead depends on worker startup.
+    let waited = jobs[2].submitted().elapsed();
     std::fs::write(gate, b"").unwrap();
     let replies: Vec<_> = jobs.into_iter().map(|j| j.wait().unwrap()).collect();
     assert_eq!(replies[2].body, b"c");
-    assert!(replies[2].queued >= replies[0].queued);
+    assert!(replies[2].queued >= waited);
     pool.finish().unwrap();
 }
 

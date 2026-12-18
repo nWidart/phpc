@@ -1,6 +1,10 @@
 # Whole-loop results
 
-Measured on macOS arm64 with 16 logical CPUs and PHP 8.4.29 NTS using the release compiler at `8d1433d`. These timings use reusable builds. They exclude the Rust compiler, standalone extraction and VM bundle loader. The [earlier measurements](results.md) cover the original wrappers and standalone startup separately.
+**Result:** Compiling the whole loop cut the dispatch kernel from 20.44 ns to 0.546 ns per iteration in plain PHP, a 37.4× median speedup, and 13.9× with tracing JIT. Hand-inlined PHP with JIT was essentially tied with the native loop. In the order-size experiment stock PHP won for empty orders, native won from two lines up, and at 64 lines plain PHP took 16.6× the native time.\
+**Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, release compiler at `8d1433d`.\
+**Status:** Current.
+
+These timings use reusable builds. They exclude the Rust compiler, standalone extraction and VM bundle loader. The [earlier measurements](results.md) cover the original wrappers and standalone startup separately.
 
 ## Removing calls from the inner loop
 
@@ -26,7 +30,7 @@ for mode in plain opcache jit; do
 done
 ~~~
 
-Each size has a separate traced preflight that checks one outer helper per order, even for empty orders. Python checks the expected total independently, including warmups. The [warm runner](README.md) uses three warmups and ten timed batches per process with reversed order in the second round. Divide the JSON batch times by `calls_per_sample` for the table below. All 840 measured samples passed. One-minute load averages at run boundaries ranged from 12.28 to 13.56.
+Each size has a separate traced preflight that checks one outer helper per order, even for empty orders. Python checks the expected total independently, including warmups. The [warm runner](methodology.md) uses three warmups and ten timed batches per process with reversed order in the second round. Divide the JSON batch times by `calls_per_sample` for the table below. All 840 measured samples passed. One-minute load averages at run boundaries ranged from 12.28 to 13.56.
 
 Each cell shows stock → native p50 in ns per order, with p95 in parentheses. Times include the common PHP driver.
 
@@ -44,7 +48,7 @@ Stock PHP won for empty orders. The native median was lower at one line, althoug
 
 ## Startup and dynamic control
 
-The [default runner](README.md) completed 30 rows with 20 samples each and zero failures. One-minute load went from 13.47 to 16.07. Times in milliseconds show p50 / p95. The fresh CLI case runs one iteration, and a warm batch runs 50,000. With this sample size p99 equals the maximum.
+The [default runner](methodology.md) completed 30 rows with 20 samples each and zero failures. One-minute load went from 13.47 to 16.07. Times in milliseconds show p50 / p95. The fresh CLI case runs one iteration, and a warm batch runs 50,000. With this sample size p99 equals the maximum.
 
 | Mode | CLI stock | CLI whole loop | Warm stock | Warm wrappers | Warm whole loop |
 |---|---:|---:|---:|---:|---:|
