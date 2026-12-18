@@ -181,7 +181,7 @@ struct Parser<'a, 'scope> {
     effects: Effects,
     remaining: usize,
     class: Option<&'scope str>,
-    bare_string_builtins: bool,
+    bare_builtins: bool,
     static_calls_allowed: bool,
     methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
@@ -200,7 +200,10 @@ struct Parser<'a, 'scope> {
     array_param: Option<usize>,
     // A fresh output is never a scalar local or readable by an expression.
     output: Option<&'a str>,
-    appended: bool,
+    wrote_output: bool,
+    // Keys may only flow directly from a foreach binding into an output key.
+    row_key: Option<&'a str>,
+    row_slot: Option<usize>,
     row: Option<&'a str>,
     row_kind: Option<RowKind>,
 }
@@ -222,7 +225,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
             class: None,
-            bare_string_builtins: scope == Scope::Global,
+            bare_builtins: scope == Scope::Global,
             static_calls_allowed: false,
             methods: None,
             properties: None,
@@ -239,7 +242,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             rejection_reason: "unsupported_signature",
             array_param: None,
             output: None,
-            appended: false,
+            wrote_output: false,
+            row_key: None,
+            row_slot: None,
             row: None,
             row_kind: None,
         }
@@ -270,6 +275,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let token = self.take()?;
         if token.kind != Kind::Variable
             || self.output == Some(token.text.as_str())
+            || self.row_key == Some(token.text.as_str())
             || matches!(
                 token.text.as_str(),
                 "$this"
@@ -437,6 +443,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                     self.strings.insert(params.len());
                 }
                 "array" if self.array_param.is_none() => self.array_param = Some(params.len()),
+                "iterable" if self.array_param.is_none() => {
+                    self.array_param = Some(params.len());
+                    self.mixed.insert(params.len());
+                }
                 _ => return None,
             }
             let param = self.variable()?;
@@ -503,12 +513,13 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 _ => terminal = self.statement(&mut steps, None, 0)?,
             }
         }
+        // An iterable that did not feed an array builder cannot be lowered.
         if self.mixed != self.tested {
             return None;
         }
         let mut leaf_range = None;
         let (result, end) = if let Some(output) = self.output {
-            if !loop_seen || !self.appended || self.exit.is_some() {
+            if !loop_seen || !self.wrote_output || self.exit.is_some() {
                 return None;
             }
             self.sequence(&["return", output, ";"])?;
@@ -563,7 +574,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         if self.arity == 0 && !self.effects.reads_properties {
             return None;
         }
-        self.effects.requires_is_int |= !self.mixed.is_empty();
+        self.effects.requires_is_int |= self.mixed.iter().any(|&p| Some(p) != self.array_param);
         self.effects.iterates = loop_seen;
         if self.array_param.is_some() && !self.effects.reads_rows && !self.effects.reads_keys {
             return None;
@@ -667,25 +678,55 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.expect("(")?;
         let name = self.variable()?;
         let array = *self.locals.get(name)?;
+        if self.mixed.contains(&array) {
+            // The helper must never enumerate an object or coerce a scalar.
+            if self.output.is_none()
+                || self.tested.contains(&array)
+                || self.array_param.is_some_and(|p| p != array)
+            {
+                return None;
+            }
+            self.array_param = Some(array);
+            self.tested.insert(array);
+        }
         if Some(array) != self.array_param {
             return None;
         }
         self.expect("as")?;
-        let row = self.variable()?;
+        let mut row = self.variable()?;
+        if self.peek()? == "=>" {
+            if self.output.is_none() || self.locals.contains_key(row) {
+                return None;
+            }
+            self.take()?;
+            self.row_key = Some(row);
+            row = self.variable()?;
+        }
         if self.locals.contains_key(row) {
             return None;
         }
         self.expect(")")?;
         self.row = Some(row);
         let before = self.slots;
+        if self.output.is_some() {
+            // Reserve before entering any branch. A nested type test cannot
+            // make a row look proven on the other side of a join.
+            let slot = self.slot();
+            self.row_slot = Some(slot);
+            self.unproven.insert(slot);
+        }
         let body = self.loop_block(None)?;
         self.row = None;
+        if let Some(slot) = self.row_slot.take() {
+            self.unproven.remove(&slot);
+        }
         self.locals.retain(|_, slot| *slot < before);
         if body.is_empty() {
             return None;
         }
         Some(Step::Each {
             array,
+            keyed: self.row_key.take().is_some(),
             kind: self.row_kind.unwrap_or(RowKind::Array),
             body,
         })
@@ -730,15 +771,32 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let [name, open, var, close, rest @ ..] = &self.tokens[usize::from(negative)..] else {
             return None;
         };
-        if !(name.text == r"\is_int" || (name.text == "is_int" && self.scope == Scope::Global))
+        let row = Some(var.text.as_str()) == self.row && self.row_slot.is_some();
+        let bare = if row {
+            self.bare_builtins
+        } else {
+            self.scope == Scope::Global
+        };
+        if !(name.text == r"\is_int" || (name.text == "is_int" && bare))
             || open.kind != Kind::OpenParen
             || var.kind != Kind::Variable
             || close.kind != Kind::CloseParen
         {
             return None;
         }
+        if row {
+            let slot = self.row_slot?;
+            let kind = RowKind::Tested { slot };
+            if self.row_kind.is_some_and(|prev| prev != kind) {
+                return None;
+            }
+            self.row_kind = Some(kind);
+            self.effects.requires_is_int = true;
+            self.tokens = rest;
+            return Some((slot, negative));
+        }
         let slot = *self.locals.get(var.text.as_str())?;
-        if !self.mixed.contains(&slot) {
+        if !self.mixed.contains(&slot) || Some(slot) == self.array_param {
             return None;
         }
         self.tested.insert(slot);
@@ -759,12 +817,21 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 return None;
             }
             self.take()?;
-            self.sequence(&["[", "]", "="])?;
+            self.expect("[")?;
+            let keyed = self.peek()? != "]";
+            if keyed {
+                self.expect(self.row_key?)?;
+            }
+            self.sequence(&["]", "="])?;
             let value = self.expression(steps, 0, 0)?;
             self.expect(";")?;
             self.remaining = self.remaining.checked_sub(1)?;
-            steps.push(Step::Append(value));
-            self.appended = true;
+            steps.push(if keyed {
+                Step::StoreKey(value)
+            } else {
+                Step::Append(value)
+            });
+            self.wrote_output = true;
             return Some(false);
         }
         if self.peek()? == "return" {
@@ -993,8 +1060,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 // Keep the iteration value out of the writable locals map.
                 let slot = match self.row_kind {
                     Some(RowKind::Integer { slot }) => slot,
+                    Some(RowKind::Tested { slot }) => {
+                        return (!self.unproven.contains(&slot)).then_some(Value::Slot(slot));
+                    }
                     Some(_) => return None,
-                    None => self.slot(),
+                    None => self.row_slot.unwrap_or_else(|| self.slot()),
                 };
                 self.row_kind = Some(RowKind::Integer { slot });
                 return Some(Value::Slot(slot));
@@ -1087,7 +1157,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
     }
 
     fn is_string_builtin(&self, name: &str, builtin: &str) -> bool {
-        name.strip_prefix('\\') == Some(builtin) || (self.bare_string_builtins && name == builtin)
+        name.strip_prefix('\\') == Some(builtin) || (self.bare_builtins && name == builtin)
     }
 
     fn string_parameter(&mut self) -> Option<usize> {
@@ -1330,6 +1400,7 @@ impl Inline<'_> {
                     name: name.clone(),
                 },
                 Step::Append(_)
+                | Step::StoreKey(_)
                 | Step::Loop { .. }
                 | Step::Each { .. }
                 | Step::Field { .. }

@@ -131,7 +131,7 @@ fn instance(prefix: &[Token]) -> bool {
 fn method_summaries(
     header: &[Token],
     fields: &BTreeSet<&str>,
-    bare_string_builtins: bool,
+    bare_builtins: bool,
     imports: super::Imports,
 ) -> HashMap<String, Kernel> {
     let mut depth = 0;
@@ -173,7 +173,7 @@ fn method_summaries(
                 continue;
             }
             let mut parser = Parser::new(rest, &no_callees, &[], Scope::Method, imports);
-            parser.bare_string_builtins = bare_string_builtins;
+            parser.bare_builtins = bare_builtins;
             parser.properties = Some(fields);
             parser.methods = Some(&methods);
             if let Some(kernel) = parser.function()
@@ -213,10 +213,10 @@ pub(super) fn independent(
 ) {
     let no_callees = HashMap::new();
     // A class import alone cannot redirect a function call. Reject bare
-    // byte builtins for the whole suffix if it includes any function import,
+    // builtins for the whole suffix if it includes any function import,
     // including mixed groups such as use Lib\{Thing, function size as strlen}.
     let mut in_use = false;
-    let bare_string_builtins = namespace.is_empty()
+    let bare_builtins = namespace.is_empty()
         && !tokens.iter().any(|token| {
             if token.text.eq_ignore_ascii_case("use") {
                 in_use = true;
@@ -265,7 +265,7 @@ pub(super) fn independent(
                 });
                 if class.is_some() {
                     fields = integer_properties(rest);
-                    methods = method_summaries(rest, &fields, bare_string_builtins, imports);
+                    methods = method_summaries(rest, &fields, bare_builtins, imports);
                 }
             }
             Kind::Function | Kind::Arrow
@@ -294,7 +294,7 @@ pub(super) fn independent(
                         Scope::Independent
                     };
                     let mut parser = Parser::new(rest, &no_callees, &[], scope, imports);
-                    parser.bare_string_builtins = bare_string_builtins;
+                    parser.bare_builtins = bare_builtins;
                     parser.class = member;
                     let is_instance = instance(&tokens[..i]);
                     if member.is_some() && is_instance {

@@ -59,11 +59,38 @@ Save this as `lines.php` and run the inspection and trace commands above with th
 
 The list grows with each append. Empty inputs and filtered rows require no preallocation based on the input size. A successful call transfers the private array to PHP. A failed guard releases the entire partial array before replay, so even a late overflow can produce the float PHP would put in the list. Inputs keep their original keys and values. Appends assign consecutive integer keys starting at zero.
 
-Reading or aliasing the output, keyed writes, early returns, arbitrary callbacks and nested loops keep the body in Zend. The compiler cannot yet build a general token map or return arbitrary arrays of objects.
+Reading or aliasing the output, computed keys, early returns, arbitrary callbacks and nested loops keep the body in Zend. The compiler cannot yet build a general token map or return arbitrary arrays of objects.
+
+## Preserving keys and filtering mixed values
+
+When building a fresh array, a by-value `foreach` can copy each incoming key into the result. The input parameter can be `array`, `iterable`, `mixed` or untyped. Zend checks the declared parameter type before calling the helper. Only runtime arrays enter the native loop. Objects, iterators and invalid scalar inputs go to the original body before the helper visits any elements.
+
+~~~php
+<?php declare(strict_types=1);
+
+function scores(iterable $rows): array {
+    $out = [];
+    foreach ($rows as $key => $score) {
+        if (\is_int($score)) {
+            $out[$key] = $score * 2;
+        }
+    }
+    return $out;
+}
+
+$rows = ['08' => 3, 10 => '4', -2 => 5];
+var_dump(scores($rows), scores(new ArrayIterator($rows)));
+~~~
+
+Both calls return `['08' => 6, -2 => 10]`. The first traces `native`. The iterator traces `fallback` and runs once in Zend. Use `$out[]` instead for consecutive integer keys. Both forms use PHP's insertion order, overwrite and next-index rules.
+
+- Bind the key to a fresh variable and use it only as the direct output index. Changing or computing a key keeps the loop in PHP.
+- A braced `if` can test the row with `\is_int` or its negation. Read it as an integer only on the proven branch. A numeric string fails this test. Bare `is_int` is eligible in global code when function imports cannot redirect it. Disabled or replaced predicates replay through PHP.
+- A reference element triggers replay even inside a filter. A failed operation anywhere in the loop releases the partial output. This also covers appending when the largest possible integer key is already in use.
 
 ## Replay in PHP
 
-The native loop visits values in PHP iteration order, skipping deleted entries and ignoring keys. It checks each value before running the body, even if a branch would skip its use. A reference (including a reference to an integer), any other non-integer, arithmetic overflow or an exceptional division discards all partial results. Zend runs the original body from the beginning with the original arguments, preserving PHP conversions, warnings and exceptions. A late failure can therefore cost nearly two passes.
+The integer reduction visits values in PHP iteration order, skipping deleted entries and ignoring keys. It checks each value before running the body, even if a branch would skip its use. A reference (including a reference to an integer), any other non-integer, arithmetic overflow or an exceptional division discards all partial results. Zend runs the original body from the beginning with the original arguments, preserving PHP conversions, warnings and exceptions. A late failure can therefore cost nearly two passes.
 
 A subsequent `declare` directive, including `declare(ticks=1)`, stops function discovery so tick callbacks remain under Zend's control. The loop checks for a pending VM interrupt on the first value and every 1,024 values thereafter. Detection also triggers replay. Exact signal timing can differ from stock PHP.
 

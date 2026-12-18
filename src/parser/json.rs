@@ -232,6 +232,7 @@ fn supported(steps: &[Step], fields: &[JsonField; 2]) -> bool {
         Step::Branch { yes, no, .. } => supported(yes, fields) && supported(no, fields),
         Step::Set { .. } | Step::Binary { .. } | Step::Exit { .. } | Step::Join { .. } => true,
         Step::Append(_)
+        | Step::StoreKey(_)
         | Step::Loop { .. }
         | Step::Lookup { .. }
         | Step::ReadString { .. }
