@@ -115,7 +115,9 @@ The [transport benchmark](../benchmarks/laravel/transport.md) uses four returnin
 
 The [persistent worker pool](../benchmarks/laravel/pool.md) measures 1–16 independent processes with bounded admission, response deadlines and per-worker connections. Eight workers with a two-request window and no extra queue sustained about 29k mixed requests/s locally. More workers increased tail latency. Fresh-client Go and Rust comparisons now share the transport. Their middleware and session work still differ.
 
-The [worker lifecycle experiments](../benchmarks/laravel/lifecycle.md) cover coordinated extraction, draining and replacing one process while peers continue, and authenticated web requests from separate client processes. The fixture resets session, guard, facade and scoped state between requests. Next, profile authenticated request phases, measure long-run memory growth and investigate slow PHP child starts. Test durable session storage across replacement, request-scoped controller dependencies and application singletons before generalizing the worker. Preserve authentication, cookie validation and token checks.
+The [worker lifecycle experiments](../benchmarks/laravel/lifecycle.md) cover coordinated extraction, draining and replacing one process while peers continue, and authenticated web requests from separate client processes. The fixture resets session, guard, facade and scoped state between requests.
+
+[Authenticated request profiles](../benchmarks/laravel/guards.md) found that session guard refresh callbacks accumulated across resets. The optional `guards` specialization allows discarded guards to be collected and prunes their registrations on rebinding. Remaining memory growth in the fixture tracks stored array sessions. Next, profile the remaining web middleware and termination phases on a steady worker, investigate slow PHP child starts and measure with real session persistence. Test durable session storage across replacement, request-scoped controller dependencies and application singletons before generalizing the worker. Preserve authentication, cookie validation and token checks.
 
 ## Decisions to revisit
 

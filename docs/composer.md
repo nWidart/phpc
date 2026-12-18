@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes` and `wire`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire` and `guards`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -127,6 +127,14 @@ Use `--laravel-http=wire` alone or append `,wire` to an HTTP option list. The co
 Each helper accepts up to 64 input entries. Names in the fast path start with an ASCII letter and contain only ASCII letters, digits, hyphens and underscores, up to 128 bytes. Response formatting accepts up to 128 lines and 65,536 bytes of combined values. Larger inputs, references in inspected fields, unsupported conversions, subclasses and disabled required builtins use PHP. These helpers assume normal Symfony namespace resolution.
 
 Set `PHPC_WIRE_TRACE=1` for `phpc_wire server`, `phpc_wire map` and `phpc_wire lines` hits. Traces omit field contents. The [transport benchmark](../benchmarks/laravel/transport.md) separates the helpers from worker scheduling and socket costs. This option does not change the transport or start a server.
+
+### Session guard lifetime
+
+Use `--laravel-http=guards` or append `,guards` to an HTTP option list for a persistent worker that forgets guards between requests. The compiler verifies the Laravel 13.46.0 AuthManager and SessionGuard sources in addition to the application and container. It rewrites the session driver's request registration in the staged AuthManager. The callback runs in Zend in both reusable and standalone VM builds.
+
+The callback uses a weak reference to the session guard. A live guard still receives the request at its original place in the callback list, even after the manager forgets it. Once the guard has no remaining owner, its callback removes itself on the next request rebind. Other callbacks keep their order. The optimization requires the exact application, manager and session guard classes and an unaliased request binding. Other refresh registrations and custom drivers keep their existing behavior.
+
+**This changes object lifetime.** A forgotten guard and objects it owns can now be collected earlier. Leave the option off if the application depends on the container keeping them alive, including through weak references or destructor timing. The option never clears authentication state on the application's behalf. The worker must still reset guards, the cached `auth.driver`, session attributes, queued cookies, scoped instances and facades as appropriate. Other references can keep guards alive. See [measurements and isolation tests](../benchmarks/laravel/guards.md).
 
 ## State and limits
 

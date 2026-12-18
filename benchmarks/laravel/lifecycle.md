@@ -30,6 +30,8 @@ Both runs passed all 128,000 requests. Replacement through readiness took 140–
 
 ## Authenticated requests from separate processes
 
+These measurements predate the optional [session guard lifetime optimization](guards.md).
+
 The [worker](auth.php) uses Laravel's session guard with an in-memory user provider. The [scenario](auth.py) alternates two logged-in users and a guest over 18 requests, including a crossed CSRF token, protected routes, a controller failure, logout, a stale cookie and recovery. Each client checks identity, visit count, session rotation, status, body and fresh encrypted cookies. CSRF validation is enabled. Removing any one of the session flush, guard reset, `auth.driver` eviction or scoped-instance reset caused a check to fail.
 
 The [load generator](auth_load.py) uses eight separate Python processes, each connected directly to a persistent PHP worker. Each owns one connection and has one request outstanding. It bypasses the Rust scheduler to measure the worker with an external client. Four alternating pairs used a fresh pool each time, one untimed scenario, a start barrier and 100 timed scenarios per client. Timing includes client encoding, transport, response parsing and checks. Each sample starts with the earliest client and ends with the slowest. Throughput divides total requests by summed wall time. Latencies are medians of the four per-run percentiles. The maximum and stall counts cover all requests. One-minute load moved from 32.82 to 33.15.
