@@ -2,6 +2,19 @@ name: Benchmarks
 
 on:
   pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'build.rs'
+      - 'src/**'
+      - 'benchmarks/**'
+      - 'examples/checkout/**'
+      - 'examples/frameworks/**'
+      - '!**/*.md'
+      - '!**/*.mdx'
+      - '.github/workflows/bench.yml'
   workflow_dispatch:
     inputs:
       base:

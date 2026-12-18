@@ -1,6 +1,24 @@
 name: CI
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  pull_request:
+    paths: &inputs
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'build.rs'
+      - 'src/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'compatibility/extensions/smoke.php'
+      - '!**/*.md'
+      - '!**/*.mdx'
+      - '.github/workflows/ci.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
 
 permissions:
   contents: read
