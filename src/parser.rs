@@ -52,7 +52,7 @@ impl Exports {
         for _ in 0..8 {
             let mut pending = HashMap::new();
             for (file, unit) in units.clone().enumerate() {
-                for kernel in unit.functions(exports.imports(file), false) {
+                for kernel in unit.analyze(exports.imports(file), false).kernels {
                     if kernel.name.contains("::") {
                         continue;
                     }
@@ -800,6 +800,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         if !body.effects.can_inline() {
             return None;
         }
+        self.effects.inlined_functions += 1;
         self.expand(steps, depth, body, callee.params.len(), external)
     }
 

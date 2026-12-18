@@ -74,16 +74,27 @@ pub fn link_units(
         digest.update(Sha256::digest(unit.source.as_bytes()));
     }
     let exports = crate::parser::Exports::resolve(units.iter().map(|(_, _, unit)| unit));
+    let candidates: Vec<_> = units
+        .iter()
+        .enumerate()
+        .map(|(index, (_, _, unit))| unit.analyze(exports.imports(index), true))
+        .collect();
+    let required = candidates
+        .iter()
+        .flat_map(|file| &file.kernels)
+        .filter_map(Kernel::integer)
+        .flat_map(|body| body.effects.bindings.iter().cloned())
+        .collect();
     let mut merged = Program {
         source: String::new(),
         has_payload: false,
         helper_namespace: format!("Phpc_{:x}", digest.finalize()),
         native: Vec::new(),
     };
-    for (index, (file, dest, unit)) in units.into_iter().enumerate() {
+    for ((file, dest, unit), candidates) in units.into_iter().zip(candidates) {
         let offset = merged.native.len();
         let program = Program {
-            native: unit.functions(exports.imports(index), true),
+            native: candidates.select(&required),
             has_payload: unit.has_payload(),
             source: unit.source,
             helper_namespace: merged.helper_namespace.clone(),

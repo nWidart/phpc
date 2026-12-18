@@ -9,6 +9,16 @@ pub struct Skipped {
     reason: &'static str,
 }
 
+impl Skipped {
+    pub fn inline_only(kernel: &Kernel) -> Self {
+        Self {
+            function: kernel.name.clone(),
+            line: kernel.line,
+            reason: "inline_only",
+        }
+    }
+}
+
 // Exclude closures, "use function" and grouped imports. Include declarations
 // returning by reference so their unsupported signature can be explained.
 fn declaration(tokens: &[Token]) -> Option<&Token> {

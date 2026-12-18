@@ -1,4 +1,4 @@
-"""Balanced comparisons of Zend, the original getter wrapper and method inlining."""
+"""Balanced comparisons of Zend and two compiler entry policies."""
 import argparse
 from itertools import permutations
 import json
@@ -12,7 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 CASES = ["rate", "line", "pair", 0, 1, 16, 128]
-EXPECTED = {"rate": 7, "line": 17, "pair": 41}
+EXPECTED = {"rate": 7, "direct": 17, "line": 17, "pair": 41}
 EXPECTED.update({n: sum(7 * (i & 15) + 3 for i in range(n)) for n in CASES[3:]})
 
 
@@ -39,12 +39,12 @@ def stats(values):
                 maximum=max(values), samples=values)
 
 
-def sample(command, calls, traces=b""):
+def sample(command, calls, traces=b"", *, cases=CASES):
     result = run([*command, str(calls)], **({"PHPC_TRACE": "1"} if traces else {}))
     if result.stderr != traces:
         raise ValueError(f"unexpected diagnostics: {result.stderr[:200]!r}")
     rows = json.loads(result.stdout)
-    if [row[0] for row in rows] != CASES:
+    if [row[0] for row in rows] != cases:
         raise ValueError("unexpected workload")
     values = {}
     for case, checksum, elapsed in rows:
@@ -58,29 +58,40 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--phpc", type=Path, default=HERE.parents[1] / "target/release/phpc")
+    parser.add_argument("--free", action="store_true", help="compare free functions with PHPC_COST_MODEL=1")
     parser.add_argument("--rounds", type=int, default=30)
     parser.add_argument("--calls", type=int, default=20000)
     args = parser.parse_args()
     if args.rounds < 6 or args.rounds % 6 or args.calls < 2:
         parser.error("use a positive multiple of six rounds and at least two calls")
-    source = HERE / "method_calls.php"
+    source = HERE / ("free_calls.php" if args.free else "method_calls.php")
+    cases = CASES
+    if args.free:
+        cases = ["rate", "direct", *CASES[1:]]
     report = dict(php=check_clean(run(["php", "-n", "-r", "echo PHP_VERSION;"])).decode(),
-                  calls=args.calls, rounds=args.rounds, ns_per_call={})
+                  fixture=source.name, calls=args.calls, rounds=args.rounds, ns_per_call={})
     with tempfile.TemporaryDirectory() as tmp:
         commands = {"php": [*extensions(), source]}
         for name, compiler in [("reference", args.reference), ("candidate", args.phpc)]:
             out = Path(tmp).resolve() / name
-            check_clean(run([compiler, "build", source, out]))
+            options = {"PHPC_COST_MODEL": "1"} if args.free and name == "candidate" else {}
+            check_clean(run([compiler, "build", source, out], **options))
             commands[name] = [*extensions(out / "native.so"), out / "main.php"]
-        sample(commands["php"], 1)
-        # One getter dispatch per use vs a single entry per pair or loop.
-        sample(commands["reference"], 1, b"phpc_native_0 native\n" * (4 + sum(CASES[3:])))
-        sample(commands["candidate"], 1, b"phpc_native_0 native\n" + b"phpc_native_1 native\n" * 4)
+        sample(commands["php"], 1, cases=cases)
+        if args.free:
+            sample(commands["reference"], 1, b"phpc_native_0 native\nphpc_native_1 native\n"
+                   b"phpc_native_2 native\nphpc_native_3 native\n" + b"phpc_native_4 native\n" * 4,
+                   cases=cases)
+            sample(commands["candidate"], 1, b"phpc_native_0 native\nphpc_native_1 native\n"
+                   + b"phpc_native_2 native\n" * 4, cases=cases)
+        else:
+            sample(commands["reference"], 1, b"phpc_native_0 native\n" * (4 + sum(CASES[3:])))
+            sample(commands["candidate"], 1, b"phpc_native_0 native\n" + b"phpc_native_1 native\n" * 4)
         samples = {name: [] for name in commands}
         report["load_before"] = os.getloadavg()
         for order in list(permutations(commands)) * (args.rounds // 6):
             for name in order:
-                samples[name].append(sample(commands[name], args.calls))
+                samples[name].append(sample(commands[name], args.calls, cases=cases))
         report["load_after"] = os.getloadavg()
         for case in samples["php"][0]:
             data = {name: [r[case] for r in rows] for name, rows in samples.items()}
