@@ -89,7 +89,8 @@ def main():
             prefix = b"phpc_native_0 native\n" * 2 + b"phpc_native_1 native\n"
             sample(commands["reference"], 1, prefix + b"phpc_native_0 native\n" * sum(cases[3:]),
                    cases=cases)
-            sample(commands["candidate"], 1, prefix + b"phpc_native_2 native\n" * len(cases[3:]),
+            sample(commands["candidate"], 1, prefix + b"phpc_native_0 native\n"
+                   + b"phpc_native_2 native\n" * len(cases[5:]),
                    cases=cases)
         elif args.free:
             sample(commands["reference"], 1, b"phpc_native_0 native\nphpc_native_1 native\n"

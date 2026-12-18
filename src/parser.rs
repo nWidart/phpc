@@ -173,7 +173,7 @@ struct Parser<'a, 'scope> {
     effects: Effects,
     remaining: usize,
     class: Option<&'scope str>,
-    in_loop: bool,
+    static_calls_allowed: bool,
     methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
     locals: BTreeMap<&'a str, usize>,
@@ -209,7 +209,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
             class: None,
-            in_loop: false,
+            static_calls_allowed: false,
             methods: None,
             properties: None,
             locals: BTreeMap::new(),
@@ -448,9 +448,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect("++")?;
         }
         self.expect(")")?;
-        self.in_loop = true;
+        // Static callers compare this parameter at wrapper entry, before
+        // any type refinements in the PHP body. Never compare a mixed value.
+        self.static_calls_allowed = !self.mixed.contains(&limit) && !self.nullable.contains(&limit);
         let body = self.loop_block(Some(index))?;
-        self.in_loop = false;
+        self.static_calls_allowed = false;
         if body.is_empty() {
             return None;
         }
@@ -784,7 +786,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
     fn static_call(&mut self, class: &str, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
         self.rejection_reason = "unresolved_method";
         let class = class.strip_prefix('\\')?;
-        if !self.in_loop || class.eq_ignore_ascii_case(self.class?) {
+        if !self.static_calls_allowed || class.eq_ignore_ascii_case(self.class?) {
             return None;
         }
         self.expect("::")?;

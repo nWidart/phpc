@@ -34,8 +34,27 @@ pub fn rewrite(program: &Program, offset: usize) -> String {
         } else {
             // No newlines. On NULL, Zend starts with the original parameters
             // and none of the private, potentially partial native state.
+            // A class-table guard costs more than one trip. Test the original
+            // integer bound before crossing into C, without computing n + 1.
+            let mut gate = String::new();
+            if let Some(body) = kernel.integer()
+                && body.effects.inlined_static_calls != 0
+            {
+                for step in &body.steps {
+                    if let Step::Loop {
+                        start,
+                        limit,
+                        inclusive,
+                        ..
+                    } = step
+                    {
+                        let minimum = start + 2 - i64::from(*inclusive);
+                        gate = format!("{} >= {minimum} && ", kernel.params[*limit]);
+                    }
+                }
+            }
             php.push_str(&format!(
-                "if (({scratch} = {call}) !== null) return {scratch}; "
+                "if ({gate}({scratch} = {call}) !== null) return {scratch}; "
             ));
         }
         php.push_str(&program.source[fallback.clone()]);
