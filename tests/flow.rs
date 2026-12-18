@@ -283,3 +283,115 @@ var_dump(uncertain(\null, 0), aliased(42), aliased(\null));
         "",
     );
 }
+
+#[test]
+fn infer_integers_after_mixed_and_untyped_guards_without_coercion() {
+    compare(
+        r#"<?php declare(strict_types=1);
+function priced(mixed $n, $fee): int {
+    if (!is_int($n)) { return -1; }
+    if (\is_int($fee)) { $extra = $fee * 2; } else { $extra = 10; }
+    return $n + $extra;
+}
+foreach ([3, '3', 3.0, null, false, [], new stdClass] as $n) {
+    var_dump(priced($n, 2), priced(3, $n));
+}
+try { priced(PHP_INT_MAX, 1); }
+catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+"#,
+        &("phpc_native_0 native\n".repeat(14) + "phpc_native_0 fallback\n"),
+    );
+}
+
+#[test]
+fn mixed_join_shadowed_predicates_and_unchecked_bounds_stay_dynamic() {
+    compare(
+        r#"<?php declare(strict_types=1);
+function joined(mixed $x): int {
+    if (is_int($x)) { $n = 1; } else { $n = 2; }
+    return $x + $n;
+}
+function maybeLimit(mixed $x): int {
+    if (is_int($x)) { $n = 1; } else { $n = 2; }
+    for ($i=0; $i<$x; ++$i) { $n += $i; }
+    return $n;
+}
+function custom($x) { echo 'effect'; return true; }
+use function custom as is_int;
+function shadowed(mixed $x): int {
+    if (!is_int($x)) { return -1; }
+    return $x + 2;
+}
+var_dump(joined("3"), maybeLimit("2"), shadowed("3"));
+"#,
+        "",
+    );
+}
+
+#[test]
+fn disabled_is_int_replays_a_user_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("entry.php"),
+        r#"<?php declare(strict_types=1);
+function checked(mixed $x): int {
+    if (!\is_int($x)) { return -1; }
+    return $x + 2;
+}
+var_dump(checked(9));
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("run.php"),
+        r#"<?php
+function is_int($n) { echo "override"; return false; }
+require $argv[1];
+"#,
+    )
+    .unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .current_dir(dir.path())
+        .args(["build", "entry.php", "out"])
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    let run = |entry: &str, flags: &[&str]| {
+        Command::new("php")
+            .current_dir(dir.path())
+            .env("PHPC_TRACE", "1")
+            .args(["-n", "-d", "disable_functions=is_int"])
+            .args(flags)
+            .args(["run.php", entry])
+            .output()
+            .unwrap()
+    };
+    let stock = run("entry.php", &[]);
+    let native = run("out/main.php", &["-d", "extension=out/native.so"]);
+    assert!(
+        stock.status.success() && stock.stderr.is_empty(),
+        "{stock:?}"
+    );
+    assert_eq!(native.stdout, stock.stdout);
+    assert_eq!(native.status, stock.status);
+    assert_eq!(native.stderr, b"phpc_native_0 fallback\n");
+}
+
+#[test]
+fn nullable_union_and_mixed_guards_refine_different_slots_in_a_method() {
+    compare(
+        r#"<?php declare(strict_types=1);
+namespace App;
+final class Result {
+    public function score(int|null $base, mixed $extra): int {
+        if ($base === \null) { return -1; }
+        if (\is_int($extra)) { return $base + $extra; }
+        return $base - 1;
+    }
+}
+$r = new Result;
+var_dump($r->score(null, 1), $r->score(2, 0), $r->score(2, '0'));
+"#,
+        &"phpc_native_0 native\n".repeat(3),
+    );
+}

@@ -1,5 +1,5 @@
 // Continue after the original function/import/final-class prefix. Only this
-// pass crosses arbitrary statements, so it never consumes or exports callees.
+// pass crosses arbitrary statements, so only absolute calls are eligible.
 use super::{Kernel, Kind, Parser, Scope, Token};
 use std::collections::HashMap;
 
@@ -62,6 +62,7 @@ pub(super) fn independent(
     tokens: &[Token],
     kernels: &mut Vec<Kernel>,
     mut skipped: Option<&mut Vec<Skipped>>,
+    imports: super::Imports,
 ) {
     let no_callees = HashMap::new();
     let mut braces = 0usize;
@@ -93,7 +94,8 @@ pub(super) fn independent(
                 } else {
                     // No JSON patterns or unqualified calls after a gap:
                     // imports can redirect even a global builtin like intdiv.
-                    let mut parser = Parser::new(rest, &no_callees, &[], Scope::Independent);
+                    let mut parser =
+                        Parser::new(rest, &no_callees, &[], Scope::Independent, imports);
                     if let Some(mut kernel) = parser.function() {
                         if !namespace.is_empty() {
                             kernel.name = format!("{namespace}\\{}", kernel.name);

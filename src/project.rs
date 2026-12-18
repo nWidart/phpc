@@ -1,9 +1,7 @@
 // Composer applications need a physical tree for autoloading, stat, directory
 // scans and views. Keep this mode separate from explicit bytecode bundles.
-use crate::ir::{Body, Program};
 use crate::{Result, backend, frontend};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -84,7 +82,6 @@ impl Project {
         fs::create_dir(&app)?;
         let mut sources = Vec::new();
         let mut actions = crate::laravel::Actions::default();
-        let mut digest = Sha256::new();
         for file in &self.files {
             let from = self.root.join(file);
             let dest = app.join(file);
@@ -95,53 +92,17 @@ impl Project {
             {
                 let bytes = fs::read(&from)?;
                 if bytes.starts_with(b"<?php") && bytes.windows(12).any(|s| s == b"strict_types") {
-                    let program =
-                        frontend::compile_with(String::from_utf8(bytes)?, |namespace, tokens| {
-                            if matches!(laravel, crate::laravel::Mode::Http { actions: true, .. }) {
-                                actions.collect(namespace, tokens);
-                            }
-                        })?;
-                    digest.update(program.helper_namespace.as_bytes());
-                    if !program.native.is_empty() {
-                        sources.push((file, dest, program));
-                        continue;
+                    let unit = frontend::parse(String::from_utf8(bytes)?)?;
+                    if matches!(laravel, crate::laravel::Mode::Http { actions: true, .. }) {
+                        unit.inspect(|namespace, tokens| actions.collect(namespace, tokens));
                     }
-                    fs::write(dest, program.source)?;
+                    sources.push((file.as_str(), dest, unit));
                     continue;
                 }
             }
             fs::copy(from, dest)?;
         }
-        // One extension for the whole application. Each file retains its
-        // original source offsets and only calls functions proven in that file.
-        let mut merged = Program {
-            source: String::new(),
-            has_payload: false,
-            helper_namespace: format!("Phpc_{:x}", digest.finalize()),
-            native: Vec::new(),
-        };
-        for (file, dest, mut program) in sources {
-            let offset = merged.native.len();
-            program
-                .helper_namespace
-                .clone_from(&merged.helper_namespace);
-            fs::write(dest, backend::rewrite(&program, offset))?;
-            for mut kernel in program.native {
-                match &mut kernel.body {
-                    Body::Json(plan) => plan.consumer += offset,
-                    Body::JsonResponse { decoder, .. } => *decoder += offset,
-                    Body::Integer(_) => {}
-                }
-                println!(
-                    "phpc_native_{} {} ({}:{})",
-                    merged.native.len(),
-                    kernel.name,
-                    file,
-                    kernel.line
-                );
-                merged.native.push(kernel);
-            }
-        }
+        let merged = backend::link_units(sources, true)?;
         laravel.specialize(&app, &merged.helper_namespace, &actions)?;
         backend::build_module(&merged, out, target, laravel)?;
         println!(

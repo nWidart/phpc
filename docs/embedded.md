@@ -60,7 +60,7 @@ target/release/phpc standalone --embedded --composer project/console.php target/
 target/my-command quote
 ~~~
 
-Explicit builds require paths relative to the entry directory for each additional PHP or INC module. Only the entry receives native kernels. Composer builds use the [strict source-free policy](source-free.md), including automatic discovery, native application methods across files and PHP templates. Install dependencies before building. To include [precompiled Blade templates](../examples/templates/README.md), use `--embedded --composer --policy /path/to/policy.json` before the entry and output. Discovery and build artifacts remain local. Keep secrets and writable framework state outside the packaged tree.
+Explicit builds require paths relative to the entry directory for each additional PHP or INC module. The entry and supplied modules can receive [native kernels and guarded cross-file calls](linked-calls.md). Composer builds use the [strict source-free policy](source-free.md), including automatic discovery, native application methods across files and PHP templates. Install dependencies before building. To include [precompiled Blade templates](../examples/templates/README.md), use `--embedded --composer --policy /path/to/policy.json` before the entry and output. Discovery and build artifacts remain local. Keep secrets and writable framework state outside the packaged tree.
 
 The CLI runs with `-n`. Optional build settings follow `--embedded` and any extension options, for example `-d precision=5 -d zend.assertions=1`. Only canonical integers for `precision` and `serialize_precision` from -1 to 100 and `zend.assertions` from -1 to 1 are accepted. Both compilation and execution use them.
 

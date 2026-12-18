@@ -198,6 +198,8 @@ impl<'a> Parser<'a, '_> {
         let callee = &self.kernels[consumer];
         let body = callee.integer()?;
         if callee.params.len() != 2
+            || !body.bindings.is_empty()
+            || !body.mixed.is_empty()
             || !body.nullable.is_empty()
             || body.array_param != Some(0)
             || !supported(&body.steps, &fields)

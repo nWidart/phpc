@@ -176,32 +176,53 @@ pub fn compile(
         }
     }
 
-    let program =
-        frontend::compile(fs::read_to_string(entry)?).map_err(|e| module_error(entry, e))?;
-    if local.is_none() && program.has_payload {
-        return Err("cannot pack __halt_compiler() payloads".into());
-    }
+    let namespace = if local.is_some() || modules.is_empty() {
+        // Local bundles keep extra modules byte-for-byte, including halt payloads.
+        let program =
+            frontend::compile(fs::read_to_string(entry)?).map_err(|e| module_error(entry, e))?;
+        if local.is_none() && program.has_payload {
+            return Err("cannot pack __halt_compiler() payloads".into());
+        }
+        let namespace = program.helper_namespace.clone();
+        backend::emit(program, root, Target::Vm)?;
+        namespace
+    } else {
+        let mut units = Vec::new();
+        // Keep entry IDs first regardless of dependency ordering.
+        let order: Vec<_> = std::iter::once(name)
+            .chain(sources.keys().copied().filter(|m| *m != name))
+            .collect();
+        for module in order {
+            let path = if module == name {
+                entry
+            } else {
+                &sources[module]
+            };
+            let unit =
+                frontend::parse(fs::read_to_string(path)?).map_err(|e| module_error(path, e))?;
+            if unit.has_payload() {
+                return Err("cannot pack __halt_compiler() payloads".into());
+            }
+            let dest = root.join(format!("unit-{}.php", units.len()));
+            units.push((module, dest.clone(), unit));
+            sources.insert(module, dest);
+        }
+        let program = backend::link_units(units, false)?;
+        backend::build_module(&program, root, Target::Vm, crate::laravel::Mode::Off)?;
+        program.helper_namespace
+    };
     // Record nonfatal compiler diagnostics in the cached module. Suppress
     // their immediate display here so PHP emits them once, when loaded.
     let compile = format!(
         "exit(@\\{}\\phpc_compile_module($argv[1], $argv[2]) ? 0 : 1);",
-        program.helper_namespace
+        namespace
     );
-    backend::emit(program, root, Target::Vm)?;
     let system_id = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system_id)?;
     let cache = root.join(&system_id).join(&prefix[1..]);
     let mut hashes = BTreeMap::new();
     for (module, source) in sources {
-        let input = if module == name { entry } else { &source };
-        if local.is_none()
-            && module != name
-            && frontend::compile(fs::read_to_string(&source)?)
-                .map_err(|e| module_error(input, e))?
-                .has_payload
-        {
-            return Err("cannot pack __halt_compiler() payloads".into());
-        }
+        let input = base.join(module);
         let artifact = cache.join(format!("{module}.bin"));
         if artifact.exists() {
             return Err(format!("module path collision: {module}").into());
@@ -216,7 +237,7 @@ pub fn compile(
                 .arg(&source)
                 .arg(path),
         )
-        .map_err(|e| module_error(input, e))?;
+        .map_err(|e| module_error(&input, e))?;
         let bytes =
             fs::read(artifact).map_err(|e| format!("missing compiled module {module}: {e}"))?;
         hashes.insert(module.to_owned(), digest(&bytes));
