@@ -1,12 +1,15 @@
 """Run trusted, self-contained CLI PHPTs against stock PHP, phpc run and VM."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -16,7 +19,14 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 PHP = ["php", "-n"]
 EXPECTATIONS = {"EXPECT", "EXPECTF", "EXPECTREGEX"}
-SUPPORTED = {"TEST", "FILE", "SKIPIF", "EXTENSIONS", "DESCRIPTION", "CREDITS"} | EXPECTATIONS
+SUPPORTED = {"TEST", "FILE", "FILEEOF", "SKIPIF", "EXTENSIONS", "DESCRIPTION",
+             "CREDITS", "INI", "ARGS", "STDIN", "CLEAN"} | EXPECTATIONS
+INI_KEYS = {
+    "precision", "serialize_precision", "memory_limit", "error_reporting",
+    "zend.enable_gc", "zend.assertions", "assert.exception", "short_open_tag",
+    "zend.exception_ignore_args", "zend.exception_string_param_max_len",
+    "variables_order", "ignore_repeated_errors", "ignore_repeated_source",
+}
 HEADER = re.compile(rb"^--([A-Za-z0-9_]+)--[ \t]*\r?$", re.M)
 STATUSES = ("PASS", "FAIL", "SKIP", "UNSUPPORTED")
 
@@ -43,17 +53,101 @@ def parse(data):
     unknown = sections.keys() - SUPPORTED
     if unknown:
         raise Unsupported("sections " + ", ".join(sorted(unknown)))
+    if "FILEEOF" in sections:
+        if "FILE" in sections:
+            raise Unsupported("conflicting FILE and FILEEOF")
+        sections["FILE"] = sections.pop("FILEEOF").rstrip(b"\r\n")
     if "FILE" not in sections or len(EXPECTATIONS & sections.keys()) != 1:
         raise Unsupported("need FILE and exactly one expectation")
-    fmt = sections.get("EXPECTF", b"").replace(b"%%", b"")
-    if re.search(rb"%(?![eisSdxfcaAw])", fmt):
-        raise Unsupported("unknown EXPECTF placeholder or raw regex")
+    parts = sections.get("EXPECTF", b"").split(b"%r")
+    if len(parts) % 2 == 0:
+        raise Unsupported("unclosed EXPECTF %r")
+    if any(re.search(rb"%(?![eisSdxfcaAw0])", part.replace(b"%%", b"")) for part in parts[::2]):
+        raise Unsupported("unknown EXPECTF placeholder")
     return sections
 
 
-def invoke(stage, command, cwd, timeout, stdin=b""):
+def ini_flags(data):
+    flags = []
+    for line in data.decode(errors="replace").splitlines():
+        if not line.strip() or line.lstrip().startswith(";"):
+            continue
+        key, _, value = (s.strip() for s in line.partition("="))
+        if key not in INI_KEYS or not re.fullmatch(r"[a-zA-Z0-9_&|~+()-]+", value):
+            raise Unsupported(f"INI directive {key}")
+        if key == "memory_limit":
+            limit = re.fullmatch(r"([0-9]{1,9})([Mm]?)", value)
+            if not limit or not 0 < int(limit[1]) <= (256 if limit[2] else 256 << 20):
+                raise Unsupported("INI memory_limit outside 1 byte to 256 MiB")
+        flags.extend(["-d", f"{key}={value}"])
+    return flags
+
+
+def php_executable():
+    binary = shutil.which("php")
+    if not binary:
+        raise Failure("php not found on PATH")
+    return str(Path(binary).resolve())
+
+
+def php_path(base, flags):
+    # phpc resolves php via PATH. Scope the same -d arguments to all child
+    # interpreters without changing the environment of concurrent cases.
+    if not flags:
+        return None
+    directory = base / "bin"
+    directory.mkdir()
+    wrapper = directory / "php"
+    command = shlex.join([php_executable(), *flags])
+    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    wrapper.chmod(0o700)
+    return str(directory) + os.pathsep + os.environ["PATH"]
+
+
+# Only follow literal .inc dependencies under the test directory. Bare
+# includes use cwd and __DIR__ references need an explicit VM module.
+INCLUDE = re.compile(
+    rb"""\b(?:require|include)(?:_once)?\s*\(?\s*"""
+    rb"""(__DIR__\s*\.\s*(?:DIRECTORY_SEPARATOR\s*\.\s*)?)?"""
+    rb"""(['"])(/?[A-Za-z0-9_./-]+\.inc)\2""", re.I)
+
+
+def fixtures(path, source):
+    files, modules = {}, set()
+    pending = [(Path("."), source)]
+    while pending:
+        parent, data = pending.pop()
+        for match in INCLUDE.finditer(data):
+            anchored, _, literal = match.groups()
+            if not anchored and literal.startswith(b"/"):
+                continue
+            name = (parent if anchored else Path(".")) / literal.decode().lstrip("/")
+            if ".." in name.parts:
+                raise Unsupported(f"fixture outside test directory: {name}")
+            file = path.parent / name
+            # PHP also searches the including script's directory after cwd.
+            if not anchored and not file.exists():
+                name = parent / name
+                file = path.parent / name
+            if file.resolve() != file:
+                raise Unsupported(f"symlinked fixture: {name}")
+            if not file.is_file():
+                continue  # Some tests deliberately open nonexistent files.
+            if anchored:
+                modules.add(str(name))
+            if name not in files:
+                files[name] = file.read_bytes()
+                pending.append((name.parent, files[name]))
+    return files, sorted(modules)
+
+
+def invoke(stage, command, cwd, timeout, stdin=b"", path_env=None):
     # phpc spawns PHP and the host compiler. Kill the group on a deadline.
     env = os.environ.copy()
+    php = php_executable()
+    env.update(TEST_PHP_EXECUTABLE=php, TEST_PHP_EXECUTABLE_ESCAPED=shlex.quote(php))
+    if path_env:
+        env["PATH"] = path_env
     for name in ("PHPC_TRACE", "PHPC_VM_TRACE"):
         env.pop(name, None)
     env.update(LC_ALL="C", TZ="UTC", PWD=str(cwd))
@@ -86,8 +180,8 @@ def invoke(stage, command, cwd, timeout, stdin=b""):
     return proc.returncode, stdout, stderr
 
 
-def checked(stage, command, cwd, timeout, stdin=b""):
-    code, out, err = invoke(stage, command, cwd, timeout, stdin)
+def checked(stage, command, cwd, timeout, stdin=b"", path_env=None):
+    code, out, err = invoke(stage, command, cwd, timeout, stdin, path_env)
     if code or err:
         raise Failure(f"{stage} exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
     return out
@@ -131,6 +225,16 @@ def run_case(path, options, extensions, result):
     data = path.read_bytes()
     result["sha256"] = hashlib.sha256(data).hexdigest()
     sections = parse(data)
+    flags = ini_flags(sections.get("INI", b""))
+    try:
+        args = shlex.split(sections.get("ARGS", b"").decode())
+    except ValueError as exc:
+        raise Unsupported(f"invalid ARGS: {exc}") from exc
+    if any("\0" in arg for arg in args):
+        raise Unsupported("NUL in ARGS")
+    files, modules = fixtures(path, sections["FILE"])
+    if files:
+        result["fixtures"] = {str(k): hashlib.sha256(v).hexdigest() for k, v in files.items()}
     needed = {line.strip().lower() for line in sections.get("EXTENSIONS", b"").splitlines()
               if line.strip()}
     missing = needed - extensions
@@ -143,6 +247,7 @@ def run_case(path, options, extensions, result):
         entry = root / path.with_suffix(".php").name
         bundle = base / "test.vm"
         timeout = options.timeout
+        path_env = php_path(base, flags)
 
         def reset():
             # Reuse the same absolute name without carrying writes between modes.
@@ -150,6 +255,31 @@ def run_case(path, options, extensions, result):
                 shutil.rmtree(root)
             root.mkdir()
             entry.write_bytes(sections["FILE"])
+            for name, contents in files.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(contents)
+
+        def execute(stage, cmd):
+            failed = None
+            try:
+                outcome = invoke(stage, cmd + args, root, timeout, sections.get("STDIN", b""), path_env)
+            except (Failure, OSError) as exc:
+                failed = exc
+            if sections.get("CLEAN"):
+                try:
+                    clean = entry.with_suffix(".clean.php")
+                    clean.write_bytes(sections["CLEAN"])
+                    output = checked("CLEAN", PHP + [clean], root, timeout)
+                    if output.strip():
+                        raise Failure(f"CLEAN output {output[:300]!r}")
+                except (Failure, OSError) as exc:
+                    if failed:
+                        raise Failure(f"{failed} | {exc}") from exc
+                    raise
+            if failed:
+                raise failed
+            return outcome
 
         if "SKIPIF" in sections:
             reset()
@@ -162,7 +292,7 @@ def run_case(path, options, extensions, result):
                 raise Failure(f"unexpected SKIPIF output {message[:300]!r}")
 
         reset()
-        stock = invoke("stock", PHP + ["-f", entry, "--"], root, timeout)
+        stock = execute("stock", PHP + ["-f", entry, "--"])
         check_expectation(sections, stock[1], root, timeout)
         result["stock_exit"] = stock[0]
         errors = []
@@ -170,12 +300,13 @@ def run_case(path, options, extensions, result):
             try:
                 reset()
                 if mode == "vm":
-                    checked("pack", [options.phpc, "pack", entry, bundle], root, timeout)
+                    checked("pack", [options.phpc, "pack", entry, bundle, *modules],
+                            root, timeout, path_env=path_env)
                     entry.unlink()
                     cmd = [options.phpc, "exec", bundle]
                 else:
                     cmd = [options.phpc, "run", entry]
-                candidate = invoke(cmd[1], cmd, root, timeout)
+                candidate = execute(cmd[1], cmd)
                 compare(stock, candidate, root, mode == "vm")
                 result[mode] = "PASS"
             except (Failure, OSError) as exc:
@@ -199,7 +330,7 @@ def evaluate(path, options, extensions):
 
 
 def select(root, names):
-    paths = []
+    paths = set()
     for name in names:
         path = (root / name).resolve(strict=True)
         if (Path(name).is_absolute() or not path.is_relative_to(root)
@@ -207,7 +338,7 @@ def select(root, names):
             raise ValueError(f"expected a relative .phpt file inside {root}, got {name}")
         if path in paths:
             raise ValueError(f"duplicate selection {name}")
-        paths.append(path)
+        paths.add(path)
     if not paths:
         raise ValueError("no tests selected")
     return sorted(paths)
@@ -216,11 +347,14 @@ def select(root, names):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phpc", type=Path, default=HERE.parent / "target/release/phpc")
+    parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
     parser.add_argument("--json", action="store_true", help="write one JSON report to stdout")
     parser.add_argument("--php-src", type=Path, help="trusted local checkout, explicit files required")
     parser.add_argument("tests", nargs="*", help="relative PHPT paths (default all bundled fixtures)")
     options = parser.parse_args()
+    if options.jobs < 1:
+        parser.error("jobs must be positive")
     if not math.isfinite(options.timeout) or options.timeout <= 0:
         parser.error("timeout must be positive and finite")
     try:
@@ -243,16 +377,23 @@ def main():
                   root=str(options.root), timeout=options.timeout, results=[])
     if not options.json:
         print(f"PHP {version} ({php}) | {options.phpc} | {options.root}", flush=True)
-    for path in paths:
-        row = evaluate(path, options, extensions)
-        report["results"].append(row)
-        if not options.json:
-            modes = " ".join(f"{m}={row[m]}" for m in ("run", "vm") if m in row)
-            print(" ".join(filter(None, (row["status"], row["test"], modes, row.get("reason")))),
-                  flush=True)
+    task = partial(evaluate, options=options, extensions=extensions)
+    with ThreadPoolExecutor(max_workers=options.jobs) as pool:
+        for row in pool.map(task, paths):
+            report["results"].append(row)
+            if not options.json:
+                modes = " ".join(f"{m}={row[m]}" for m in ("run", "vm") if m in row)
+                fields = (row["status"], row["test"], modes, row.get("reason"))
+                print(" ".join(filter(None, fields)), flush=True)
 
     counts = Counter(row["status"] for row in report["results"])
     report["summary"] = {"selected": len(paths), **{s: counts[s] for s in STATUSES}}
+    report["jobs"] = options.jobs
+    report["modes"] = {
+        mode: {status: sum(row.get(mode) == status for row in report["results"])
+               for status in ("PASS", "FAIL")}
+        for mode in ("run", "vm")
+    }
     if options.json:
         print(json.dumps(report, indent=2))
     else:

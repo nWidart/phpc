@@ -218,12 +218,22 @@ fn vm_only_pack_and_invalid_inputs() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path();
     fs::write(cwd.join("app.php"), "<?php echo strtoupper($argv[1]);").unwrap();
-    for name in ["../other.php", "/abs.php", "lib//a.php", "a.txt"] {
+    for name in [
+        "../other.php",
+        "/abs.php",
+        "lib//a.php",
+        "a.txt",
+        "../other.inc",
+        "/abs.inc",
+        "lib//a.inc",
+    ] {
         rejected(
             run(cwd, &["pack", "app.php", "out", name]),
             "invalid relative",
         );
     }
+    fs::write(cwd.join("entry.inc"), "<?php echo 1;").unwrap();
+    rejected(run(cwd, &["pack", "entry.inc", "out"]), "invalid relative");
     rejected(
         run(cwd, &["pack", "app.php", "out", "app.php"]),
         "duplicate module",
@@ -253,7 +263,7 @@ fn ini_reads_use_real_streams_even_for_virtual_paths() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path();
     fs::write(cwd.join("settings.ini"), "answer=42\n").unwrap();
-    fs::write(cwd.join("lib.php"), "<?php echo 'loaded', PHP_EOL;").unwrap();
+    fs::write(cwd.join("lib.inc"), "<?php echo 'loaded', PHP_EOL;").unwrap();
     fs::write(
         cwd.join("app.php"),
         r#"<?php
@@ -267,15 +277,15 @@ var_dump(parse_ini_file(__DIR__ . '/missing.ini', true, INI_SCANNER_RAW));
 var_dump(parse_ini_file(__FILE__, false, 100));
 restore_error_handler();
 echo parse_ini_file('settings.ini')['answer'], PHP_EOL;
-require_once __DIR__ . '/lib.php';
-include_once __DIR__ . '/./lib.php';
+require_once __DIR__ . '/lib.inc';
+include_once __DIR__ . '/./lib.inc';
 "#,
     )
     .unwrap();
-    let packed = run(cwd, &["pack", "app.php", "bundle", "lib.php"]);
+    let packed = run(cwd, &["pack", "app.php", "bundle", "lib.inc"]);
     assert!(packed.status.success(), "{packed:?}");
     fs::remove_file(cwd.join("app.php")).unwrap();
-    fs::remove_file(cwd.join("lib.php")).unwrap();
+    fs::remove_file(cwd.join("lib.inc")).unwrap();
     let result = run(cwd, &["exec", "bundle"]);
     assert!(result.status.success(), "{result:?}");
     assert_eq!(

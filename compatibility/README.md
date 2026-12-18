@@ -1,6 +1,6 @@
 # PHP language parity
 
-Run the 24 original CLI cases from the repository root. The driver uses Python
+Run the 27 original CLI cases from the repository root. The driver uses Python
 3.9+ (standard library), a Unix host, and the same PHP CLI, matching
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](../docs/bundles.md).
 With Cargo dependencies cached, the whole check runs offline.
@@ -9,7 +9,7 @@ With Cargo dependencies cached, the whole check runs offline.
 cargo build --offline --locked --release
 python3 compatibility/phpt.py
 python3 compatibility/phpt.py arithmetic.phpt paths.phpt
-python3 compatibility/phpt.py --json --timeout 30 > parity.json
+python3 compatibility/phpt.py --jobs 4 --json --timeout 30 > parity.json
 ~~~
 
 Use `--phpc /absolute/path/to/phpc` for another build. Select PHP through
@@ -27,16 +27,19 @@ array reductions, instance methods, reflection and source locations, weak and
 compound types, references, array keys, destructuring, closures, named and
 variadic calls, control flow, generators, fibers, traits, enums, attributes,
 magic methods, hooks, exception unwinding, error handlers, strings, JSON and
-shutdown order with a nonzero exit. The property hook case requires PHP 8.4.
+shutdown order with a nonzero exit. Three cases cover CLI input and cleanup,
+sibling includes, and compiler and runtime diagnostics. The property hook
+case requires PHP 8.4.
 These are behavioral checks. Zend executes much of this code, and a pass
 makes no claim about native dispatch, performance or wider PHP coverage.
 
 ## Selected upstream tests
 
-**Only use trusted, reviewed, self-contained files.** SKIPIF and FILE run as
-your user and can read, write, start processes or access the network. A
-temporary directory and timeout provide no security isolation. The driver
-neither fetches PHP sources nor invokes the checkout's test harness.
+**Only use trusted, reviewed tests and dependencies.** SKIPIF, FILE, included
+files and CLEAN run as your user. They can read, write, start processes or
+access the network. A temporary directory and timeout provide no security
+isolation. The driver neither fetches PHP sources nor invokes the checkout's
+test harness.
 
 Point `--php-src` at a local checkout and supply individual paths relative to
 it. For example, set these variables to the checkout and one reviewed PHPT.
@@ -47,30 +50,50 @@ python3 compatibility/phpt.py --php-src "$PHP_SRC" --json "$REVIEWED_PHPT"
 
 There is no implicit external discovery. Empty selections, missing files,
 duplicates, absolute paths and paths resolving outside the root are command
-errors. Files run in sorted path order. Record the checkout revision along
+errors. The default is one worker. Use `--jobs N` for independent cases that
+do not share external state. Results remain sorted by path. JSON includes
+the hashes of copied dependencies and separate run and VM counts for cases
+that reached comparison. Record the checkout revision along
 with the JSON report, which includes the PHP executable and version, phpc
 path and SHA-256, timeout, root, individual file hashes, outcomes and counts.
 No upstream tests are vendored or included in the offline count.
 
 ### Supported PHPT subset
 
-- One TEST first, one FILE and one EXPECT, EXPECTF or EXPECTREGEX. DESCRIPTION
-  and CREDITS are metadata. The PHP source is copied byte for byte to a
-  same-stem `.php` file. No siblings, bootstrap, ini overrides or services
-  are provided. Tests requiring these may fail even on stock PHP.
-- EXTENSIONS checks one loaded module per line under `php -n`. SKIPIF runs
-  once under that same CLI. Empty output proceeds. A successful `skip`
-  message skips. Other output, stderr or a nonzero status fails the case.
+- Use TEST first, one FILE or FILEEOF and one EXPECT, EXPECTF or
+  EXPECTREGEX. DESCRIPTION and CREDITS are metadata. FILE bytes are copied
+  unchanged to a same-stem PHP file. FILEEOF removes trailing CR and LF.
+- ARGS uses POSIX shell quoting without substitution or expansion. STDIN
+  passes the exact section bytes to each execution. The driver sets
+  `TEST_PHP_EXECUTABLE` and its shell-escaped variant to the selected CLI.
+- The driver follows literal `.inc` includes below the test directory,
+  including nested dependencies. It copies bare includes for filesystem
+  lookup and passes `__DIR__ . '/name.inc'` dependencies to pack as explicit
+  modules. It rejects symlinked fixtures and parent traversal. This is a
+  textual scan, so comments can produce extra dependencies and dynamic
+  expressions, assets and arbitrary setup may still fail on stock PHP.
+- INI supports simple one-per-line assignments for precision, serialization
+  precision, error reporting, assertions, garbage collection, short tags,
+  variables order, exception traces, repeated errors and positive memory
+  limits up to 256 MiB in bytes or M. See `INI_KEYS` in [phpt.py](phpt.py).
+  A case-local PHP wrapper supplies the same `-d` values during stock, run,
+  pack and exec, including PHP subprocesses used for compiler setup.
+  INI values cannot override the VM loader or load extensions.
+- EXTENSIONS checks modules already loaded by `php -n`. SKIPIF runs once
+  under that CLI. Empty output proceeds. A successful `skip` message skips.
+  CLEAN runs under `php -n` after each attempted application execution.
+  Unexpected output, stderr or a nonzero exit from either helper fails the
+  case. Neither helper uses the case INI overrides.
 - EXPECT checks stock stdout with outer PHP trim whitespace removed and
-  CRLF converted to LF. EXPECTF supports `%% %e %s %S %a %A %w %i %d %x %f %c`
-  on Unix. EXPECTREGEX takes a PCRE body. Both use a separate time-limited
-  PHP matcher anchored to the entire trimmed string with dot matching LF.
-  Stderr is compared independently across modes. PHPTs that rely on a
-  merged transcript, php-src defaults or a specific SAPI are outside scope.
+  CRLF converted to LF. EXPECTF supports `%% %e %s %S %a %A %w %i %d %x %f %c`,
+  embedded NUL via `%0` and paired `%r…%r` raw regex regions. EXPECTREGEX
+  takes a PCRE body. Both use a separate time-limited PHP matcher anchored
+  to the entire trimmed string with dot matching LF. Stderr is compared
+  independently across modes. Merged transcripts and other SAPIs are outside
+  scope.
 - Unknown or duplicate sections, missing required sections, ambiguous
-  expectations and unsupported format tokens such as raw `%r` blocks are
-  reported as UNSUPPORTED before running PHP code from the file. This
-  includes tests with INI, CLEAN, ARGS, ENV, STDIN, XFAIL or FILE_EXTERNAL.
+  expectations, unsupported INI options and unsupported format tokens
+  are UNSUPPORTED. This includes ENV, XFAIL, FILE_EXTERNAL and web requests.
   Invalid PCRE fails the oracle check.
 
 ## Reading results
@@ -93,7 +116,8 @@ or no passes. Exit 2 indicates a selection, argument or preflight error.
    boundaries to this case's work directory. Filenames, line numbers,
    unrelated paths, whitespace and binary bytes remain significant. Even
    when EXPECTF accepts several answers, candidates must match stock.
-   The VM's own error display settings can cause genuine stream differences.
+   An invalid program can now match stock in run mode and still fail VM
+   because PHP cannot produce bytecode for a compile-time fatal error.
 
 Every subprocess has a 15-second deadline by default. A timeout kills its
 process group. Signals, timeouts and streams larger than 4 MiB fail the
@@ -113,7 +137,7 @@ python3 compatibility/phpt.py --php-src compatibility/controls wrong.phpt payloa
 The first command should succeed. It uses real stock PHP and a test double
 for phpc to inject changes to stdout, stderr and exit status, a pack failure
 and a timeout. It also checks selection boundaries, skip logic, denominator,
-matcher and path rules. The second command uses the real compiler and
+matcher, INI isolation, cleanup and path rules. The second command uses the real compiler and
 **should exit 1 with two failures**. The intentionally wrong expectation
 fails stock. The embedded payload passes run and fails VM packing on the
 current compiler. These controls live outside the default fixtures.
