@@ -220,13 +220,13 @@ var_dump(checkout(0, $items), $price, $items[1]);
 }
 
 #[test]
-fn branch_locals_must_be_defined_on_every_path_and_returns_must_be_terminal() {
+fn branch_locals_must_be_defined_on_every_continuing_path() {
     // Only the independent later() should dispatch.
     for body in [
         "if ($n > 0) { $x = 1; } return $x;",
         "if ($n > 0) { $x = 1; } else { $x = $x + 1; } return $x;",
         "if ($n > 0) { $x = 1; } else { if ($n < 0) { $x = 2; } } return $x;",
-        "if ($n > 0) { return 1; } return $n + 2;",
+        "if ($n > 0) { return 1; } return $missing + 2;",
         "if ($n == 0) { $x = 1; } else { $x = 2; } return $x;",
     ] {
         compare(

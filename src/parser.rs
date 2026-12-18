@@ -6,7 +6,7 @@ pub use discovery::{Skipped, report_skipped};
 
 use crate::ir::{Body, Comparison, IntegerBody, Kernel, Op, RowKind, Step, Value};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Deserialize, PartialEq)]
 enum Kind {
@@ -157,6 +157,10 @@ struct Parser<'a, 'scope> {
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
     arity: usize,
+    nullable: BTreeSet<usize>,
+    // Params are immutable. Track which can still be null on this path.
+    may_null: BTreeSet<usize>,
+    exit: Option<usize>,
     scope: Scope,
     rejection_reason: &'static str,
     array_param: Option<usize>,
@@ -180,6 +184,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             locals: BTreeMap::new(),
             slots: 0,
             arity: 0,
+            nullable: BTreeSet::new(),
+            may_null: BTreeSet::new(),
+            exit: None,
             scope,
             rejection_reason: "unsupported_signature",
             array_param: None,
@@ -249,6 +256,15 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let mut params = Vec::new();
         loop {
             match self.take()?.text.as_str() {
+                "?" => {
+                    self.expect("int")?;
+                    self.nullable.insert(params.len());
+                }
+                "int" if self.peek()? == "|" => {
+                    self.expect("|")?;
+                    self.expect("null")?;
+                    self.nullable.insert(params.len());
+                }
                 "int" => (),
                 "array" if self.scope != Scope::Method && self.array_param.is_none() => {
                     self.array_param = Some(params.len())
@@ -267,6 +283,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect(",")?;
         }
         self.arity = params.len();
+        self.may_null.clone_from(&self.nullable);
         self.expect(")")?;
         self.expect(":")?;
         self.expect("int")?;
@@ -275,7 +292,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let start = self.tokens.first()?.pos;
         let mut steps = Vec::new();
         let mut loop_seen = false;
-        while self.peek()? != "return" {
+        let mut terminal = false;
+        while !terminal && self.peek()? != "return" {
             match self.peek()? {
                 "for" if !loop_seen && self.array_param.is_none() => {
                     self.remaining = self.remaining.checked_sub(1)?;
@@ -287,35 +305,55 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                     steps.push(self.foreach()?);
                     loop_seen = true;
                 }
-                _ => self.statement(&mut steps, None, 0)?,
+                _ => terminal = self.statement(&mut steps, None, 0)?,
             }
         }
         if self.array_param.is_some() && !loop_seen {
             return None;
         }
-        self.expect("return")?;
-        let expression = self.tokens;
-        let result = self.expression(&mut steps, 0, 0)?;
-        let last = &expression[expression.len() - self.tokens.len() - 1];
-        let end = self.take()?;
-        if end.text != ";" || steps.is_empty() {
-            return None;
-        }
+        let mut leaf_range = None;
+        let (result, end) = if terminal {
+            (Value::Slot(self.exit?), self.tokens.first()?.pos)
+        } else {
+            self.expect("return")?;
+            let expression = self.tokens;
+            let result = self.expression(&mut steps, 0, 0)?;
+            let last = &expression[expression.len() - self.tokens.len() - 1];
+            let end = self.take()?;
+            if end.text != ";" || steps.is_empty() {
+                return None;
+            }
+            leaf_range = Some(expression[0].pos..last.pos + last.text.len());
+            (result, end.pos + 1)
+        };
         self.expect("}")?;
+        let result = if let Some(dest) = self.exit {
+            if !terminal {
+                steps.push(Step::Set {
+                    dest,
+                    value: result,
+                });
+            }
+            steps.push(Step::Join { dest });
+            Value::Slot(dest)
+        } else {
+            result
+        };
         let mut kernel = Kernel {
             name: name.text.clone(),
             line,
             params,
             body: Body::Integer(IntegerBody {
+                nullable: self.nullable.clone(),
                 array_param: self.array_param,
                 slots: self.slots,
                 steps,
                 result,
             }),
-            on_overflow: start..end.pos + 1,
+            on_overflow: start..end,
         };
         if kernel.leaf().is_some() {
-            kernel.on_overflow = expression[0].pos..last.pos + last.text.len();
+            kernel.on_overflow = leaf_range?;
         }
         Some(kernel)
     }
@@ -342,7 +380,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         };
         let bound = self.variable()?;
         let limit = *self.locals.get(bound)?;
-        if limit >= self.arity {
+        if limit >= self.arity || self.may_null.contains(&limit) {
             return None;
         }
         self.expect(";")?;
@@ -354,7 +392,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect("++")?;
         }
         self.expect(")")?;
-        let body = self.block(Some(index), 0)?;
+        let body = self.loop_block(Some(index))?;
         if body.is_empty() {
             return None;
         }
@@ -386,7 +424,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.expect(")")?;
         self.row = Some(row);
         let before = self.slots;
-        let body = self.block(None, 0)?;
+        let body = self.loop_block(None)?;
         self.row = None;
         self.locals.retain(|_, slot| *slot < before);
         if body.is_empty() {
@@ -399,19 +437,45 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         })
     }
 
-    fn block(&mut self, index: Option<usize>, depth: u8) -> Option<Vec<Step>> {
-        self.expect("{")?;
-        let mut steps = Vec::new();
-        while self.peek()? != "}" {
-            self.statement(&mut steps, index, depth)?;
-        }
-        self.expect("}")?;
-        Some(steps)
+    fn loop_block(&mut self, index: Option<usize>) -> Option<Vec<Step>> {
+        // A loop may execute zero times. No refinement in its body survives.
+        let before = self.may_null.clone();
+        let (body, _) = self.block(index, 0)?;
+        self.may_null = before;
+        Some(body)
     }
 
-    fn statement(&mut self, steps: &mut Vec<Step>, index: Option<usize>, depth: u8) -> Option<()> {
+    fn block(&mut self, index: Option<usize>, depth: u8) -> Option<(Vec<Step>, bool)> {
+        self.expect("{")?;
+        let mut steps = Vec::new();
+        let mut terminal = false;
+        while !terminal && self.peek()? != "}" {
+            terminal = self.statement(&mut steps, index, depth)?;
+        }
+        self.expect("}")?;
+        Some((steps, terminal))
+    }
+
+    // True means there is no edge from this statement to the next statement.
+    fn statement(
+        &mut self,
+        steps: &mut Vec<Step>,
+        index: Option<usize>,
+        depth: u8,
+    ) -> Option<bool> {
+        if self.peek()? == "return" {
+            self.expect("return")?;
+            let value = self.expression(steps, 0, 0)?;
+            self.expect(";")?;
+            self.remaining = self.remaining.checked_sub(1)?;
+            let dest = self.exit.unwrap_or_else(|| self.slot());
+            self.exit = Some(dest);
+            steps.push(Step::Exit { dest, value });
+            return Some(true);
+        }
         if self.peek()? != "if" {
-            return self.assignment(steps, index);
+            self.assignment(steps, index)?;
+            return Some(false);
         }
         if depth >= 32 {
             return None;
@@ -421,7 +485,29 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.expect("(")?;
         // PHP comparisons bind more tightly than bitwise &. Parenthesized
         // masks are fine, but an ungrouped mask is not an integer comparison.
-        let left = self.expression(steps, 2, 0)?;
+        let test = match self.tokens {
+            [var, op, null, close, ..]
+                if var.kind == Kind::Variable
+                    && matches!(op.text.as_str(), "===" | "!==")
+                    // A preceding "use const ... as null" can redirect the bare name.
+                    && (null.text == r"\null" || (null.text == "null"
+                        && matches!(self.scope, Scope::Global | Scope::Namespaced)))
+                    && close.kind == Kind::CloseParen =>
+            {
+                let slot = *self.locals.get(var.text.as_str())?;
+                if !self.nullable.contains(&slot) {
+                    return None;
+                }
+                Some(slot)
+            }
+            _ => None,
+        };
+        let left = if let Some(slot) = test {
+            self.take()?;
+            Value::IsNull(slot)
+        } else {
+            self.expression(steps, 2, 0)?
+        };
         let comparison = match self.take()?.text.as_str() {
             "<" => Comparison::Less,
             "<=" => Comparison::LessEqual,
@@ -431,31 +517,54 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             "!==" => Comparison::NotEqual,
             _ => return None,
         };
-        let right = self.expression(steps, 2, 0)?;
+        let right = if test.is_some() {
+            self.expect("null")?;
+            Value::Literal(1)
+        } else {
+            self.expression(steps, 2, 0)?
+        };
         self.expect(")")?;
 
-        // Analyze both arms from the same incoming locals. Existing locals
-        // share slots. New ones are readable after the join only if both
-        // paths define them. Copy their else values into the then slots.
         let incoming = self.locals.clone();
-        let yes = self.block(index, depth + 1)?;
+        let before = self.may_null.clone();
+        if let Some(slot) = test
+            && matches!(comparison, Comparison::NotEqual)
+        {
+            self.may_null.remove(&slot);
+        }
+        let (yes, yes_exits) = self.block(index, depth + 1)?;
         let yes_locals = std::mem::replace(&mut self.locals, incoming);
-        let mut no = if self.peek()? == "else" {
+        let yes_nulls = std::mem::replace(&mut self.may_null, before);
+        if let Some(slot) = test
+            && matches!(comparison, Comparison::Equal)
+        {
+            self.may_null.remove(&slot);
+        }
+        let (mut no, no_exits) = if self.peek()? == "else" {
             self.expect("else")?;
             self.block(index, depth + 1)?
         } else {
-            Vec::new()
+            (Vec::new(), false)
         };
-        self.locals.retain(|name, _| yes_locals.contains_key(name));
-        for (name, slot) in &mut self.locals {
-            let dest = yes_locals[name];
-            if dest != *slot {
-                self.remaining = self.remaining.checked_sub(1)?;
-                no.push(Step::Set {
-                    dest,
-                    value: Value::Slot(*slot),
-                });
-                *slot = dest;
+
+        // Merge only reachable predecessors. New locals need a definition
+        // on every incoming edge. Nullability survives if any edge allows it.
+        if !yes_exits && no_exits {
+            self.locals = yes_locals;
+            self.may_null = yes_nulls;
+        } else if !yes_exits {
+            self.may_null.extend(yes_nulls);
+            self.locals.retain(|name, _| yes_locals.contains_key(name));
+            for (name, slot) in &mut self.locals {
+                let dest = yes_locals[name];
+                if dest != *slot {
+                    self.remaining = self.remaining.checked_sub(1)?;
+                    no.push(Step::Set {
+                        dest,
+                        value: Value::Slot(*slot),
+                    });
+                    *slot = dest;
+                }
             }
         }
         steps.push(Step::Branch {
@@ -464,14 +573,15 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             yes,
             no,
         });
-        Some(())
+        Some(yes_exits && no_exits)
     }
 
     fn read_variable(&mut self, steps: &mut Vec<Step>) -> Option<Value> {
         let name = self.variable()?;
         if Some(name) != self.row {
             let slot = *self.locals.get(name)?;
-            return (Some(slot) != self.array_param).then_some(Value::Slot(slot));
+            return (Some(slot) != self.array_param && !self.may_null.contains(&slot))
+                .then_some(Value::Slot(slot));
         }
         let (kind, key) = match self.peek()? {
             "[" => {
@@ -592,6 +702,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         // Parameters are read-only. Substitute the already evaluated values
         // and give all callee locals and intermediate results fresh slots.
         let callee = callee.integer()?;
+        if !callee.nullable.is_empty() {
+            return None;
+        }
         let mut inline = Inline {
             args: &args,
             offset: self.slots,
@@ -682,6 +795,13 @@ impl Inline<'_> {
         *self.remaining = self.remaining.checked_sub(source.len())?;
         for step in source {
             out.push(match *step {
+                Step::Exit { dest, value } => Step::Exit {
+                    dest: self.local(dest),
+                    value: self.remap(value),
+                },
+                Step::Join { dest } => Step::Join {
+                    dest: self.local(dest),
+                },
                 Step::Binary { dest, op, args } => Step::Binary {
                     dest: self.local(dest),
                     op,
