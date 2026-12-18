@@ -1,0 +1,136 @@
+name: macOS
+
+on:
+  pull_request:
+    paths:
+      - 'src/launch.rs'
+      - 'src/launcher.rs'
+      - 'src/macos_runtime.rs'
+      - 'src/packaging.rs'
+      - 'src/standalone.rs'
+      - 'src/extensions.rs'
+      - 'src/embedded.rs'
+      - 'src/embedded/extensions.*'
+      - 'tests/standalone.rs'
+      - 'tests/templates.rs'
+      - 'tests/source_free.rs'
+      - 'tests/extensions.rs'
+      - 'tests/extensions/**'
+      - 'compatibility/extensions/smoke.*'
+      - '.github/workflows/macos.yml'
+      - '.github/workflows/release.yml'
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # macOS-only code (the extracting launcher, standalone and template tests)
+  # compiles and runs only here.
+  test-macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+      - name: Run tests
+        id: tests
+        shell: bash
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          cargo test --locked 2>&1 | tee tests.log
+          cargo test --locked --manifest-path server/Cargo.toml 2>&1 | tee -a tests.log
+          python3 server/tests/transport.py 2>&1 | tee -a tests.log
+      - name: Publish check logs
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks-macos
+          path: tests.log
+          if-no-files-found: error
+          retention-days: 30
+
+  # The standalone smoke check uses the macOS extracting launcher and
+  # sandbox-exec, so it runs on macOS only.
+  smoke-macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare PHP
+        run: |
+          brew install php@${{ matrix.php }}
+          echo "$(brew --prefix php@${{ matrix.php }})/bin" >> "$GITHUB_PATH"
+      - name: Build release compiler
+        if: ${{ !inputs.release }}
+        run: cargo build --release --locked
+      - uses: actions/download-artifact@v4
+        if: inputs.release
+        with:
+          name: phpc-aarch64-apple-darwin
+          path: dist
+      - name: Use the packaged compiler for release checks
+        if: inputs.release
+        working-directory: dist
+        run: |
+          shasum -a 256 -c ./*.tar.gz.sha256
+          mkdir -p ../target/release
+          tar -xzf ./*.tar.gz --strip-components=1 -C ../target/release
+      - name: Build standalone smoke artifacts
+        run: python3 -B compatibility/extensions/smoke.py build "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-php-${{ matrix.php }}
+          path: ${{ runner.temp }}/smoke/
+          if-no-files-found: error
+          retention-days: 1
+
+  fresh-mac:
+    needs: smoke-macos
+    runs-on: macos-15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone-php-${{ matrix.php }}
+          path: ${{ runner.temp }}/smoke
+      - name: Run relocated binaries without installing PHP or Rust
+        id: smoke
+        shell: bash
+        run: python3 -B compatibility/extensions/smoke.py check "$RUNNER_TEMP/smoke" 2>&1 | tee smoke.log
+      - name: Publish relocation check log
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: relocation-php-${{ matrix.php }}
+          path: smoke.log
+          if-no-files-found: error
+          retention-days: 30

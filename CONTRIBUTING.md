@@ -16,7 +16,7 @@ cargo build --release --locked
 
 Commit subjects are checked on all pull requests and pushes to `main`. Other workflows use the changed files to select checks. Mixed changes run every applicable workflow.
 
-- Compiler and Cargo changes run Rust tests on Linux and macOS, PHP compatibility checks and PR benchmarks.
+- Compiler and Cargo changes run Rust tests on Linux, PHP compatibility checks and PR benchmarks.
 - Tests, examples, compatibility fixtures and benchmark scripts trigger the workflows that use them. Each workflow also checks changes to its own configuration.
 - Documentation changes skip compiler tests and benchmarks. Site sources and Markdown reports under `benchmarks/` trigger the [documentation build](website/README.md).
 
@@ -37,9 +37,15 @@ python3 compatibility/phpt.py
 
 ## Mac CI
 
-For the owner’s first run on a branch in this repository, **CI** and **PHP compatibility** each select `phpc-mac` if the host reported it idle in the last 90 seconds. Each job gets a disposable VM. Jobs can queue behind one another. Forks, other authors, missing or stale signals and reruns use GitHub-hosted `macos-15`. If the Mac sleeps after selection, cancel the waiting run and rerun it on GitHub. Release builds always use GitHub-hosted runners.
+The [macOS workflow](.github/workflows/macos.yml) runs on GitHub-hosted
+`macos-15` runners at 02:17 UTC nightly. Use **Actions → macOS → Run workflow**
+to check a branch manually. On pull requests it runs only for the listed
+launcher, packaging, extension, test and workflow paths. Pushes to `main`
+run the applicable Linux checks and leave Mac coverage to the nightly run.
 
-The host sets `PHPC_MAC_IDLE_AT` to the current Unix time while idle and zero when busy. Stop the host service and let the signal expire before changing collaborator access. Anyone who can modify a workflow can target a runner directly.
+Release tags run the Mac suite before publication. The PHP 8.3 and 8.4
+smoke jobs verify the Apple Silicon archive checksum and use the packaged
+compiler to build standalone tools. Separate Macs check the relocated tools.
 
 ## Rules for compiled code
 
@@ -56,10 +62,11 @@ logs from checks that ran and failed.
 - **Benchmarks** – `benchmark-results` includes the comparison log, Markdown
   summary and raw measurements when available. The job summary and same-repository
   PR comment link directly to the download.
-- **CI** – `checks-linux` and `checks-macos` contain test output. Linux also
-  includes the formatting check.
+- **CI** – `checks-linux` contains formatting and test output.
+- **macOS** – `checks-macos` contains test output and `relocation-php-<version>`
+  contains the fresh Mac smoke log.
 - **PHP compatibility** – `compatibility-php-<version>` includes path-free JSON
-  summaries. See the Actions job log for diagnostics. `relocation-php-<version>` contains the fresh Mac smoke log.
+  summaries. See the Actions job log for diagnostics.
 
 ## Performance changes
 
