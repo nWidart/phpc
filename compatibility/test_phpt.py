@@ -30,6 +30,12 @@ case "$1" in
         esac
         exec php -n -f "$2" -- ;;
     pack)
+        if test "$2" = "--local"; then
+            shift
+            mkdir "$3"
+            echo "$2" > "$3/local"
+            exit 0
+        fi
         case "$2" in
             */same.php) echo answer=42; exit 255 ;;
             */diff.php) echo answer=41; exit 255 ;;
@@ -39,6 +45,14 @@ case "$1" in
         mkdir "$3"
         cp "$2" "$3" ;;
     exec)
+        if test -f "$2/local"; then
+            entry=$(cat "$2/local")
+            test -f "$entry"
+            case "$entry" in
+                */changed.php) echo /__phpc__/changed.php; exit 0 ;;
+            esac
+            exec php -n -f "$entry" --
+        fi
         set -- "$2"/*.php
         test ! -e "./${1##*/}"
         case "$1" in
@@ -128,6 +142,19 @@ class Controls(unittest.TestCase):
         self.assertNotIn("pack_diagnostic", rows["partial.phpt"])
         self.assertTrue(all(r["vm"] == "FAIL" for r in rows.values()))
         self.assertNotIn("exec", (self.base / "phpc.log").read_text())
+
+    def test_local_keeps_sources_and_compares_real_paths_exactly(self):
+        case = """--TEST--
+Print the entry path
+--FILE--
+<?php echo __FILE__, PHP_EOL; ?>
+--EXPECTF--
+%s.php
+"""
+        _, rows = self.suite({"changed.phpt": case, "ok.phpt": case}, 1, "--local")
+        self.assertEqual(rows["ok.phpt"]["vm"], "PASS")
+        self.assertEqual(rows["changed.phpt"]["vm"], "FAIL")
+        self.assertIn("stdout byte", rows["changed.phpt"]["reason"])
 
     def test_deadline_and_continuation(self):
         _, rows = self.suite({"timeout.phpt": CASE, "z.phpt": CASE}, 1, "--timeout", "1")

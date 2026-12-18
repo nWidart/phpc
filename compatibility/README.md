@@ -10,7 +10,14 @@ cargo build --offline --locked --release
 python3 compatibility/phpt.py
 python3 compatibility/phpt.py arithmetic.phpt paths.phpt
 python3 compatibility/phpt.py --jobs 4 --json --timeout 30 > parity.json
+python3 compatibility/phpt.py --local --json > local-parity.json
 ~~~
+
+By default each test uses a relocatable bundle and deletes the entry before
+execution. `--local` selects [local directory bundles](../docs/bundles.md#keep-the-original-paths)
+for the entire run. This keeps the staged files on disk and requires byte
+equality without any path translation. JSON records `local` so results from
+the two modes can be distinguished. Report each mode separately.
 
 Use `--phpc /absolute/path/to/phpc` for another build. Select PHP through
 `PATH` because phpc invokes both `php` and `php-config` by name. For example,
@@ -109,10 +116,10 @@ or no passes. Exit 2 indicates a selection, argument or preflight error.
    code, including intentional nonzero exits.
 2. Run `phpc run` and independently `phpc pack` followed by `phpc exec`.
    Every mode starts with a fresh working directory at the same absolute
-   path. The driver deletes the source after packing. A failed or noisy
+   path. Only local mode keeps the entry after packing. A failed or noisy
    (stderr) pack fails VM and prevents exec. A run failure still allows VM.
 3. PASS requires both modes to match stock exit status, stdout and stderr.
-   The only path translation maps the VM's exact `/__phpc__` root at path
+   In default mode the only translation maps the VM's exact `/__phpc__` root at path
    boundaries to this case's work directory. Filenames, line numbers,
    unrelated paths, whitespace and binary bytes remain significant. Even
    when EXPECTF accepts several answers, candidates must match stock.
@@ -145,5 +152,5 @@ for phpc to inject changes to stdout, stderr and exit status, a pack failure
 and a timeout. It also checks selection boundaries, skip logic, denominator,
 matcher, INI isolation, cleanup and path rules. The second command uses the real compiler and
 **should exit 1 with two failures**. The intentionally wrong expectation
-fails stock. The embedded payload passes run and fails VM packing on the
-current compiler. These controls live outside the default fixtures.
+fails stock. The embedded payload passes run and fails default VM packing.
+With `--local`, the payload should pass both modes. These controls live outside the default fixtures.

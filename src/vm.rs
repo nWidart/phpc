@@ -12,6 +12,8 @@ use std::process::{Command, ExitCode};
 #[serde(deny_unknown_fields)]
 struct Manifest {
     format: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_root: Option<String>,
     runtime: String,
     system_id: String,
     extension: String,
@@ -121,12 +123,36 @@ fn check_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+// Both the OPcache tree and php -d keys contain this path. Reject absolute
+// resets, parent components and INI metacharacters even on manifest input.
+fn module_root(local: Option<&str>) -> Result<&str> {
+    let Some(path) = local else {
+        return Ok("/__phpc__");
+    };
+    if !path.starts_with('/')
+        || path.split('/').nth(1) == Some("__phpc__")
+        || path[1..].split('/').any(|p| matches!(p, "" | "." | ".."))
+        || !path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(&b))
+    {
+        return Err("invalid local root".into());
+    }
+    Ok(path)
+}
+
+fn register_local(cmd: &mut Command, path: &str) {
+    cmd.arg("-d").arg(format!("phpc.modules[{path}]=1"));
+}
+
 pub fn compile(
     entry: &Path,
     modules: &[OsString],
     root: &Path,
+    local: Option<&str>,
     loader: impl Fn() -> Command,
 ) -> Result<Compiled> {
+    let prefix = module_root(local)?;
     let base = entry.parent().ok_or("missing entry directory")?;
     let name = module_name(
         entry
@@ -139,17 +165,20 @@ pub fn compile(
     sources.insert(name, root.join("main.php"));
     for file in modules {
         let module = module_name(file.to_str().ok_or("invalid module")?, true)?;
-        if sources
-            .insert(module, base.join(module).canonicalize()?)
-            .is_some()
-        {
+        let source = base.join(module).canonicalize()?;
+        if local.is_some() && source != Path::new(prefix).join(module) {
+            return Err(
+                format!("local module resolves outside its declared path: {module}").into(),
+            );
+        }
+        if sources.insert(module, source).is_some() {
             return Err(format!("duplicate module: {module}").into());
         }
     }
 
     let program =
         frontend::compile(fs::read_to_string(entry)?).map_err(|e| module_error(entry, e))?;
-    if program.has_payload {
+    if local.is_none() && program.has_payload {
         return Err("cannot pack __halt_compiler() payloads".into());
     }
     // Record nonfatal compiler diagnostics in the cached module. Suppress
@@ -161,11 +190,12 @@ pub fn compile(
     backend::emit(program, root, Target::Vm)?;
     let system_id = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system_id)?;
-    let cache = root.join(&system_id).join("__phpc__");
+    let cache = root.join(&system_id).join(&prefix[1..]);
     let mut hashes = BTreeMap::new();
     for (module, source) in sources {
         let input = if module == name { entry } else { &source };
-        if module != name
+        if local.is_none()
+            && module != name
             && frontend::compile(fs::read_to_string(&source)?)
                 .map_err(|e| module_error(input, e))?
                 .has_payload
@@ -176,11 +206,15 @@ pub fn compile(
         if artifact.exists() {
             return Err(format!("module path collision: {module}").into());
         }
+        let path = format!("{prefix}/{module}");
+        let mut cmd = loader();
+        if local.is_some() {
+            register_local(&mut cmd, &path);
+        }
         capture(
-            loader()
-                .args(["-d", "opcache.record_warnings=1", "-r", &compile, "--"])
+            cmd.args(["-d", "opcache.record_warnings=1", "-r", &compile, "--"])
                 .arg(&source)
-                .arg(format!("/__phpc__/{module}")),
+                .arg(path),
         )
         .map_err(|e| module_error(input, e))?;
         let bytes =
@@ -195,20 +229,38 @@ pub fn compile(
     })
 }
 
-pub fn pack(entry: &Path, out: &Path, modules: &[OsString]) -> Result<()> {
+pub fn pack(entry: &Path, out: &Path, modules: &[OsString], local: bool) -> Result<()> {
+    let local_root = if local {
+        if entry.is_symlink() {
+            return Err("local entry cannot be a symlink".into());
+        }
+        let path = entry.canonicalize()?;
+        Some(
+            path.parent()
+                .and_then(Path::to_str)
+                .ok_or("invalid local root")?
+                .to_owned(),
+        )
+    } else {
+        None
+    };
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().canonicalize()?;
-    let app = compile(entry, modules, &root, || host_loader(&root))?;
+    let app = compile(entry, modules, &root, local_root.as_deref(), || {
+        host_loader(&root)
+    })?;
     let extension = root.join("native.so");
     let manifest = Manifest {
-        format: 1,
+        format: if local { 2 } else { 1 },
+        local_root,
         runtime: runtime()?,
         system_id: app.system_id,
         extension: digest(&fs::read(&extension)?),
         entry: app.entry,
         modules: app.modules,
     };
-    let cache = root.join(&manifest.system_id).join("__phpc__");
+    let prefix = module_root(manifest.local_root.as_deref())?;
+    let cache = root.join(&manifest.system_id).join(&prefix[1..]);
     fs::create_dir(out)?;
     fs::copy(extension, out.join("native.so"))?;
     for module in manifest.modules.keys() {
@@ -237,7 +289,11 @@ fn stage(source: &Path, target: &Path, expected: &str) -> Result<()> {
 
 pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format != 1 || !manifest.modules.contains_key(&manifest.entry) {
+    if !matches!(
+        (manifest.format, manifest.local_root.is_some()),
+        (1, false) | (2, true)
+    ) || !manifest.modules.contains_key(&manifest.entry)
+    {
         return Err("invalid VM bundle".into());
     }
     check_id(&manifest.system_id)?;
@@ -253,17 +309,30 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
         &root.join("native.so"),
         &manifest.extension,
     )?;
-    let cache = root.join(&manifest.system_id).join("__phpc__");
+    let prefix = module_root(manifest.local_root.as_deref())?;
+    let cache = root.join(&manifest.system_id).join(&prefix[1..]);
+    let mut cmd = host_loader(&root);
     for (module, hash) in &manifest.modules {
         let file = format!("{}.bin", module_name(module, module != &manifest.entry)?);
         stage(&bundle.join("modules").join(&file), &cache.join(file), hash)?;
+        if manifest.local_root.is_some() {
+            register_local(&mut cmd, &format!("{prefix}/{module}"));
+        }
     }
+    let paths = if manifest.local_root.is_none() {
+        Some(launch::paths(
+            &root,
+            manifest.modules.keys().map(String::as_str),
+        )?)
+    } else {
+        None
+    };
     let status = launch::application(
-        host_loader(&root),
+        cmd,
         &root,
         &manifest.system_id,
-        &manifest.entry,
-        &launch::paths(&root, manifest.modules.keys().map(String::as_str))?,
+        &format!("{prefix}/{}", manifest.entry),
+        paths.as_deref(),
     )?
     .args(args)
     .status()?;

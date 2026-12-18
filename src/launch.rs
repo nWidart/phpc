@@ -39,19 +39,20 @@ pub fn application(
     mut cmd: Command,
     root: &Path,
     id: &str,
-    entry: &str,
-    paths: &Path,
+    entry_path: &str,
+    paths: Option<&Path>,
 ) -> std::io::Result<Command> {
     let stub = root.join("entry");
     std::fs::write(&stub, "<?php throw new Error('VM loader unavailable');")?;
+    if let Some(paths) = paths {
+        cmd.arg("-d").arg(format!("phpc.paths={}", paths.display()));
+    }
     // The setup probes use stderr. The application follows php -n.
     cmd.args(["-d", "display_errors=1"])
         .arg("-d")
         .arg(format!("phpc.system_id={id}"))
         .arg("-d")
-        .arg(format!("phpc.paths={}", paths.display()))
-        .arg("-d")
-        .arg(format!("phpc.entry=/__phpc__/{entry}"))
+        .arg(format!("phpc.entry={entry_path}"))
         .arg("-f")
         .arg(stub)
         .arg("--");

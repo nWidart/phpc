@@ -420,7 +420,13 @@ fn run() -> io::Result<ExitCode> {
             cmd.arg("-d")
                 .arg(format!("phpc.project={}", project.display()));
             if APP.iter().any(|f| f.0 == "paths.idx") {
-                launch::application(cmd, &work.0, id, ENTRY, &project.join("paths.idx"))?
+                launch::application(
+                    cmd,
+                    &work.0,
+                    id,
+                    &format!("/__phpc__/{ENTRY}"),
+                    Some(&project.join("paths.idx")),
+                )?
             } else {
                 cmd.arg("-d")
                     .arg(format!("phpc.system_id={id}"))
@@ -439,7 +445,13 @@ fn run() -> io::Result<ExitCode> {
                     .unwrap()
             });
             let paths = launch::paths(&work.0, names)?;
-            launch::application(cmd, &work.0, id, ENTRY, &paths)?
+            launch::application(
+                cmd,
+                &work.0,
+                id,
+                &format!("/__phpc__/{ENTRY}"),
+                Some(&paths),
+            )?
         }
     } else {
         // Composer and framework code use real stat, glob and file reads.
