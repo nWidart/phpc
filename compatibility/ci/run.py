@@ -20,12 +20,16 @@ CONTROLS = {
         0, None, "vm pack exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\\n'"),
     "ci/controls/compile-error.phpt": (255, "MATCH", "vm pack exit 255,"),
 }
+PATH_CASES = ["exception-file.phpt", "reflection-file.phpt", "source-read.phpt"]
+INCLUDE_CASES = ["late-include.phpt", "unused-include.phpt"]
 SUITES = {
     "relocatable": [],
     "local": ["--local"],
     "moved": ["--files"],
-    "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt", "server-gpc.phpt"],
-    "includes": ["--files", "--runtime-includes", "--php-src", COMPAT / "files", "late-include.phpt"],
+    "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt", "server-gpc.phpt", *PATH_CASES],
+    "local-paths": ["--local", "--php-src", COMPAT / "files", *PATH_CASES],
+    "includes": ["--files", "--runtime-includes", "--php-src", COMPAT / "files", *INCLUDE_CASES],
+    "local-includes": ["--local", "--runtime-includes", "--php-src", COMPAT / "files", *INCLUDE_CASES],
     "controls": ["--php-src", COMPAT, *CONTROLS],
 }
 SELECTIONS = {
@@ -63,9 +67,11 @@ def check_suite(suite, cases, minor):
     if suite == "controls":
         expected = set(CONTROLS)
     elif suite == "files":
-        expected = {"relocation.phpt", "server-gpc.phpt"}
-    elif suite == "includes":
-        expected = {"late-include.phpt"}
+        expected = {"relocation.phpt", "server-gpc.phpt", *PATH_CASES}
+    elif suite == "local-paths":
+        expected = set(PATH_CASES)
+    elif suite in ("includes", "local-includes"):
+        expected = set(INCLUDE_CASES)
     else:
         expected = set((HERE / "fixtures.txt").read_text().splitlines())
     problems = []
@@ -91,7 +97,7 @@ def check_suite(suite, cases, minor):
         elif row["status"] != "PASS":
             kind = row["status"].lower()
         elif row["stock_exit"] != {"diagnostics.phpt": 255, "memory-limit.phpt": 255,
-                                  "shutdown.phpt": 17}.get(name, 0):
+                                  "shutdown.phpt": 17, "unused-include.phpt": 19}.get(name, 0):
             kind = "stock_exit"
         else:
             continue
@@ -108,9 +114,9 @@ def run_suite(suite, args, environment, output):
     require(proc.returncode == int(bool(report["summary"]["FAIL"] or not report["summary"]["PASS"])),
             f"unexpected driver exit {proc.returncode}")
     require(all(report[key] == environment[key] for key in ("version", "php"))
-            and report["local"] == (suite == "local")
-            and report["files"] == (suite in ("files", "moved", "includes"))
-            and report.get("runtime_includes", False) == (suite == "includes")
+            and report["local"] == ("--local" in SUITES[suite])
+            and report["files"] == ("--files" in SUITES[suite])
+            and report.get("runtime_includes", False) == ("--runtime-includes" in SUITES[suite])
             and not report["allow_unlimited_memory"] and report["timeout"] == 30
             and report["jobs"] == args.jobs, "unexpected driver environment")
     report["environment"] = environment

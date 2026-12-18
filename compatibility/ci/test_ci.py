@@ -395,6 +395,23 @@ class OfflineGate(unittest.TestCase):
                               Path(tmp) / "moved.json")
             self.assertIn("--files", child.call_args.args[0])
 
+    def test_include_and_source_suites_require_physical_layout_and_real_execution(self):
+        for suite, layout, deferred in (("local-includes", "--local", True), ("includes", "--files", True),
+                                        ("local-paths", "--local", False), ("files", "--files", False)):
+            self.assertIn(layout, run.SUITES[suite])
+            self.assertEqual("--runtime-includes" in run.SUITES[suite], deferred)
+            names = (["unused-include.phpt", "late-include.phpt"] if deferred else
+                     ["source-read.phpt", "reflection-file.phpt", "exception-file.phpt"])
+            if suite == "files":
+                names += ["server-gpc.phpt", "relocation.phpt"]
+            rows = {n: case(n, stock_exit=19 if n == "unused-include.phpt" else 0) for n in names}
+            self.assertEqual(run.check_suite(suite, rows, "8.4"), [])
+            if deferred:
+                rows[names[0]]["stock_exit"] = 0
+            else:
+                rows[names[0]] = case(names[0], "FAIL", verdict="EXPECTATION_MATCH")
+            self.assertEqual([p["test"] for p in run.check_suite(suite, rows, "8.4")], [names[0]])
+
     def test_config_version_and_binary_identity(self):
         runtime = json.dumps(dict(version="8.3.38", php=sys.executable))
         for version, binary in (("8.4.29", sys.executable), ("8.3.38", __file__)):

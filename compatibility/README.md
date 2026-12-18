@@ -65,7 +65,8 @@ To test code that needs PHP to compile an include when execution reaches
 the require statement, add `--runtime-includes` with `--files` or `--local`.
 The entry still runs as packed bytecode. The file-backed bundle carries
 the dependencies as verified assets. The report records this option so
-comparisons cannot silently switch strategies.
+comparisons cannot silently switch strategies. The [file fixtures](files/README.md)
+compare skipped and caught includes, virtual filenames and source reads.
 
 ~~~sh
 python3 compatibility/phpt.py --files --runtime-includes --php-src compatibility/files late-include.phpt
