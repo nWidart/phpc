@@ -1,0 +1,139 @@
+<?php
+// Test-only Laravel worker. auth.py supplies a private connected stream.
+declare(strict_types=1);
+
+use Illuminate\Auth\GenericUser;
+use Illuminate\Auth\SessionGuard;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\UserProvider;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Facade;
+use Symfony\Component\HttpFoundation\Response;
+
+if ($argv !== [$argv[0], '--auth'] || !getenv('APP_KEY') || !getenv('PHPC_STATE_DIR')) {
+    exit(2);
+}
+define('LARAVEL_START', microtime(true));
+require __DIR__.'/vendor/autoload.php';
+
+// Only loginUsingId and session restoration are supported.
+final class ProbeUsers implements UserProvider {
+    public function retrieveById($identifier) {
+        return in_array($identifier, [1, 2], true)
+            ? new GenericUser(['id' => $identifier, 'remember_token' => null]) : null;
+    }
+
+    public function retrieveByToken($identifier, $token) { throw new LogicException(); }
+    public function updateRememberToken(Authenticatable $user, $token) { throw new LogicException(); }
+    public function retrieveByCredentials(array $credentials) { throw new LogicException(); }
+    public function validateCredentials(Authenticatable $user, array $credentials) { throw new LogicException(); }
+    public function rehashPasswordIfRequired(Authenticatable $user, array $credentials, bool $force = false) {
+        throw new LogicException();
+    }
+}
+
+final class ProbeScope {
+    public bool $used = false;
+}
+
+function readRequest(string $line): Request {
+    if (!preg_match('~\A(GET /(?:who|private|fail)|POST /(?:login/[12]|logout)) HTTP/1\.1\r\n\z~', $line, $match)
+        || fgets(STDIN, 128) !== "Host: localhost\r\n"
+        || fgets(STDIN, 128) !== "Accept: application/json\r\n") {
+        throw new RuntimeException();
+    }
+    [$method, $path] = explode(' ', $match[1]);
+    $server = ['HTTP_HOST' => 'localhost', 'HTTP_ACCEPT' => 'application/json'];
+    if ($method === 'POST') {
+        $header = fgets(STDIN, 4096);
+        if (!$header || !preg_match('/\AX-XSRF-TOKEN: ([a-zA-Z0-9+\/=]+)\r\n\z/', $header, $token)) {
+            throw new RuntimeException();
+        }
+        $server['HTTP_X_XSRF_TOKEN'] = $token[1];
+    }
+    $cookies = [];
+    $header = fgets(STDIN, 8192);
+    if ($header && preg_match('/\ACookie: laravel-session=([^;\s]+); XSRF-TOKEN=([^;\s]+)\r\n\z/', $header, $jar)) {
+        $cookies = ['laravel-session' => rawurldecode($jar[1]), 'XSRF-TOKEN' => rawurldecode($jar[2])];
+        $header = fgets(STDIN, 3);
+    }
+    if ($header !== "\r\n") {
+        throw new RuntimeException();
+    }
+    return Request::create($path, $method, cookies: $cookies, server: $server);
+}
+
+try {
+    $app = require __DIR__.'/bootstrap/app.php';
+    $kernel = $app->make(Kernel::class);
+    $kernel->bootstrap();
+    $app['config']->set('auth.providers.users', ['driver' => 'probe']);
+    Auth::provider('probe', static fn () => new ProbeUsers());
+    $app->scoped(ProbeScope::class);
+
+    $action = static function (Request $request, ProbeScope $scope, ?string $id = null) {
+        $guard = Auth::guard('web');
+        if (!$guard instanceof SessionGuard || $guard !== app('auth.driver')
+            || $guard->user() !== $request->user() || $scope->used || $scope !== app(ProbeScope::class)) {
+            throw new LogicException('Request state mismatch');
+        }
+        $scope->used = true;
+        $session = $request->session();
+        $before = $guard->id();
+        $oldId = $session->getId();
+        $visit = $session->increment('visits');
+        if ($id !== null) {
+            $guard->loginUsingId((int) $id);
+        } elseif ($request->is('logout')) {
+            $guard->logout();
+            $session->invalidate();
+            $session->regenerateToken();
+        } elseif ($request->is('fail')) {
+            abort(409, "Conflict for $before");
+        }
+        return ['before' => $before, 'after' => $request->user()?->getAuthIdentifier(),
+            'visit' => $visit, 'rotated' => $oldId !== $session->getId()];
+    };
+    $router = $app['router'];
+    $router->get('who', $action)->middleware('web');
+    $router->post('login/{id}', $action)->middleware('web');
+    $router->get('private', $action)->middleware(['web', 'auth']);
+    $router->get('fail', $action)->middleware(['web', 'auth']);
+    $router->post('logout', $action)->middleware(['web', 'auth']);
+
+    while (($line = fgets(STDIN, 128)) !== false) {
+        $request = readRequest($line);
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+
+        // StartSession saved the array backend. Discard the live attributes,
+        // both caches of the session guard, and per-request resolutions.
+        $request->session()->flush();
+        $app['cookie']->flushQueuedCookies();
+        $app['auth']->forgetGuards();
+        $app->forgetInstance('auth.driver');
+        $app->forgetScopedInstances();
+        Facade::clearResolvedInstances();
+
+        $status = $response->getStatusCode();
+        $body = $response->getContent();
+        $response->headers->set('Content-Length', (string) strlen($body));
+        $reason = $status === 419 ? 'Page Expired' : Response::$statusTexts[$status];
+        $bytes = "HTTP/1.1 $status $reason\r\n".$response->headers."\r\n".$body;
+        while ($bytes !== '') {
+            $n = fwrite(STDOUT, $bytes);
+            if (!$n) {
+                throw new RuntimeException();
+            }
+            $bytes = substr($bytes, $n);
+        }
+    }
+    if (!feof(STDIN)) {
+        throw new RuntimeException();
+    }
+} catch (Throwable $error) {
+    fwrite(STDERR, 'Worker failed at line '.$error->getLine()."\n");
+    exit(1);
+}
