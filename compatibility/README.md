@@ -193,3 +193,36 @@ matcher, INI isolation, cleanup and path rules. The second command uses the real
 **should exit 1 with two failures**. The intentionally wrong expectation
 fails stock. The embedded payload passes run and fails default VM packing.
 With `--local` or `--files`, the payload should pass both modes. These controls live outside the default fixtures.
+
+## Language verification on macOS arm64
+
+This snapshot used the release tags below with matching PHP CLI and
+php-config. Each full run selected both language directories with
+`--language --local --allow-unlimited-memory --jobs 7 --timeout 90`.
+The host sandbox blocked network access and restricted writes to temporary
+storage. The driver itself does not impose these restrictions.
+
+| PHP tag | Selected | Pass | Fail | Skip | Unsupported | Matching rejections within Fail | Execution differences within Fail |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| php-8.4.29 | 5,380 | 4,499 | 744 | 128 | 9 | 734 | 10 |
+| php-8.3.38 | 4,691 | 3,928 | 649 | 108 | 6 | 642 | 7 |
+
+The two releases share tests. Each row counts its own selection. No stock
+expectation failed. No pack rejection differed from stock. The remaining
+unsupported cases need web request or response handling, PHPDBG, XFAIL
+semantics or settings incompatible with this VM's OPcache configuration.
+Most skips require the zend_test extension or a 32-bit host.
+
+Eight execution differences also varied across stock-only repeats. They
+involved random values, process IDs and garbage-collection timing. Stock
+output stayed stable in the other nine. The VM reported different extension
+counts, peak memory or allocation sizes and limits in out-of-memory errors.
+All differences remain failures. Randomized cases can change the totals.
+
+A separate `--files` sample covered 1,016 cases on PHP 8.4.29 and 884 on
+8.3.38. It included all 1,612 VM failures from the earlier default-mode
+sweep, 238 previous passes and 50 more cases covering new driver features.
+Each result matched its local-mode classification after the original staged
+tree was deleted. Of the 1,900 selected cases, 520 passed, 1,364 were
+matching pack rejections and 16 differed during execution. This sample
+overlaps the full suite. It does not measure overall relocation coverage.
