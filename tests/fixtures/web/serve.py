@@ -141,6 +141,46 @@ def plain(root, env):
     print("Composer preview passed", flush=True)
 
 
+def native_packages(root, env):
+    app = root / "selection"
+    public = app / "public"
+    public.mkdir(parents=True)
+    lib = app / "lib"
+    lib.mkdir()
+    (app / "composer.json").write_text("""
+        {"name":"demo/app","require":{"demo/lib":"1.0.0"},
+         "repositories":[{"type":"path","url":"lib","options":{"symlink":false}},{"packagist.org":false}]}
+    """)
+    (lib / "composer.json").write_text("""
+        {"name":"demo/lib","version":"1.0.0","autoload":{"files":["sum.php"]}}
+    """)
+    (lib / "sum.php").write_text("""<?php declare(strict_types=1);
+function total(array $items): int {
+    $sum = 0;
+    foreach ($items as $item) { $sum += $item; }
+    return $sum;
+}
+""")
+    (public / "index.php").write_text("""<?php
+require __DIR__.'/../vendor/autoload.php';
+$native = false;
+foreach (get_extension_funcs('phpc') as $name) {
+    if (str_ends_with($name, 'phpc_native_0')) { $native = true; }
+}
+echo total([13, 29]), ' ', (int) $native;
+""")
+    subprocess.run(["composer", "install", "--no-plugins", "--no-scripts", "--no-interaction"],
+                   cwd=app, env=env, check=True)
+    selected = dict(env, PHPC_NATIVE_VENDOR="demo/lib")
+    for settings, value, log in [(env, b"42 0", COLD), (selected, b"42 1", COLD),
+                                 (env, b"42 0", WARM), (selected, b"42 1", WARM)]:
+        with process(app, settings) as child:
+            body = request(ready(child))
+            assert body == value, body
+            assert log in stop(child)
+    print("Vendor selection preview passed", flush=True)
+
+
 def laravel(root, fixture, env):
     app = root / "laravel"
     shutil.copytree(fixture, app, symlinks=True, ignore=shutil.ignore_patterns(
@@ -174,7 +214,9 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()
     env = dict(os.environ, XDG_CACHE_HOME=str(root / "cache"), COMPOSER_DISABLE_NETWORK="1",
                COMPOSER_HOME=str(root / "home"), COMPOSER_ALLOW_SUPERUSER="1", API_KEY=SECRET)
+    env.pop("PHPC_NATIVE_VENDOR", None)
     plain(root, env)
+    native_packages(root, env)
     if len(sys.argv) > 2:
         laravel(root, Path(sys.argv[2]), env)
     for output in (root / "cache").rglob("*"):

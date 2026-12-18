@@ -27,7 +27,7 @@ The entry may be nested or extensionless. The nearest enclosing `composer.json` 
 
 ## Native dependency selection
 
-By default, only application files enter native analysis. To include a trusted library, set `PHPC_NATIVE_VENDOR` at build time to one or more exact installed package names separated by commas. Each name can be a direct or transitive dependency. Composer discovery still packages the complete installation. You supply no list of PHP files.
+By default, only application files enter native analysis. To include a trusted library, set `PHPC_NATIVE_VENDOR` at build time to one or more exact installed package names separated by commas. Each name can be a direct or transitive dependency. Composer discovery still packages the complete installation. You supply no list of PHP files. `phpc serve` forwards this selection to the web build and caches each distinct set of selected packages separately.
 
 For example, after [installing the locked fixtures](../benchmarks/coverage/apps/README.md#run-the-matrix), run these commands from the repository root.
 

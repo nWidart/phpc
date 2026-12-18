@@ -11,7 +11,7 @@ use std::process::Command;
 pub struct Project {
     pub entry: String,
     pub packages: Vec<String>,
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub native_packages: BTreeSet<String>,
     pub files: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
