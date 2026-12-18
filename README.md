@@ -2,7 +2,7 @@
 
 phpc compiles parts of a PHP application to native code and runs everything else in the normal PHP engine (Zend). It also packages Composer applications, including Laravel and Symfony, as a build directory or as a single executable.
 
-> **Status: experimental prototype. Do not use it in production.** It is tested on macOS arm64 with PHP 8.3 and 8.4, and on Debian 12 arm64 with PHP 8.4. Expect breaking changes.
+> **Status: experimental prototype. Do not use it in production.** It is tested on macOS arm64 with PHP 8.3 and 8.4, on Debian 12 arm64 with PHP 8.4, and on Linux x86-64 with PHP 8.4 in the official Docker image. Expect breaking changes.
 
 ## What to expect
 
@@ -15,10 +15,10 @@ phpc compiles a function only when it can prove the native version behaves like 
 You need these on the machine that builds your app:
 
 - PHP 8.3 or 8.4 CLI, NTS build (not thread-safe ZTS), with the matching `php-config`.
-- The `tokenizer` extension compiled into PHP, because phpc runs `php -n`, which loads no shared extensions. Check with `php -n -m | grep tokenizer`. Homebrew PHP and the official `php:8.4-cli` Docker image pass this check. Debian and Ubuntu packages load the tokenizer as a shared extension, so they fail it.
+- The `tokenizer` extension compiled into PHP, because phpc runs `php -n`, which loads no shared extensions. Check with `php -n -m | grep tokenizer`. Homebrew PHP and the official `php:8.4-cli` Docker image pass this check. Debian and Ubuntu packages load the tokenizer as a shared extension, so they fail it. Arch Linux's package passes it but ships PHP 8.5, which phpc does not support yet.
 - A C compiler (`cc`) and the zlib headers (`zlib1g-dev` on Debian and Ubuntu).
 - Composer 2, for Composer applications.
-- Rust (stable), to install with Cargo or build from source.
+- Rust (stable), to install with Cargo or build from source. If you use rustup without a default toolchain, run `rustup default stable` first.
 
 Install with Cargo:
 
@@ -26,7 +26,7 @@ Install with Cargo:
 cargo install phpc --locked
 ```
 
-You can also download a binary from [GitHub Releases](https://github.com/nWidart/phpc/releases) for macOS arm64 or for Linux x86-64 and arm64 (glibc 2.35 or newer). The Linux x86-64 binary is built but not tested yet. To build from source:
+You can also download a binary from [GitHub Releases](https://github.com/nWidart/phpc/releases) for macOS arm64 or for Linux x86-64 and arm64 (glibc 2.35 or newer). The release binaries themselves are not tested yet. To build from source:
 
 ```sh
 git clone https://github.com/nWidart/phpc
