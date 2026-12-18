@@ -9,6 +9,7 @@ on:
       - 'rust-toolchain*'
       - 'build.rs'
       - 'src/**'
+      - 'server/**'
       - 'tests/**'
       - 'examples/**'
       - 'compatibility/extensions/smoke.php'
@@ -42,7 +43,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates curl git unzip zlib1g-dev
+            build-essential ca-certificates curl git python3 unzip zlib1g-dev
           curl -fsSLo /usr/local/bin/composer https://getcomposer.org/download/latest-2.x/composer.phar
           echo "$(curl -fsSL https://getcomposer.org/download/latest-2.x/composer.phar.sha256)  /usr/local/bin/composer" | sha256sum -c
           chmod +x /usr/local/bin/composer
@@ -54,11 +55,16 @@ jobs:
       - name: Check formatting
         id: format
         shell: bash
-        run: cargo fmt --check 2>&1 | tee format.log
+        run: |
+          cargo fmt --check 2>&1 | tee format.log
+          cargo fmt --manifest-path server/Cargo.toml --check 2>&1 | tee -a format.log
       - name: Run tests
         id: tests
         shell: bash
-        run: cargo test --locked 2>&1 | tee tests.log
+        run: |
+          cargo test --locked 2>&1 | tee tests.log
+          cargo test --locked --manifest-path server/Cargo.toml 2>&1 | tee -a tests.log
+          python3 server/tests/transport.py 2>&1 | tee -a tests.log
       - name: Publish check logs
         if: ${{ !cancelled() && steps.format.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
@@ -93,7 +99,12 @@ jobs:
       - name: Run tests
         id: tests
         shell: bash
-        run: cargo +stable test --locked 2>&1 | tee tests.log
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          cargo test --locked 2>&1 | tee tests.log
+          cargo test --locked --manifest-path server/Cargo.toml 2>&1 | tee -a tests.log
+          python3 server/tests/transport.py 2>&1 | tee -a tests.log
       - name: Publish check logs
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
