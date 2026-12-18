@@ -280,3 +280,93 @@ function fee(int $n): int { return \triple($n); }
         "phpc_native_0 fallback\nphpc_native_2 native\n",
     );
 }
+
+const TARIFF: &str = r#"<?php declare(strict_types=1);
+namespace Shop;
+class Tariff {
+    public static function line(int $x): int {
+        if ($x === 0) { return 1; }
+        return $x * 2;
+    }
+}
+"#;
+
+const BASKET: &str = r#"<?php declare(strict_types=1);
+namespace App;
+use Other\Tariff;
+class Basket {
+    public static function total(int $n, int $offset): int {
+        if ($offset < 0) { return 0; }
+        $sum = 0;
+        for ($i = 0; $i < $n; ++$i) {
+            $sum += \sHOp\Tariff::LINE($offset + $i);
+        }
+        return $sum;
+    }
+}
+"#;
+
+#[test]
+fn static_binding_rechecks_after_autoload_and_replays_the_whole_loop() {
+    let source = format!(
+        "{BASKET}{}",
+        r#"
+function loadTariff($class) {
+    static $loads = 0;
+    echo 'load ', $class, "\n";
+    if (++$loads === 1) { throw new \Exception('first load'); }
+    require __DIR__.'/tariff.php';
+}
+spl_autoload_register(__NAMESPACE__ . '\\loadTariff');
+foreach ([-1, 0, 0, 0, PHP_INT_MAX, 0] as $offset) {
+    try { var_dump(Basket::total(4, $offset)); }
+    catch (\Throwable $e) {
+        var_dump($e->getMessage(), basename($e->getFile()), $e->getLine(),
+            array_column($e->getTrace(), 'function'));
+    }
+}
+"#
+    );
+    packed(
+        &source,
+        &[("tariff.php", TARIFF)],
+        concat!(
+            "phpc_native_0 fallback\n", // skipped call must not trigger the loader
+            "phpc_native_0 fallback\n", // loader throws
+            "phpc_native_0 fallback\n", // PHP loads the class and executes every line
+            "phpc_native_1 native\nphpc_native_1 native\nphpc_native_1 native\nphpc_native_1 native\n",
+            "phpc_native_0 native\n",
+            "phpc_native_0 fallback\nphpc_native_1 fallback\n",
+            "phpc_native_0 native\n"
+        ),
+    );
+}
+
+#[test]
+fn alternate_or_inherited_static_definitions_and_aliases_run_their_effects() {
+    for declaration in [
+        "class Tariff { public static function line(int $x): int { echo 'other'; return 8; } }",
+        "class Tariff extends Alternate {}",
+        "class_alias(Alternate::class, 'Shop\\Tariff');",
+        "class Tariff { private static function line($x) {} public static function __callStatic($m,$a) { echo $m; return 3; } }",
+    ] {
+        let other = format!("<?php declare(strict_types=1); namespace Shop;
+            class Alternate {{ public static function line(int $x): int {{ echo 'alt'; return 7; }} }}
+            {declaration}");
+        packed(
+            &format!("{BASKET} require __DIR__.'/other.php'; var_dump(Basket::total(4,0));"),
+            &[("tariff.php", TARIFF), ("other.php", &other)],
+            "phpc_native_0 fallback\n",
+        );
+    }
+}
+
+#[test]
+fn ambiguous_static_targets_leave_the_loop_in_php() {
+    let other = TARIFF.replace("line", "LINE").replace("* 2", "* 3");
+    packed(
+        &format!("{BASKET} require __DIR__.'/other.php'; var_dump(Basket::total(4,0));"),
+        &[("tariff.php", TARIFF), ("other.php", &other)],
+        &"phpc_native_0 native\n".repeat(4),
+    );
+}

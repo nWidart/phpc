@@ -148,8 +148,17 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
                         guards.push_str("    goto fallback;\n");
                         break;
                     };
-                    let bytes: String = name.bytes().map(|b| format!("\\x{b:02x}")).collect();
                     let namespace = program.helper_namespace.to_ascii_lowercase();
+                    if let Some((class, method)) = name.split_once("::") {
+                        let class = key_id(&mut fields, class);
+                        let method = key_id(&mut fields, method);
+                        writeln!(
+                            guards,
+                            r#"    if (!phpc_static_bound(phpc_keys[{class}], phpc_keys[{method}], ZEND_STRL("{namespace}\\phpc_native_{id}"))) goto fallback;"#
+                        )?;
+                        continue;
+                    }
+                    let bytes: String = name.bytes().map(|b| format!("\\x{b:02x}")).collect();
                     writeln!(
                         guards,
                         r#"    if (!phpc_bound(ZEND_STRL("{bytes}"), ZEND_STRL("{namespace}\\phpc_native_{id}"))) goto fallback;"#

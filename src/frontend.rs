@@ -137,8 +137,17 @@ impl Unit {
     }
 
     fn lower(self) -> Program {
+        // A fully qualified static call may refer to a later class in this file.
+        let exports = self
+            .tokens
+            .as_ref()
+            .filter(|tokens| tokens.iter().any(|t| t.text == "::"))
+            .map(|_| parser::Exports::resolve(std::iter::once(&self)));
         let native = self
-            .analyze(Default::default(), true)
+            .analyze(
+                exports.as_ref().map(|e| e.imports(0)).unwrap_or_default(),
+                true,
+            )
             .select(&BTreeSet::new());
         let digest = crate::digest(self.source.as_bytes());
         Program {

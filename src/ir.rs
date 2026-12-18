@@ -129,6 +129,8 @@ pub struct Effects {
     pub inlined_methods: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub inlined_functions: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub inlined_static_calls: usize,
     pub iterates: bool,
     pub reads_rows: bool,
     pub linked_depth: usize,
@@ -155,6 +157,7 @@ impl Effects {
 }
 
 pub struct IntegerBody {
+    pub public_static: bool,
     pub effects: Effects,
     // A parameter may be read as a long only on proven integer paths.
     pub mixed: std::collections::BTreeSet<usize>,

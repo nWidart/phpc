@@ -53,14 +53,15 @@ impl Exports {
             let mut pending = HashMap::new();
             for (file, unit) in units.clone().enumerate() {
                 for kernel in unit.analyze(exports.imports(file), false).kernels {
-                    if kernel.name.contains("::") {
-                        continue;
-                    }
                     let name = kernel.name.to_ascii_lowercase();
                     if exports.0.contains_key(&name) {
                         continue;
                     }
-                    let eligible = kernel.integer().is_some_and(|b| b.effects.can_inline());
+                    let eligible = kernel.integer().is_some_and(|b| {
+                        b.effects.can_inline()
+                            && (!name.contains("::")
+                                || (b.public_static && b.mixed.is_empty() && b.nullable.is_empty()))
+                    });
                     pending
                         .entry(name)
                         .and_modify(|slot| *slot = None)
@@ -90,6 +91,13 @@ pub struct Imports<'a> {
 }
 
 impl<'a> Imports<'a> {
+    // Only explicit static calls can use a same-file export. Free functions
+    // retain the initial declaration prefix rules.
+    fn static_method(self, name: &str) -> Option<(&'a Kernel, bool)> {
+        let (file, target) = self.exports?.0.get(name)?.as_ref()?;
+        Some((target, *file != self.file))
+    }
+
     fn lookup(self, name: &str) -> Option<&'a Kernel> {
         let (file, target) = self.exports?.0.get(name)?.as_ref()?;
         (*file != self.file).then_some(target)
@@ -164,6 +172,8 @@ struct Parser<'a, 'scope> {
     imports: Imports<'scope>,
     effects: Effects,
     remaining: usize,
+    class: Option<&'scope str>,
+    in_loop: bool,
     methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
     locals: BTreeMap<&'a str, usize>,
@@ -198,6 +208,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             effects: Effects::default(),
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
+            class: None,
+            in_loop: false,
             methods: None,
             properties: None,
             locals: BTreeMap::new(),
@@ -385,6 +397,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             line,
             params,
             body: Body::Integer(IntegerBody {
+                public_static: false,
                 effects: std::mem::take(&mut self.effects),
                 mixed: self.mixed.clone(),
                 nullable: self.nullable.clone(),
@@ -435,7 +448,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect("++")?;
         }
         self.expect(")")?;
+        self.in_loop = true;
         let body = self.loop_block(Some(index))?;
+        self.in_loop = false;
         if body.is_empty() {
             return None;
         }
@@ -766,8 +781,39 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         Some(Value::Slot(dest))
     }
 
+    fn static_call(&mut self, class: &str, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
+        self.rejection_reason = "unresolved_method";
+        let class = class.strip_prefix('\\')?;
+        if !self.in_loop || class.eq_ignore_ascii_case(self.class?) {
+            return None;
+        }
+        self.expect("::")?;
+        let method = self.take()?;
+        if method.kind != Kind::Name {
+            return None;
+        }
+        let key = format!("{class}::{}", method.text.to_ascii_lowercase());
+        let (target, external) = self.imports.static_method(&key)?;
+        self.effects.inlined_static_calls += 1;
+        if self.effects.inlined_static_calls > 32 {
+            return None;
+        }
+        self.effects.bindings.insert(key);
+        self.rejection_reason = "unsupported_body";
+        self.expand(
+            steps,
+            depth,
+            target.integer()?,
+            target.params.len(),
+            external,
+        )
+    }
+
     fn call(&mut self, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
         let name = self.take()?.text.to_ascii_lowercase();
+        if self.peek()? == "::" {
+            return self.static_call(&name, steps, depth);
+        }
         if self.scope != Scope::Method
             && (name == "\\intdiv" || (self.scope == Scope::Global && name == "intdiv"))
         {
