@@ -34,9 +34,11 @@ The linker starts with independently compilable functions. Each round can use lo
 
 Only fully lowered integer bodies have an effect summary. A transitive summary collects every required external function, records builtin dependencies and distinguishes scalar helpers from loops and array readers. The latter can be native callers but cannot be inlined. Recursive cycles, unknown functions, writes with observable effects and dynamic calls prevent compilation of the enclosing body. A guarded mixed or nullable helper can accept an already proven integer. Its type test then has a known result, but the outer region still checks that `is_int` is internal. A disabled or user-replaced `intdiv` triggers replay when execution reaches the division.
 
-Use fully qualified names such as `\Inventory\available`. Bare names can link only in the initial global function prefix before imports and executable statements. Method bodies may call fully qualified free functions. Method dispatch itself stays in Zend.
+Use fully qualified names such as `\Inventory\available`. Bare names can link only in the initial global function prefix before imports and executable statements. Method bodies may call fully qualified free functions. A [cross-class loop](function-discovery.md#cross-class-static-calls) can also call a fully qualified public static helper. Zend still handles entry dispatch.
 
 Packaging a file does not register its functions. Before the native region runs, the extension looks up each linked name in the live Zend function table. It expects a PHP function whose first opcode after parameter reception calls the exact generated helper for that build and target. Missing definitions, ambiguous names or unfamiliar opcode layouts cause replay. This checks the generated wrapper convention in trusted applications. Do not mix generated wrappers and extensions from different builds or modify staged code. This check is not an authenticity mechanism.
+
+For static helpers the guard reads the live class and method tables without requesting autoload. It requires a linked user class with the expected name and a public static method with the expected declaring scope, name and generated wrapper. An alias, inherited implementation, magic dispatch or replacement must run through PHP. An ambiguous export cannot authorize a native call. The guard checks transitive dependencies too, including small functions retained under `PHPC_COST_MODEL=1`.
 
 ## Integer range analysis
 
