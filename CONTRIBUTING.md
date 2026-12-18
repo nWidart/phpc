@@ -41,10 +41,27 @@ Each pull request runs the [PR benchmarks](benchmarks/ci/README.md), which compa
 
 For a claim about performance, add or update a page under [benchmarks](benchmarks/README.md). Open it with the same **Result**, **Setup** and **Status** lines as the other pages. State losses as plainly as wins.
 
+## Commits
+
+Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
+Write a short imperative subject in the form `type: description` or
+`type(scope): description`. Use `feat` for new features and `fix` for bug fixes.
+The other accepted types are `docs`, `test`, `perf`, `refactor`, `build`, `ci`,
+`style`, `revert`, and `chore`.
+
+- `fix: keep the admission test worker alive until the pool sends EOF`
+- `docs(cli): explain how to select the PHP binary`
+
+For breaking changes, put `!` before the colon (e.g. `feat(cli)!: remove the legacy flag`)
+or include a `BREAKING CHANGE:` footer explaining the change.
+
+CI checks the first line of every non-merge commit introduced by a pull request
+or a push to `main`. To check your branch locally, run
+`python3 .github/check_commits.py origin/main HEAD` (substitute your PR base if different).
+
 ## Pull requests
 
 - Keep each pull request to one change.
-- Write the commit subject as a short sentence in the imperative, for example "Keep the admission test worker alive until the pool sends EOF".
 - Update the docs that describe the behavior you changed.
 
 ## License
