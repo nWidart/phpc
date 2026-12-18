@@ -257,3 +257,25 @@ fn failure_never_replays_work_and_new_sessions_use_the_surviving_worker() {
     reply(accepted, 1 - owner, 1, "live");
     reply(next, 1 - owner, 2, "next");
 }
+
+#[test]
+fn polling_releases_the_session_only_after_receiving_its_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = pool(&dir, 1, 1);
+    let mut session = Session::default();
+    let mut first = schedule(&pool, &mut session, "hold-polled");
+    wait_for(&dir, "hold-polled");
+    assert!(first.try_wait().unwrap().is_none());
+    rejected(&pool, &mut session, ErrorKind::WouldBlock);
+    let barrier = pool.try_submit(0, b"barrier\n".to_vec()).unwrap();
+    release(&dir);
+    reply(barrier, 0, 2, "barrier");
+    let response = first.try_wait().unwrap().unwrap();
+    assert_eq!(response.body, b"0:1:hold-polled");
+    assert!(first.submitted().elapsed() >= response.elapsed);
+    let next = schedule(&pool, &mut session, "after-poll");
+    drop(first);
+    rejected(&pool, &mut session, ErrorKind::WouldBlock);
+    reply(next, 0, 3, "after-poll");
+    pool.finish().unwrap();
+}

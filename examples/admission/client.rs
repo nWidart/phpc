@@ -160,3 +160,40 @@ fn encrypted(cookie: &str) -> Option<String> {
     }
     Some(token)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn invalid_identity_or_cookie_does_not_advance_the_client() {
+        // Base64 fixtures only test the envelope shape. Laravel itself
+        // authenticates cookies on the following request in the live test.
+        let cookie = "eyJpdiI6ImEiLCJ2YWx1ZSI6ImIiLCJtYWMiOiJjIn0%3D";
+        let mut client = Client::default();
+        let mut response = Response {
+            status: 200,
+            body: state(None, None, 1).to_string().into_bytes(),
+            headers: ["laravel-session", "XSRF-TOKEN"]
+                .map(|name| ("set-cookie".to_owned(), format!("{name}={cookie}; path=/")))
+                .into(),
+            queued: Duration::ZERO,
+            elapsed: Duration::ZERO,
+        };
+        client.check(&response).unwrap();
+        let login = client.request();
+        assert!(login.starts_with(b"POST /login/1 "));
+        response.body = state(None, Some(1), 2).to_string().into_bytes();
+        assert!(client.check(&response).is_err()); // repeated cookies
+        for (_, field) in &mut response.headers {
+            *field = field.replace(cookie, "eyJpdiI6ImQiLCJ2YWx1ZSI6ImUiLCJtYWMiOiJmIn0=");
+        }
+        response.body = state(None, Some(2), 2).to_string().into_bytes();
+        assert!(client.check(&response).is_err());
+        assert_eq!(client.request(), login);
+        response.body = state(None, Some(1), 2).to_string().into_bytes();
+        client.check(&response).unwrap();
+        assert_eq!(client.step(), 2);
+    }
+}

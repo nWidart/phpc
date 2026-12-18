@@ -3,6 +3,9 @@
 //! No public listener. One caller-supplied frame must yield one response.
 //! A failed stream is retired, never restarted or replayed behind the caller.
 mod protocol;
+mod session;
+pub use session::Session;
+use std::sync::atomic::AtomicUsize;
 
 use std::collections::VecDeque;
 use std::io::{self, BufReader, Read, Write};
@@ -35,11 +38,41 @@ pub struct Response {
     pub elapsed: Duration,
 }
 
-pub struct Pending(Receiver<Response>);
+pub struct Pending {
+    result: Receiver<Response>,
+    submitted: Instant,
+    lease: Option<session::Lease>,
+}
 
 impl Pending {
-    pub fn wait(self) -> io::Result<Response> {
-        self.0.recv().map_err(|_| broken())
+    /// Admission timestamp on the same clock used for Response::elapsed.
+    pub fn submitted(&self) -> Instant {
+        self.submitted
+    }
+
+    fn received(&mut self, response: Response) -> Response {
+        if let Some(lease) = self.lease.take() {
+            lease.complete();
+        }
+        response
+    }
+
+    pub fn wait(mut self) -> io::Result<Response> {
+        let response = self.result.recv().map_err(|_| broken())?;
+        Ok(self.received(response))
+    }
+
+    /// Take a ready response once. None leaves the ticket outstanding.
+    /// Discard this ticket after a response or an error.
+    pub fn try_wait(&mut self) -> io::Result<Option<Response>> {
+        match self.result.try_recv() {
+            Ok(response) => Ok(Some(self.received(response))),
+            Err(mpsc::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.lease.take();
+                Err(broken())
+            }
+        }
     }
 }
 
@@ -139,12 +172,23 @@ impl Worker {
 }
 
 pub struct Pool {
+    cursor: AtomicUsize,
     workers: Vec<RwLock<Worker>>,
     limits: Limits,
 }
 
 fn broken() -> io::Error {
     io::Error::new(io::ErrorKind::BrokenPipe, "worker unavailable")
+}
+
+fn validate_frame(frame: &[u8]) -> io::Result<()> {
+    if frame.is_empty() || frame.len() > 16384 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid frame size",
+        ));
+    }
+    Ok(())
 }
 
 impl Pool {
@@ -164,6 +208,7 @@ impl Pool {
         }
         let mut pool = Self {
             workers: Vec::new(),
+            cursor: AtomicUsize::new(0),
             limits,
         };
         for index in 0..limits.workers {
@@ -180,29 +225,37 @@ impl Pool {
             .workers
             .get(index)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "worker index"))?;
-        if frame.is_empty() || frame.len() > 16384 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid frame size",
-            ));
-        }
+        validate_frame(&frame)?;
         // Don't wait behind a draining generation. Other slots remain live.
         let worker = worker.try_read().map_err(|_| io::ErrorKind::WouldBlock)?;
-        let mut state = worker.queue.state.lock().unwrap();
+        self.admit(&worker.queue, &mut Some(frame))
+    }
+
+    fn capacity(&self) -> usize {
+        self.limits.window + self.limits.queue
+    }
+
+    fn admit(&self, queue: &Queue, frame: &mut Option<Vec<u8>>) -> io::Result<Pending> {
+        let mut state = queue.state.lock().unwrap();
         if state.closing {
             return Err(broken());
         }
-        if state.waiting.len() + state.active >= self.limits.window + self.limits.queue {
+        if state.waiting.len() + state.active >= self.capacity() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let (reply, result) = mpsc::sync_channel(1);
+        let submitted = Instant::now();
         state.waiting.push_back(Job {
-            frame,
-            submitted: Instant::now(),
+            frame: frame.take().unwrap(),
+            submitted,
             reply,
         });
-        worker.queue.ready.notify_one();
-        Ok(Pending(result))
+        queue.ready.notify_one();
+        Ok(Pending {
+            result,
+            submitted,
+            lease: None,
+        })
     }
 
     /// Drain and reap one generation before spawning the next at the same

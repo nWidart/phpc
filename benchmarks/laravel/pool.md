@@ -4,6 +4,8 @@ The [Unix pool](../../src/pool/mod.rs) keeps a fixed number of child processes a
 
 See [worker startup, replacement and authentication](lifecycle.md) for concurrent cache extraction, the fresh-client recycling experiment and a separate authenticated workload.
 
+For open-loop authentication traffic, [session-aware admission](admission.md) covers automatic worker selection, overload, lost responses and process replacement.
+
 ## Results on macOS arm64
 
 PHP 8.4.29 NTS, Laravel 13.46.0 and 16 logical CPUs. The package contained 77 Composer packages, 4,818 vendor VM modules and two native application methods. Both preflights observed 381 VM loads. All 2,217,600 timed requests across the two sweeps passed. One-minute host load rose from 16.14 to 22.59 in the ascending sweep and moved from 20.64 to 18.45 in the descending sweep, reaching 28.0. All workers and clients shared the host.
