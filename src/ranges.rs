@@ -120,7 +120,7 @@ impl State {
     fn forget_writes(&mut self, steps: &[Step], writes: &mut [usize]) {
         for step in steps {
             match step {
-                Step::Append(_) => {}
+                Step::Append(_) | Step::StoreKey(_) => {}
                 Step::Set { dest, .. }
                 | Step::Exit { dest, .. }
                 | Step::Binary { dest, .. }
@@ -263,7 +263,7 @@ impl Analysis<'_> {
                 continue;
             }
             match *step {
-                Step::Append(_) => {}
+                Step::Append(_) | Step::StoreKey(_) => {}
                 Step::Join { .. } => unreachable!(),
                 Step::Exit { dest, value } => {
                     state.slots[dest] = state.get(value);

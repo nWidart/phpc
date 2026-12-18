@@ -23,7 +23,7 @@ Eligible arithmetic functions take one to four parameters and return `int` on ev
 
 The compiler [tracks integer ranges after inlining](linked-calls.md#integer-range-analysis). It removes an overflow check only when the entire result range fits a signed 64-bit integer. Set `PHPC_ANALYSIS=1` during a build to see the inferred bounds, remaining checks and required function bindings. The [parcel example](../examples/parcels/main.php) shows how a guard in a loop can prove arithmetic in other files safe.
 
-A function or method returning `array` can [build a fresh list](integer-reductions.md#returning-a-list) of integer results in a single loop. The compiler discards a partial list before replaying the original body.
+A function or method returning `array` can [build a fresh list](integer-reductions.md#returning-a-list) of integer results in a single loop. It can also [preserve keys and filter mixed values](integer-reductions.md#preserving-keys-and-filtering-mixed-values) from a runtime array. The compiler discards a partial list before replaying the original body.
 
 A separate [JSON pattern](../examples/checkout/README.md#native-dispatch) accepts one string and returns an integer. The compiler checks the complete decoder, validation loop and call to an earlier object reduction. It derives the field names, bounds and default from the source. `inspect` shows these and the zero-based consumer index under `schema` for `checked_json`.
 

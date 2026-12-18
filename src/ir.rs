@@ -32,6 +32,7 @@ pub enum Comparison {
 pub enum RowKind {
     // Loaded once per iteration, before any branches in the body.
     Integer { slot: usize },
+    Tested { slot: usize },
     Array,
     StdClass,
 }
@@ -44,6 +45,7 @@ pub enum ArrayKey {
 
 pub enum Step {
     Append(Value),
+    StoreKey(Value),
     Lookup {
         dest: usize,
         array: usize,
@@ -79,6 +81,7 @@ pub enum Step {
     },
     Each {
         array: usize,
+        keyed: bool,
         kind: RowKind,
         body: Vec<Step>,
     },
@@ -219,6 +222,7 @@ pub struct IntegerBody {
     pub effects: Effects,
     pub strings: std::collections::BTreeSet<usize>,
     // A parameter may be read as a long only on proven integer paths.
+    // A mixed array_param is passed as a raw zval and guarded at entry.
     pub mixed: std::collections::BTreeSet<usize>,
     pub nullable: std::collections::BTreeSet<usize>,
     pub array_param: Option<usize>,

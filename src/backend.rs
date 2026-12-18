@@ -430,6 +430,25 @@ fn emit_steps(
     let mut checked = 0;
     for step in steps {
         match *step {
+            Step::StoreKey(src) => {
+                // Use the ordinary PHP dimension-write rules, including the
+                // next automatic index after a negative or sparse key.
+                writeln!(c, "{indent}{{")?;
+                writeln!(
+                    c,
+                    "{indent}    zval item; ZVAL_LONG(&item, {});",
+                    value(src)
+                )?;
+                writeln!(
+                    c,
+                    "{indent}    if (key) zend_symtable_update(Z_ARRVAL(output), key, &item);"
+                )?;
+                writeln!(
+                    c,
+                    "{indent}    else zend_hash_index_update(Z_ARRVAL(output), index, &item);"
+                )?;
+                writeln!(c, "{indent}}}")?;
+            }
             Step::Append(src) => {
                 writeln!(
                     c,
@@ -496,6 +515,7 @@ fn emit_steps(
             }
             Step::Each {
                 array,
+                keyed,
                 kind,
                 ref body,
             } => {
@@ -508,7 +528,15 @@ fn emit_steps(
                 // Raw, read-only zvals. Never dereference references, invoke
                 // handlers, or convert data before deciding to replay.
                 writeln!(c, "{indent}zval *row;\n{indent}uint32_t visited = 0;")?;
-                writeln!(c, "{indent}ZEND_HASH_FOREACH_VAL(v{array}, row) {{")?;
+                if keyed {
+                    writeln!(c, "{indent}zend_ulong index; zend_string *key;")?;
+                    writeln!(
+                        c,
+                        "{indent}ZEND_HASH_FOREACH_KEY_VAL(v{array}, index, key, row) {{"
+                    )?;
+                } else {
+                    writeln!(c, "{indent}ZEND_HASH_FOREACH_VAL(v{array}, row) {{")?;
+                }
                 match kind {
                     RowKind::Integer { slot } => {
                         writeln!(
@@ -516,6 +544,17 @@ fn emit_steps(
                             "{indent}    if (Z_TYPE_P(row) != IS_LONG) goto fallback;"
                         )?;
                         writeln!(c, "{indent}    v{slot} = Z_LVAL_P(row);")?;
+                    }
+                    RowKind::Tested { slot } => {
+                        writeln!(
+                            c,
+                            "{indent}    if (Z_ISREF_P(row) || Z_TYPE_P(row) == IS_INDIRECT) goto fallback;"
+                        )?;
+                        writeln!(
+                            c,
+                            "{indent}    bool nonint{slot} = Z_TYPE_P(row) != IS_LONG;"
+                        )?;
+                        writeln!(c, "{indent}    if (!nonint{slot}) v{slot} = Z_LVAL_P(row);")?;
                     }
                     RowKind::Array | RowKind::StdClass => {
                         let table = if kind == RowKind::Array {
@@ -698,6 +737,9 @@ fn emit_kernel(
         writeln!(c, "    zval *raw{p};")?;
     }
     for p in body.nullable.iter().chain(&body.mixed) {
+        if Some(*p) == body.array_param {
+            continue;
+        }
         writeln!(c, "    bool nonint{p};")?;
     }
     if n == 0 {
@@ -745,6 +787,11 @@ fn emit_kernel(
         }
     }
     for p in &body.mixed {
+        if Some(*p) == body.array_param {
+            writeln!(c, "    if (Z_TYPE_P(raw{p}) != IS_ARRAY) goto fallback;")?;
+            writeln!(c, "    v{p} = Z_ARRVAL_P(raw{p});")?;
+            continue;
+        }
         writeln!(c, "    if (Z_ISREF_P(raw{p})) goto fallback;")?;
         writeln!(c, "    nonint{p} = Z_TYPE_P(raw{p}) != IS_LONG;")?;
         writeln!(c, "    if (!nonint{p}) v{p} = Z_LVAL_P(raw{p});")?;
