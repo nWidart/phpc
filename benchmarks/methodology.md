@@ -25,7 +25,12 @@ The runner invokes `cargo build --release --locked` once. It uses the reported e
   loads its own `native.so`. The [dispatch comparison](dispatch/README.md)
   also measures inline PHP and direct helper calls.
 - Dynamic compares the original PHP (`stock`) with its reusable `main.php`
-  (`build`). Both use array lookups and closures and run without an extension.
+  (`build`). PHP performs the array lookups and calls the two typed arrows.
+  Before timing the build, the runner inspects the fixture with the selected
+  compiler. When it selects both arrows, the runner requires `native.so` and
+  loads it for the build. Older compilers that select neither arrow must
+  produce a Zend-only build. A partial selection or different helper mapping
+  fails the run. Inspection time is excluded from `build_ns`.
 
 ## What is timed
 
@@ -50,11 +55,11 @@ The runner invokes `cargo build --release --locked` once. It uses the reported e
 The runner traces the one-iteration cold script and two warm batches of 257
 iterations each, crossing the byte mask boundary. For `batch` it traces the
 full requested iteration count if larger. Exact stderr must show native
-multiply then add per iteration for `wrappers`, one `phpc_native_2 native`
-line per batch for `batch`, and silence otherwise. It then checks two untraced
-batches at the requested size. All runs check the result, including every
-warmup. Untraced runs remove inherited `PHPC_TRACE` and require a successful
-exit and empty stderr.
+multiply then add per iteration for `wrappers` and compiled dynamic arrows,
+one `phpc_native_2 native` line per batch for `batch`, and silence for stock
+and Zend-only cases. It then checks two untraced batches at the requested size.
+All runs check the result, including every warmup. Untraced runs remove
+inherited `PHPC_TRACE` and require a successful exit and empty stderr.
 
 ## Reading the JSON
 
@@ -67,7 +72,9 @@ exit and empty stderr.
   tokenization and any C compilation.
   `total_bytes` includes generated C, while `runtime_bytes` counts only
   `main.php` and any `native.so`. PHP itself is excluded. `expected_build_trace`
-  describes a single call to `batch(1)`.
+  describes a single call to `batch(1)`. Check this field when comparing
+  dynamic rows across compiler revisions. The historical Zend-only control
+  had no native calls.
 - Under `fixtures → arithmetic|dynamic → modes → plain|opcache|jit → cold|warm
   → case`, compare matching rows. `samples_ns` contains successful
   process or batch latencies in run order. Percentiles use nearest rank
@@ -79,3 +86,6 @@ exit and empty stderr.
   `load_before` and `load_after` are host 1/5/15-minute load averages.
 
 These microbenchmarks measure this arithmetic boundary and its control only.
+
+Run `python3 -B benchmarks/test_run.py` to check dynamic plan, artifact
+and trace validation without building PHP or the compiler.
