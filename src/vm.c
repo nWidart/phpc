@@ -95,6 +95,7 @@ static void vm_check_system_id(void)
     if (cfg_get_string("phpc.system_id", &expected) == FAILURE ||
         strlen(expected) != sizeof(zend_system_id) ||
         memcmp(expected, zend_system_id, sizeof(zend_system_id)) != 0) {
+        PG(display_errors) = PHP_DISPLAY_ERRORS_STDERR;
         zend_error(E_ERROR, "phpc: Zend system ID mismatch");
     }
 }

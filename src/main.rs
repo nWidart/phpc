@@ -20,6 +20,18 @@ use std::process::{Command, ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+fn php_exit(status: std::process::ExitStatus) -> ExitCode {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            eprintln!("phpc: PHP terminated by signal {signal}");
+            return ExitCode::from(128 + signal as u8);
+        }
+    }
+    ExitCode::from(status.code().unwrap_or(1) as u8)
+}
+
 fn digest(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     format!("{:x}", Sha256::digest(bytes))
@@ -157,11 +169,11 @@ fn cli() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input, rest @ ..] if cmd == "run" => {
-            let program = frontend::compile(fs::read_to_string(input)?)?;
+            let program = frontend::compile_for_run(fs::read_to_string(input)?)?;
             let mut php = Command::new("php");
             php.arg("-n");
             let temp;
-            if !program.native.is_empty() {
+            if let Some(program) = program.filter(|p| !p.native.is_empty()) {
                 temp = tempfile::tempdir()?;
                 let out = temp.path();
                 emit(program, out, Target::Run)?;
@@ -169,7 +181,7 @@ fn cli() -> Result<ExitCode> {
                     .arg(format!("extension={}", out.join("native.so").display()));
             }
             let status = php.arg("-f").arg(input).arg("--").args(rest).status()?;
-            Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
+            Ok(php_exit(status))
         }
         _ => Err("usage: phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\

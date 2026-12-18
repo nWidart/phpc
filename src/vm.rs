@@ -120,8 +120,10 @@ pub fn compile(
     if program.has_payload {
         return Err("cannot pack __halt_compiler() payloads".into());
     }
+    // Record nonfatal compiler diagnostics in the cached module. Suppress
+    // their immediate display here so PHP emits them once, when loaded.
     let compile = format!(
-        "exit(\\{}\\phpc_compile_module($argv[1], $argv[2]) ? 0 : 1);",
+        "exit(@\\{}\\phpc_compile_module($argv[1], $argv[2]) ? 0 : 1);",
         program.helper_namespace
     );
     backend::emit(program, root, Target::Vm)?;
@@ -139,7 +141,7 @@ pub fn compile(
         }
         capture(
             loader()
-                .args(["-r", &compile, "--"])
+                .args(["-d", "opcache.record_warnings=1", "-r", &compile, "--"])
                 .arg(source)
                 .arg(format!("/__phpc__/{module}")),
         )?;
@@ -226,7 +228,7 @@ pub fn execute(bundle: &Path, args: &[OsString]) -> Result<ExitCode> {
     )?
     .args(args)
     .status()?;
-    Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
+    Ok(crate::php_exit(status))
 }
 
 // Only class-map entries with no source-relative operations are candidates.
