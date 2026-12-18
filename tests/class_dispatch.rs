@@ -223,3 +223,178 @@ $n = 10;
         "phpc_native_0 native\nphpc_native_1 native\n",
     );
 }
+
+#[test]
+fn forward_method_chain_fuses_getters_but_respects_overrides() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+namespace Shop;
+class Price {
+    public function total(int $count): int {
+        $sum = 0;
+        for ($i = 0; $i < $count; ++$i) {
+            $sum += $this->LINE($i & 15);
+        }
+        return $sum;
+    }
+    private function line(int $x): int { return $this->rate() * $x; }
+    public function rate(): int { return $this->amount; }
+    public int $amount = 7;
+}
+class Discount extends Price {
+    public function rate(): int { echo "discount\n"; return 2; }
+}
+$p = new Price;
+var_dump($p->rate(), $p->total(5));
+$p->amount = 11;
+var_dump($p->total(6), (new Discount)->total(3));
+unset($p->amount);
+var_dump($p->total(0));
+try { $p->total(2); } catch (\Error $e) {
+    var_dump($e->getMessage(), $e->getLine(), array_column($e->getTrace(), "function"));
+}
+"#,
+        None,
+        &[r"Shop\Price::total"],
+        concat!(
+            "phpc_native_0 native\nphpc_native_0 native\nphpc_native_0 fallback\n",
+            "phpc_native_0 native\nphpc_native_0 fallback\n"
+        ),
+    );
+}
+
+#[test]
+fn arithmetic_calls_remap_exits_and_guard_the_receiver_even_without_properties() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+class A {
+    protected function part(int $x, int $y): int {
+        if ($x < 0) { return $y - $x; }
+        return $x + $y;
+    }
+    public function pair(int $x, int $y): int {
+        return $this->part($x, $y) - $this->part($y, $x);
+    }
+}
+class B extends A {
+    protected function part(int $x, int $y): int { echo "$x/$y\n"; return $x; }
+}
+$a = new A;
+var_dump($a->pair(-4, 9), (new B)->pair(1, 7));
+try { $a->pair(PHP_INT_MAX, 1); } catch (TypeError $e) {
+    var_dump($e->getMessage(), $e->getLine(), array_column($e->getTrace(), "function"));
+}
+"#,
+        None,
+        &["A::part", "A::pair"],
+        concat!(
+            "phpc_native_1 native\nphpc_native_1 fallback\n",
+            "phpc_native_1 fallback\nphpc_native_0 fallback\n"
+        ),
+    );
+}
+
+#[test]
+fn ignored_arguments_and_hooks_replay_in_php_order() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+class C {
+    public int $x = 5;
+    public function get(int $unused): int { return $this->x; }
+    public function __get(string $key): int { echo "magic\n"; return 4; }
+    public function total(int $n): int {
+        $sum = 0;
+        for ($i = 0; $i < $n; ++$i) { $sum += $this->get($i + 9223372036854775807); }
+        return $sum;
+    }
+}
+$c = new C;
+var_dump($c->total(1));
+try { $c->total(2); } catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+unset($c->x);
+var_dump($c->total(1));
+"#,
+        None,
+        &["C::total"],
+        "phpc_native_0 native\nphpc_native_0 fallback\nphpc_native_0 fallback\n",
+    );
+}
+
+#[test]
+fn reject_method_cycles_dynamic_targets_effects_and_other_classes() {
+    compare(
+        r#"<?php
+declare(strict_types=1);
+class First {
+    public int $n = 8;
+    public function get(): int { return $this->n; }
+}
+class Second {
+    public function get(): int { echo "effect\n"; return 2; }
+    public function total(int $n): int { return $this->get() + $this->get() + $n; }
+    public function recur(int $n): int {
+        if ($n < 1) { return $n; }
+        return $this->recur($n - 1) + $this->get();
+    }
+    public function dynamic(string $method): int { return $this->$method() + $this->$method(); }
+    public function missing(int $n): int { return $this->other() + $this->other() + $n; }
+    public function __call(string $name, array $args): int { echo "missing\n"; return 5; }
+}
+$s = new Second;
+var_dump((new First)->get(), $s->total(3), $s->recur(3), $s->dynamic("get"), $s->missing(1));
+"#,
+        None,
+        &[],
+        "",
+    );
+}
+
+#[test]
+fn inline_only_helpers_keep_zend_entry_points_and_report_fused_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("entry.php");
+    fs::write(
+        &source,
+        r#"<?php
+declare(strict_types=1);
+class Meter {
+    public function __construct(private int $scale) {}
+    public function factor(): int { return $this->scale; }
+    public function line(int $x): int { return $this->factor() * $x; }
+    public function pair(int $x): int { return $this->line($x) + $this->line($x + 1); }
+}
+$m = new Meter(2);
+var_dump($m->factor(), $m->line(3), $m->pair(1));
+"#,
+    )
+    .unwrap();
+    let inspection = Command::new(PHPC)
+        .env("PHPC_INSPECT_SKIPS", "1")
+        .arg("inspect")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(inspection.status.success());
+    let skipped: Vec<serde_json::Value> = serde_json::from_slice(&inspection.stderr).unwrap();
+    let helpers: Vec<_> = skipped
+        .iter()
+        .filter(|row| row["reason"] == "inline_only")
+        .map(|row| row["function"].as_str().unwrap())
+        .collect();
+    assert_eq!(helpers, ["factor", "line"]);
+    let run = Command::new(PHPC)
+        .env("PHPC_ANALYSIS", "1")
+        .arg("run")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    let analysis: serde_json::Value = serde_json::from_slice(&run.stderr).unwrap();
+    assert_eq!(analysis["function"], "Meter::pair");
+    assert_eq!(analysis["effects"]["inlined_methods"], 4);
+    assert_eq!(analysis["effects"]["reads_properties"], true);
+    assert_eq!(run.stdout, b"int(2)\nint(6)\nint(6)\n");
+}

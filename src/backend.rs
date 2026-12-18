@@ -332,7 +332,7 @@ fn emit_region(
     json: Option<&JsonPlan>,
     fields: &mut BTreeMap<String, usize>,
 ) -> std::fmt::Result {
-    if body.effects.reads_properties {
+    if body.effects.reads_properties || body.effects.inlined_methods != 0 {
         let class = name.split_once("::").expect("property in method").0;
         let id = key_id(fields, class);
         writeln!(
@@ -340,6 +340,8 @@ fn emit_region(
             "    zend_object *receiver = phpc_receiver(execute_data, phpc_keys[{id}]);"
         )?;
         writeln!(c, "    if (!receiver) goto fallback;")?;
+    }
+    if body.effects.reads_properties {
         // A Property instruction owns a fresh, immutable destination. Reuse
         // it across loop iterations only after this path has actually run.
         // A replay, interrupt or return discards every local immediately.

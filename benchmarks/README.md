@@ -4,6 +4,8 @@ This directory holds every phpc benchmark: the runners, the fixtures and the mea
 
 All published results come from one 16-core Apple M3 Max (macOS arm64) with PHP 8.4.29 NTS. The machine was often busy, and each page records its load. Compare numbers only within one page. Separate runs of the same workload can differ by more than the effect being measured.
 
+The [same-class method comparison](coverage/method-calls.md) measures direct getters, two line calculations and loops from zero to 128 iterations.
+
 ## Where phpc stands
 
 | Workload | Result | Page |

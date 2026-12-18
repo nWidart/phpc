@@ -6,7 +6,7 @@ phpc reads a PHP file without executing it. It generates a PHP extension for eli
 
 ## Which functions qualify?
 
-Start with a UTF-8 file containing `declare(strict_types=1);`. Good candidates include integer arithmetic, a counted loop, or a read-only `foreach` over integers, array fields or plain objects. Some final-class methods and a [specific JSON checkout pattern](https://github.com/nWidart/phpc/tree/main/examples/checkout) also qualify.
+Start with a UTF-8 file containing `declare(strict_types=1);`. Good candidates include integer arithmetic, a counted loop, or a read-only `foreach` over integers, array fields or plain objects. Some methods of named classes and a [specific JSON checkout pattern](https://github.com/nWidart/phpc/tree/main/examples/checkout) also qualify.
 
 Writes to arrays, dynamic calls inside the function and other side effects keep it in Zend. Later functions can still qualify independently.
 
@@ -14,7 +14,7 @@ Writes to arrays, dynamic calls inside the function and other side effects keep 
 PHPC_INSPECT_SKIPS=1 phpc inspect script.php
 ```
 
-An empty JSON array means Zend handles everything. Check stderr for skipped functions.
+An empty JSON array means Zend handles everything. Check stderr for skipped functions. An `inline_only` method still runs in PHP when called directly. Its body can become part of a larger native method, such as a loop calling a pricing helper on `$this`. The compiler checks the receiver before using that shortcut. Subclass overrides still run through Zend.
 
 ## Why keep the original body?
 

@@ -164,6 +164,7 @@ struct Parser<'a, 'scope> {
     imports: Imports<'scope>,
     effects: Effects,
     remaining: usize,
+    methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
@@ -197,6 +198,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             effects: Effects::default(),
             // Bound code growth even for chains of repeated calls.
             remaining: 512,
+            methods: None,
             properties: None,
             locals: BTreeMap::new(),
             slots: 0,
@@ -635,12 +637,30 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         Some(yes_exits && no_exits)
     }
 
-    fn read_variable(&mut self, steps: &mut Vec<Step>) -> Option<Value> {
+    fn read_variable(&mut self, steps: &mut Vec<Step>, depth: u8) -> Option<Value> {
         if self.peek()? == "$this" {
             self.take()?;
             self.expect("->")?;
             let field = self.take()?;
-            if field.kind != Kind::Name || !self.properties?.contains(field.text.as_str()) {
+            if field.kind != Kind::Name {
+                return None;
+            }
+            if self.peek()? == "(" {
+                // Method names fold ASCII case, property names do not. Only
+                // summaries from the current class can be substituted here.
+                let Some(target) = self.methods?.get(&field.text.to_ascii_lowercase()) else {
+                    self.rejection_reason = "unresolved_method";
+                    return None;
+                };
+                let body = target.integer()?;
+                self.effects.inlined_methods += 1 + body.effects.inlined_methods;
+                if self.effects.inlined_methods > 32 {
+                    return None;
+                }
+                self.effects.reads_properties |= body.effects.reads_properties;
+                return self.expand(steps, depth, body, target.params.len(), false);
+            }
+            if !self.properties?.contains(field.text.as_str()) {
                 return None;
             }
             self.remaining = self.remaining.checked_sub(1)?;
@@ -776,9 +796,24 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 .insert(target.name.to_ascii_lowercase());
             (target, true)
         };
+        let body = callee.integer()?;
+        if !body.effects.can_inline() {
+            return None;
+        }
+        self.expand(steps, depth, body, callee.params.len(), external)
+    }
+
+    fn expand(
+        &mut self,
+        steps: &mut Vec<Step>,
+        depth: u8,
+        callee: &IntegerBody,
+        arity: usize,
+        external: bool,
+    ) -> Option<Value> {
         self.expect("(")?;
         let mut args = Vec::new();
-        for i in 0..callee.params.len() {
+        for i in 0..arity {
             if i != 0 {
                 self.expect(",")?;
             }
@@ -786,12 +821,8 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         self.expect(")")?;
 
-        // Parameters are read-only. Substitute the already evaluated values
-        // and give all callee locals and intermediate results fresh slots.
-        let callee = callee.integer()?;
-        if !callee.effects.can_inline() {
-            return None;
-        }
+        // Evaluate arguments first, including those unused by the callee.
+        // Remap each local and intermediate to a fresh slot.
         self.effects.include(&callee.effects, external);
         let mut inline = Inline {
             args: &args,
@@ -811,7 +842,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         let token = self.tokens.first()?;
         let mut lhs = match token.kind {
-            Kind::Variable => self.read_variable(steps)?,
+            Kind::Variable => self.read_variable(steps, depth)?,
             Kind::Integer => {
                 let digits = &self.take()?.text;
                 if digits.len() > 1 && digits.starts_with('0') {
@@ -917,10 +948,11 @@ impl Inline<'_> {
                         no: b,
                     }
                 }
-                Step::Property { .. }
-                | Step::Loop { .. }
-                | Step::Each { .. }
-                | Step::Field { .. } => return None,
+                Step::Property { dest, ref name } => Step::Property {
+                    dest: self.local(dest),
+                    name: name.clone(),
+                },
+                Step::Loop { .. } | Step::Each { .. } | Step::Field { .. } => return None,
             });
         }
         Some(())
