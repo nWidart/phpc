@@ -80,7 +80,9 @@ function tree(string $dir, bool $assets): void {
 // Recognize the common rooted include idioms without evaluating expressions.
 function includes(string $path): void {
     global $warnings;
-    $tokens = array_values(array_filter(PhpToken::tokenize(file_get_contents($path)),
+    $bytes = file_get_contents($path);
+    // Scanner warnings belong to the script when PHP loads it.
+    $tokens = array_values(array_filter(@PhpToken::tokenize($bytes),
         static fn($t) => !$t->isIgnorable()));
     foreach ($tokens as $i => $token) {
         if (!$token->is([T_REQUIRE, T_REQUIRE_ONCE, T_INCLUDE, T_INCLUDE_ONCE])) continue;

@@ -376,6 +376,8 @@ pub fn compile_project(
     };
     let system = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system)?;
+    // Strict modules replay compiler warnings from bytecode on first load.
+    let suppress = if plan.is_some() { "@" } else { "" };
     let mixed = if plan.is_some() { "false" } else { "true" };
     let compile = format!(
         r#"
@@ -385,7 +387,7 @@ foreach (array_slice($argv, 1) as $path) {{
     if ({mixed}) foreach (PhpToken::tokenize(file_get_contents($file)) as $token) {{
         if ($token->is($physical)) continue 2;
     }}
-    if (!\{namespace}\phpc_compile_module($file, '/__phpc__/'.$path)) {{
+    if (!{suppress}\{namespace}\phpc_compile_module($file, '/__phpc__/'.$path)) {{
         throw new RuntimeException("cannot compile $path");
     }}
     echo $path, PHP_EOL;
@@ -393,9 +395,12 @@ foreach (array_slice($argv, 1) as $path) {{
     );
     // Bound both the argument list and compiler memory. No module is executed.
     for group in candidates.chunks(128) {
+        let mut cmd = loader();
+        if plan.is_some() {
+            cmd.args(["-d", "opcache.record_warnings=1"]);
+        }
         let compiled = capture(
-            loader()
-                .current_dir(root)
+            cmd.current_dir(root)
                 .args(["-r", &compile, "--"])
                 .args(group),
         )?;

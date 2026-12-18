@@ -129,6 +129,9 @@ fn cli() -> Result<ExitCode> {
         }
         _ => laravel::Mode::Off,
     };
+    if strict && args.len() != 4 {
+        return Err("standalone --composer-vm --no-source requires an entry and output".into());
+    }
     match args.as_slice() {
         [cmd, input] if cmd == "audit" => {
             source::audit(input.as_ref(), None)?;

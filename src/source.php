@@ -23,7 +23,7 @@ function classify(string $path, string $entry, bool $explicit): string
         return 'unsupported VM module name';
     }
     try {
-        foreach (PhpToken::tokenize($bytes, TOKEN_PARSE) as $token) {
+        foreach (@PhpToken::tokenize($bytes, TOKEN_PARSE) as $token) {
             if ($token->id === T_HALT_COMPILER) return '__halt_compiler requires original bytes';
         }
     } catch (ParseError $e) {

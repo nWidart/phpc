@@ -310,3 +310,52 @@ fn audit_lists_modules_resources_and_source_blockers_without_execution() {
 fn rejects_php_in_assets_without_publishing() {
     assert_rejected("lang/message.txt", "<?= 'Hello' ?>");
 }
+
+#[test]
+fn compiler_warnings_are_replayed_only_for_loaded_modules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fixture(&root);
+    let app = root.join("original");
+    write(
+        &app,
+        "main.php",
+        r#"<?php
+echo "before\n";
+require_once __DIR__.'/config/warn.php';
+require_once __DIR__.'/config/warn.php';
+echo "after\n";
+"#,
+    );
+    write(&app, "config/warn.php", r#"<?php echo "\542\n";"#);
+    write(&app, "config/unused.php", r#"<?php echo "\400";"#);
+    let stock = Command::new("php")
+        .arg("-n")
+        .arg(app.join("main.php"))
+        .output()
+        .unwrap();
+    assert!(
+        stock.status.success() && stock.stderr.is_empty(),
+        "{stock:?}"
+    );
+    let expected = String::from_utf8(stock.stdout)
+        .unwrap()
+        .replace(app.to_str().unwrap(), "/__phpc__");
+    assert_eq!(
+        expected.matches("Octal escape sequence overflow").count(),
+        1
+    );
+    let built = build(&root);
+    assert!(built.status.success(), "{built:?}");
+    assert!(!String::from_utf8_lossy(&built.stderr).contains("Octal escape"));
+    fs::remove_dir_all(app).unwrap();
+    for _ in 0..2 {
+        let run = Command::new(root.join("tool"))
+            .env("TMPDIR", &root)
+            .output()
+            .unwrap();
+        assert_eq!(run.status, stock.status, "{run:?}");
+        assert_eq!(run.stderr, stock.stderr);
+        assert_eq!(run.stdout, expected.as_bytes(), "{run:?}");
+    }
+}
