@@ -4,6 +4,8 @@
 
 This is an opt-in toolchain for PHP **8.4.29 NTS**. The [existing launcher](standalone.md) remains available for applications that need the installed PHP extension set or a physical resource tree.
 
+For a prebuilt toolchain with both CLI and HTTP support, [install the web SDK](web-sdk.md).
+
 ## Build the toolchain once
 
 Build natively on each target. Verified hosts are macOS arm64 and Debian 12 arm64 with glibc. The builder also accepts Linux x86-64, which still needs a verification run. The toolchain records its OS, architecture and PHP version. Existing macOS v1 installations still support the fixed profile. Rebuild in a new directory for the extension registry.
@@ -65,7 +67,7 @@ x86-64 support.
 
 ### Runtime profile
 
-The build produces a normal CLI and shared OPcache for generating bytecode, plus a static library for linking applications. The compiler selects that CLI and its php-config for embedded builds. The [available profile](../experiments/embedded/configure.sh) includes mbstring, OpenSSL, XML, sessions, fileinfo, PDO and SQLite. Other extensions such as curl, intl, GD and MySQL are absent. Review discovery warnings and test the code paths you need. The builder does not bundle external data such as CA stores or OpenSSL providers. Review licenses and distribution requirements before shipping any runtime.
+The build produces a normal CLI and shared OPcache for generating bytecode, plus a static library for linking applications. The compiler selects that CLI and its php-config for embedded builds. The [available profile](../experiments/embedded/configure.sh) includes mbstring, OpenSSL, XML, sessions, fileinfo, PDO and SQLite. Add `--web` to `build.py` for curl and PDO MySQL via mysqlnd. On Debian this also needs `libcurl4-openssl-dev` when building and `libcurl4` when running a curl application. Neither profile includes intl or GD. Review discovery warnings and test the code paths you need. The builder does not bundle external data such as CA stores or OpenSSL providers. Review licenses and distribution requirements before shipping any runtime.
 
 ## Build an application
 
@@ -138,7 +140,7 @@ target/release/phpc standalone --embedded --auto-extensions --extension pdo_sqli
   --composer project/console.php target/small-command
 ~~~
 
-The [scanner](../src/embedded/extensions.php) runs on the full build CLI without executing the application. It matches PHP symbols and simple literal names against the installed functions, constants and classes. It scans every selected module, including precompiled templates, and recognizes literal SQLite PDO connection strings. Composer builds merge production `ext-*` requirements from the root and installed packages, respecting providers and replacements. A missing declared or manual requirement stops the build and identifies its origin. Composer version constraints still need to be verified during installation.
+The [scanner](../src/embedded/extensions.php) runs on the full build CLI without executing the application. It matches PHP symbols and simple literal names against the installed functions, constants and classes. It scans every selected module, including precompiled templates, and recognizes literal SQLite and MySQL PDO connection strings. Composer builds merge production `ext-*` requirements from the root and installed packages, respecting providers and replacements. A missing declared or manual requirement stops the build and identifies its origin. Composer version constraints still need to be verified during installation.
 
 The base registry includes date, hash, JSON, PCRE, random, reflection, SPL and standard. Core, OPcache and phpc are intrinsic. Required extension dependencies are added recursively. The compiler preserves upstream registration order, links a matching build-time PHP producer, checks its loaded extensions and links the same registry into the final app. The linker can omit unreferenced objects. A smaller module count does not guarantee every underlying library can be removed.
 

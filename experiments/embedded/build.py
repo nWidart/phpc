@@ -95,6 +95,7 @@ def finish(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--web", action="store_true", help="include curl and PDO MySQL for web SDKs")
     parser.add_argument("php_src", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
@@ -109,7 +110,8 @@ def main():
         subprocess.run(["tar", "-xf", "-"], stdin=git.stdout, cwd=root, check=True)
         if git.wait():
             raise SystemExit("missing php-8.4.29 in the local repository")
-    subprocess.run(["sh", HERE / "configure.sh"], cwd=root, check=True)
+    extra = ["--with-curl", "--with-pdo-mysql=mysqlnd"] if args.web else []
+    subprocess.run(["sh", HERE / "configure.sh", *extra], cwd=root, check=True)
     finish(root)
 
 

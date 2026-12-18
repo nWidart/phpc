@@ -6,7 +6,9 @@ This is experimental. Use it for local testing. Rust serves packaged public asse
 
 ## Prepare the builder
 
-Build the [embedded PHP 8.4.29 NTS toolchain](embedded.md#build-the-toolchain-once) for your target and export `PHPC_EMBED_RUNTIME` as shown there. Use a current v2 SDK. From the same phpc checkout, build the compiler and Rust server library together.
+[Download and verify the matching web SDK](web-sdk.md) for macOS arm64 or Linux amd64/arm64. Set `PHPC_EMBED_RUNTIME`, put its `bin` on PATH and unset `PHPC_SERVER_LIB`. Then [try a page](#try-a-page).
+
+For development from source, build the [embedded PHP 8.4.29 NTS toolchain](embedded.md#build-the-toolchain-once) for your target and export `PHPC_EMBED_RUNTIME` as shown there. Use a current v2 SDK. Add `--web` to the builder for curl and PDO MySQL. From the same phpc checkout, build the compiler and Rust server library together.
 
 ```sh
 cargo build --release --locked
@@ -15,7 +17,7 @@ export PHPC_SERVER_LIB="$PWD/server/target/release/libphpc_server_v1.a"
 export PATH="$PWD/target/release:$PHPC_EMBED_RUNTIME/bin:$PATH"
 ```
 
-These settings are for the build machine. If `PHPC_SERVER_LIB` is unset, phpc looks for `libphpc_server_v1.a` directly inside `PHPC_EMBED_RUNTIME`. Rebuild the archive when updating phpc.
+These settings are for the private build machine. If `PHPC_SERVER_LIB` is unset, phpc looks for `libphpc_server_v1.a` directly inside `PHPC_EMBED_RUNTIME`. Rebuild the archive when updating phpc.
 
 ## Try a page
 

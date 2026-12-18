@@ -73,7 +73,7 @@ php -d "extension=$PWD/dist/native.so" dist/main.php
 
 ## Serve a compiled page
 
-After [building the embedded runtime and Rust server](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
+After [installing a matching web SDK](docs/web-sdk.md) or [building from source](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
 
 ```sh
 phpc build --web -o ./site
@@ -145,7 +145,7 @@ php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0
 
 ## Ship one executable
 
-`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console. For HTTP, use [a web build](#serve-a-compiled-page). First build the pinned PHP 8.4.29 toolchain from a clone of this repository, as [the embedded runtime guide](docs/embedded.md) describes.
+`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console. For HTTP, use [a web build](#serve-a-compiled-page). Use the [web SDK](docs/web-sdk.md) or [build the pinned PHP 8.4.29 toolchain](docs/embedded.md).
 
 ```sh
 phpc standalone --embedded --composer bin/console ../build/my-command

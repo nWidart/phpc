@@ -1,5 +1,6 @@
 // VM bundles for the pinned, statically linked PHP toolchain.
 mod extensions;
+mod sdk;
 mod web;
 use crate::{Result, digest, launch, vm};
 use std::collections::BTreeSet;
@@ -13,28 +14,13 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn toolchain() -> Result<PathBuf> {
-    let dir = env::var_os("PHPC_EMBED_RUNTIME").ok_or(
-        "set PHPC_EMBED_RUNTIME to the install directory from experiments/embedded/build.py",
-    )?;
-    let dir = PathBuf::from(dir).canonicalize()?;
+fn toolchain(web: bool) -> Result<(PathBuf, PathBuf)> {
+    let dir = env::var_os("PHPC_EMBED_RUNTIME")
+        .ok_or("set PHPC_EMBED_RUNTIME to the extracted SDK or private PHP install directory")?;
+    let dir = PathBuf::from(dir)
+        .canonicalize()
+        .map_err(|e| format!("cannot open PHPC_EMBED_RUNTIME: {e}"))?;
     let bin = dir.join("bin");
-    let system = if cfg!(target_os = "macos") {
-        "darwin"
-    } else {
-        "linux"
-    };
-    let expected = format!("phpc-8.4.29-{system}-{}-v2", env::consts::ARCH);
-    let version = fs::read_to_string(dir.join("embedded.version"))?;
-    let legacy = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && version.trim() == "phpc-8.4.29-arm64-v1";
-    if (!legacy && version.trim() != expected)
-        || !["bin/php", "bin/php-config", "libphpc.a"]
-            .iter()
-            .all(|p| dir.join(p).is_file())
-    {
-        return Err("unsupported embedded PHP toolchain".into());
-    }
     // The existing tokenizer, lint probes and extension builder all use PATH.
     // Scope the toolchain to this build, without changing the caller's environment.
     let path = env::var_os("PATH").unwrap_or_default();
@@ -46,7 +32,8 @@ fn toolchain() -> Result<PathBuf> {
             .exec()
             .into());
     }
-    Ok(dir)
+    let opcache = sdk::opcache(&dir, web)?;
+    Ok((dir, opcache))
 }
 
 const MAX_NAME: usize = 1023 - "/__phpc__/".len();
@@ -317,7 +304,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     if output.try_exists()? {
         return Err("output already exists".into());
     }
-    let runtime = toolchain()?;
+    let (runtime, opcache) = toolchain(server_build)?;
     let server = if server_build {
         Some(web::library(&runtime)?)
     } else {
@@ -329,7 +316,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     let loader = |producer: &Path| {
         let mut cmd = launch::loader(
             producer,
-            Path::new("opcache"),
+            &opcache,
             &root,
             &root.join("native.so"),
             &root,
@@ -348,19 +335,13 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         let namespace =
             project.stage(&root, crate::backend::Target::Vm, crate::laravel::Mode::Off)?;
         let plan = crate::packaging::strict_plan(&project, &root, policy)?;
-        let selected = if auto {
+        let selected = if auto || web {
             let files: Vec<_> = plan
                 .modules
                 .iter()
                 .map(|name| root.join("app").join(name))
                 .collect();
-            Some(extensions::select(
-                &runtime,
-                &root,
-                &files,
-                &project.extensions,
-                &manual,
-            )?)
+            extensions::select(&runtime, &root, &files, &project.extensions, &manual, auto)?
         } else {
             None
         };
@@ -384,7 +365,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
             plan.resources,
         )
     } else {
-        let selected = if auto {
+        let selected = if auto || web {
             // Only pass absolute filesystem paths to PHP. A relative path
             // containing :// must never select a stream wrapper while scanning.
             let mut files = vec![entry.canonicalize()?];
@@ -393,13 +374,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
                 let name = vm::module_name(module.to_str().ok_or("invalid module")?, true)?;
                 files.push(base.join(name).canonicalize()?);
             }
-            Some(extensions::select(
-                &runtime,
-                &root,
-                &files,
-                &Default::default(),
-                &manual,
-            )?)
+            extensions::select(&runtime, &root, &files, &Default::default(), &manual, auto)?
         } else {
             None
         };
@@ -448,7 +423,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         #[cfg(target_os = "linux")]
         cc.args(["-lrt", "-lutil"]);
     }
-    extensions::link(&mut cc, &runtime);
+    extensions::link(&mut cc, &runtime)?;
     let status = cc.arg("-o").arg(&pending).status()?;
     if !status.success() {
         return Err("cannot link embedded executable".into());
