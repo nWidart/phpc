@@ -1,0 +1,226 @@
+#![cfg(target_os = "macos")]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn write(app: &Path, file: &str, source: &str) {
+    let path = app.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, source).unwrap();
+}
+
+fn fixture(root: &Path) {
+    let app = root.join("original");
+    write(
+        &app,
+        "composer.json",
+        r#"{
+            "name": "example/receipt",
+            "autoload": {
+                "psr-4": {"Shop\\": "src/"},
+                "files": ["helpers.php"]
+            }
+        }"#,
+    );
+    write(
+        &app,
+        "helpers.php",
+        "<?php function quantity() { return 7; }",
+    );
+    write(
+        &app,
+        "src/Pricing.php",
+        r#"<?php
+declare(strict_types=1);
+namespace Shop;
+final class Pricing {
+    public function total(int $unit, int $count): int {
+        return $unit * $count;
+    }
+}
+"#,
+    );
+    write(
+        &app,
+        "config/order.php",
+        r#"<?php
+++$loads;
+return [Shop\Pricing::class, 'total', 6];
+"#,
+    );
+    write(&app, "lang/label.txt", "items");
+    write(
+        &app,
+        "main.php",
+        r#"<?php
+$loader = require __DIR__ . '/vendor/autoload.php';
+$loads = 0;
+[$class, $method, $unit] = include __DIR__ . '/config/order.php';
+require_once __DIR__ . '/config/order.php';
+if (isset($loader->getClassMap()[$class]) || class_exists($class, false)) {
+    throw new Exception('Expected lazy PSR-4 lookup');
+}
+$pricing = new $class();
+$reflection = new ReflectionMethod($pricing, $method);
+echo file_get_contents(__DIR__ . '/lang/label.txt'), ' ', $pricing->$method($unit, quantity()), PHP_EOL;
+echo $reflection->getDeclaringClass()->getName(), '::', $reflection->getName(), ' ',
+     $reflection->invoke($pricing, 5, 3), PHP_EOL;
+echo json_encode([
+    $loads,
+    $reflection->getFileName() === __DIR__ . '/src/Pricing.php',
+    file_exists(__DIR__ . '/src/Pricing.php'),
+    is_file(__DIR__ . '/config/order.php'),
+    is_dir(__DIR__ . '/src'),
+    file_exists(__DIR__ . '/src/Missing.php'),
+    is_file(__DIR__ . '/src'),
+    is_dir(__DIR__ . '/src/Pricing.php'),
+]), PHP_EOL;
+"#,
+    );
+    let dump = Command::new("composer")
+        .current_dir(&app)
+        .env("COMPOSER_HOME", root.join("home"))
+        .env("COMPOSER_DISABLE_NETWORK", "1")
+        .env_remove("COMPOSER")
+        .env_remove("COMPOSER_VENDOR_DIR")
+        .args([
+            "dump-autoload",
+            "--no-interaction",
+            "--no-plugins",
+            "--no-scripts",
+            "--no-dev",
+        ])
+        .output()
+        .expect("install Composer 2 on PATH for the offline autoload fixture");
+    assert!(dump.status.success(), "{dump:?}");
+}
+
+fn build(root: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .current_dir(root)
+        .args([
+            "standalone",
+            "--composer-vm",
+            "--no-source",
+            "original/main.php",
+            "tool",
+        ])
+        .output()
+        .unwrap()
+}
+
+fn assert_no_source(dir: &Path) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
+            assert_no_source(&path);
+        } else {
+            assert!(kind.is_file(), "unexpected cache entry {path:?}");
+            let data = fs::read(&path).unwrap();
+            if path.extension().is_some_and(|ext| ext == "php") {
+                assert!(data.is_empty(), "nonempty PHP placeholder {path:?}");
+            }
+            if let Ok(text) = std::str::from_utf8(&data) {
+                assert!(!text.contains("<?php"), "PHP source in {path:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn moved_composer_vm_runs_without_readable_php() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fixture(&root);
+    let stock = Command::new("php")
+        .current_dir(&root)
+        .args(["-n", "original/main.php"])
+        .output()
+        .unwrap();
+    assert!(
+        stock.status.success() && stock.stderr.is_empty(),
+        "{stock:?}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&stock.stdout),
+        "items 42\nShop\\Pricing::total 15\n[1,true,true,true,true,false,false,false]\n"
+    );
+
+    let built = build(&root);
+    assert!(built.status.success(), "{built:?}");
+    fs::remove_dir_all(root.join("original")).unwrap();
+    let dest = root.join("new location");
+    fs::create_dir(&dest).unwrap();
+    let moved = dest.join("receipt");
+    fs::rename(root.join("tool"), &moved).unwrap();
+    let scratch = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(&root)
+        .unwrap();
+    let run = Command::new(&moved)
+        .current_dir(&dest)
+        .env_clear()
+        .env("TMPDIR", scratch.path())
+        .env("PATH", "")
+        .env("PHPC_TRACE", "1")
+        .env("PHPC_VM_TRACE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(run.status, stock.status, "{run:?}");
+    assert_eq!(run.stdout, stock.stdout, "{run:?}");
+    let trace = String::from_utf8(run.stderr).unwrap();
+    for (line, count) in [
+        ("phpc_vm main.php", 1),
+        ("phpc_vm vendor/autoload.php", 1),
+        ("phpc_vm vendor/composer/autoload_real.php", 1),
+        ("phpc_vm vendor/composer/ClassLoader.php", 1),
+        ("phpc_vm helpers.php", 1),
+        ("phpc_vm config/order.php", 1),
+        ("phpc_vm src/Pricing.php", 1),
+        // Pricing::total is the only eligible kernel, called dynamically and via reflection.
+        ("phpc_native_0 native", 2),
+    ] {
+        assert_eq!(
+            trace.lines().filter(|s| *s == line).count(),
+            count,
+            "{line}: {trace}"
+        );
+    }
+
+    let project = fs::read_dir(scratch.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.join("modules.idx").is_file())
+        .expect("missing project cache in private TMPDIR");
+    assert_eq!(
+        fs::read(project.join("app/lang/label.txt")).unwrap(),
+        b"items"
+    );
+    assert_no_source(&project);
+}
+
+fn assert_rejected(file: &str, source: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fixture(root);
+    write(&root.join("original"), file, source);
+    let result = build(root);
+    assert!(!result.status.success(), "{file}: {result:?}");
+    assert!(!root.join("tool").try_exists().unwrap(), "{file}");
+    let diagnostic = String::from_utf8_lossy(&result.stderr);
+    assert!(diagnostic.contains(file), "{file}: {diagnostic}");
+}
+
+#[test]
+fn rejects_halt_compiler_without_publishing() {
+    assert_rejected("src/Payload.php", "<?php __halt_compiler();payload");
+}
+
+#[test]
+fn rejects_blade_template_without_publishing() {
+    assert_rejected("resources/views/order.blade.php", "Total: {{ $total }}");
+}
