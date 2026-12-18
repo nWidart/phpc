@@ -1,5 +1,16 @@
 [
   {
+    "source": "composer-profile/loops",
+    "published": "2026-12-18T21:59:31+01:00",
+    "measured": "2026-12-18",
+    "commit": "43d542f",
+    "group": "native",
+    "outcome": "mixed",
+    "metric": "Warm two-rate quote for 1,024 parcels · median µs per request · lower is better",
+    "rows": [["Stock PHP", 52.18], ["Default", 43.49], ["Previous profile", 47.29], ["New profile", 43.33]],
+    "note": "Keeping the unseen express loop cut warm time by 8.4% against the previous profile and matched default speed. Cold two-rate time rose from 57.82 to 59.35 ms on a busy host."
+  },
+  {
     "source": "composer-profile/README",
     "published": "2026-12-18T21:27:09+01:00",
     "measured": "2026-12-18",
