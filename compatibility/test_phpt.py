@@ -35,7 +35,7 @@ case "$1" in
     pack)
         if test "$2" = "--files"; then
             test "$5" = "--asset"
-            test "$6" = "input.txt"
+            case "$6" in input.txt|input.inc) ;; *) exit 88 ;; esac
             mkdir -p "$4/files"
             cp "$3" "$6" "$4/files/"
             touch should-disappear
@@ -363,6 +363,15 @@ Print the entry path
         case = CASE.replace('echo "answer=42\\n"', '''echo "answer=", file_get_contents(__DIR__ . '/input.txt'), "\\n"''')
         self.suite({"asset.phpt": case}, 0, "--files")
         self.assertEqual((self.base / "phpc.log").read_text(), "run\npack\nexec\n")
+
+    def test_runtime_includes_require_physical_files_and_travel_as_assets(self):
+        (self.root / "input.inc").write_text('<?php echo "answer=42\\n";')
+        case = CASE.replace('echo "answer=42\\n"', "require __DIR__ . '/input.inc'")
+        (self.root / "asset.phpt").write_text(case)
+        proc = self.cli("--files", "--runtime-includes", "asset.phpt")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertTrue(json.loads(proc.stdout)["runtime_includes"])
+        self.assertEqual(self.cli("--runtime-includes", "asset.phpt").returncode, 2)
 
     def test_external_source_is_hashed_and_confined(self):
         case = "--TEST--\nexternal\n--FILE_EXTERNAL--\nexternal.inc\n--EXPECT--\n42\n"

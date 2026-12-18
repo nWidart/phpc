@@ -25,6 +25,7 @@ SUITES = {
     "local": ["--local"],
     "moved": ["--files"],
     "files": ["--files", "--php-src", COMPAT / "files", "relocation.phpt"],
+    "includes": ["--files", "--runtime-includes", "--php-src", COMPAT / "files", "late-include.phpt"],
     "controls": ["--php-src", COMPAT, *CONTROLS],
 }
 STDLIB = {"stdlib": [], "stdlib-moved": ["--files"], "stdlib-controls": ["--controls"]}
@@ -58,6 +59,8 @@ def check_suite(suite, cases, minor):
         expected = set(CONTROLS)
     elif suite == "files":
         expected = {"relocation.phpt"}
+    elif suite == "includes":
+        expected = {"late-include.phpt"}
     else:
         expected = set((HERE / "fixtures.txt").read_text().splitlines())
     problems = []
@@ -100,7 +103,9 @@ def run_suite(suite, args, environment, output):
     require(proc.returncode == int(bool(report["summary"]["FAIL"] or not report["summary"]["PASS"])),
             f"unexpected driver exit {proc.returncode}")
     require(all(report[key] == environment[key] for key in ("version", "php"))
-            and report["local"] == (suite == "local") and report["files"] == (suite in ("files", "moved"))
+            and report["local"] == (suite == "local")
+            and report["files"] == (suite in ("files", "moved", "includes"))
+            and report.get("runtime_includes", False) == (suite == "includes")
             and not report["allow_unlimited_memory"] and report["timeout"] == 30
             and report["jobs"] == args.jobs, "unexpected driver environment")
     report["environment"] = environment

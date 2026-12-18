@@ -84,6 +84,27 @@ class Comparisons(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(report(case()), bad)
 
+    def test_test_module_identity_scope_and_memory_policy_must_match(self):
+        baseline = dict(report(case(zend_test=True)), zend_test="/a/zend_test.so",
+                        zend_test_sha256="b" * 64, allow_large_memory=True)
+        moved = dict(baseline, zend_test="/b/zend_test.so")
+        self.assertEqual(compare(baseline, moved)["status"], "ok")
+        for changes in (dict(zend_test_sha256="c" * 64), dict(allow_large_memory=False),
+                        dict(results=[case()])):
+            self.assertEqual(compare(baseline, dict(moved, **changes))["status"], "incomparable")
+        for invalid in (report(case(zend_test=True)), dict(baseline, zend_test_sha256=""),
+                        dict(baseline, allow_large_memory=1)):
+            with self.assertRaises(ValueError):
+                validate(invalid)
+
+    def test_include_compilation_strategy_is_part_of_report_identity(self):
+        original = report(case())
+        with self.assertRaises(ValueError):
+            validate(dict(original, runtime_includes=True))
+        physical = dict(original, files=True)
+        runtime = dict(physical, runtime_includes=True)
+        self.assertEqual(compare(physical, runtime)["status"], "incomparable")
+
     def test_real_process_faults_are_not_ordinary_known_failures(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

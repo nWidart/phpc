@@ -34,9 +34,16 @@ def validate(report):
     for key in ("php", "version", "phpc", "root"):
         require(isinstance(report.get(key), str) and report[key], f"invalid {key}")
     require(digest(report.get("phpc_sha256")), "invalid compiler hash")
+    if "zend_test" in report or "zend_test_sha256" in report:
+        require(isinstance(report.get("zend_test"), str) and report["zend_test"]
+                and digest(report.get("zend_test_sha256")), "invalid zend_test identity")
+    require(type(report.get("allow_large_memory", False)) is bool, "invalid large memory policy")
     for key in ("local", "files", "allow_unlimited_memory"):
         require(type(report.get(key)) is bool, f"invalid {key}")
     require(not (report["local"] and report["files"]), "conflicting modes")
+    if "runtime_includes" in report:
+        require(report["runtime_includes"] is True and (report["local"] or report["files"]),
+                "runtime includes need a physical tree")
     timeout = report.get("timeout")
     require(type(timeout) in (float, int) and math.isfinite(timeout) and timeout > 0,
             "invalid timeout")
@@ -56,6 +63,9 @@ def validate(report):
                 f"{name}: invalid fixture hashes")
         if "source_sha256" in row:
             require(digest(row["source_sha256"]), f"{name}: invalid source hash")
+        if "zend_test" in row:
+            require(row["zend_test"] is True and "zend_test" in report,
+                    f"{name}: unexpected zend_test selection")
         status = row.get("status")
         require(status in STATUSES, f"{name}: invalid status")
         if status != "PASS":
@@ -105,10 +115,11 @@ def hazards(row):
 def compare(before, after):
     old, new = validate(before), validate(after)
     changed = [key for key in ("php", "version", "local", "files", "timeout", "jobs",
-                               "allow_unlimited_memory", "environment")
+                               "allow_unlimited_memory", "allow_large_memory",
+                               "zend_test_sha256", "runtime_includes", "environment")
                if before.get(key) != after.get(key)]
     for name in sorted(old.keys() & new.keys()):
-        for key in ("sha256", "fixtures", "source_sha256"):
+        for key in ("sha256", "fixtures", "source_sha256", "zend_test"):
             if old[name].get(key) != new[name].get(key):
                 changed.append(f"{name}: {key}")
     if changed:

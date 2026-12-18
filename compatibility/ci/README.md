@@ -36,6 +36,7 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | `local.json` | Same requirements with original paths and files present |
 | `moved.json` | All language fixtures after removing the input tree and relocating the bundle, with the same PHP 8.3 skip |
 | `files.json` | The moved file-backed bundle passes the relocation case |
+| `includes.json` | A moved bundle catches a parse error at the original require statement and executes finally |
 | `controls.json` | Exactly three intentional failures as described below |
 | `stdlib.json` | All 25 originals pass except the expected PHP 8.3 array search skip |
 | `stdlib-moved.json` | Same fixtures and skip after moving the bundle |
@@ -107,7 +108,8 @@ It writes JSON to stdout and returns one of the following exit codes.
   cannot establish a signal. Classification relies on the driver's reason
   text and the visible portion of any child diagnostic.
 - **2** rejects invalid or incomparable reports. PHP path and full version,
-  mode flags, worker count, deadline, memory policy and common case hashes
+  mode flags, include compilation strategy, worker count, deadline, memory
+  policy, optional zend_test module digest and per-test selection, and common case hashes
   (including external sources and staged dependencies) must match. Gate
   reports also compare platform, architecture, PHP and OPcache hashes and
   `php-config` path. Compiler paths and hashes may differ. The driver stages

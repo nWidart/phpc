@@ -348,6 +348,10 @@ def run_case(path, options, extensions, result, observations=None):
     if any("\0" in arg for arg in args):
         raise Unsupported("NUL in ARGS")
     files, modules = fixtures(path, sections["FILE"])
+    if options.runtime_includes:
+        # Preserve PHP's compilation point for includes inside try/finally.
+        # In --files mode the original bytes travel as verified assets.
+        modules = []
     if files:
         result["fixtures"] = {str(k): hashlib.sha256(v).hexdigest() for k, v in files.items()}
     needed = {line.strip().lower() for line in sections.get("EXTENSIONS", b"").splitlines()
@@ -516,6 +520,8 @@ def main():
                       help="pack against real paths and keep input files")
     mode.add_argument("--files", action="store_true",
                       help="bundle sources and assets, delete the inputs and relocate before exec")
+    parser.add_argument("--runtime-includes", action="store_true",
+                        help="leave staged includes to Zend at runtime with --local or --files")
     parser.add_argument("--language", action="store_true",
                         help="explicitly select Zend/tests and tests/lang in a trusted --php-src")
     parser.add_argument("--allow-unlimited-memory", action="store_true",
@@ -531,6 +537,8 @@ def main():
     parser.add_argument("--php-src", type=Path, help="trusted local checkout, select files or use --language")
     parser.add_argument("tests", nargs="*", help="relative PHPT paths (default all bundled fixtures)")
     options = parser.parse_args()
+    if options.runtime_includes and not (options.local or options.files):
+        parser.error("--runtime-includes requires --local or --files")
     if options.jobs < 1:
         parser.error("jobs must be positive")
     if not math.isfinite(options.timeout) or options.timeout <= 0:
@@ -569,6 +577,8 @@ def main():
         report["zend_test_sha256"] = module_hash
     if options.allow_large_memory:
         report["allow_large_memory"] = True
+    if options.runtime_includes:
+        report["runtime_includes"] = True
     if not options.json:
         mode = "local" if options.local else "files" if options.files else "relocatable"
         print(f"PHP {version} ({php}) | {options.phpc} | {options.root} | VM {mode}", flush=True)

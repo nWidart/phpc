@@ -45,6 +45,17 @@ can fail its stock expectation here. Use `--local` for the full language sweep.
 Report modes separately using
 the JSON `local` and `files` flags.
 
+By default, the driver precompiles literal includes relative to `__DIR__`.
+To test code that needs PHP to compile an include when execution reaches
+the require statement, add `--runtime-includes` with `--files` or `--local`.
+The entry still runs as packed bytecode. The file-backed bundle carries
+the dependencies as verified assets. The report records this option so
+comparisons cannot silently switch strategies.
+
+~~~sh
+python3 compatibility/phpt.py --files --runtime-includes --php-src compatibility/files late-include.phpt
+~~~
+
 Use `--phpc /absolute/path/to/phpc` for another build. Select PHP through
 `PATH` because phpc invokes both `php` and `php-config` by name. For example,
 on Apple Silicon with both Homebrew versions installed, run the following.
@@ -329,3 +340,7 @@ in exec than in stock and run. On PHP 8.4, `stack_limit_012` packed,
 then exec emitted 254 undefined-variable warnings and exhausted 128 MiB.
 Stock and run hit the expected compilation stack limit. Both observations
 recurred in three additional replays each.
+
+With `--runtime-includes`, the VM reaches the expected compilation stack
+limit in `stack_limit_012` on both releases, including after relocation.
+Absolute stack addresses still differ. The strict result remains FAIL.

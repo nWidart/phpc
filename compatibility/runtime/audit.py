@@ -76,7 +76,8 @@ def main():
     parser.add_argument("--php-src", type=Path, required=True, help="trusted release checkout")
     parser.add_argument("--phpc", type=Path, default=HERE.parents[1] / "target/release/phpc")
     parser.add_argument("--files", action="store_true", help="move a bundle before execution")
-    parser.set_defaults(timeout=60, allow_unlimited_memory=True, zend_test=None)
+    parser.set_defaults(timeout=60, allow_unlimited_memory=True, allow_large_memory=False,
+                        zend_test=None, runtime_includes=False)
     args = parser.parse_args()
     args.local = not args.files
     try:
