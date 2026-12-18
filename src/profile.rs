@@ -73,6 +73,7 @@ fn composer_digest(project: &project::Project) -> Result<String> {
     hash.update([0]);
     hash.update(project.entry.as_bytes());
     hash.update([0]);
+    hash.update(serde_json::to_vec(&project.native_packages)?);
     let lock = project.root.join("composer.lock");
     let has_lock = match lock.symlink_metadata() {
         Ok(meta) if meta.is_file() => true,
@@ -361,7 +362,7 @@ pub fn collect(mode: Mode, entry: &Path, out: &Path, rest: &[OsString]) -> Resul
     let mut php = Command::new("php");
     php.arg("-n");
     let mut units = Vec::new();
-    let mut parse = |source| -> Result<Option<ExitCode>> {
+    let mut parse = |source, units: &mut Vec<_>| -> Result<Option<ExitCode>> {
         if let Some(unit) = frontend::parse_for_run(source)? {
             units.push(unit);
             return Ok(None);
@@ -386,9 +387,12 @@ pub fn collect(mode: Mode, entry: &Path, out: &Path, rest: &[OsString]) -> Resul
         let mut names = Vec::new();
         for file in &project.files {
             if let Some(source) = project.native_source(file)? {
-                if let Some(status) = parse(source)? {
+                if let Some(status) = parse(source, &mut units)? {
                     return Ok(status);
                 }
+                names.push(file.as_str());
+            } else if let Some(unit) = project.vendor_unit(file)? {
+                units.push(unit);
                 names.push(file.as_str());
             }
         }
@@ -396,7 +400,7 @@ pub fn collect(mode: Mode, entry: &Path, out: &Path, rest: &[OsString]) -> Resul
     } else {
         let inputs = Inputs::new(mode == Mode::Embedded, entry, &rest[..split])?;
         for (_, path) in &inputs.paths {
-            if let Some(status) = parse(read_source(path)?)? {
+            if let Some(status) = parse(read_source(path)?, &mut units)? {
                 return Ok(status);
             }
         }
