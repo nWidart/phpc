@@ -120,7 +120,12 @@ impl State {
     fn forget_writes(&mut self, steps: &[Step], writes: &mut [usize]) {
         for step in steps {
             match step {
-                Step::Append(_) | Step::StoreKey(_) | Step::StoreIndex { .. } => {}
+                Step::Table { .. }
+                | Step::NextTable { .. }
+                | Step::Continue
+                | Step::Append(_)
+                | Step::StoreKey(_)
+                | Step::StoreIndex { .. } => {}
                 Step::Constant { dest, .. }
                 | Step::FirstByte { dest }
                 | Step::Set { dest, .. }
@@ -157,6 +162,10 @@ struct Analysis<'a> {
 }
 
 pub fn prove(body: &IntegerBody, json: Option<&JsonPlan>) -> Proofs {
+    // Cross-loop state and continue edges need their own range proofs.
+    if body.effects.complex_loop {
+        return Proofs::new();
+    }
     let mut state = State {
         slots: vec![Bounds::ANY; body.slots],
         live: true,
@@ -265,7 +274,12 @@ impl Analysis<'_> {
                 continue;
             }
             match *step {
-                Step::Append(_) | Step::StoreKey(_) | Step::StoreIndex { .. } => {}
+                Step::Table { .. }
+                | Step::NextTable { .. }
+                | Step::Continue
+                | Step::Append(_)
+                | Step::StoreKey(_)
+                | Step::StoreIndex { .. } => {}
                 Step::Join { .. } => unreachable!(),
                 Step::Exit { dest, value } => {
                     state.slots[dest] = state.get(value);

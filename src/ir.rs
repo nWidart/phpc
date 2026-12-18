@@ -45,11 +45,20 @@ pub enum ArrayKey {
 }
 
 pub enum ConstantName {
+    Literal(String),
     Row,
     Parameter(usize),
 }
 
 pub enum Step {
+    Table {
+        dest: usize,
+        name: String,
+    },
+    NextTable {
+        dest: usize,
+    },
+    Continue,
     Constant {
         dest: usize,
         name: ConstantName,
@@ -145,7 +154,7 @@ pub struct Kernel {
 }
 
 pub enum Body {
-    Integer(IntegerBody),
+    Integer(Box<IntegerBody>),
     Json(Box<JsonPlan>),
     JsonResponse { decoder: usize, key: String },
 }
@@ -188,6 +197,14 @@ pub struct Effects {
     pub bare_constant: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub late_static: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_ord: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reads_tables: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub intermediate_array: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub complex_loop: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub inlined_methods: usize,
     #[serde(skip_serializing_if = "is_zero")]
@@ -251,6 +268,7 @@ pub struct IntegerBody {
     pub mixed: std::collections::BTreeSet<usize>,
     pub nullable: std::collections::BTreeSet<usize>,
     pub array_param: Option<usize>,
+    pub tables: std::collections::BTreeSet<usize>,
     pub slots: usize,
     pub steps: Vec<Step>,
     pub result: RegionResult,

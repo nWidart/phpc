@@ -2,6 +2,7 @@
 mod constants;
 mod discovery;
 mod json;
+mod tables;
 
 pub use discovery::{Skipped, report_skipped};
 
@@ -187,6 +188,10 @@ struct Parser<'a, 'scope> {
     static_calls_allowed: bool,
     methods: Option<&'scope HashMap<String, Kernel>>,
     properties: Option<&'scope BTreeSet<&'a str>>,
+    array_properties: Option<&'scope BTreeSet<&'a str>>,
+    tables: BTreeSet<usize>,
+    previous: Option<(&'a str, usize)>,
+    used_previous: bool,
     locals: BTreeMap<&'a str, usize>,
     slots: usize,
     arity: usize,
@@ -232,6 +237,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             static_calls_allowed: false,
             methods: None,
             properties: None,
+            array_properties: None,
+            tables: BTreeSet::new(),
+            previous: None,
+            used_previous: false,
             locals: BTreeMap::new(),
             slots: 0,
             arity: 0,
@@ -279,6 +288,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         if token.kind != Kind::Variable
             || self.output == Some(token.text.as_str())
             || self.row_key == Some(token.text.as_str())
+            || self.previous.is_some_and(|(name, _)| name == token.text)
             || matches!(
                 token.text.as_str(),
                 "$this"
@@ -501,23 +511,37 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         let mut terminal = false;
         while !arrow && !terminal && self.peek()? != "return" {
             match self.peek()? {
-                "for" if !loop_seen => {
+                "for" if !loop_seen || array => {
+                    self.effects.complex_loop |= loop_seen;
                     self.remaining = self.remaining.checked_sub(1)?;
                     let counted = self.counted_loop(&mut steps)?;
                     steps.push(counted);
                     loop_seen = true;
                 }
-                "foreach" if !loop_seen && (array || self.scope != Scope::Method) => {
+                "foreach" if array || (!loop_seen && self.scope != Scope::Method) => {
+                    self.effects.complex_loop |= loop_seen;
                     self.effects.reads_rows = true;
                     self.remaining = self.remaining.checked_sub(1)?;
-                    steps.push(self.foreach()?);
+                    let each = self.foreach(&mut steps)?;
+                    steps.push(each);
                     loop_seen = true;
+                }
+                _ if array
+                    && loop_seen
+                    && self.tokens.get(1..5).is_some_and(|t| {
+                        t.iter().map(|t| t.text.as_str()).eq(["=", "[", "]", ";"])
+                    }) =>
+                {
+                    self.next_table(&mut steps)?;
                 }
                 _ => terminal = self.statement(&mut steps, None, 0)?,
             }
         }
         // An iterable that did not feed an array builder cannot be lowered.
-        if self.mixed != self.tested {
+        if self.mixed != self.tested
+            || self.previous.is_some() != self.used_previous
+            || (self.effects.complex_loop && self.effects.inlined_static_calls != 0)
+        {
             return None;
         }
         let mut leaf_range = None;
@@ -586,7 +610,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             name,
             line,
             params,
-            body: Body::Integer(IntegerBody {
+            body: Body::Integer(Box::new(IntegerBody {
                 closure,
                 public_static: false,
                 effects: std::mem::take(&mut self.effects),
@@ -594,10 +618,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 mixed: self.mixed.clone(),
                 nullable: self.nullable.clone(),
                 array_param: self.array_param,
+                tables: std::mem::take(&mut self.tables),
                 slots: self.slots,
                 steps,
                 result,
-            }),
+            })),
             on_overflow: start..end,
         };
         if kernel.leaf().is_some() {
@@ -626,7 +651,16 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             "<=" => true,
             _ => return None,
         };
-        let limit = if self.tokens.first()?.kind == Kind::Variable {
+        let limit = if self.output.is_some() && self.tokens.first()?.kind == Kind::Integer {
+            let n = self.decimal()?;
+            self.remaining = self.remaining.checked_sub(1)?;
+            let dest = self.slot();
+            steps.push(Step::Set {
+                dest,
+                value: Value::Literal(n),
+            });
+            dest
+        } else if self.tokens.first()?.kind == Kind::Variable {
             let bound = self.variable()?;
             let slot = *self.locals.get(bound)?;
             if slot == index
@@ -676,25 +710,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         })
     }
 
-    fn foreach(&mut self) -> Option<Step> {
-        self.expect("foreach")?;
-        self.expect("(")?;
-        let name = self.variable()?;
-        let array = *self.locals.get(name)?;
-        if self.mixed.contains(&array) {
-            // The helper must never enumerate an object or coerce a scalar.
-            if self.output.is_none()
-                || self.tested.contains(&array)
-                || self.array_param.is_some_and(|p| p != array)
-            {
-                return None;
-            }
-            self.array_param = Some(array);
-            self.tested.insert(array);
-        }
-        if Some(array) != self.array_param {
-            return None;
-        }
+    fn foreach(&mut self, steps: &mut Vec<Step>) -> Option<Step> {
+        self.sequence(&["foreach", "("])?;
+        let array = self.iteration_source(steps)?;
         self.expect("as")?;
         let mut row = self.variable()?;
         if self.peek()? == "=>" {
@@ -730,7 +748,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         Some(Step::Each {
             array,
             keyed: self.row_key.take().is_some(),
-            kind: self.row_kind.unwrap_or(RowKind::Array),
+            kind: self.row_kind.take().unwrap_or(RowKind::Array),
             body,
         })
     }
@@ -815,35 +833,15 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         depth: u8,
     ) -> Option<bool> {
         if self.output == Some(self.peek()?) {
-            // Only a loop can append. Keep the output private until return.
-            if index.is_none() && self.row.is_none() {
-                return None;
-            }
-            self.take()?;
-            self.expect("[")?;
-            let keyed = self.peek()? != "]";
-            let computed = if matches!(self.peek()?, "constant" | r"\constant") {
-                let bare = self.take()?.text == "constant";
-                Some(self.constant_call(steps, bare)?)
-            } else {
-                if keyed {
-                    self.expect(self.row_key?)?;
-                }
-                None
-            };
-            self.sequence(&["]", "="])?;
-            let value = self.expression(steps, 0, 0)?;
-            self.expect(";")?;
-            self.remaining = self.remaining.checked_sub(1)?;
-            steps.push(if let Some(index) = computed {
-                Step::StoreIndex { index, value }
-            } else if keyed {
-                Step::StoreKey(value)
-            } else {
-                Step::Append(value)
-            });
-            self.wrote_output = true;
+            self.write_output(steps, index)?;
             return Some(false);
+        }
+        if self.output.is_some() && self.row.is_some() && self.peek()? == "continue" {
+            self.sequence(&["continue", ";"])?;
+            self.effects.complex_loop = true;
+            self.remaining = self.remaining.checked_sub(1)?;
+            steps.push(Step::Continue);
+            return Some(true);
         }
         if self.peek()? == "return" {
             self.expect("return")?;
@@ -1032,6 +1030,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 self.effects.reads_properties |= body.effects.reads_properties;
                 return self.expand(steps, depth, body, target.params.len(), false);
             }
+            if self.peek()? == "[" {
+                let table = self.table_property(&field.text, steps)?;
+                return self.lookup(steps, table, min, depth);
+            }
             if !self.properties?.contains(field.text.as_str()) {
                 return None;
             }
@@ -1213,6 +1215,22 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         if matches!(name.as_str(), "constant" | r"\constant") {
             return self.constant_call(steps, name == "constant");
+        }
+        if self.output.is_some()
+            && (name == r"\ord" || (name == "ord" && self.allow_unqualified))
+            && self.tokens.get(1).is_some_and(|t| t.kind == Kind::Quoted)
+        {
+            self.expect("(")?;
+            let [b'\'', byte, b'\''] = self.take()?.text.as_bytes() else {
+                return None;
+            };
+            if !byte.is_ascii() {
+                return None;
+            }
+            self.expect(")")?;
+            self.effects.uses_ord = true;
+            self.effects.bare_ord |= name == "ord";
+            return Some(Value::Literal(i64::from(*byte)));
         }
         let byte = self.is_string_builtin(&name, "ord");
         if byte || self.is_string_builtin(&name, "strlen") {
@@ -1418,7 +1436,10 @@ impl Inline<'_> {
                     dest: self.local(dest),
                     name: name.clone(),
                 },
-                Step::Constant { .. }
+                Step::Continue
+                | Step::NextTable { .. }
+                | Step::Table { .. }
+                | Step::Constant { .. }
                 | Step::FirstByte { .. }
                 | Step::StoreIndex { .. }
                 | Step::Append(_)
