@@ -37,6 +37,10 @@ pub enum RowKind {
 }
 
 pub enum Step {
+    Property {
+        dest: usize,
+        name: String,
+    },
     // All nonterminal returns in a region share a result slot and exit label.
     Exit {
         dest: usize,
@@ -119,6 +123,8 @@ pub struct Effects {
     pub bindings: std::collections::BTreeSet<String>,
     pub requires_is_int: bool,
     pub uses_intdiv: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reads_properties: bool,
     pub iterates: bool,
     pub reads_rows: bool,
     pub linked_depth: usize,
@@ -126,7 +132,7 @@ pub struct Effects {
 
 impl Effects {
     pub fn can_inline(&self) -> bool {
-        !self.iterates && !self.reads_rows
+        !self.reads_properties && !self.iterates && !self.reads_rows
     }
 
     pub fn include(&mut self, callee: &Self, external: bool) {

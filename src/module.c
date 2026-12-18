@@ -53,6 +53,37 @@ static inline const HashTable *phpc_properties(zval *row) {
     return Z_OBJ_P(row)->properties;
 }
 
+// The wrapper has no receiver argument. Only the declaring method's live
+// Zend call frame can supply its object. Reject subclass layout and proxies.
+static inline zend_object *phpc_receiver(zend_execute_data *helper, zend_string *expected) {
+    zend_execute_data *caller = helper->prev_execute_data;
+    if (!caller || !caller->func || caller->func->type != ZEND_USER_FUNCTION ||
+        Z_TYPE(caller->This) != IS_OBJECT) return NULL;
+    zend_object *obj = Z_OBJ(caller->This);
+    if (obj->handlers != zend_get_std_object_handlers() ||
+        caller->func->common.scope != obj->ce ||
+        !zend_string_equals(obj->ce->name, expected)) return NULL;
+#if PHP_VERSION_ID >= 80400
+    if (zend_object_is_lazy(obj)) return NULL;
+#endif
+    return obj;
+}
+
+// Never invoke a property handler speculatively. A miss must leave the
+// original PHP read (including exceptions and __get) as the first effect.
+static inline bool phpc_integer_property(zend_object *obj, zend_string *name, zend_long *out) {
+    zend_property_info *info = zend_hash_find_ptr(&obj->ce->properties_info, name);
+    if (!info || info->ce != obj->ce || (info->flags & ZEND_ACC_STATIC) ||
+        ZEND_TYPE_FULL_MASK(info->type) != MAY_BE_LONG) return false;
+#if PHP_VERSION_ID >= 80400
+    if (info->hooks || (info->flags & ZEND_ACC_VIRTUAL)) return false;
+#endif
+    zval *slot = OBJ_PROP(obj, info->offset);
+    if (Z_TYPE_P(slot) != IS_LONG) return false;
+    *out = Z_LVAL_P(slot);
+    return true;
+}
+
 // Keep immutable key strings for the module lifetime. Zend still does the
 // full lookup and key comparison, regardless of row layout or key order.
 static const char *const phpc_names[] = {
