@@ -46,7 +46,7 @@ The bundled PHP and OPcache compile batches of up to 128 files without executing
 
 `PHPC_VM_TRACE=1` prints a `phpc_vm` line per compiled module loaded. The separate `PHPC_TRACE=1` shows native kernel dispatch. This VM path uses OPcache's file cache with JIT off. It is specific to the packaged runtime.
 
-**Filesystem limits.** Reflection, stack traces and included-file lists can show `/__phpc__/vendor/…`. There is no virtual filesystem for ordinary file reads, directory scans, relative includes or `file_exists` checks on removed sources. Code that derives resources from another class's reflection path can break even with the token exclusions. Test all required paths after relocation. Application PHP, unmapped files, configuration and templates remain readable. Compiled modules can still reveal literals.
+**Vendor-only mode limits.** Reflection, stack traces and included-file lists can show `/__phpc__/vendor/…`. This mixed mode has no virtual filesystem for ordinary file reads, directory scans, relative includes or `file_exists` checks on removed sources. Code that derives resources from another class's reflection path can break even with the token exclusions. Test all required paths after relocation. Application PHP, unmapped files, configuration and templates remain readable. Compiled modules can still reveal literals.
 
 ## Supported Laravel sources
 

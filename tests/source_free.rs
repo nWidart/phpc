@@ -27,7 +27,11 @@ fn fixture(root: &Path) {
     write(
         &app,
         "helpers.php",
-        "<?php function quantity() { return 7; }",
+        r#"<?php
+declare(strict_types=1);
+function quantity() { return nextQuantity(6); }
+function nextQuantity(int $n): int { return $n + 1; }
+"#,
     );
     write(
         &app,
@@ -67,6 +71,14 @@ $reflection = new ReflectionMethod($pricing, $method);
 echo file_get_contents(__DIR__ . '/lang/label.txt'), ' ', $pricing->$method($unit, quantity()), PHP_EOL;
 echo $reflection->getDeclaringClass()->getName(), '::', $reflection->getName(), ' ',
      $reflection->invoke($pricing, 5, 3), PHP_EOL;
+try {
+    nextQuantity(PHP_INT_MAX);
+    throw new Exception('Expected overflow in original PHP body');
+} catch (TypeError $error) {
+    if ($error->getFile() !== __DIR__.'/helpers.php' || $error->getLine() !== 4) {
+        throw $error;
+    }
+}
 echo json_encode([
     $loads,
     $reflection->getFileName() === __DIR__ . '/src/Pricing.php',
@@ -181,8 +193,11 @@ fn moved_composer_vm_runs_without_readable_php() {
         ("phpc_vm helpers.php", 1),
         ("phpc_vm config/order.php", 1),
         ("phpc_vm src/Pricing.php", 1),
-        // Pricing::total is the only eligible kernel, called dynamically and via reflection.
-        ("phpc_native_0 native", 2),
+        // The eager helper follows an unsupported declaration and replays overflow.
+        ("phpc_native_0 native", 1),
+        ("phpc_native_0 fallback", 1),
+        // Pricing::total is invoked dynamically and via reflection.
+        ("phpc_native_1 native", 2),
     ] {
         assert_eq!(
             trace.lines().filter(|s| *s == line).count(),

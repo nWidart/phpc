@@ -71,7 +71,7 @@ The default `--composer` build keeps PHP sources and templates on disk. The expe
 
 ## What gets compiled
 
-PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. The free function prefix stops at the first unsupported declaration or statement.
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](docs/function-discovery.md) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline through a gap. Use `PHPC_INSPECT_SKIPS=1 phpc inspect file.php` for skip reasons on stderr.
 
 After that prefix and optional imports, the compiler also considers simple `final class` declarations without inheritance or interfaces. Eligible public instance methods accept integers and return an integer. The compiler skips other members independently. Methods using calls, `$this`, arrays, magic names or side effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
@@ -138,6 +138,10 @@ PHPC_TRACE=1 target/release/phpc exec demo.vm add
 ~~~
 
 This creates a directory containing a manifest, native extension and compiled Zend modules. The original source can be removed. The runtime still requires phpc, PHP and OPcache. Only run trusted bundles. See [bundle usage and limits](docs/bundles.md) for explicit sibling modules, virtual paths, integrity checks and the [offline Composer example](examples/composer/README.md).
+
+## PHP language compatibility
+
+The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` and relocated explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. It includes 24 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
 
 ## Performance and roadmap
 
