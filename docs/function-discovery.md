@@ -88,7 +88,7 @@ Zend creates both closures and captures the value 3. It handles invocation, name
 
 - Each parameter and the return type must be `int`. The compiler accepts up to four required parameters and up to eight inputs in total, including read-only captures. A closure with no parameters needs at least one capture.
 - Explicit `use ($rate)` and implicit arrow captures pass through a runtime integer check without coercion. A non-integer capture, failed guard or arithmetic overflow returns control to the original PHP body. An undefined explicit capture still warns at creation. A missing implicit capture warns at its original read.
-- Reference captures, reference parameters or returns, capture writes, `$this` access, effects and unsupported expressions stay in Zend. The compiler must recognize the entire arrow expression. The optional [cost rule](#free-function-entry-costs) also applies to small closures.
+- Reference captures, reference parameters or returns, capture writes, `$this` access, effects and unsupported expressions stay in Zend. The compiler must recognize the entire arrow expression. The optional [cost rule](#scalar-entry-costs) also applies to small closures.
 
 ## Methods of named classes
 
@@ -149,16 +149,18 @@ PHPC_ANALYSIS=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/static_
 - The loop limit must be an unconditionally typed integer parameter. Single calls outside the loop, imports used as class names, dynamic names, `self::`, `parent::` and `static::` stay in PHP. Zend still dispatches the outer method and handles overrides.
 - A missing class, incompatible method or overflow discards all native state. The original PHP body starts from its arguments, so only PHP can trigger an autoloader or throw a call error. A later invocation can use a newly loaded class.
 
-## Free-function entry costs
+## Scalar entry costs
 
-Set `PHPC_COST_MODEL=1` **when compiling** to leave simple free functions in Zend for direct calls. Without this option, the compiler retains their native entry points. Run the same command with and without the option to see which wrappers disappear.
+Set `PHPC_COST_MODEL=1` **when compiling** to leave short scalar functions, methods and closures in Zend for direct calls. For these bodies, calling a native helper can take longer than running the PHP expression. The default selection stays unchanged. Run the same command with and without the option to see which wrappers disappear.
 
 ~~~sh
 PHPC_COST_MODEL=1 PHPC_INSPECT_SKIPS=1 target/release/phpc inspect benchmarks/coverage/free_calls.php
 PHPC_COST_MODEL=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/free_calls.php 1
 ~~~
 
-The rule applies to one or two integer arithmetic or bitwise operations with no calls. It keeps division, branches, loops, methods and any function used by a linked binding guard. A caller that eliminates a PHP call can be worth compiling even when its expanded arithmetic fits the same budget. The compiler counts transitive free-function expansions in `effects.inlined_functions` under `PHPC_ANALYSIS=1`. A missing count means zero.
+The compiler counts operations after lowering. It skips a direct entry with at most four steps made up of `+`, `-`, `*`, bitwise `&`, `strlen($s)` and `ord($s[$i])`. Each length or byte read counts as one step. Summing two bytes takes three steps. Summing three takes five and keeps its native entry.
+
+This rule leaves division, branches, loops, property reads and array lookups alone. It also preserves linked binding targets and callers that eliminate PHP calls, even when their expanded arithmetic fits the budget. With `PHPC_ANALYSIS=1`, `effects.inlined_functions` counts transitive free-function expansions. A missing count means zero.
 
 In the example, `rate` and `direct` stay in PHP. The compiler still expands `rate` inside `line`, `pair` and `total`. Each of these has a native entry and can replay its original body on overflow. Selection happens after linking, so a single-file inspection can omit a wrapper that a multi-file application needs. Kernel numbers are local to the build. Always use its matching extension.
 
@@ -180,7 +182,7 @@ Standard output keeps the usual array of selected kernels. The environment varia
 | `unsupported_header` | Missing or unrecognized strict file header |
 | `unsupported_signature` | Declaration outside the supported signatures |
 | `unsupported_body` | Body failed the arithmetic, control flow or resource checks |
-| `inline_only` | Direct calls stay in PHP under a method or free-function cost rule |
+| `inline_only` | Direct calls stay in PHP under a method or scalar cost rule |
 | `unresolved_method` | No eligible receiver or static method summary at this call site |
 | `unresolved_call` | A call has no permitted target in this pass |
 | `nested_scope` | Declaration inside an unsupported block or alternative control body |

@@ -708,3 +708,51 @@ fn composer_without_strict_units_keeps_the_original_tree_and_entry_identity() {
     assert_eq!(result.stdout, b"held-out");
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn frequently_called_scalar_methods_stay_in_php_under_cost_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("main.php"),
+        r#"<?php declare(strict_types=1);
+class Meter {
+    public function left(string $s, int $n): int { return $n - strlen($s); }
+    public static function price(int $n): int { return $n * 7 + 3; }
+    public function sum(int $n): int {
+        $s = 0;
+        for ($i = 0; $i < $n; ++$i) { $s += $i; }
+        return $s;
+    }
+}
+$m = new Meter;
+$total = 0;
+for ($i = 0; $i < 1000; ++$i) { $total += $m->left("abc", Meter::price($i)); }
+var_dump($total);
+if ($argc > 1) var_dump($m->sum(64));
+"#,
+    )
+    .unwrap();
+    let cmd = || {
+        let mut c = compiler(dir);
+        c.env("PHPC_COST_MODEL", "1");
+        c
+    };
+    let training = ok(cmd().args(["profile", "main.php", "counts"]));
+    compare(dir, &[], &training, "");
+    let plan = decisions(&ok(cmd().args([
+        "build",
+        "--profile",
+        "counts",
+        "main.php",
+        "out",
+    ])));
+    assert_eq!(plan.len(), 3);
+    for entry in &plan[..2] {
+        assert_eq!(entry["calls"], 1000);
+        assert_eq!(entry["reason"], "inline_only");
+        assert_eq!(entry["emit"], false);
+    }
+    assert_eq!(plan[2]["reason"], "unobserved_loop");
+    run(dir, &["later"], "phpc_native_0 native\n");
+}

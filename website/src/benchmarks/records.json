@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/scalar-calls",
+    "published": "2026-12-18T22:56:09+01:00",
+    "measured": "2026-12-18",
+    "commit": "e97b286",
+    "group": "native",
+    "outcome": "gain",
+    "metric": "Warm request-target calculation on PHP 8.4.29 · median ns per call · lower is better",
+    "rows": [["Stock PHP", 14.27], ["Previous cost model", 31.84], ["New cost model", 14.60]],
+    "note": "Leaving nine short scalar operations in PHP improved their medians on PHP 8.3 and 8.4. The 64-iteration loop stayed native. Division remained slower than stock PHP."
+  },
+  {
     "source": "composer-profile/loops",
     "published": "2026-12-18T21:59:31+01:00",
     "measured": "2026-12-18",
