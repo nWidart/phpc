@@ -1,6 +1,7 @@
 #include "web.h"
 #include "profile.h"
 #include <main/php_variables.h>
+#include <ext/standard/url.h>
 #include <Zend/zend_system_id.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -96,6 +97,62 @@ static void variable(zval *vars, const char *key, const char *value)
         php_register_variable_safe(key, filtered, length, vars);
 }
 
+// Model a front controller in its own document root. Decode and normalize
+// only the public path. No component is used for a filesystem lookup.
+static void script_variables(zval *vars, const char *target)
+{
+    const char *entry = ENTRY;
+    const char *script = strrchr(entry, '/');
+    char *root = estrndup(entry, script - entry);
+    variable(vars, "DOCUMENT_ROOT", root);
+    efree(root);
+    variable(vars, "SCRIPT_FILENAME", ENTRY);
+    variable(vars, "SCRIPT_NAME", script);
+
+    // The host guarantees origin form. Keep a leading slash available for
+    // every segment even if a different callback host violates the contract.
+    if (*target != '/') {
+        variable(vars, "PHP_SELF", script);
+        return;
+    }
+    size_t length = strcspn(target, "?");
+    char *path = estrndup(target, length);
+    php_raw_url_decode(path, length);
+    bool trailing = false;
+    char *write = path;
+    for (char *p = path; *p; ) {
+        while (*p == '/') ++p;
+        if (!*p) break;
+        size_t n = strcspn(p, "/");
+        if (n == 2 && !memcmp(p, "..", 2)) {
+            while (write > path && *--write != '/') {}
+            trailing = true;
+        } else if (n != 1 || *p != '.') {
+            *write++ = '/';
+            memmove(write, p, n);
+            write += n;
+            trailing = p[n] == '/';
+        }
+        p += n;
+    }
+    if (write > path && trailing) *write++ = '/';
+    *write = '\0';
+    const char *info = path;
+    size_t prefix = strlen(script);
+    if (!strncmp(info, script, prefix) && (!info[prefix] || info[prefix] == '/'))
+        info += prefix;
+    if (*info) {
+        variable(vars, "PATH_INFO", info);
+        char *self;
+        spprintf(&self, 0, "%s%s", script, info);
+        variable(vars, "PHP_SELF", self);
+        efree(self);
+    } else {
+        variable(vars, "PHP_SELF", script);
+    }
+    efree(path);
+}
+
 static void server_variables(zval *vars)
 {
     web_context *context = SG(server_context);
@@ -112,18 +169,10 @@ static void server_variables(zval *vars)
     variable(vars, "REMOTE_PORT", number);
     variable(vars, "REQUEST_METHOD", request->method);
     variable(vars, "REQUEST_URI", request->target);
-    variable(vars, "QUERY_STRING", SG(request_info).query_string);
+    if (*SG(request_info).query_string) variable(vars, "QUERY_STRING", SG(request_info).query_string);
     variable(vars, "REQUEST_SCHEME", request->scheme);
     if (!strcmp(request->scheme, "https")) variable(vars, "HTTPS", "on");
-    // Only the entry's directory is public, even in a nested Composer app.
-    const char *filename = ENTRY;
-    const char *script = strrchr(filename, '/');
-    char *root = estrndup(filename, script - filename);
-    variable(vars, "DOCUMENT_ROOT", root);
-    efree(root);
-    variable(vars, "SCRIPT_FILENAME", ENTRY);
-    variable(vars, "SCRIPT_NAME", script);
-    variable(vars, "PHP_SELF", script);
+    script_variables(vars, request->target);
     variable(vars, "CONTENT_TYPE", SG(request_info).content_type);
     if (request->body_size || header_value(context, "CONTENT-LENGTH")) {
         snprintf(number, sizeof(number), "%zu", request->body_size);

@@ -202,7 +202,7 @@ fn web_worker() {
         if !selected {
             args.extend(["helper.php".into(), "unused.php".into()]);
         }
-        super::super::build_for(&args, Some(&fixture.join("host.c"))).unwrap();
+        super::super::build_for(&args, Some(super::Host::Harness(fixture.join("host.c")))).unwrap();
         fs::remove_dir_all(&app).unwrap();
         check_requests(&root, prefix, &registry);
         if !selected {

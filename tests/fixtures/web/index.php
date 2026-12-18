@@ -7,7 +7,8 @@ require_once __DIR__.'/helper.php';
 
 if (PHP_SAPI !== 'cgi-fcgi' || function_exists('cli_set_process_title') || isset($argv)
     || isset($_SERVER['argv']) || $_SERVER['SCRIPT_FILENAME'] !== __FILE__
-    || $_SERVER['SCRIPT_NAME'] !== '/index.php' || $_SERVER['PHP_SELF'] !== '/index.php'
+    || $_SERVER['SCRIPT_NAME'] !== '/index.php' || $_SERVER['PHP_SELF'] !== '/index.php'.$_SERVER['PATH_INFO']
+    || $_SERVER['PATH_INFO'] !== explode('?', $_SERVER['REQUEST_URI'], 2)[0]
     || $_SERVER['DOCUMENT_ROOT'] !== __DIR__ || realpath(__FILE__) !== __FILE__
     || get_included_files() !== [__FILE__, __DIR__.'/helper.php']) {
     throw new Exception('wrong web profile or virtual paths');

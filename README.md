@@ -71,6 +71,17 @@ php -d "extension=$PWD/dist/native.so" dist/main.php
 
 `native.so` is a PHP extension. Run it with the same PHP minor version (for example 8.4), NTS build, operating system and CPU architecture that compiled it.
 
+## Serve a compiled page
+
+After [building the embedded runtime and Rust server](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
+
+```sh
+phpc build --web -o ./site
+./site
+```
+
+Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server and a reusable PHP worker. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, Docker, limitations and the HTTP smoke test.
+
 ## Compile a Laravel app
 
 Install production dependencies, then build the Artisan entry and the web entry:
@@ -134,7 +145,7 @@ php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0
 
 ## Ship one executable
 
-`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console, not a web server. First build the pinned PHP 8.4.29 toolchain from a clone of this repository, as [the embedded runtime guide](docs/embedded.md) describes.
+`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console. For HTTP, use [a web build](#serve-a-compiled-page). First build the pinned PHP 8.4.29 toolchain from a clone of this repository, as [the embedded runtime guide](docs/embedded.md) describes.
 
 ```sh
 phpc standalone --embedded --composer bin/console ../build/my-command
@@ -145,7 +156,7 @@ Pass the same environment variables as for the build directory.
 
 ## Tradeoffs
 
-- **No production web server.** The build runs under PHP's built-in server. PHP-FPM and other servers are not verified. The [worker pool](benchmarks/laravel/pool.md) is a benchmark harness, not a server.
+- **Experimental web server.** `build --web` serves one application request at a time. Static files, TLS and general Laravel web deployments remain open. The [worker pool](benchmarks/laravel/pool.md) is a separate benchmark harness.
 - **Little native code in typical apps.** Most application and framework code runs in Zend at stock speed.
 - **Tiny calls get slower.** A native call costs more than a few PHP operations, so very short loops lose.
 - **Slow first launch with the macOS launcher.** `phpc standalone` without `--embedded` unpacks a PHP runtime on first launch, which took 1.9 s.
@@ -178,4 +189,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-phpc is licensed under the [MIT license](LICENSE). This covers phpc and the code it generates. Executables built with `phpc standalone` also contain the PHP runtime, which uses the [PHP License](https://www.php.net/license/). Check its terms before you distribute them.
+phpc is licensed under the [MIT license](LICENSE). This covers phpc and the code it generates. Executables built with `phpc standalone` or `phpc build --web` also contain the PHP runtime, which uses the [PHP License](https://www.php.net/license/). Check its terms before you distribute them.

@@ -1,6 +1,7 @@
 //! C entry points for the supervisor. See include/phpc_server.h and README.md.
 mod http;
 mod protocol;
+mod site;
 mod worker;
 
 use std::ffi::{CStr, OsStr, c_char};
@@ -22,6 +23,10 @@ pub struct ServerConfig {
     request_bytes: u64,
     response_bytes: u64,
 }
+
+const REQUEST_BYTES: u64 = 8 << 20;
+const RESPONSE_BYTES: u64 = 64 << 20;
+const TIMEOUT_MS: u64 = 30_000;
 
 struct Config {
     worker: PathBuf,
@@ -51,17 +56,17 @@ impl ServerConfig {
             worker: OsStr::from_bytes(path.to_bytes()).into(),
             bind: SocketAddr::new(ip, self.port),
             timeout: Duration::from_millis(if self.timeout_ms == 0 {
-                30_000
+                TIMEOUT_MS
             } else {
                 self.timeout_ms.into()
             }),
             request_bytes: if self.request_bytes == 0 {
-                8 << 20
+                REQUEST_BYTES
             } else {
                 self.request_bytes
             },
             response_bytes: if self.response_bytes == 0 {
-                64 << 20
+                RESPONSE_BYTES
             } else {
                 self.response_bytes
             },
@@ -162,7 +167,13 @@ pub unsafe extern "C" fn phpc_server_start_v1(
 pub unsafe extern "C" fn phpc_server_stop_v1(server: *mut Server) {
     if !server.is_null() {
         let server = unsafe { Box::from_raw(server) };
-        let _ = server.shutdown.send(());
-        let _ = server.thread.join();
+        server.stop();
+    }
+}
+
+impl Server {
+    fn stop(self) {
+        let _ = self.shutdown.send(());
+        let _ = self.thread.join();
     }
 }

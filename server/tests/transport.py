@@ -192,7 +192,7 @@ class Transport(unittest.TestCase):
 
     def test_invalid_requests_never_dispatched(self):
         self.start()
-        for target in ["http://test/path", "/bad#frag", "/%", "/%a", "/%0g", "/back\\slash"]:
+        for target in ["http://test/path", "/bad#frag", "/%00", "/%", "/%a", "/%0g", "/back\\slash"]:
             with self.subTest(target=target):
                 self.assertEqual(self.get(target)[0], 400)
         for fields in ["", "Host: x\r\nHost: y", "Host: user@host", "Host: x:65536",

@@ -113,8 +113,13 @@ impl AsyncRead for Capture {
 
 // Accept an origin-form target without decoding it. PHP must see the
 // distinction between /a%2Fb and /a/b, repeated keys and a trailing '?'.
-fn valid_target(target: &str) -> bool {
-    if !target.starts_with('/') {
+pub(super) fn valid_target(target: &str) -> bool {
+    if !target.starts_with('/')
+        || target
+            .split_once('?')
+            .map_or(target, |(path, _)| path)
+            .contains("%00")
+    {
         return false;
     }
     let mut bytes = target.bytes();
@@ -130,18 +135,14 @@ fn valid_target(target: &str) -> bool {
     true
 }
 
-fn valid_host(value: &[u8]) -> bool {
-    let Ok(value) = std::str::from_utf8(value) else {
-        return false;
-    };
-    let suffix = if let Some(ip) = value.strip_prefix('[') {
-        let Some((ip, suffix)) = ip.split_once(']') else {
-            return false;
-        };
-        if ip.parse::<std::net::Ipv6Addr>().is_err() {
-            return false;
-        }
-        suffix
+// Validate the full Host field and expose its name without the optional
+// port or IPv6 brackets for the SAPI's SERVER_NAME.
+pub(super) fn host_name(value: &[u8]) -> Option<&str> {
+    let value = std::str::from_utf8(value).ok()?;
+    let (host, suffix) = if let Some(ip) = value.strip_prefix('[') {
+        let (ip, suffix) = ip.split_once(']')?;
+        ip.parse::<std::net::Ipv6Addr>().ok()?;
+        (ip, suffix)
     } else {
         let (host, suffix) = value.split_at(value.find(':').unwrap_or(value.len()));
         if host.is_empty()
@@ -149,14 +150,18 @@ fn valid_host(value: &[u8]) -> bool {
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c))
         {
-            return false;
+            return None;
         }
-        suffix
+        (host, suffix)
     };
-    suffix.is_empty()
-        || suffix.strip_prefix(':').is_some_and(|port| {
-            port.bytes().all(|c| c.is_ascii_digit()) && port.parse::<u16>().is_ok()
-        })
+    if !suffix.is_empty() {
+        let port = suffix.strip_prefix(':')?;
+        if !port.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        port.parse::<u16>().ok()?;
+    }
+    Some(host)
 }
 
 // Hyper can discard a duplicate length, or a length alongside chunked.
@@ -167,7 +172,7 @@ fn validate_headers(fields: &[httparse::Header<'_>], limit: u64) -> Result<(), S
     let mut length = None;
     for field in fields {
         if field.name.eq_ignore_ascii_case("host") {
-            if host || !valid_host(field.value) {
+            if host || host_name(field.value).is_none() {
                 return Err(Status::BAD_REQUEST);
             }
             host = true;
