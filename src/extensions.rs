@@ -17,6 +17,8 @@ const SUPPORTED: &[&str] = &[
     "openssl",
     "curl",
     "intl",
+    "bcmath",
+    "calendar",
 ];
 
 fn names(list: &str) -> Result<Vec<String>> {

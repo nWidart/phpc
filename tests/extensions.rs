@@ -38,7 +38,7 @@ fn inventory_matches_the_selected_cli_without_ini_files() {
             "-r",
             r#"
 $modules = [];
-foreach (['pdo','pdo_sqlite','sqlite3','mbstring','openssl','curl','intl'] as $name) {
+foreach (['pdo','pdo_sqlite','sqlite3','mbstring','openssl','curl','intl','bcmath','calendar'] as $name) {
     $modules[$name] = extension_loaded($name) ? 'built-in' :
         (is_file(ini_get('extension_dir')."/$name.so") ? 'candidate' : 'missing');
 }
@@ -153,6 +153,64 @@ mod macos {
     use super::*;
     const SELECT: &str = "intl,curl,openssl,mbstring,sqlite3,pdo_sqlite";
     const EXPECT: &str = "42 CAFÉ ok offline é 12,345\n";
+
+    #[test]
+    fn decimal_and_calendar_selection_survives_relocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let report: Value = serde_json::from_slice(&success(run(root, &["extensions"]))).unwrap();
+        let mut shared = Vec::new();
+        for name in ["bcmath", "calendar"] {
+            match report["modules"][name]["kind"].as_str() {
+                Some("built-in") => (),
+                Some("shared") => shared.push(name),
+                Some("missing") => {
+                    eprintln!("Decimal and calendar fixture requires {name}");
+                    return;
+                }
+                _ => panic!("{report}"),
+            }
+        }
+        fs::write(
+            root.join("main.php"),
+            include_str!("../compatibility/extensions/smoke.php"),
+        )
+        .unwrap();
+        let expected = format!(
+            "{} moved tool 100000000000000000000.00 42\n",
+            report["version"].as_str().unwrap()
+        );
+        let select = "Calendar,BCMath";
+        assert_eq!(
+            success(run(
+                root,
+                &["run", "--extensions", select, "main.php", "moved tool"]
+            )),
+            expected.as_bytes()
+        );
+        success(run(
+            root,
+            &["pack", "--extensions", select, "main.php", "bundle"],
+        ));
+        fs::rename(root.join("bundle"), root.join("moved")).unwrap();
+        fs::remove_file(root.join("main.php")).unwrap();
+        let launch = || run(root, &["exec", "moved", "moved tool"]);
+        assert_eq!(success(launch()), expected.as_bytes());
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(root.join("moved/manifest.json")).unwrap()).unwrap();
+        assert_eq!(
+            manifest["extensions"]["required"],
+            json!(["bcmath", "calendar"])
+        );
+        assert_eq!(manifest["extensions"]["shared"], json!(shared));
+        for name in shared {
+            let path = root.join(format!("moved/extensions/{name}.so"));
+            let original = fs::read(&path).unwrap();
+            fs::write(&path, "broken").unwrap();
+            rejected(launch(), "bundle checksum mismatch");
+            fs::write(&path, original).unwrap();
+        }
+    }
 
     fn fixture(root: &Path) -> bool {
         let report: Value = serde_json::from_slice(&success(run(root, &["extensions"]))).unwrap();

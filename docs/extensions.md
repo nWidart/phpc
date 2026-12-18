@@ -14,7 +14,7 @@ modules=pdo,pdo_sqlite,sqlite3,mbstring,openssl,curl,intl
 
 The JSON inventory lists PHP's executable, version, default extension directory and each supported module. A **built-in** module is already available in `php -n`. A **shared** module has passed a real load probe. **Missing** means there is no corresponding module file. **Incompatible** means a candidate exists but its probe failed, for example because of a module API mismatch or an unresolved library. Inspect the reported diagnostic. Inventory can load native code, so use only trusted installations.
 
-Use `--extensions` immediately after `run`, `discover`, `pack` or `standalone`, before any other options. The list is case insensitive, rejects duplicate or unknown names and takes the seven names shown above. Selecting `pdo_sqlite` implies `pdo` and loads it first. The separate `sqlite3` API has its own selection. Built-ins always remain enabled. Selection makes them required. There is no automatic Composer installation or extension inference. For example, `phpc discover --extensions intl path/to/main.php` checks Composer requirements with intl loaded. The same selection works before `--composer` and `--composer-vm` on standalone builds. Reusable `build` output still relies on the caller's PHP invocation.
+Use `--extensions` immediately after `run`, `discover`, `pack` or `standalone`, before any other options. The list is case insensitive, rejects duplicate or unknown names and accepts the seven names shown above plus `bcmath` and `calendar`. Selecting `pdo_sqlite` implies `pdo` and loads it first. The separate `sqlite3` API has its own selection. Built-ins always remain enabled. Selection makes them required. There is no automatic Composer installation or extension inference. For example, `phpc discover --extensions intl path/to/main.php` checks Composer requirements with intl loaded. The same selection works before `--composer` and `--composer-vm` on standalone builds. Reusable `build` output still relies on the caller's PHP invocation.
 
 The default directory comes from `php -n -r 'echo ini_get("extension_dir");'`. On Homebrew, `php-config --extension-dir` may point at a different PECL directory. To try a specific trusted directory, use `phpc extensions --extension-dir DIR` or put `--extension-dir DIR` immediately after the selection list. This only changes ordinary module lookup. OPcache remains a separately loaded Zend extension. The compiler accepts ASCII letters, digits, spaces and `/_-.@` in shared module directory paths. Use a matching CLI and headers. For explicit packages the compiler checks the PHP version against `php-config --version`, then also checks the actual relocated modules. PHP startup warnings, a failing process or a missing requested module fail the probe.
 
@@ -39,7 +39,7 @@ Each run should print `42 CAFÉ ok offline é 12,345`. The [fixture](../tests/fi
 
 ## Verified scope and reproduction
 
-On macOS arm64 with PHP 8.4.29 and 8.3.38 NTS, both installations provided PDO, pdo_sqlite, sqlite3, mbstring, OpenSSL and curl as built-ins. Only **intl** exercised dynamic loading and independent module packaging. Its dependency graph included four ICU libraries. The integration test deletes the source, launches a renamed executable with an empty PATH under sandbox-exec denying Homebrew and /usr/local reads, then damages the cached extension and runs again. The directory test removes and corrupts the module and a linked library. The shared-module tests require a macOS installation with a separate intl.so and skip that path if intl is built in or absent.
+On macOS arm64 with Homebrew PHP 8.4.29 and 8.3.38 NTS, both installations provided PDO, pdo_sqlite, sqlite3, mbstring, OpenSSL, curl, BCMath and Calendar as built-ins. The only ordinary shared module in either default directory was **intl**. Its dependency graph included four ICU libraries. The integration test deletes the source, launches a renamed executable with an empty PATH under sandbox-exec denying Homebrew and /usr/local reads, then damages the cached extension and runs again. The directory test removes and corrupts the module and a linked library. The ICU tests require a separate intl.so and skip that path if intl is built in or absent. Another macOS test uses BCMath and Calendar together, checks their manifest order and corrupts each packaged module in turn. It skips if either extension is missing.
 
 ```sh
 for version in 8.4 8.3; do
@@ -54,4 +54,54 @@ PATH="/opt/homebrew/opt/php@8.4/bin:$PATH" "$phpc" pack --extensions intl --exte
   tests/fixtures/extensions.php "$work/incompatible"
 ```
 
-The final command should fail before producing output. Packaging shared modules currently requires single-architecture macOS Mach-O inputs and the Apple tools described in the standalone guide. Other operating systems, separate clean Macs, universal binaries and shared variants of the six local built-ins remain unverified. Only linked libraries are followed. Runtime-loaded plugins, certificates, external configuration and databases remain application or host responsibilities. These tests establish offline operation only.
+The final command should fail before producing output. Packaging shared modules currently requires single-architecture macOS Mach-O inputs and the Apple tools described in the [standalone guide](standalone.md). Other operating systems, universal binaries and shared variants of the original six local built-ins remain unverified. Only linked libraries are followed. Runtime-loaded plugins, certificates, external configuration and databases remain application or host responsibilities. These tests establish offline operation only.
+
+## Standalone check on a second Mac
+
+Use Python 3.9+ and the release compiler built above. Set `RUNNER_TEMP` to a temporary directory if running locally. The default [smoke fixture](../compatibility/extensions/smoke.php) requires BCMath, Calendar and intl. It checks decimal carry beyond native integer precision, leap-year arithmetic, native dispatch, an argument with a space and ICU normalization.
+
+```sh
+# Build job, with PHP and matching php-config on PATH
+python3 -B compatibility/extensions/smoke.py build "$RUNNER_TEMP/smoke"
+
+# Check job, after transferring tool and manifest.json into this directory
+python3 -B compatibility/extensions/smoke.py check "$RUNNER_TEMP/smoke"
+```
+
+Use a new directory for the build. Transfer both files from the same trusted run to a compatible macOS runner of the same architecture. Run the [checker](../compatibility/extensions/smoke.py) from the same revision. It uses Python's standard library and /usr/bin/sandbox-exec. The check job needs no PHP, Rust or compiler installation. The SHA-256 digest detects damage in transit. Anyone who can replace the artifact can replace the digest too.
+
+The checker restores execute permission on a private renamed copy. It clears the child environment, sets an empty PATH, uses a fresh temporary directory and enables native and cache tracing. The sandbox denies network access and reads from Homebrew, /usr/local, the repository, the artifact directory, the original PHP binary and its module directory. The checker verifies exact output, cache publication and reuse, and the set of extracted modules. It flips a byte in each shared module separately and requires a successful launch with private extraction. A successful command prints a JSON report. Check `shared` for actual dynamic coverage, as built-ins require no separate files.
+
+## Reproduce two additional shared modules
+
+To exercise shared BCMath and Calendar even when the host includes them statically, build a private CLI using a trusted local php-src checkout. Use Autoconf, pkg-config, re2c and a recent Bison on PATH. The following commands use an exported release tag and a temporary install prefix. They leave the source checkout and global installs alone.
+
+```sh
+set -eo pipefail
+export PATH="/opt/homebrew/opt/bison/bin:$PATH"
+work=$(mktemp -d /private/tmp/phpc-extensions.XXXXXXXX)
+for version in 8.4.29 8.3.38; do
+    src="$HOME/Sites/php/php-src-$version"
+    mkdir "$work/src-$version"
+    git -C "$src" archive "php-$version" | tar -xf - -C "$work/src-$version"
+    (
+        cd "$work/src-$version"
+        ./buildconf --force
+        CFLAGS=-O1 ./configure --prefix="$work/php-$version" \
+            --disable-all --enable-cli --disable-cgi --disable-phpdbg \
+            --enable-tokenizer --enable-opcache --disable-opcache-jit \
+            --enable-bcmath=shared --enable-calendar=shared
+        make -j2
+        make install
+    )
+    (
+        export PATH="$work/php-$version/bin:$PATH"
+        cargo test --offline --locked --release -j 1 --test extensions \
+            decimal_and_calendar -- --nocapture
+        python3 -B compatibility/extensions/smoke.py build --shared-pair "$work/pair-$version"
+    )
+    python3 -B compatibility/extensions/smoke.py check "$work/pair-$version"
+done
+```
+
+The `--shared-pair` build omits intl and fails unless both additional modules are shared. On macOS arm64, private PHP 8.4.29 passed the moved directory test and the standalone check with its install prefix temporarily moved away. Both Homebrew versions passed the default standalone check. PHP 8.3.38 with shared BCMath and Calendar and execution on a separate Mac remain unverified.
