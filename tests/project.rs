@@ -638,3 +638,79 @@ fn resource_policy_cannot_remove_a_known_code_dependency() {
         );
     }
 }
+
+#[test]
+fn view_roots_and_explicit_adapter_keep_generated_php_outside_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let app = root.join("app");
+    fixture(&app);
+    write(&app, "templates/order.tpl", "{{ total }}");
+    write(
+        &app,
+        "views/label.phtml",
+        "Label: <?php require __DIR__.'/../shared/text.inc'; ?>",
+    );
+    write(&app, "shared/text.inc", "<?php echo 'label';");
+    write(
+        root,
+        "adapter.php",
+        r#"<?php
+file_put_contents(__DIR__.'/prepared', 'yes');
+return static function (string $path, string $input): string {
+    return '<?php throw new Exception("must not execute");';
+};"#,
+    );
+    let initial = phpc()
+        .current_dir(root)
+        .args(["audit", "app/bin/tool"])
+        .output()
+        .unwrap();
+    assert!(initial.status.success(), "{initial:?}");
+    let report: serde_json::Value = serde_json::from_slice(&initial.stdout).unwrap();
+    assert!(report["plan"]["blocked"]["templates/order.tpl"].is_string());
+    assert!(!root.join("prepared").exists());
+    write(
+        root,
+        "plan.json",
+        std::str::from_utf8(&initial.stdout).unwrap(),
+    );
+    let prep = Command::new("php")
+        .current_dir(root)
+        .arg("-n")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/templates/prepare.php"))
+        .args(["app", "plan.json", "adapter.php", "compiled"])
+        .output()
+        .unwrap();
+    assert!(prep.status.success() && prep.stderr.is_empty(), "{prep:?}");
+    assert_eq!(prep.stdout, b"2 templates prepared\n");
+    fs::remove_file(root.join("adapter.php")).unwrap();
+    let checked = phpc()
+        .current_dir(root)
+        .args(["audit", "--policy", "compiled/policy.json", "app/bin/tool"])
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    let report: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    let plan = &report["plan"];
+    assert_eq!(plan["blocked"], serde_json::json!({}));
+    for path in [
+        "templates/order.tpl",
+        "resources/views/message.blade.php",
+        "views/label.phtml",
+        "shared/text.inc",
+    ] {
+        assert!(
+            plan["modules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|file| file == path),
+            "{path}: {plan}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(app.join("templates/order.tpl")).unwrap(),
+        "{{ total }}"
+    );
+}

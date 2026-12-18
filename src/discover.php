@@ -49,7 +49,7 @@ function addFile(string $file): void {
     if (!is_file($file)) throw new RuntimeException("expected regular file: $file");
     $files[$file] = true;
     if (!str_starts_with($file, 'vendor/') && !str_ends_with($file, '.blade.php') &&
-        (str_ends_with($file, '.php') || $file === $entry)) {
+        (preg_match('/\.(php|phtml|inc)$/iD', $file) || $file === $entry)) {
         $queue[] = $file;
     }
 }
@@ -61,7 +61,7 @@ function addCode(string $file): void {
     $requiredCode[relative($file)] = true;
 }
 
-function tree(string $dir, bool $assets): void {
+function tree(string $dir, bool $assets, bool $views = false): void {
     $dir = relative($dir);
     checkPath($dir);
     if (is_file($dir)) {
@@ -72,8 +72,9 @@ function tree(string $dir, bool $assets): void {
         $file = $child->getPathname();
         if ($child->isDot() || excluded($file)) continue;
         if ($child->isLink()) throw new RuntimeException("symlink not supported: $file");
-        if ($child->isDir()) tree($file, $assets);
-        elseif ($assets || preg_match('/\.(php|inc)$/i', $file)) addFile($file);
+        if ($child->isDir()) tree($file, $assets, $views);
+        elseif ($assets || preg_match('/\.(php|inc)$/i', $file) ||
+                ($views && preg_match('/\.(phtml|tpl|twig)$/i', $file))) addFile($file);
     }
 }
 
@@ -213,8 +214,11 @@ try {
     if (str_contains(file_get_contents('vendor/composer/autoload_real.php'), '/platform_check.php')) {
         addFile('vendor/composer/platform_check.php');
     }
-    foreach (['bootstrap','app','routes','config','resources/views','lang','resources/lang'] as $dir) {
+    foreach (['bootstrap','app','routes','config','lang','resources/lang'] as $dir) {
         if (is_dir($dir)) tree($dir, in_array($dir, ['lang','resources/lang'], true));
+    }
+    foreach (['resources/views', 'views', 'templates'] as $dir) {
+        if (is_dir($dir)) tree($dir, false, true);
     }
     while ($queue) includes(array_pop($queue));
     ksort($files);

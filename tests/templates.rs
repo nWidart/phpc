@@ -32,6 +32,13 @@ fn fixture(root: &Path) {
         app.join("main.php"),
         r#"<?php
 require __DIR__.'/vendor/autoload.php';
+$dir = __DIR__.'/resources/views';
+if (glob($dir.'/*.tpl') !== [$dir.'/welcome.tpl'] ||
+    glob($dir.'/parts/*.phtml') !== [$dir.'/parts/person.phtml'] ||
+    glob(__DIR__.'/lang/*.txt') !== [__DIR__.'/lang/label.txt'] ||
+    (new SplFileInfo($dir.'/./welcome.tpl'))->getRealPath() !== $dir.'/welcome.tpl') {
+    throw new Exception('Missing view, partial or asset');
+}
 function render(string $name): void {
     $count = 0;
     require __DIR__.'/resources/views/welcome.tpl';
@@ -242,7 +249,11 @@ fn rejects_correctly_hashed_invalid_php_and_compiler_payloads() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fixture(root);
-    for php in ["<?php echo (;", "<?php __halt_compiler();payload"] {
+    for php in [
+        "<?php echo (;",
+        "<?php __halt_compiler();payload",
+        "raw {{ view }}",
+    ] {
         assert_rejected(root, php, &[template(root, VIEW, php)]);
     }
 }

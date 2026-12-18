@@ -179,6 +179,7 @@ pub fn composer(
                     .join("\n");
                 return Err(format!("cannot build without source:\n{reasons}").into());
             }
+            plan.install_templates(&root.join("app"))?;
             Some(plan)
         } else {
             None

@@ -2,13 +2,65 @@
 // Do not evaluate the Composer loader, bootstrap, config, or application.
 use crate::{Result, project::Project};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, path::Path, process::Command};
+use std::{collections::BTreeSet, fs, io::Write, path::Path, process::Command};
+
+// Template engines are trusted build tools. Never execute one during audit
+// or packaging. Pin both the original and the PHP emitted by the engine.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Template {
+    path: String,
+    source_sha256: String,
+    compiled_sha256: String,
+}
+
+impl Template {
+    fn prepare(&self, root: &Path, artifacts: &Path, scratch: &Path) -> Result<()> {
+        let path = &self.path;
+        if ![".blade.php", ".tpl", ".twig"]
+            .iter()
+            .any(|suffix| path.ends_with(suffix))
+        {
+            return Err(format!("unsupported template path: {path}").into());
+        }
+        if crate::digest(&fs::read(root.join(path))?) != self.source_sha256 {
+            return Err(format!("stale template source: {path}").into());
+        }
+        let hash = &self.compiled_sha256;
+        if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!("invalid compiled template digest: {path}").into());
+        }
+        let input = artifacts.join(format!("{hash}.php"));
+        if !fs::symlink_metadata(&input).is_ok_and(|f| f.is_file()) {
+            return Err(format!(
+                "missing or non-regular template artifact for {path}: {}",
+                input.display()
+            )
+            .into());
+        }
+        let bytes = fs::read(input)?;
+        if crate::digest(&bytes) != *hash {
+            return Err(format!("compiled template digest mismatch: {path}").into());
+        }
+        // Keep the verified bytes private until Zend compiles them. Neither
+        // audit nor the standalone compiler modifies the installed project.
+        let dest = scratch.join(path);
+        fs::create_dir_all(dest.parent().unwrap())?;
+        fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(dest)?
+            .write_all(&bytes)?;
+        Ok(())
+    }
+}
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct Policy {
     exclude: Vec<String>,
     modules: Vec<String>,
+    templates: Vec<Template>,
 }
 
 impl Policy {
@@ -23,7 +75,12 @@ impl Policy {
         }
         let mut policy: Self = serde_json::from_slice(&bytes)?;
         let mut seen = BTreeSet::new();
-        for name in policy.exclude.iter().chain(&policy.modules) {
+        for name in policy
+            .exclude
+            .iter()
+            .chain(&policy.modules)
+            .chain(policy.templates.iter().map(|t| &t.path))
+        {
             if !seen.insert(name) {
                 return Err(format!("duplicate resource policy path: {name}").into());
             }
@@ -51,6 +108,7 @@ impl Policy {
                 .into());
             }
         }
+        policy.templates.sort_by(|a, b| a.path.cmp(&b.path));
         policy.modules.sort();
         policy.exclude.sort();
         Ok(policy)
@@ -61,8 +119,23 @@ impl Policy {
 pub struct Plan {
     pub modules: Vec<String>,
     pub resources: Vec<String>,
+    pub templates: Vec<String>,
+    #[serde(skip)]
+    prepared: Option<tempfile::TempDir>,
     pub excluded: Vec<String>,
     pub blocked: std::collections::BTreeMap<String, String>,
+}
+
+#[cfg(target_os = "macos")]
+impl Plan {
+    pub fn install_templates(&self, staging: &Path) -> Result<()> {
+        if let Some(prepared) = &self.prepared {
+            for name in &self.templates {
+                fs::copy(prepared.path().join(name), staging.join(name))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn audit(entry: &Path, policy: Option<&Path>) -> Result<()> {
@@ -77,11 +150,36 @@ pub fn audit(entry: &Path, policy: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-pub fn plan(project: &Project, root: &Path, policy: Option<&Path>) -> Result<Plan> {
-    let policy = Policy::read(policy, project)?;
+pub fn plan(project: &Project, root: &Path, policy_path: Option<&Path>) -> Result<Plan> {
+    let policy = Policy::read(policy_path, project)?;
+    let prepared = if policy.templates.is_empty() {
+        None
+    } else {
+        let location = policy_path
+            .ok_or("missing template policy")?
+            .canonicalize()?;
+        if location.starts_with(&project.root) {
+            return Err("keep template policies and artifacts outside the application tree".into());
+        }
+        let artifacts = location
+            .parent()
+            .ok_or("missing template artifact directory")?;
+        let scratch = tempfile::tempdir()?;
+        for template in &policy.templates {
+            if template.path == project.entry {
+                return Err(
+                    format!("entry cannot be replaced by a template: {}", template.path).into(),
+                );
+            }
+            template.prepare(root, artifacts, scratch.path())?;
+        }
+        Some(scratch)
+    };
     let mut plan = Plan {
         modules: Vec::new(),
         resources: Vec::new(),
+        templates: policy.templates.into_iter().map(|t| t.path).collect(),
+        prepared,
         excluded: policy.exclude,
         blocked: Default::default(),
     };
@@ -95,7 +193,9 @@ pub fn plan(project: &Project, root: &Path, policy: Option<&Path>) -> Result<Pla
         let flags: String = batch
             .iter()
             .map(|name| {
-                if policy.modules.binary_search(name).is_ok() {
+                if plan.templates.binary_search(name).is_ok() {
+                    '2'
+                } else if policy.modules.binary_search(name).is_ok() {
                     '1'
                 } else {
                     '0'
@@ -114,6 +214,12 @@ pub fn plan(project: &Project, root: &Path, policy: Option<&Path>) -> Result<Pla
                 &project.entry,
                 &flags,
             ])
+            .arg(
+                plan.prepared
+                    .as_ref()
+                    .map(|d| d.path())
+                    .unwrap_or(Path::new("")),
+            )
             .args(batch)
             .output()?;
         if !output.status.success() || !output.stderr.is_empty() {
