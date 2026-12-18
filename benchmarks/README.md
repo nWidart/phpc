@@ -23,6 +23,7 @@ The [same-class method comparison](coverage/method-calls.md) measures direct get
 
 | Page | Measures |
 |---|---|
+| [PHP-Parser startup and indexing](coverage/parser-app.md) | CLI startup and warm public-method indexing across 46 Guzzle files, with fresh and reused parsers. |
 | [Scalar wrapper costs](coverage/scalar-calls.md) | Direct methods, string operations and arithmetic under two cost models on PHP 8.3 and 8.4. |
 | [Keeping loops missed by training](composer-profile/loops.md) | Warm two-rate quotes recovered to default speed. Cold results were mixed. |
 | [Held-out Composer call profiles (historical)](composer-profile/README.md) | Training on one shipping route slowed two-rate quotes by 10.4% versus default. Includes four locked controls. |
