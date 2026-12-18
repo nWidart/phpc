@@ -40,6 +40,7 @@ CASES = {
     ],
     "laravel": [
         (["hall:capacity", "Blue Room"], Output(stdout=b"Blue Room: 91\n")),
+        (["hall:capacity", "  "], Output(2, stdout=b"Hall label cannot be blank\n")),
         (["http", "GET", "/halls/3"], Output(stdout=(
             b'200 application/json\n{"id":"3","label":"Arts & Crafts","total":91}\n'
         ))),
@@ -49,6 +50,10 @@ CASES = {
         (["http", "GET", "/halls/0"], Output(stdout=b'409 application/json\n{"error":"closed"}\n')),
         (["http", "GET", "/halls/abc"], Output(stdout=(
             b'404 application/json\n{\n    "message": "The route halls/abc could not be found."\n}\n'
+        ))),
+        (["http", "POST", "/halls/3"], Output(stdout=(
+            b'405 application/json\n{\n    "message": "The POST method is not supported for route halls/3.'
+            b' Supported methods: GET, HEAD."\n}\n'
         ))),
     ],
     "packages": [
@@ -103,6 +108,7 @@ def install(suite, vendor, src, env):
 
     manifest = {
         "name": "compat/venue",
+        "config": {"platform-check": True},
         "require": {name: "*" for name in REQUIRE[suite]},
         "autoload": {"psr-4": {"App\\": "app/"}},
         "repositories": [{"packagist.org": False}, {"type": "package", "package": repo}],

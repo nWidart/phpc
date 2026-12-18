@@ -53,9 +53,51 @@ PATH="/opt/homebrew/opt/php@8.3/bin:$PATH" python3 compatibility/applications/ru
 | Option | Selection | Observable behavior |
 | --- | --- | --- |
 | `--symfony VENDOR` | Console and DependencyInjection | Compiled container, autowired service, config argument, reservations, invalid command input with exit 2 and stderr |
-| `--laravel VENDOR` | Laravel framework | Artisan command, injected route parameter and service, JSON, escaped Blade HTML, domain exception rendered as 409, route constraint miss rendered as 404 |
+| `--laravel VENDOR` | Laravel framework | Artisan success and blank label with exit 2, injected route parameter and service, JSON, escaped Blade HTML, domain exception (409), route constraint miss (404) and unsupported method (405) |
 | `--packages VENDOR` | Brick Math, Doctrine Inflector, Guzzle PSR-7 | Authoritative class map and missing class, multiplication beyond PHP integer range, pluralization, in-memory request headers and body, invalid number exception with exit 3 |
 | `--upstream VENDOR --laravel-source DIR` | Laravel framework and PHPUnit | 33 reviewed configuration repository tests including dotted keys, array access, macros and type errors |
+
+### Pinned Laravel setup for PHP 8.3 and 8.4
+
+The [lock file](laravel-dependencies/composer.lock) pins Laravel 13.46.0,
+Symfony Console 7.4.27 and PHPUnit 12.5.48 with their transitive dependencies.
+It was resolved on PHP 8.3 without a platform override. The same installation
+can supply both Laravel suites on both PHP versions. The application uses
+75 packages. The configuration suite uses all 100, including PHPUnit.
+
+This optional setup needs network access. Run from the repository root with
+PHP 8.3 on `PATH`. It keeps the Composer home, cache, packages and reviewed
+test source in a fresh ignored directory. If you already have the reviewed
+source checkout, skip the download and point `--laravel-source` at that checkout.
+
+~~~sh
+set -eu
+mkdir -p compatibility/.build
+tree=$(mktemp -d "$PWD/compatibility/.build/laravel.XXXXXXXX")
+mkdir -p "$tree/home" "$tree/source/tests/Config"
+cp compatibility/applications/laravel-dependencies/composer.json \
+   compatibility/applications/laravel-dependencies/composer.lock "$tree/"
+env -i PATH="$PATH" HOME="$tree/home" TMPDIR="$tree/home" \
+    COMPOSER_HOME="$tree/home/composer" COMPOSER_CACHE_DIR="$tree/cache" \
+    php -n "$(command -v composer)" --working-dir="$tree" \
+    --no-plugins --no-scripts --no-interaction install --no-dev --prefer-dist
+rev=3add6c500f8620159d74c6b0132cbdf32b832685
+curl -q -fsSL --proto '=https' \
+    "https://raw.githubusercontent.com/laravel/framework/$rev/tests/Config/RepositoryTest.php" \
+    -o "$tree/source/tests/Config/RepositoryTest.php"
+~~~
+
+Keep `tree` set to this directory for subsequent offline runs. On Apple
+Silicon with both Homebrew PHP installations, run the following.
+
+~~~sh
+for version in 8.3 8.4; do
+    PATH="/opt/homebrew/opt/php@$version/bin:$PATH" \
+        python3 -B compatibility/applications/run.py \
+        --laravel "$tree/vendor" --upstream "$tree/vendor" \
+        --laravel-source "$tree/source" --standalone --vm || exit 1
+done
+~~~
 
 ### Reviewed Laravel tests
 
@@ -93,7 +135,8 @@ comparison. This is a selection from the upstream suite.
   The temporary link to the vendor directory is removed before running any
   application. Packagist, networking, scripts and plugins are disabled.
   The runner regenerates the authoritative autoloader and keeps platform
-  checks enabled. It never uses the original project's bootstrap or .env.
+  checks enabled for PHP and extensions. It never uses the original
+  project's bootstrap or .env.
   It prints direct versions and a SHA-256 of the sorted name-to-version
   JSON map. Retain the same trusted installations to reproduce results.
   The version digest does not authenticate package contents.
@@ -120,20 +163,23 @@ comparison. This is a selection from the upstream suite.
 
 ## Verified local selections
 
-The initial run used the compiler from `e20fbd1` on macOS with Composer
-2.10.3. All selected Composer cases matched stock in `run`, moved
-`build --composer`, moved standalone and moved standalone VM. Both PHP
-versions passed the two offline cases and checksum rejection.
+The macOS arm64 runs used the compiler from `9a31edd` and Composer 2.10.3.
+The Symfony and package rows retain the earlier integration results.
+The Laravel rows use the pinned tree above.
+All selected Composer cases matched stock in `run`, moved `build --composer`,
+moved standalone and moved standalone VM. Both PHP versions passed the two
+offline cases and checksum rejection.
 
 | Selection | PHP 8.3.38 | PHP 8.4.29 |
 | --- | --- | --- |
 | Symfony Console and DI | 7.4.27 with String and VarExporter 7.4.27 | 7.4.27 with String and VarExporter 8.2.2 |
-| Laravel CLI and HTTP | Unavailable | 13.46.0 |
+| Laravel CLI and HTTP (7 cases) | 13.46.0 | 13.46.0 |
 | Brick Math, Doctrine Inflector, Guzzle PSR-7 | 1.0.0, 2.1.1, 3.6.1 | 1.0.0, 2.1.1, 3.6.1 |
-| Laravel configuration tests | Unavailable | 13.38.0 with PHPUnit 12.5.40 |
+| Laravel configuration (33 tests) | 13.46.0 with PHPUnit 12.5.48 | 13.46.0 with PHPUnit 12.5.48 |
 
-Composer rejected the available Laravel 13.46.0 installation on PHP 8.3
-because its Symfony Console 8.2.1 requires PHP 8.4.1 or later. No complete
-compatible Laravel dependency set was available offline. The local Symfony
-Console distributions omitted upstream PHPUnit tests. Symfony coverage
-comes from the original application fixture.
+PHP 8.4 also passed the original Laravel 13.46.0 application with Symfony
+Console 8.2.1 and the 13.38.0 configuration suite with PHPUnit 12.5.40.
+On PHP 8.3, the runner rejected that original application tree during
+dependency resolution because Symfony Console 8.2.1 requires PHP 8.4.1
+or later. The separate Symfony suite uses the application fixture.
+Its distributions omitted upstream PHPUnit tests.

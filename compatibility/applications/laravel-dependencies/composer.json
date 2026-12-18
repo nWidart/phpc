@@ -1,0 +1,11 @@
+{
+    "name": "compat/laravel-dependencies",
+    "require": {
+        "laravel/framework": "13.46.0",
+        "phpunit/phpunit": "12.5.48"
+    },
+    "config": {
+        "allow-plugins": false,
+        "platform-check": true
+    }
+}
