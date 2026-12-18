@@ -95,10 +95,12 @@ def trace_for(name, iterations):
     return BATCH_TRACE if name == "batch" else ""
 
 
-def preflight(name, cmd, script, mode, iterations):
+def preflight(name, cmd, script, mode, iterations, *, trace=None):
     # Check the whole loop at scale, but bound per-operation trace output.
     count = max(257, iterations) if name == "batch" else 257
-    warm(cmd, script, mode, count, 1, 1, trace_for(name, count) * 2)
+    if trace is None:
+        trace = trace_for(name, 1)
+    warm(cmd, script, mode, count, 1, 1, trace * (1 if name == "batch" else count) * 2)
     warm(cmd, script, mode, iterations, 1, 1)
 
 
@@ -122,10 +124,23 @@ def measure(cases, rounds, run, batch_size, samples):
     return rows
 
 
+def dynamic_trace(phpc, source):
+    # Inspect before building so a missing extension cannot silently turn a
+    # native comparison into a Zend-only one. Older compilers select neither arrow.
+    plan = json.loads(invoke([phpc, "inspect", source])[0])
+    if plan == []:
+        return ""
+    if not isinstance(plan, list) or len(plan) != 2:
+        raise ValueError(f"unexpected dynamic plan: {plan}")
+    for index, (entry, op) in enumerate(zip(plan, ("checked_add", "checked_mul"))):
+        if not (isinstance(entry, dict) and str(entry.get("function")).startswith("{closure}@")
+                and entry.get("operation") == op and entry.get("trace") == f"phpc_native_{index}"):
+            raise ValueError(f"unexpected dynamic helper: {entry}")
+    return WRAPPER_TRACE
+
+
 def prepare(source, tmp, phpc, result):
-    native = source.stem == "arithmetic"
-    sources = {"build": source}
-    if native:
+    if source.stem == "arithmetic":
         # Stop prefix recognition just before batch, leaving the hot loop intact.
         original = source.read_text()
         marker = "function batch("
@@ -133,11 +148,14 @@ def prepare(source, tmp, phpc, result):
             raise ValueError("arithmetic batch declaration changed")
         control = tmp / "wrappers.php"
         control.write_text(original.replace(marker, ";\n\n" + marker))
-        sources = {"wrappers": control, "batch": source}
+        sources = {"wrappers": (control, WRAPPER_TRACE), "batch": (source, BATCH_TRACE)}
+    else:
+        sources = {"build": (source, dynamic_trace(phpc, source))}
 
     cases = {"stock": ([], source)}
     builds = result["builds"] = {}
-    for name, script in sources.items():
+    for name, (script, trace) in sources.items():
+        native = bool(trace)
         dest = tmp / name
         _, cost = invoke([phpc, "build", script, dest])
         sizes = {f.name: f.stat().st_size for f in dest.iterdir() if f.is_file()}
@@ -146,7 +164,7 @@ def prepare(source, tmp, phpc, result):
         extension = ["-d", f"extension={dest / 'native.so'}"] if native else []
         cases[name] = (extension, dest / "main.php")
         builds[name] = dict(build_ns=cost, source_bytes=script.stat().st_size, files_bytes=sizes,
-                            total_bytes=sum(sizes.values()), expected_build_trace=trace_for(name, 1),
+                            total_bytes=sum(sizes.values()), expected_build_trace=trace,
                             runtime_bytes=sizes["main.php"] + sizes.get("native.so", 0))
     return cases
 
@@ -160,8 +178,9 @@ def benchmark(source, tmp, phpc, available, args, result):
         group = result["modes"][mode] = {}
         try:
             for name, (cli, script) in cases.items():
-                cold(cli, script, trace_for(name, 1))
-                preflight(name, cli, script, mode, args.iterations)
+                trace = "" if name == "stock" else result["builds"][name]["expected_build_trace"]
+                cold(cli, script, trace)
+                preflight(name, cli, script, mode, args.iterations, trace=trace)
         except (ValueError, subprocess.TimeoutExpired) as e:
             group["preflight_error"] = f"{name}: {e}"
             failed = True
