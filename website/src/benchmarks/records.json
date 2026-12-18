@@ -11,6 +11,28 @@
     "note": "The standalone CLI indexed 46 files in 80.01 ms versus 114.34 ms for stock PHP. The warm pass took longer. Native token maps helped when constructing a parser for each file and made little difference with one shared parser."
   },
   {
+    "source": "web/README",
+    "published": "2026-12-19T00:04:37+01:00",
+    "measured": "2026-12-18",
+    "commit": "eee3bda",
+    "group": "runtime",
+    "outcome": "gain",
+    "metric": "20,000-line JSON page, one worker, loopback HTTP · requests/s · higher is better",
+    "rows": [["php -S", 2763], ["FrankenPHP", 899], ["phpc web", 10050]],
+    "note": "Native code made one web worker 3.5–3.6× as fast as the built-in server. A light page tied, and Rust served the stylesheet 37% faster. At eight workers the load generator set the limit."
+  },
+  {
+    "source": "rerun-2026-12-18",
+    "published": "2026-12-19T00:04:37+01:00",
+    "measured": "2026-12-18",
+    "commit": "eee3bda",
+    "group": "native",
+    "outcome": "mixed",
+    "metric": "Warm plain-PHP batch of 50,000 iterations · median ms · lower is better",
+    "rows": [["Loop, stock PHP", 1.027], ["Loop, native", 0.0293], ["Arrows, stock PHP", 1.853], ["Arrows, native", 2.978]],
+    "note": "Loop, checkout, Laravel and pool results held at b94f892. Two compiled one-line arrow functions ran 61% slower than PHP. The optional cost rule keeps them in Zend."
+  },
+  {
     "source": "coverage/scalar-calls",
     "published": "2026-12-18T22:56:09+01:00",
     "measured": "2026-12-18",

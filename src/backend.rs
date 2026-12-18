@@ -155,6 +155,8 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
     let mut fields = BTreeMap::new();
     let mut kernels = String::new();
     let mut entries = String::new();
+    let mut function_guard = false;
+    let mut static_guard = false;
     let mut responses: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
     for kernel in &program.native {
         if let Body::JsonResponse { decoder, .. } = kernel.body {
@@ -180,6 +182,7 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
                     };
                     let namespace = program.helper_namespace.to_ascii_lowercase();
                     if let Some((class, method)) = name.split_once("::") {
+                        static_guard = true;
                         let class = key_id(&mut fields, class);
                         let method = key_id(&mut fields, method);
                         writeln!(
@@ -188,6 +191,7 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
                         )?;
                         continue;
                     }
+                    function_guard = true;
                     let bytes: String = name.bytes().map(|b| format!("\\x{b:02x}")).collect();
                     writeln!(
                         guards,
@@ -219,7 +223,19 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
             program.helper_namespace
         )?;
     }
-    let mut template = include_str!("module.c").to_owned();
+    // Only emitted guards need the shared wrapper check. An ambiguous
+    // binding can end guard emission early with an unconditional fallback.
+    let mut bindings = String::new();
+    if function_guard || static_guard {
+        bindings.push_str(include_str!("backend/wrapper.c"));
+    }
+    if function_guard {
+        bindings.push_str(include_str!("backend/bound.c"));
+    }
+    if static_guard {
+        bindings.push_str(include_str!("backend/static_bound.c"));
+    }
+    let mut template = include_str!("module.c").replace("/* binding guards */", &bindings);
     if matches!(laravel, Mode::Http { wire: true, .. }) {
         kernels.push_str(include_str!("laravel/wire.c"));
         for name in [
@@ -1039,3 +1055,6 @@ PHP_FUNCTION(phpc_native_{i}) {{
 }}"#
     )
 }
+
+#[cfg(test)]
+mod tests;

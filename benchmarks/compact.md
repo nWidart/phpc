@@ -4,6 +4,8 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Symfony Console 7.4.27, Laravel Framework 13.46.0. Previous build from `db2b98c`. Busy host.\
 **Status:** Current.
 
+A [later re-run](rerun-2026-12-18.md) repeated the headline measurements on this page at `b94f892`.
+
 ## Reproduce
 
 Use the [framework setup](../examples/frameworks/README.md) with the same macOS toolchain and Composer locks for both builds. Prepare two sets of trusted `--composer-vm` executables, one from `db2b98c` and one from the updated compiler. Each directory needs `console`, `artisan` and `http`. For each compiler, starting in its repository with a fresh output directory, run the following commands.
