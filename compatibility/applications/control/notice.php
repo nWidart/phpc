@@ -1,0 +1,1 @@
+<?= $hall['code'] ?> (<?= $count ?> seats)
