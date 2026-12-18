@@ -133,6 +133,54 @@ This is conservative static selection. Names in dead code, vendor packages, stri
 - Virtual names start with `/__phpc__/`. Modules support inclusion, reflection and the [virtual filesystem subset](source-free.md). Reading a module as source fails. Data resources support read-only memory streams, seeks and size checks. Real files outside the virtual namespace, dynamic includes and application writes remain possible. This is not a sandbox.
 - System libraries remain dynamically linked. The application is tied to the build platform and PHP ABI. macOS tests ran on the build machine with access restrictions. Clean macOS installation, notarization, other architectures, Windows and full PHP parity remain open.
 
+## Internal web worker
+
+The [web adapter](../src/embedded/web/web.c) is a private link target for a
+dedicated PHP 8.4.29 NTS process. The [test host](../tests/fixtures/web/host.c)
+provides `main` and the [callbacks](../src/embedded/web/web.h). There is no
+listener or public command for this target. The embedded CLI still uses the
+CLI SAPI.
+
+The [producer](../src/embedded/web/producer.c) and worker share a
+[SAPI profile](../src/embedded/web/profile.h) and the same full or selected
+extension registry. Both use the OPcache-supported name `cgi-fcgi`, so
+`PHP_SAPI` reports that name. They register no CLI functions and implement
+no FastCGI transport. The producer uses the SDK's disk cache to compile the
+application. The worker uses the existing in-memory reader. Before calling
+`ready`, it compares Zend's system ID and verifies the entry, index and
+stored images against a build-time SHA-256 digest. The reader still checks
+each image during loading.
+
+The host calls `phpc_web_run` once and exits with its return code. For each
+request it supplies validated HTTP metadata, ordered header pairs and a
+body with transport framing removed. The host owns the input until completion
+or failure. The target includes the raw query string and never selects a
+file. The fixed entry's virtual directory is the document root. For example,
+`public/index.php` has `SCRIPT_FILENAME=/__phpc__/public/index.php`,
+`DOCUMENT_ROOT=/__phpc__/public` and `SCRIPT_NAME=/index.php`.
+Repeated fields are joined in arrival order with a comma and space, or a
+semicolon and space for cookies. PHP parses query parameters, cookies,
+forms and uploads and owns output buffering and shutdown.
+
+The adapter delivers the status, individual response headers (including
+repeated cookies), binary chunks and finally PHP's exit status after request
+shutdown. A callback failure stops the worker. A partial request startup,
+an escaping Zend bailout or a failure to restore the hooks or working
+directory terminates the process. A script exception or `exit` normally
+finishes just that request. Hosts must never reenter PHP from a callback or
+unwind across the C boundary. PHP request isolation leaves external files,
+persistent connections and other application-managed state in scope for
+later requests.
+
+Run the callback tests with the v2 SDK and Composer 2. They exercise both
+registries without a network connection and skip if `PHPC_EMBED_RUNTIME`
+is unset.
+
+~~~sh
+export PATH="$PHPC_EMBED_RUNTIME/bin:$PATH"
+cargo test --locked --bin phpc web_worker
+~~~
+
 ## Verification
 
 ~~~sh

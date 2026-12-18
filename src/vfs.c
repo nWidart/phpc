@@ -184,7 +184,7 @@ static void add_path(const char *path) {
 }
 
 // realpath() bypasses streams. Keep non-virtual calls and argument
-// handling in the original implementation. Only active in the private CLI.
+// handling in the original implementation. Only active in the private VM loader.
 static zend_internal_function *realpath_fn;
 static zif_handler host_realpath;
 static ZEND_NAMED_FUNCTION(phpc_realpath) {
@@ -255,7 +255,7 @@ static void spl_realpath_hook(bool enable) {
 #include <errno.h>
 
 // Use the same libc matcher as PHP, but give it only the launcher's index.
-// The private CLI is NTS. No PHP code runs during the libc callbacks.
+// The private runtime is NTS. No PHP code runs during the libc callbacks.
 static zend_internal_function *glob_fn;
 static zif_handler host_glob;
 static zend_long glob_allowed, glob_onlydir;
@@ -399,6 +399,10 @@ static void paths_shutdown(void) {
     if (glob_fn && glob_fn->handler == phpc_glob) glob_fn->handler = host_glob;
 #endif
     spl_realpath_hook(false);
+    realpath_fn = NULL;
+#ifdef GLOB_ALTDIRFUNC
+    glob_fn = NULL;
+#endif
     paths_active = false;
     zend_hash_destroy(&paths);
 }
@@ -411,6 +415,7 @@ static void paths_init(void) {
     if (!input) zend_error(E_ERROR, "phpc: missing path index");
 #endif
     zend_hash_init(&paths, 128, NULL, ZVAL_PTR_DTOR, 0);
+    paths_active = true;
     zval root;
     array_init(&root);
     add_next_index_string(&root, ".");
@@ -460,5 +465,4 @@ static void paths_init(void) {
     }
 #endif
     spl_realpath_hook(true);
-    paths_active = true;
 }

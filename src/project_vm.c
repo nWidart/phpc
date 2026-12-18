@@ -14,6 +14,7 @@ static void project_free_range(zval *value)
 
 static bool project_trace;
 static FILE *project_archive;
+static bool project_index_active;
 typedef struct { size_t offset, stored, size; } project_range;
 
 static void project_init(void)
@@ -21,6 +22,7 @@ static void project_init(void)
     vm_check_system_id();
     project_trace = getenv("PHPC_VM_TRACE") != NULL;
     zend_hash_init(&project_index, 1024, NULL, project_free_range, 0);
+    project_index_active = true;
     char path[MAXPATHLEN], name[1024];
     if (snprintf(path, sizeof(path), "%s/modules.idx", project_root) >= sizeof(path)) {
         zend_error(E_ERROR, "phpc: project path too long");
@@ -40,15 +42,17 @@ static void project_init(void)
 
 /* virtual paths */
 
-PHP_RSHUTDOWN_FUNCTION(phpc_vm)
+static void project_shutdown(void)
 {
-    paths_shutdown();
     if (project_archive) {
         fclose(project_archive);
         project_archive = NULL;
-        zend_hash_destroy(&project_index);
     }
-    return SUCCESS;
+    if (project_index_active) {
+        zend_hash_destroy(&project_index);
+        project_index_active = false;
+    }
+    project_root = NULL;
 }
 
 // Normalize Composer paths without requiring the removed source to exist.
