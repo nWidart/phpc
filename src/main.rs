@@ -102,6 +102,15 @@ fn cli() -> Result<ExitCode> {
     if strict {
         args.remove(2);
     }
+    let policy = if strict && args.get(2).is_some_and(|s| s == "--policy") {
+        if args.len() < 6 {
+            return Err("--policy requires a file, entry and output".into());
+        }
+        args.remove(2);
+        Some(std::path::PathBuf::from(args.remove(2)))
+    } else {
+        None
+    };
     let laravel = match args.as_slice() {
         [cmd, flag, option, _, _]
             if (cmd == "build" && flag == "--composer")
@@ -118,7 +127,11 @@ fn cli() -> Result<ExitCode> {
     };
     match args.as_slice() {
         [cmd, input] if cmd == "audit" => {
-            source::audit(input.as_ref())?;
+            source::audit(input.as_ref(), None)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, flag, policy, input] if cmd == "audit" && flag == "--policy" => {
+            source::audit(input.as_ref(), Some(policy.as_ref()))?;
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input] if cmd == "discover" => {
@@ -135,13 +148,13 @@ fn cli() -> Result<ExitCode> {
         [cmd, flag, input, out] if cmd == "standalone" && (flag == "--composer" || flag == "--composer-vm") => {
             #[cfg(target_os = "macos")]
             {
-                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel, strict)?;
+                standalone::composer(input.as_ref(), out.as_ref(), flag == "--composer-vm", laravel, strict, policy.as_deref())?;
                 println!("Built standalone executable {}", Path::new(out).display());
                 Ok(ExitCode::SUCCESS)
             }
             #[cfg(not(target_os = "macos"))]
             {
-                let _ = (input, out);
+                let _ = (input, out, policy);
                 Err("standalone currently requires a macOS build host".into())
             }
         }
@@ -198,11 +211,11 @@ fn cli() -> Result<ExitCode> {
         _ => Err("usage: phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
-             phpc audit <entry>\n\
+             phpc audit [--policy FILE] <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone [--composer|--composer-vm [--no-source]] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
+             phpc standalone [--composer|--composer-vm [--no-source [--policy FILE]]] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
 }

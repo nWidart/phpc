@@ -158,6 +158,7 @@ pub fn composer(
     project_vm: bool,
     laravel: crate::laravel::Mode,
     strict: bool,
+    policy: Option<&Path>,
 ) -> Result<()> {
     let project = crate::project::discover(entry)?;
     executable(output, |root| {
@@ -168,7 +169,7 @@ pub fn composer(
         };
         let namespace = project.stage(root, target, laravel)?;
         let plan = if strict {
-            let plan = crate::source::plan(&project, &root.join("app"))?;
+            let plan = crate::source::plan(&project, &root.join("app"), policy)?;
             if !plan.blocked.is_empty() {
                 let reasons = plan
                     .blocked
@@ -183,23 +184,39 @@ pub fn composer(
             None
         };
         stage_runtime(&root.join("runtime"))?;
-        let mut files = project
-            .files
-            .iter()
-            .map(|name| format!("app/{name}"))
-            .collect::<Vec<_>>();
+        let mut files = Vec::new();
         let mut id = None;
         if project_vm {
             let (system, modules) = vm::compile_project(root, &namespace, &project, plan.as_ref())?;
-            if strict {
-                fs::write(root.join("paths.idx"), project.files.join("\n"))?;
-            }
-            files.retain(|file| !modules.contains(&file[4..]));
-            files.extend(["modules.bin".into(), "modules.idx".into()]);
-            if strict {
+            if let Some(plan) = plan {
+                // Both the executable and the virtual namespace are allowlists.
+                // Excluded paths must never leak through either representation.
+                let names = plan
+                    .modules
+                    .iter()
+                    .chain(&plan.resources)
+                    .map(String::as_str);
+                crate::launch::paths(root, names)?;
+                files.extend(plan.resources.iter().map(|name| format!("app/{name}")));
                 files.push("paths.idx".into());
+                println!(
+                    "{} resources, {} explicitly excluded",
+                    plan.resources.len(),
+                    plan.excluded.len()
+                );
+            } else {
+                files.extend(
+                    project
+                        .files
+                        .iter()
+                        .filter(|name| !modules.contains(*name))
+                        .map(|name| format!("app/{name}")),
+                );
             }
+            files.extend(["modules.bin".into(), "modules.idx".into()]);
             id = Some(system);
+        } else {
+            files.extend(project.files.iter().map(|name| format!("app/{name}")));
         }
         payload(
             root,

@@ -606,3 +606,35 @@ fn laravel_modes_reject_an_unrecognized_framework_without_touching_the_installat
         source
     );
 }
+
+#[test]
+fn resource_policy_cannot_remove_a_known_code_dependency() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fixture(root);
+    write(root, "extra.stub", "<?php return 42;");
+    write(
+        root,
+        "bin/tool",
+        "<?php require dirname(__DIR__).'/extra.stub';",
+    );
+    write(root, "vendor/demo/a/helper.md", "<?php return true;");
+    write(
+        root,
+        "vendor/composer/installed.json",
+        r#"{"packages":[{"name":"demo/a","autoload":{"files":["helper.md"]}}]}"#,
+    );
+    for file in ["extra.stub", "vendor/demo/a/helper.md"] {
+        write(root, "policy.json", &format!(r#"{{"exclude":["{file}"]}}"#));
+        let result = phpc()
+            .current_dir(root)
+            .args(["audit", "--policy", "policy.json", "bin/tool"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(file),
+            "{result:?}"
+        );
+    }
+}

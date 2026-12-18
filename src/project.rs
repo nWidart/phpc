@@ -14,6 +14,8 @@ pub struct Project {
     pub packages: Vec<String>,
     pub files: Vec<String>,
     pub warnings: Vec<String>,
+    #[serde(skip_serializing)]
+    pub required_code: std::collections::BTreeSet<String>,
     #[cfg(target_os = "macos")]
     #[serde(skip_serializing)]
     pub vendor_classes: Vec<String>,

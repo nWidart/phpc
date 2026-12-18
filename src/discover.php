@@ -54,6 +54,13 @@ function addFile(string $file): void {
     }
 }
 
+// Even a file with a documentation suffix may be required as PHP.
+function addCode(string $file): void {
+    global $requiredCode;
+    addFile($file);
+    $requiredCode[relative($file)] = true;
+}
+
 function tree(string $dir, bool $assets): void {
     $dir = relative($dir);
     checkPath($dir);
@@ -100,7 +107,7 @@ function includes(string $path): void {
             continue;
         }
         try {
-            addFile($base . $match[2]);
+            addCode($base . $match[2]);
         } catch (Throwable $e) {
             throw new RuntimeException("$line " . $e->getMessage());
         }
@@ -110,7 +117,8 @@ function includes(string $path): void {
 try {
     $entry = $argv[1];
     $files = $queue = $warnings = $packages = $providers = [];
-    addFile($entry);
+    $requiredCode = [];
+    addCode($entry);
     addFile('composer.json');
     $root = metadata('composer.json');
     foreach (['http-basic','bearer','github-oauth','gitlab-oauth','gitlab-token','bitbucket-oauth'] as $auth) {
@@ -163,7 +171,7 @@ try {
             $base .= '/';
         }
         $autoload = $package['autoload'] ?? [];
-        foreach ($autoload['files'] ?? [] as $file) addFile($base . $file);
+        foreach ($autoload['files'] ?? [] as $file) addCode($base . $file);
         if ($index !== 0) continue;
         foreach (['psr-4', 'psr-0'] as $type) {
             foreach ($autoload[$type] ?? [] as $paths) {
@@ -189,7 +197,7 @@ try {
                     $warnings[] = "unresolved optional $mapped (run composer install)";
                     continue;
                 }
-                addFile($mapped);
+                addCode($mapped);
                 $mapped = relative($mapped);
                 if ($map === 'autoload_files.php') $eager[$mapped] = true;
                 elseif (str_starts_with($mapped, 'vendor/') && !str_starts_with($mapped, 'vendor/composer/')) {
@@ -211,6 +219,7 @@ try {
     sort($packages);
     sort($warnings);
     echo json_encode(['entry'=>$entry, 'packages'=>$packages, 'files'=>array_keys($files),
+                      'required_code'=>array_keys($requiredCode),
                       'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
                       'warnings'=>$warnings], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
