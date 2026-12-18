@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/method-calls",
+    "published": "2026-12-18T18:40:08+01:00",
+    "measured": "2026-12-18",
+    "commit": "416edfa",
+    "group": "native",
+    "outcome": "mixed",
+    "metric": "128 pricing iterations · median ns per call · lower is better",
+    "rows": [["Stock PHP", 3208.71], ["Getter wrapper", 4594.85], ["Inlined", 151.69]],
+    "note": "The native loop now includes both pricing helpers. Standalone getters stayed near PHP speed. Empty loops took longer than before."
+  },
+  {
     "source": "frankenphp",
     "published": "2026-12-18T16:41:49+01:00",
     "commit": "2f650aa",
