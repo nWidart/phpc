@@ -104,4 +104,9 @@ for version in 8.4.29 8.3.38; do
 done
 ```
 
-The `--shared-pair` build omits intl and fails unless both additional modules are shared. On macOS arm64, private PHP 8.4.29 passed the moved directory test and the standalone check with its install prefix temporarily moved away. Both Homebrew versions passed the default standalone check. PHP 8.3.38 with shared BCMath and Calendar and execution on a separate Mac remain unverified.
+The `--shared-pair` build omits intl and fails unless both additional modules are shared.
+On macOS arm64, private PHP 8.3.38 and 8.4.29 passed the moved directory test
+and standalone checks with their install prefixes temporarily moved away.
+Both recovered after independent corruption of each cached module. Both
+Homebrew versions passed the default standalone check with shared intl and
+built-in BCMath and Calendar. Execution on a separate Mac remains unverified.

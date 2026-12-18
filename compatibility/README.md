@@ -310,6 +310,30 @@ tree was deleted. Of the 1,900 selected cases, 520 passed, 1,364 were
 matching pack rejections and 16 differed during execution. This sample
 overlaps the full suite. It does not measure overall relocation coverage.
 
+### Integration rerun and Fiber fix
+
+The full rerun at `9a31edd` reproduced every overall verdict in the table.
+The comparator flagged one change within a failure. On PHP 8.4,
+`attributes/deprecated/message_004` also differed in `phpc run`. The PHPT
+chooses a random letter. In 32 additional replays, stock, run and VM each
+printed both letters. All met the upstream expectation and no other bytes
+differed within a replay. The original comparison still reports the change.
+
+After the [object lifetime fix](../docs/bundles.md#object-lifetime), a
+targeted selection covered all 17 earlier execution differences and cases
+referencing destructors, fibers, weak references, garbage collection,
+memory readings or optimizer settings. It included 346 cases on PHP 8.3
+and 406 on PHP 8.4. The local run had 728 passes, eight matching pack
+rejections and 16 execution differences. Only `fibers/gh19983` changed
+verdict from the earlier local run. Its allocation failure and line number
+now match stock. The moved run had 729 passes because the random letters
+in `message_004` happened to match.
+
+Of the original nine repeatable differences, eight remain strict failures.
+The [runtime audit](runtime/README.md) verified the module inventories,
+peak memory readings and usage-dependent limits in both local and moved
+modes. These overlapping checks do not replace a full post-fix sweep.
+
 ### Follow-up on missing zend_test skips
 
 A separate sandboxed run selected the exact 142 rows skipped solely for
