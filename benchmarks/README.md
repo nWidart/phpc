@@ -27,6 +27,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [Zend dispatch on Apple Silicon](coverage/zend-dispatch.md) | Matched GCC builds with CALL and HYBRID dispatch, including fresh and warm PHP-Parser indexing. |
 | [PHP-Parser startup and indexing](coverage/parser-app.md) | CLI startup and warm public-method indexing across 46 Guzzle files, with fresh and reused parsers. |
 | [Scalar wrapper costs](coverage/scalar-calls.md) | Direct methods, string operations and arithmetic under two cost models on PHP 8.3 and 8.4. |
 | [Composer vendor execution](coverage/vendor.md) | Method self time, possible loops and compilation blockers in four locked CLI programs. |

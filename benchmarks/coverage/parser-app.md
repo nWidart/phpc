@@ -15,7 +15,7 @@
 
 The binaries use different Zend opcode dispatchers. On this Mac, `otool -tv` showed `_zend_vm_kind` returning 4 (HYBRID) for Homebrew and 1 (CALL) for the SDK. These are the constants in each installation's `Zend/zend_vm_opcodes.h`. The SDK configure log rejected global register variables. Both builds had debugging and thread safety disabled. Dispatch here refers to Zend interpreting PHP opcodes and is separate from the phpc helper or a JIT.
 
-A useful next experiment is to hold the compiler, architecture, PHP extensions and build flags fixed and vary Zend dispatch alone where supported. The two distributions here differ in other ways, including their extension sets, so these results cannot attribute the gap to dispatch alone.
+The [follow-up dispatch experiment](zend-dispatch.md) holds the GCC version, architecture and PHP extensions fixed while varying Zend's global register setting.
 
 ## Fresh processes
 
