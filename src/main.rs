@@ -220,13 +220,13 @@ fn cli() -> Result<ExitCode> {
         }
         [cmd, out, rest @ ..] if cmd == "exec" => vm::execute(out.as_ref(), rest),
         [cmd, input] if cmd == "inspect" => {
-            inspect(&frontend::compile(fs::read_to_string(input)?)?)?;
+            inspect(&frontend::compile(read_source(input.as_ref())?)?)?;
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input, out] if cmd == "build" => {
-            let program = frontend::compile(fs::read_to_string(input)?)?;
+            let program = frontend::compile(read_source(input.as_ref())?)?;
             let hybrid = !program.native.is_empty();
-            fs::create_dir(out)?;
+            create_output(out.as_ref())?;
             emit(program, out.as_ref(), Target::Reusable)?;
             println!(
                 "Built {} ({})",
@@ -237,7 +237,9 @@ fn cli() -> Result<ExitCode> {
         }
         [cmd, input, rest @ ..] if cmd == "run" => {
             // Do not decode arbitrary PHP strings or binary halt payloads.
-            let program = match String::from_utf8(fs::read(input)?) {
+            let bytes = fs::read(input)
+                .map_err(|e| format!("cannot read {}: {e}", Path::new(input).display()))?;
+            let program = match String::from_utf8(bytes) {
                 Ok(source) => frontend::compile_for_run(source)?,
                 Err(_) => None,
             };
@@ -279,6 +281,29 @@ fn main() -> ExitCode {
             return php_exit(output.status);
         }
         eprintln!("phpc: {e}");
+        if e.downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            && !php_on_path()
+        {
+            eprintln!("phpc: php is not on PATH. Install a PHP 8.3 or 8.4 NTS CLI.");
+        }
         ExitCode::FAILURE
     })
+}
+
+/// Most commands start `php` by name, so a missing CLI surfaces as a bare
+/// NotFound error. Name the likely cause instead.
+fn php_on_path() -> bool {
+    env::var_os("PATH")
+        .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join("php").is_file()))
+}
+
+/// Reads a PHP source file, naming it when that fails.
+fn read_source(path: &Path) -> Result<String> {
+    fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()).into())
+}
+
+/// Creates a new output directory, naming it when that fails.
+fn create_output(out: &Path) -> Result<()> {
+    fs::create_dir(out).map_err(|e| format!("cannot create {}: {e}", out.display()).into())
 }
