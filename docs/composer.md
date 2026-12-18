@@ -62,7 +62,7 @@ The staged HTTP pipeline and kernel skip parameter splitting for ordinary class 
 
 ### Controller injection and sessions
 
-The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards`, `factories`, `injected`, `gather` and `cors`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
+The plain `--laravel-http` option keeps the middleware and DI baseline. Append any comma-separated subset of `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards`, `factories`, `injected`, `gather`, `cors` and `dispatch`, in any order, with no duplicates. For example, build the [fixture](../examples/frameworks/README.md) with the first two options after setup.
 
 ~~~sh
 target/release/phpc build --composer --laravel-http=actions,session "$out/laravel/request.php" "$out/web-specialized"
@@ -165,3 +165,9 @@ The callback uses a weak reference to the session guard. A live guard still rece
 Keep secrets outside all packaged files. The scanner omits `.env*`, `auth.json`, common key files, root `storage/` and `bootstrap/cache/`, and rejects common authentication sections in root Composer configuration. It cannot detect arbitrary credentials inside PHP source, templates, URLs, Composer metadata or package resources. Audit the discovery output and package from clean inputs. Supply secrets at runtime. Direct application writes to separate private state directories. The [Laravel bootstrap](../examples/frameworks/laravel/bootstrap/app.php) shows how the fixture does this.
 
 The [macOS launcher](standalone.md) uses an additional private `phpc-project-<digest>` cache under the temporary directory. Each launch checks ownership, permissions, directory entries and embedded file contents, including nested paths. The launcher checks every existing module against SHA-256 digests embedded in the executable. It can verify the project and module caches while checking the PHP runtime. If a file changed, a directory became a symlink or an unexpected file appeared, the launcher uses a fresh copy. The existing cache is left alone. All caches are local implementation details and can be removed while the application is stopped. Use a private temporary directory. The launcher does not isolate a malicious process running as the same user.
+
+### Callable dispatch and request patterns
+
+Use `--laravel-http=dispatch` or append `,dispatch` to an HTTP option list. This emits guarded PHP for Zend. The exact CallableDispatcher inspects plain reflected parameter types, looks for an existing instance with a direct loop and reaches the original container call for a required, already-loaded class. The normal caller still inserts defaults and runs attribute hooks. Missing classes, attributes, reference and variadic parameters, union and intersection types and dispatcher subclasses retain Laravel's path. No dependency or closure is cached.
+
+On the exact Request class, one positional string pattern goes directly to Str::is after the framework helpers load. The request computes its current decoded path or full URL on every call. Other argument shapes and subclasses retain the Collection path. Set `PHPC_DISPATCH_TRACE=1` to record class dependency checks and single-pattern calls. The [paired study](../benchmarks/laravel/dispatch.md) separates the compiler option from the authentication fixture's directory check.

@@ -276,11 +276,18 @@ def profile(build, cycles, clear_sessions, mode, memory):
         app = Path(tmp).resolve() / "app"
         shutil.copytree(build / "app", app)
         fixture = instrument(app, clear_sessions, mode)
-        command = [shutil.which("php"), "-n", "-d", f"extension={build.resolve()}/native.so",
-                   app / "auth.php"]
-        expected = run(command, build.name, cycles, memory)
-        with (app / "timing.jsonl").open() as stream:
-            rows = [json.loads(line) for line in stream]
+        return measure(app, build, cycles, clear_sessions, mode, memory, fixture)
+
+
+def measure(app, build, cycles, clear_sessions, mode, memory, fixture):
+    """Run a fresh worker in an instrumented temporary project."""
+    log = app / "timing.jsonl"
+    log.unlink(missing_ok=True)
+    command = [shutil.which("php"), "-n", "-d", f"extension={build.resolve()}/native.so",
+               app / "auth.php"]
+    expected = run(command, build.name, cycles, memory)
+    with log.open() as stream:
+        rows = [json.loads(line) for line in stream]
     if len(expected) != (cycles + 1) * 18 or [r["case"] for r in rows] != expected:
         raise ValueError("incomplete profile or mismatched response order")
     rows = rows[18:]

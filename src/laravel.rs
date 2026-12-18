@@ -2,6 +2,7 @@
 // Only the staged copies change. Preserve source line numbers for exceptions.
 mod actions;
 mod cookies;
+mod dispatch;
 mod injected;
 mod routes;
 mod session;
@@ -70,6 +71,7 @@ pub enum Mode {
         injected: bool,
         gather: bool,
         cors: bool,
+        dispatch: bool,
     },
 }
 
@@ -82,6 +84,7 @@ impl Mode {
         let (mut transients, mut pipeline, mut routes, mut wire) = (false, false, false, false);
         let (mut guards, mut factories) = (false, false);
         let (mut injected, mut gather, mut cors) = (false, false, false);
+        let mut dispatch = false;
         if flag != "--laravel-http" {
             for name in flag.strip_prefix("--laravel-http=")?.split(',') {
                 let enabled = match name {
@@ -98,6 +101,7 @@ impl Mode {
                     "injected" => &mut injected,
                     "gather" => &mut gather,
                     "cors" => &mut cors,
+                    "dispatch" => &mut dispatch,
                     _ => return None,
                 };
                 if *enabled {
@@ -119,6 +123,7 @@ impl Mode {
             factories: factories || injected || cors,
             injected: injected || cors,
             cors,
+            dispatch,
             gather,
         })
     }
@@ -191,6 +196,7 @@ impl Mode {
             routes,
             wire,
             guards,
+            dispatch,
             gather,
             ..
         } = self
@@ -256,6 +262,10 @@ impl Mode {
                 println!("Laravel weak session guard refresh enabled");
             }
             specialize_http(root, namespace, actions, pipeline)?;
+            // Read the originals for routes and controller actions first.
+            if dispatch {
+                dispatch::specialize(root)?;
+            }
         }
         fs::write(root.join(APP), app)?;
         fs::write(root.join(CONTAINER), container)?;

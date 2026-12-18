@@ -582,6 +582,7 @@ fn laravel_modes_reject_an_unrecognized_framework_without_touching_the_installat
         ("--laravel-http=injected", "injected"),
         ("--laravel-http=gather", "gather"),
         ("--laravel-http=cors", "cors"),
+        ("--laravel-http=dispatch", "dispatch"),
         ("--laravel-http=actions,session,cookies,history", "all"),
     ] {
         let result = phpc()

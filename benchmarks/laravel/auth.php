@@ -55,7 +55,10 @@ function sessionDirectoryId(string $path): array {
     $stat = @lstat($path);
     if (!$stat || ($stat['mode'] & 0170000) !== 0040000  // Directory, never a symlink.
         || ($stat['mode'] & 0777) !== 0700 || $stat['uid'] !== posix_geteuid()
-        || !is_readable($path) || !is_writable($path) || !is_executable($path)) {
+        // Recheck access on every request, including ACL changes.
+        || !(function_exists('posix_access')
+            ? posix_access($path, POSIX_R_OK | POSIX_W_OK | POSIX_X_OK)
+            : is_readable($path) && is_writable($path) && is_executable($path))) {
         throw new RuntimeException();
     }
     return [$stat['dev'], $stat['ino']];

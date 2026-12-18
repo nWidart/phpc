@@ -97,6 +97,28 @@ function checkPaths(): void {
     }
 }
 
+function checkPatterns(): void {
+    $request = Request::create('https://example.test/a%2Fb?z=2&a=1');
+    check('decoded and full paths', [
+        $request->is('a/b'), $request->is('a%2Fb'), $request->is('a/*'),
+        $request->fullUrlIs('https://example.test/a%2Fb?a=1&z=2'), $request->fullUrlIs('a/b'),
+    ], [true, false, true, true, false]);
+    $request->headers->set('Host', 'changed.test');
+    $request->server->set('QUERY_STRING', 'new=3');
+    check('live url', [
+        $request->fullUrlIs('https://changed.test/*?new=3'), $request->fullUrlIs('https://example.test/*'),
+    ], [true, false]);
+    check('pattern alternatives', [
+        $request->is(), $request->is('missing', 'a/b'), $request->is(['other', 'a/*']),
+        $request->is(pattern: 'a/b'), $request->fullUrlIs(['https://changed.test/*']),
+    ], [false, true, true, true, true]);
+    $custom = new class extends Request {
+        public function decodedPath() { return 'overridden'; }
+        public function fullUrl() { return 'custom://host'; }
+    };
+    check('pattern overrides', [$custom->is('overridden'), $custom->fullUrlIs('custom:*')], [true, true]);
+}
+
 function checkMethods(): void {
     $form = 'application/x-www-form-urlencoded';
     foreach (['GET' => null, 'HEAD' => null, 'OPTIONS' => null, 'POST' => $form, 'PUT' => $form,
@@ -198,6 +220,7 @@ function checkOverrides(): void {
 try {
     checkSimple();
     checkPaths();
+    checkPatterns();
     checkMethods();
     checkHeaders();
     checkAuthorization();

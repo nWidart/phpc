@@ -48,6 +48,7 @@ mod tests {
                 injected: false,
                 gather: false,
                 cors: false,
+                dispatch: false,
                 wire: false
             })
         ));
@@ -69,6 +70,7 @@ mod tests {
             "injected,injected",
             "gather,gather",
             "cors,cors",
+            "dispatch,dispatch",
             "session,unknown",
             "actions,,history",
         ] {

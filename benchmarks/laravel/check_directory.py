@@ -4,8 +4,10 @@ import base64
 from contextlib import contextmanager, nullcontext
 import http.client
 import os
+import pwd
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -16,6 +18,17 @@ from memory_owner import owner
 
 @contextmanager
 def changed(directory, change):
+    if change == "acl":
+        # macOS ACLs can deny writes without changing the owner or mode.
+        rule = f"user:{pwd.getpwuid(os.getuid()).pw_name} deny add_file"
+        subprocess.run(["chmod", "+a", rule, directory], check=True)
+        try:
+            if directory.stat().st_mode & 0o777 != 0o700 or os.access(directory, os.W_OK):
+                raise RuntimeError("ACL control did not deny writes at mode 0700")
+            yield
+        finally:
+            subprocess.run(["chmod", "-a", rule, directory], check=True)
+        return
     if isinstance(change, int):
         try:
             directory.chmod(change)
@@ -89,6 +102,8 @@ def check(label, command, memory):
                 visit(client, jar, 4)
 
             changes = ("symlink", "replacement", "removed", 0o300, 0o500, 0o600, 0o710, 0o701, 0o755)
+            if sys.platform == "darwin":
+                changes += ("acl",)
             for change in changes:
                 case = f"{change:04o}" if isinstance(change, int) else change
                 try:

@@ -1,0 +1,29 @@
+<?php
+// Only the audited callable dispatcher. Do not autoload a type earlier
+// than Laravel, or skip a custom dispatcher's alreadyInParameters method.
+if ($this::class === CallableDispatcher::class && $parameter::class === ReflectionParameter::class
+    && \is_array($parameters) && $parameter->getAttributes() === []
+    && !$parameter->isVariadic() && !$parameter->isPassedByReference()
+    && ($phpcType = $parameter->getType()) instanceof \ReflectionNamedType
+    && \class_exists(Util::class, false) && \class_exists(Reflector::class, false)) {
+    if ($phpcType->isBuiltin()) {
+        // The caller still inserts missing defaults and fires attribute hooks.
+        return $skippableValue;
+    }
+    if (!$parameter->isDefaultValueAvailable() && \class_exists(Arr::class, false)
+        && \class_exists($className = $phpcType->getName(), false)) {
+        static $phpcTrace;
+        if ($phpcTrace ??= \getenv('PHPC_DISPATCH_TRACE') === '1') {
+            \fprintf(\STDERR, "phpc_dispatch dependency %s\n", $className);
+        }
+        foreach ($parameters as $phpcValue) {
+            if ($phpcValue instanceof $className) {
+                return $skippableValue;
+            }
+        }
+        // No enum/default distinction for a required dependency. Use the
+        // original make() call site, including its exception line number.
+        unset($phpcValue);
+        goto phpcRouteMake;
+    }
+}
