@@ -84,6 +84,17 @@ Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains t
 
 ## Compile a Laravel app
 
+For one executable with the Rust server, follow the [Laravel web guide](docs/laravel-web.md). After installing production dependencies and building Vite assets, inspect the inventory first. The second command boots your application in a staging copy, so run it only on a trusted checkout.
+
+```sh
+phpc audit --laravel public/index.php
+phpc build --web --trust-laravel -o ../site
+```
+
+Supply the existing `APP_KEY`, an absolute writable `PHPC_STATE_DIR` and your usual database and session settings at runtime. Run `../site` to serve the application.
+
+### Build directories for PHP and Artisan
+
 Install production dependencies, then build the Artisan entry and the web entry:
 
 ```sh
@@ -104,7 +115,8 @@ mkdir -p "$state/storage/framework/views" "$state/storage/framework/cache" "$sta
 export LARAVEL_STORAGE_PATH="$state/storage"
 export APP_PACKAGES_CACHE="$state/packages.php" APP_SERVICES_CACHE="$state/services.php"
 export APP_CONFIG_CACHE="$state/config.php" APP_ROUTES_CACHE="$state/routes.php" APP_EVENTS_CACHE="$state/events.php"
-export APP_KEY="$(php artisan key:generate --show)"
+: "${APP_KEY:?Supply your existing application key}"
+export APP_KEY
 export SESSION_DRIVER=file
 ```
 
@@ -156,7 +168,7 @@ Pass the same environment variables as for the build directory.
 
 ## Tradeoffs
 
-- **Experimental web server.** [`build --web`](docs/web.md) serves concurrent requests with a bounded pool of PHP processes. Rust serves packaged assets while PHP is busy. TLS and general Laravel web deployments remain open. The [Laravel pool benchmark](benchmarks/laravel/pool.md) uses a separate harness.
+- **Experimental web server.** [`build --web`](docs/web.md) serves concurrent requests with a bounded pool of PHP processes. Rust serves packaged assets while PHP is busy. See [tested Laravel versions and limitations](docs/laravel-web.md#tested-scope). The [Laravel pool benchmark](benchmarks/laravel/pool.md) uses a separate harness.
 - **Little native code in typical apps.** Most application and framework code runs in Zend at stock speed.
 - **Tiny calls get slower.** A native call costs more than a few PHP operations, so very short loops lose.
 - **Slow first launch with the macOS launcher.** `phpc standalone` without `--embedded` unpacks a PHP runtime on first launch, which took 1.9 s.

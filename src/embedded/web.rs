@@ -1,4 +1,5 @@
 mod assets;
+pub(super) mod laravel;
 use crate::Result;
 pub(super) use assets::Assets;
 use sha2::{Digest, Sha256};

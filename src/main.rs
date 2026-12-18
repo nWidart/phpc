@@ -181,6 +181,11 @@ fn cli() -> Result<ExitCode> {
             extensions::report(Some(dir.into()))?;
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        [cmd, flag, rest @ ..] if cmd == "audit" && flag == "--laravel" => {
+            embedded::audit_laravel(rest)?;
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd, input] if cmd == "audit" => {
             source::audit(input.as_ref(), None)?;
             Ok(ExitCode::SUCCESS)
@@ -307,13 +312,13 @@ fn cli() -> Result<ExitCode> {
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
              phpc profile --composer <entry> <new-profile.json> [-- args...]\n\
              phpc build --composer --profile <profile.json> <entry> <new-directory>\n\
-             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
+             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
              phpc build --profile <profile.json> <script.php> <new-directory>\n\
              phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
              phpc discover <entry>\n\
-             phpc audit [--policy FILE] <entry>\n\
+             phpc audit [--laravel] [--policy FILE] <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack [--local|--files] <script.php> <new-directory> [relative-module.php ...] [--asset file ...]\n\
              phpc exec <directory> [args...]\n\

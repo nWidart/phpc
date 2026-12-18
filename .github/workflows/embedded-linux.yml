@@ -21,7 +21,8 @@ jobs:
         id: build
         run: |
           test "$(uname -m)" = x86_64
-          git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility |
+          git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility \
+            examples/templates examples/frameworks/laravel/bootstrap/compiled-views.php |
             docker build --file experiments/embedded/linux.Dockerfile --tag phpc-reviewed -
           docker pull "$CLEAN_IMAGE"
       - name: Compare the relocated executable in a clean Debian container

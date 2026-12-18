@@ -56,14 +56,15 @@ Both web profiles check production `ext-*` requirements from Composer discovery 
 
 The SDK includes curl, PDO SQLite and PDO MySQL with mysqlnd. The scanner recognizes literal `mysql:` and `sqlite:` prefixes. Direct `new PDO(...)` and `PDO::connect(...)` calls with an unavailable literal driver such as `pgsql:` stop the build. With a variable DSN the diagnostic lists the available and selected drivers. Check your deployment configuration. A scan can miss aliases, generated calls and framework settings, or retain code from unused branches.
 
-For a Laravel app using MySQL and curl, pin both when selecting modules.
+For a [trusted Laravel app](laravel-web.md) using MySQL and curl, review the inventory before letting phpc boot the app to compile Blade. Pin both extensions when selecting modules.
 
 ```sh
+phpc audit --laravel public/index.php
 phpc build --web --auto-extensions --extension curl --extension pdo_mysql \
-  --composer public/index.php -o ../mysql-site
+  --trust-laravel public/index.php -o ../mysql-site
 ```
 
-Pin every driver the deployed app can select or keep the full profile. An override cannot add an absent driver. A PostgreSQL, SQL Server, GD or intl requirement needs a different runtime. See the [Laravel fixture](../examples/templates/README.md) for additional resource and Blade preparation.
+Pin every driver the deployed app can select or keep the full profile. An override cannot add an absent driver. A PostgreSQL, SQL Server, GD or intl requirement needs a different runtime. See [Laravel web builds](laravel-web.md) for resource policies and runtime state.
 
 ## Deploy and upgrade
 
