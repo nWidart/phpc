@@ -1,0 +1,1336 @@
+{
+  "started": "2026-12-19T00:02:53+0100",
+  "sdk": "PHP 8.4.29 (cli) (built: Dec 18 2026 15:11:22) (NTS)",
+  "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "cpus": 16,
+  "rounds": 24,
+  "php": "PHP 8.4.29 (cli) (built: Dec 15 2026 16:10:59) (NTS)",
+  "corpus_sha256": "9b3e7acc8b76eb8d60e35e884f40449636e853dbef91c6fc13eeee6b0998522a",
+  "compiler_sha256": "463af7786bcdf055cd232ee8154a6744c8bd691d2da15ef0eab90116db5bc2db",
+  "plans": {
+    "extension_vm": [
+      "9 packages, 548 files, 0 native functions"
+    ],
+    "embedded_vm": [
+      "9 packages, 548 files, 0 native functions",
+      "500 VM modules, 45 resources (2171031 bytes stored)",
+      "Built embedded executable <work>/embedded_vm"
+    ],
+    "extension_native": [
+      "phpc_native_0 PhpParser\\ParserAbstract::createTokenMap (ParserAbstract.php:1343)",
+      "9 packages, 548 files, 1 native functions"
+    ],
+    "embedded_native": [
+      "phpc_native_0 PhpParser\\ParserAbstract::createTokenMap (ParserAbstract.php:1343)",
+      "9 packages, 548 files, 1 native functions",
+      "500 VM modules, 45 resources (2170162 bytes stored)",
+      "Built embedded executable <work>/embedded_native"
+    ]
+  },
+  "expected": {
+    "map": {
+      "checksum": "1dbcbc7c8eb871dc208134f31119d66220c0c5119d163633e04dd1df7cf618cc",
+      "count": 175,
+      "files": 0
+    },
+    "index": {
+      "checksum": "d33d2ca9fb0ff01f975172fb398bcbea4d0e1c09f0d15e84d546f64a75a531dd",
+      "count": 331,
+      "files": 46
+    }
+  },
+  "load": [
+    [
+      37.84375,
+      23.6806640625,
+      18.56298828125
+    ],
+    [
+      37.84375,
+      23.6806640625,
+      18.56298828125
+    ],
+    [
+      36.17431640625,
+      23.5693359375,
+      18.5537109375
+    ],
+    [
+      33.677734375,
+      23.2607421875,
+      18.47412109375
+    ],
+    [
+      31.380859375,
+      22.95751953125,
+      18.39501953125
+    ],
+    [
+      32.23095703125,
+      23.2734375,
+      18.533203125
+    ],
+    [
+      30.21044921875,
+      23.0029296875,
+      18.46533203125
+    ],
+    [
+      28.03125,
+      22.67041015625,
+      18.37451171875
+    ],
+    [
+      26.1865234375,
+      22.376953125,
+      18.2958984375
+    ],
+    [
+      26.1865234375,
+      22.376953125,
+      18.2958984375
+    ],
+    [
+      25.45068359375,
+      22.28759765625,
+      18.2880859375
+    ],
+    [
+      23.73291015625,
+      21.98388671875,
+      18.2041015625
+    ],
+    [
+      22.15234375,
+      21.68505859375,
+      18.12060546875
+    ],
+    [
+      22.30029296875,
+      21.72314453125,
+      18.15478515625
+    ],
+    [
+      22.19580078125,
+      21.7109375,
+      18.17138671875
+    ],
+    [
+      21.458984375,
+      21.56591796875,
+      18.140625
+    ],
+    [
+      21.458984375,
+      21.56591796875,
+      18.140625
+    ],
+    [
+      21.021484375,
+      21.47314453125,
+      18.1279296875
+    ],
+    [
+      20.5390625,
+      21.365234375,
+      18.109375
+    ],
+    [
+      20.09521484375,
+      21.25927734375,
+      18.0908203125
+    ],
+    [
+      18.96630859375,
+      21.005859375,
+      18.01953125
+    ],
+    [
+      18.48828125,
+      20.87255859375,
+      17.98974609375
+    ],
+    [
+      17.40771484375,
+      20.60888671875,
+      17.91357421875
+    ],
+    [
+      16.89453125,
+      20.44921875,
+      17.873046875
+    ],
+    [
+      16.89453125,
+      20.44921875,
+      17.873046875
+    ]
+  ],
+  "samples_ns": {
+    "cli_construct": [
+      {
+        "stock": 60031292,
+        "sdk": 17129333,
+        "embedded_native": 10414000,
+        "extension_vm": 61522083,
+        "embedded_vm": 10833084,
+        "extension_native": 63205208
+      },
+      {
+        "sdk": 16724333,
+        "extension_vm": 62055125,
+        "stock": 61744500,
+        "extension_native": 61181375,
+        "embedded_native": 11830375,
+        "embedded_vm": 10715083
+      },
+      {
+        "extension_vm": 63268375,
+        "extension_native": 61699542,
+        "sdk": 16375459,
+        "embedded_vm": 11484208,
+        "stock": 62366583,
+        "embedded_native": 11105458
+      },
+      {
+        "extension_native": 63064000,
+        "embedded_vm": 10532584,
+        "extension_vm": 60685791,
+        "embedded_native": 10901583,
+        "sdk": 16285458,
+        "stock": 59511584
+      },
+      {
+        "embedded_vm": 12411541,
+        "embedded_native": 12779833,
+        "extension_native": 68283625,
+        "stock": 66780584,
+        "extension_vm": 69029875,
+        "sdk": 18017000
+      },
+      {
+        "embedded_native": 10875750,
+        "stock": 62190708,
+        "embedded_vm": 11236500,
+        "sdk": 17514834,
+        "extension_native": 63181334,
+        "extension_vm": 64752000
+      },
+      {
+        "sdk": 16151500,
+        "extension_vm": 61016125,
+        "stock": 61336250,
+        "extension_native": 61944458,
+        "embedded_native": 11542750,
+        "embedded_vm": 10964584
+      },
+      {
+        "extension_vm": 68521958,
+        "extension_native": 73742167,
+        "sdk": 18601208,
+        "embedded_vm": 12701500,
+        "stock": 64917459,
+        "embedded_native": 13289459
+      },
+      {
+        "extension_native": 63328667,
+        "embedded_vm": 11094167,
+        "extension_vm": 62301250,
+        "embedded_native": 11244208,
+        "sdk": 16963167,
+        "stock": 60531125
+      },
+      {
+        "embedded_vm": 10671000,
+        "embedded_native": 10995875,
+        "extension_native": 62298375,
+        "stock": 58994042,
+        "extension_vm": 61440542,
+        "sdk": 16359750
+      },
+      {
+        "embedded_native": 12099750,
+        "stock": 60607333,
+        "embedded_vm": 11478625,
+        "sdk": 16395334,
+        "extension_native": 61887250,
+        "extension_vm": 62283583
+      },
+      {
+        "stock": 60046792,
+        "sdk": 15696959,
+        "embedded_native": 11127500,
+        "extension_vm": 62329791,
+        "embedded_vm": 10700459,
+        "extension_native": 61404667
+      },
+      {
+        "extension_vm": 61830542,
+        "extension_native": 63370208,
+        "sdk": 16086292,
+        "embedded_vm": 10981916,
+        "stock": 62831167,
+        "embedded_native": 11955459
+      },
+      {
+        "extension_native": 65634917,
+        "embedded_vm": 12168791,
+        "extension_vm": 64218792,
+        "embedded_native": 10960208,
+        "sdk": 16533125,
+        "stock": 60777958
+      },
+      {
+        "embedded_vm": 11195167,
+        "embedded_native": 10440250,
+        "extension_native": 61984083,
+        "stock": 59632000,
+        "extension_vm": 59803042,
+        "sdk": 15903791
+      },
+      {
+        "embedded_native": 11107375,
+        "stock": 64528292,
+        "embedded_vm": 10882042,
+        "sdk": 17352375,
+        "extension_native": 61287625,
+        "extension_vm": 69479334
+      },
+      {
+        "stock": 74570125,
+        "sdk": 18186958,
+        "embedded_native": 12850084,
+        "extension_vm": 75179542,
+        "embedded_vm": 11023541,
+        "extension_native": 71751709
+      },
+      {
+        "sdk": 17144542,
+        "extension_vm": 60511000,
+        "stock": 58430083,
+        "extension_native": 59409375,
+        "embedded_native": 10907416,
+        "embedded_vm": 10819666
+      },
+      {
+        "extension_native": 61620541,
+        "embedded_vm": 10075041,
+        "extension_vm": 110294417,
+        "embedded_native": 13561583,
+        "sdk": 20219959,
+        "stock": 125898583
+      },
+      {
+        "embedded_vm": 10831458,
+        "embedded_native": 10959333,
+        "extension_native": 62516792,
+        "stock": 57964958,
+        "extension_vm": 62019500,
+        "sdk": 15017458
+      },
+      {
+        "embedded_native": 12360042,
+        "stock": 60138875,
+        "embedded_vm": 10300292,
+        "sdk": 16189375,
+        "extension_native": 65003708,
+        "extension_vm": 61097375
+      },
+      {
+        "stock": 59403959,
+        "sdk": 17564750,
+        "embedded_native": 11754500,
+        "extension_vm": 60983250,
+        "embedded_vm": 10477167,
+        "extension_native": 61893292
+      },
+      {
+        "sdk": 16759083,
+        "extension_vm": 65877375,
+        "stock": 60472584,
+        "extension_native": 61421000,
+        "embedded_native": 10827042,
+        "embedded_vm": 10910750
+      },
+      {
+        "extension_vm": 60515042,
+        "extension_native": 59918709,
+        "sdk": 16561041,
+        "embedded_vm": 10337167,
+        "stock": 60003250,
+        "embedded_native": 10556833
+      }
+    ],
+    "cli_fresh": [
+      {
+        "sdk": 100229792,
+        "extension_vm": 115614333,
+        "stock": 110944000,
+        "extension_native": 115924459,
+        "embedded_native": 81235709,
+        "embedded_vm": 83949083
+      },
+      {
+        "extension_vm": 114225709,
+        "extension_native": 114232208,
+        "sdk": 98602542,
+        "embedded_vm": 82504083,
+        "stock": 113533541,
+        "embedded_native": 81554083
+      },
+      {
+        "extension_native": 116507667,
+        "embedded_vm": 81879125,
+        "extension_vm": 118137250,
+        "embedded_native": 81473416,
+        "sdk": 101284750,
+        "stock": 111772500
+      },
+      {
+        "embedded_vm": 83557875,
+        "embedded_native": 89624250,
+        "extension_native": 111928667,
+        "stock": 114478750,
+        "extension_vm": 118773375,
+        "sdk": 99819416
+      },
+      {
+        "embedded_native": 80730625,
+        "stock": 113331000,
+        "embedded_vm": 82386083,
+        "sdk": 97335958,
+        "extension_native": 115121042,
+        "extension_vm": 117042125
+      },
+      {
+        "stock": 114657250,
+        "sdk": 97560750,
+        "embedded_native": 77305459,
+        "extension_vm": 119569917,
+        "embedded_vm": 84816125,
+        "extension_native": 123241041
+      },
+      {
+        "extension_vm": 113976375,
+        "extension_native": 131597084,
+        "sdk": 99597166,
+        "embedded_vm": 86812708,
+        "stock": 110621375,
+        "embedded_native": 82509459
+      },
+      {
+        "extension_native": 137192209,
+        "embedded_vm": 85687542,
+        "extension_vm": 132463083,
+        "embedded_native": 102615750,
+        "sdk": 117424708,
+        "stock": 144008500
+      },
+      {
+        "embedded_vm": 84610458,
+        "embedded_native": 78869250,
+        "extension_native": 114013833,
+        "stock": 120867125,
+        "extension_vm": 116208541,
+        "sdk": 96693583
+      },
+      {
+        "embedded_native": 79314625,
+        "stock": 112342083,
+        "embedded_vm": 84124917,
+        "sdk": 96478875,
+        "extension_native": 116961333,
+        "extension_vm": 116028458
+      },
+      {
+        "stock": 114972541,
+        "sdk": 97343000,
+        "embedded_native": 82048375,
+        "extension_vm": 113989458,
+        "embedded_vm": 83190959,
+        "extension_native": 118603125
+      },
+      {
+        "sdk": 100048500,
+        "extension_vm": 118997833,
+        "stock": 123409500,
+        "extension_native": 114439584,
+        "embedded_native": 82489292,
+        "embedded_vm": 86191000
+      },
+      {
+        "extension_native": 117258208,
+        "embedded_vm": 84372833,
+        "extension_vm": 116963584,
+        "embedded_native": 80668000,
+        "sdk": 101578250,
+        "stock": 118489833
+      },
+      {
+        "embedded_vm": 81716792,
+        "embedded_native": 82036875,
+        "extension_native": 114341709,
+        "stock": 119531709,
+        "extension_vm": 117070166,
+        "sdk": 99350542
+      },
+      {
+        "embedded_native": 84278166,
+        "stock": 118280417,
+        "embedded_vm": 85048708,
+        "sdk": 99517791,
+        "extension_native": 114282416,
+        "extension_vm": 115518209
+      },
+      {
+        "stock": 113967458,
+        "sdk": 96413667,
+        "embedded_native": 82110375,
+        "extension_vm": 117015000,
+        "embedded_vm": 86072834,
+        "extension_native": 120189666
+      },
+      {
+        "sdk": 95228417,
+        "extension_vm": 114623375,
+        "stock": 115657834,
+        "extension_native": 122905875,
+        "embedded_native": 80643333,
+        "embedded_vm": 152993625
+      },
+      {
+        "extension_vm": 116667416,
+        "extension_native": 116100250,
+        "sdk": 100761625,
+        "embedded_vm": 81354417,
+        "stock": 120827750,
+        "embedded_native": 78399917
+      },
+      {
+        "embedded_vm": 96354750,
+        "embedded_native": 95194791,
+        "extension_native": 196627333,
+        "stock": 195073709,
+        "extension_vm": 116946125,
+        "sdk": 102477750
+      },
+      {
+        "embedded_native": 81960084,
+        "stock": 119144791,
+        "embedded_vm": 83052750,
+        "sdk": 98692584,
+        "extension_native": 118476250,
+        "extension_vm": 123968958
+      },
+      {
+        "stock": 122669000,
+        "sdk": 115437416,
+        "embedded_native": 88481542,
+        "extension_vm": 133505375,
+        "embedded_vm": 89777333,
+        "extension_native": 116106125
+      },
+      {
+        "sdk": 98521209,
+        "extension_vm": 115581916,
+        "stock": 116005500,
+        "extension_native": 114721375,
+        "embedded_native": 81417250,
+        "embedded_vm": 82905875
+      },
+      {
+        "extension_vm": 120275417,
+        "extension_native": 113422167,
+        "sdk": 98232041,
+        "embedded_vm": 83296500,
+        "stock": 113309667,
+        "embedded_native": 81352791
+      },
+      {
+        "extension_native": 114606542,
+        "embedded_vm": 88157458,
+        "extension_vm": 117191666,
+        "embedded_native": 80320625,
+        "sdk": 97485875,
+        "stock": 113376542
+      }
+    ],
+    "cli_reuse": [
+      {
+        "extension_vm": 121355792,
+        "extension_native": 129913000,
+        "sdk": 111000500,
+        "embedded_vm": 87701834,
+        "stock": 117942792,
+        "embedded_native": 87263125
+      },
+      {
+        "extension_native": 113352916,
+        "embedded_vm": 77962250,
+        "extension_vm": 113736833,
+        "embedded_native": 79553333,
+        "sdk": 94676667,
+        "stock": 113638333
+      },
+      {
+        "embedded_vm": 78860084,
+        "embedded_native": 79827042,
+        "extension_native": 113987125,
+        "stock": 114876250,
+        "extension_vm": 111934958,
+        "sdk": 92275667
+      },
+      {
+        "embedded_native": 81813625,
+        "stock": 111872625,
+        "embedded_vm": 82320708,
+        "sdk": 93697708,
+        "extension_native": 113245000,
+        "extension_vm": 118429708
+      },
+      {
+        "stock": 118431625,
+        "sdk": 99462209,
+        "embedded_native": 84735667,
+        "extension_vm": 117917958,
+        "embedded_vm": 80138083,
+        "extension_native": 118062583
+      },
+      {
+        "sdk": 98131917,
+        "extension_vm": 128742583,
+        "stock": 112122417,
+        "extension_native": 118362292,
+        "embedded_native": 79866625,
+        "embedded_vm": 83453042
+      },
+      {
+        "extension_native": 114016500,
+        "embedded_vm": 80336875,
+        "extension_vm": 115393833,
+        "embedded_native": 78852542,
+        "sdk": 97060958,
+        "stock": 110203291
+      },
+      {
+        "embedded_vm": 79941709,
+        "embedded_native": 81049917,
+        "extension_native": 129764541,
+        "stock": 121696792,
+        "extension_vm": 119885541,
+        "sdk": 108666375
+      },
+      {
+        "embedded_native": 78357417,
+        "stock": 111098500,
+        "embedded_vm": 79226667,
+        "sdk": 91853333,
+        "extension_native": 113664709,
+        "extension_vm": 115089250
+      },
+      {
+        "stock": 113755041,
+        "sdk": 96102792,
+        "embedded_native": 77961541,
+        "extension_vm": 116847916,
+        "embedded_vm": 80787334,
+        "extension_native": 111976583
+      },
+      {
+        "sdk": 92631667,
+        "extension_vm": 110224959,
+        "stock": 109557500,
+        "extension_native": 113450458,
+        "embedded_native": 89222125,
+        "embedded_vm": 77808542
+      },
+      {
+        "extension_vm": 120551875,
+        "extension_native": 115708792,
+        "sdk": 96796667,
+        "embedded_vm": 80911750,
+        "stock": 112099125,
+        "embedded_native": 79887917
+      },
+      {
+        "embedded_vm": 82157334,
+        "embedded_native": 85815708,
+        "extension_native": 119973667,
+        "stock": 118564583,
+        "extension_vm": 116357417,
+        "sdk": 95985083
+      },
+      {
+        "embedded_native": 81587166,
+        "stock": 124716833,
+        "embedded_vm": 108865292,
+        "sdk": 103781708,
+        "extension_native": 127811542,
+        "extension_vm": 115071125
+      },
+      {
+        "stock": 115702917,
+        "sdk": 94983000,
+        "embedded_native": 81349875,
+        "extension_vm": 120205292,
+        "embedded_vm": 80149959,
+        "extension_native": 117113417
+      },
+      {
+        "sdk": 96010041,
+        "extension_vm": 115347541,
+        "stock": 111418917,
+        "extension_native": 113907875,
+        "embedded_native": 79943791,
+        "embedded_vm": 79786542
+      },
+      {
+        "extension_vm": 113881375,
+        "extension_native": 116224958,
+        "sdk": 97044167,
+        "embedded_vm": 78253500,
+        "stock": 107714458,
+        "embedded_native": 79371292
+      },
+      {
+        "extension_native": 113707500,
+        "embedded_vm": 81061583,
+        "extension_vm": 117524125,
+        "embedded_native": 80276709,
+        "sdk": 97629625,
+        "stock": 115013417
+      },
+      {
+        "embedded_native": 81439542,
+        "stock": 117182459,
+        "embedded_vm": 82162125,
+        "sdk": 97997000,
+        "extension_native": 135206292,
+        "extension_vm": 165028750
+      },
+      {
+        "stock": 113036708,
+        "sdk": 94288375,
+        "embedded_native": 80072750,
+        "extension_vm": 113872958,
+        "embedded_vm": 78985584,
+        "extension_native": 116702125
+      },
+      {
+        "sdk": 107194791,
+        "extension_vm": 126439916,
+        "stock": 119416584,
+        "extension_native": 141182542,
+        "embedded_native": 98191875,
+        "embedded_vm": 83862917
+      },
+      {
+        "extension_vm": 120182167,
+        "extension_native": 119101750,
+        "sdk": 95200250,
+        "embedded_vm": 79419667,
+        "stock": 114855958,
+        "embedded_native": 79739250
+      },
+      {
+        "extension_native": 115671041,
+        "embedded_vm": 81312458,
+        "extension_vm": 116474334,
+        "embedded_native": 78929750,
+        "sdk": 98011792,
+        "stock": 115293500
+      },
+      {
+        "embedded_vm": 81929875,
+        "embedded_native": 79328292,
+        "extension_native": 110976917,
+        "stock": 113834042,
+        "extension_vm": 114886083,
+        "sdk": 94733625
+      }
+    ],
+    "construct": [
+      {
+        "extension_native": 27263.13,
+        "embedded_vm": 62749.37,
+        "extension_vm": 45029.785,
+        "embedded_native": 26575.415,
+        "sdk": 57434.38,
+        "stock": 41722.295
+      },
+      {
+        "embedded_vm": 64623.96,
+        "embedded_native": 26661.665,
+        "extension_native": 26624.58,
+        "stock": 43074.79,
+        "extension_vm": 44132.705,
+        "sdk": 57157.295
+      },
+      {
+        "embedded_native": 28397.29,
+        "stock": 45112.085,
+        "embedded_vm": 59017.705,
+        "sdk": 57823.125,
+        "extension_native": 24963.335,
+        "extension_vm": 43172.295
+      },
+      {
+        "stock": 43453.125,
+        "sdk": 62307.495,
+        "embedded_native": 29357.915,
+        "extension_vm": 42586.665,
+        "embedded_vm": 60322.92,
+        "extension_native": 24976.665
+      },
+      {
+        "sdk": 60036.46,
+        "extension_vm": 44931.455,
+        "stock": 50044.38,
+        "extension_native": 30320.415,
+        "embedded_native": 32328.96,
+        "embedded_vm": 89118.75
+      },
+      {
+        "extension_vm": 44966.67,
+        "extension_native": 26343.335,
+        "sdk": 60930.0,
+        "embedded_vm": 65461.875,
+        "stock": 47081.88,
+        "embedded_native": 28029.79
+      },
+      {
+        "embedded_vm": 64147.5,
+        "embedded_native": 29466.875,
+        "extension_native": 27307.295,
+        "stock": 47869.16,
+        "extension_vm": 43619.17,
+        "sdk": 61344.38
+      },
+      {
+        "embedded_native": 34816.045,
+        "stock": 41963.125,
+        "embedded_vm": 65738.75,
+        "sdk": 59649.37,
+        "extension_native": 27800.415,
+        "extension_vm": 46350.21
+      },
+      {
+        "stock": 43772.295,
+        "sdk": 65119.16,
+        "embedded_native": 26552.085,
+        "extension_vm": 44053.335,
+        "embedded_vm": 60060.835,
+        "extension_native": 26235.0
+      },
+      {
+        "sdk": 58215.205,
+        "extension_vm": 46633.75,
+        "stock": 41971.045,
+        "extension_native": 26432.08,
+        "embedded_native": 27753.965,
+        "embedded_vm": 66541.25
+      },
+      {
+        "extension_vm": 41450.415,
+        "extension_native": 25611.045,
+        "sdk": 61431.665,
+        "embedded_vm": 65722.29,
+        "stock": 44993.33,
+        "embedded_native": 30006.46
+      },
+      {
+        "extension_native": 30712.29,
+        "embedded_vm": 61514.38,
+        "extension_vm": 41994.795,
+        "embedded_native": 27327.295,
+        "sdk": 58842.29,
+        "stock": 44671.88
+      },
+      {
+        "embedded_native": 27047.495,
+        "stock": 44728.13,
+        "embedded_vm": 61821.46,
+        "sdk": 69154.16,
+        "extension_native": 27679.375,
+        "extension_vm": 41965.005
+      },
+      {
+        "stock": 40642.5,
+        "sdk": 58102.92,
+        "embedded_native": 28478.335,
+        "extension_vm": 40342.5,
+        "embedded_vm": 65794.79,
+        "extension_native": 24362.92
+      },
+      {
+        "sdk": 58158.54,
+        "extension_vm": 42590.415,
+        "stock": 44145.63,
+        "extension_native": 27201.455,
+        "embedded_native": 27992.915,
+        "embedded_vm": 63932.92
+      },
+      {
+        "extension_vm": 43482.915,
+        "extension_native": 25864.795,
+        "sdk": 57149.58,
+        "embedded_vm": 62400.0,
+        "stock": 40212.5,
+        "embedded_native": 28672.5
+      },
+      {
+        "extension_native": 28753.955,
+        "embedded_vm": 59250.415,
+        "extension_vm": 41027.08,
+        "embedded_native": 31676.46,
+        "sdk": 59859.375,
+        "stock": 56282.08
+      },
+      {
+        "embedded_vm": 62962.495,
+        "embedded_native": 30672.915,
+        "extension_native": 27999.165,
+        "stock": 47600.0,
+        "extension_vm": 42645.625,
+        "sdk": 58683.335
+      },
+      {
+        "stock": 46187.5,
+        "sdk": 64113.54,
+        "embedded_native": 28042.705,
+        "extension_vm": 42402.915,
+        "embedded_vm": 61847.71,
+        "extension_native": 25596.67
+      },
+      {
+        "sdk": 61814.165,
+        "extension_vm": 42366.455,
+        "stock": 52655.83,
+        "extension_native": 27135.415,
+        "embedded_native": 29849.375,
+        "embedded_vm": 63751.04
+      },
+      {
+        "extension_vm": 45276.045,
+        "extension_native": 25531.25,
+        "sdk": 59235.625,
+        "embedded_vm": 73171.67,
+        "stock": 41770.0,
+        "embedded_native": 30550.625
+      },
+      {
+        "extension_native": 26560.005,
+        "embedded_vm": 63441.46,
+        "extension_vm": 42615.42,
+        "embedded_native": 28031.455,
+        "sdk": 66519.17,
+        "stock": 42178.125
+      },
+      {
+        "embedded_vm": 64144.375,
+        "embedded_native": 29534.37,
+        "extension_native": 24450.625,
+        "stock": 43614.165,
+        "extension_vm": 45011.875,
+        "sdk": 57206.25
+      },
+      {
+        "embedded_native": 25605.21,
+        "stock": 43665.41,
+        "embedded_vm": 58723.955,
+        "sdk": 59808.755,
+        "extension_native": 27417.29,
+        "extension_vm": 43009.58
+      }
+    ],
+    "fresh": [
+      {
+        "embedded_vm": 76689166.5,
+        "embedded_native": 68650854.0,
+        "extension_native": 46681812.5,
+        "stock": 47476625.0,
+        "extension_vm": 48298145.5,
+        "sdk": 69864583.5
+      },
+      {
+        "embedded_native": 64549437.5,
+        "stock": 42772458.5,
+        "embedded_vm": 65189687.5,
+        "sdk": 70163937.5,
+        "extension_native": 43432042.0,
+        "extension_vm": 44459083.5
+      },
+      {
+        "stock": 42336521.0,
+        "sdk": 69214354.0,
+        "embedded_native": 65112187.5,
+        "extension_vm": 44273021.0,
+        "embedded_vm": 65980833.5,
+        "extension_native": 43116979.5
+      },
+      {
+        "sdk": 73002937.5,
+        "extension_vm": 42937458.5,
+        "stock": 74924833.0,
+        "extension_native": 44088270.5,
+        "embedded_native": 67621479.0,
+        "embedded_vm": 66544333.5
+      },
+      {
+        "extension_vm": 42093958.5,
+        "extension_native": 43682916.5,
+        "sdk": 74076354.5,
+        "embedded_vm": 64973646.0,
+        "stock": 43744000.0,
+        "embedded_native": 64171604.5
+      },
+      {
+        "extension_native": 41973021.0,
+        "embedded_vm": 66633375.0,
+        "extension_vm": 43493333.0,
+        "embedded_native": 63545416.5,
+        "sdk": 70952125.0,
+        "stock": 44428416.5
+      },
+      {
+        "embedded_native": 63223083.5,
+        "stock": 44309667.0,
+        "embedded_vm": 67568208.5,
+        "sdk": 71257312.5,
+        "extension_native": 41644208.5,
+        "extension_vm": 45470000.0
+      },
+      {
+        "stock": 45891312.5,
+        "sdk": 73997166.5,
+        "embedded_native": 64034854.0,
+        "extension_vm": 42504167.0,
+        "embedded_vm": 69202562.5,
+        "extension_native": 42096896.0
+      },
+      {
+        "sdk": 72004916.5,
+        "extension_vm": 44393542.0,
+        "stock": 43219021.0,
+        "extension_native": 41899583.5,
+        "embedded_native": 63408145.5,
+        "embedded_vm": 65490562.5
+      },
+      {
+        "extension_vm": 46310125.0,
+        "extension_native": 42472354.0,
+        "sdk": 71303708.5,
+        "embedded_vm": 68953791.5,
+        "stock": 44130271.0,
+        "embedded_native": 63579562.5
+      },
+      {
+        "extension_native": 42616395.5,
+        "embedded_vm": 67226895.5,
+        "extension_vm": 50643541.5,
+        "embedded_native": 61386916.5,
+        "sdk": 71065979.0,
+        "stock": 42444166.5
+      },
+      {
+        "embedded_vm": 65729833.5,
+        "embedded_native": 62661041.5,
+        "extension_native": 41913083.0,
+        "stock": 42963250.0,
+        "extension_vm": 42760750.0,
+        "sdk": 73070854.5
+      },
+      {
+        "stock": 43902583.0,
+        "sdk": 74625521.0,
+        "embedded_native": 65797833.0,
+        "extension_vm": 44019354.0,
+        "embedded_vm": 66216458.5,
+        "extension_native": 43055437.5
+      },
+      {
+        "sdk": 72840125.0,
+        "extension_vm": 41299187.5,
+        "stock": 43430646.0,
+        "extension_native": 42748333.5,
+        "embedded_native": 64417291.5,
+        "embedded_vm": 67179021.0
+      },
+      {
+        "extension_vm": 43686167.0,
+        "extension_native": 43503771.0,
+        "sdk": 70536500.0,
+        "embedded_vm": 66218396.0,
+        "stock": 42086250.0,
+        "embedded_native": 64376125.0
+      },
+      {
+        "extension_native": 42587000.0,
+        "embedded_vm": 66418083.5,
+        "extension_vm": 43528062.5,
+        "embedded_native": 63812312.5,
+        "sdk": 72982833.5,
+        "stock": 44719417.0
+      },
+      {
+        "embedded_vm": 66074875.0,
+        "embedded_native": 64900521.0,
+        "extension_native": 42032937.5,
+        "stock": 43495250.0,
+        "extension_vm": 43635770.5,
+        "sdk": 68655042.0
+      },
+      {
+        "embedded_native": 64396750.0,
+        "stock": 44048229.0,
+        "embedded_vm": 65993000.0,
+        "sdk": 71065083.5,
+        "extension_native": 57177375.0,
+        "extension_vm": 75988625.0
+      },
+      {
+        "sdk": 72653916.5,
+        "extension_vm": 43967542.0,
+        "stock": 69208229.0,
+        "extension_native": 43208250.0,
+        "embedded_native": 65259812.5,
+        "embedded_vm": 66765271.0
+      },
+      {
+        "extension_vm": 43849583.0,
+        "extension_native": 44070166.5,
+        "sdk": 70714979.5,
+        "embedded_vm": 66475479.0,
+        "stock": 43972500.0,
+        "embedded_native": 64704750.0
+      },
+      {
+        "extension_native": 42081833.5,
+        "embedded_vm": 66329687.5,
+        "extension_vm": 44936187.5,
+        "embedded_native": 64569167.0,
+        "sdk": 72584333.5,
+        "stock": 43357416.5
+      },
+      {
+        "embedded_vm": 66887229.0,
+        "embedded_native": 66650437.5,
+        "extension_native": 41291208.5,
+        "stock": 43525062.5,
+        "extension_vm": 43133687.5,
+        "sdk": 70852146.0
+      },
+      {
+        "embedded_native": 64808625.0,
+        "stock": 44206250.0,
+        "embedded_vm": 65951916.5,
+        "sdk": 72366562.5,
+        "extension_native": 41824625.0,
+        "extension_vm": 43953187.5
+      },
+      {
+        "stock": 42913687.5,
+        "sdk": 70813521.0,
+        "embedded_native": 63475042.0,
+        "extension_vm": 42947583.5,
+        "embedded_vm": 65991021.0,
+        "extension_native": 42473146.0
+      }
+    ],
+    "reuse": [
+      {
+        "embedded_native": 60520083.5,
+        "stock": 43273833.5,
+        "embedded_vm": 65321687.5,
+        "sdk": 65756604.5,
+        "extension_native": 39534416.5,
+        "extension_vm": 42746333.0
+      },
+      {
+        "stock": 41189937.5,
+        "sdk": 67655375.0,
+        "embedded_native": 61217166.5,
+        "extension_vm": 41236771.0,
+        "embedded_vm": 66161500.0,
+        "extension_native": 40818000.0
+      },
+      {
+        "sdk": 69453542.0,
+        "extension_vm": 41408500.0,
+        "stock": 41873146.0,
+        "extension_native": 41866104.0,
+        "embedded_native": 64782291.5,
+        "embedded_vm": 62386437.5
+      },
+      {
+        "extension_vm": 40664771.0,
+        "extension_native": 41305145.5,
+        "sdk": 184235500.0,
+        "embedded_vm": 144946770.5,
+        "stock": 41793729.0,
+        "embedded_native": 61834021.0
+      },
+      {
+        "extension_native": 43949375.0,
+        "embedded_vm": 67242562.5,
+        "extension_vm": 51086292.0,
+        "embedded_native": 70043000.0,
+        "sdk": 79703604.5,
+        "stock": 46687895.5
+      },
+      {
+        "embedded_vm": 62360916.5,
+        "embedded_native": 62676041.5,
+        "extension_native": 41952896.0,
+        "stock": 40149708.5,
+        "extension_vm": 41587437.5,
+        "sdk": 68554041.5
+      },
+      {
+        "stock": 44410500.0,
+        "sdk": 68829750.0,
+        "embedded_native": 61555646.0,
+        "extension_vm": 40289833.5,
+        "embedded_vm": 61280354.0,
+        "extension_native": 40750000.0
+      },
+      {
+        "sdk": 65346166.5,
+        "extension_vm": 41938583.0,
+        "stock": 42071541.5,
+        "extension_native": 42089229.0,
+        "embedded_native": 63877604.0,
+        "embedded_vm": 63967208.5
+      },
+      {
+        "extension_vm": 40896958.5,
+        "extension_native": 41136895.5,
+        "sdk": 66110771.0,
+        "embedded_vm": 60968896.0,
+        "stock": 44085104.0,
+        "embedded_native": 62533583.0
+      },
+      {
+        "extension_native": 41035979.0,
+        "embedded_vm": 62833229.0,
+        "extension_vm": 41467791.5,
+        "embedded_native": 62574312.5,
+        "sdk": 68063458.5,
+        "stock": 41373208.5
+      },
+      {
+        "embedded_vm": 60993729.5,
+        "embedded_native": 60202979.0,
+        "extension_native": 39969062.5,
+        "stock": 41377375.0,
+        "extension_vm": 40374333.0,
+        "sdk": 67671792.0
+      },
+      {
+        "embedded_native": 61879479.5,
+        "stock": 41003270.5,
+        "embedded_vm": 61292104.5,
+        "sdk": 69303354.5,
+        "extension_native": 40381812.5,
+        "extension_vm": 40737521.0
+      },
+      {
+        "sdk": 67202020.5,
+        "extension_vm": 41546541.5,
+        "stock": 42619145.5,
+        "extension_native": 42213062.5,
+        "embedded_native": 66945354.5,
+        "embedded_vm": 66330292.0
+      },
+      {
+        "extension_vm": 41522250.0,
+        "extension_native": 41389895.5,
+        "sdk": 68912020.5,
+        "embedded_vm": 63454396.0,
+        "stock": 41199166.5,
+        "embedded_native": 62570437.5
+      },
+      {
+        "extension_native": 41467000.0,
+        "embedded_vm": 61351270.5,
+        "extension_vm": 42352167.0,
+        "embedded_native": 62355958.5,
+        "sdk": 67522417.0,
+        "stock": 41784771.0
+      },
+      {
+        "embedded_vm": 61793937.5,
+        "embedded_native": 63172792.0,
+        "extension_native": 40631958.5,
+        "stock": 40426708.5,
+        "extension_vm": 41083208.0,
+        "sdk": 67694708.0
+      },
+      {
+        "embedded_native": 67826917.0,
+        "stock": 41959500.0,
+        "embedded_vm": 63092958.0,
+        "sdk": 82666187.5,
+        "extension_native": 42716937.5,
+        "extension_vm": 40400333.0
+      },
+      {
+        "stock": 39438520.5,
+        "sdk": 74640041.5,
+        "embedded_native": 62529000.0,
+        "extension_vm": 41986062.5,
+        "embedded_vm": 66129271.0,
+        "extension_native": 42107146.0
+      },
+      {
+        "extension_vm": 44070270.5,
+        "extension_native": 42795083.5,
+        "sdk": 70170229.0,
+        "embedded_vm": 64023645.5,
+        "stock": 42411625.0,
+        "embedded_native": 63679875.0
+      },
+      {
+        "extension_native": 41900520.5,
+        "embedded_vm": 63714958.5,
+        "extension_vm": 40454062.5,
+        "embedded_native": 64430312.5,
+        "sdk": 67443833.0,
+        "stock": 40769896.0
+      },
+      {
+        "embedded_vm": 62877583.5,
+        "embedded_native": 63730916.5,
+        "extension_native": 40314771.0,
+        "stock": 41616416.5,
+        "extension_vm": 42041708.5,
+        "sdk": 68159000.0
+      },
+      {
+        "embedded_native": 65620354.5,
+        "stock": 41288312.5,
+        "embedded_vm": 62448250.0,
+        "sdk": 68604375.0,
+        "extension_native": 40449312.5,
+        "extension_vm": 40148396.0
+      },
+      {
+        "stock": 45470187.5,
+        "sdk": 68571750.0,
+        "embedded_native": 62065437.5,
+        "extension_vm": 42587437.5,
+        "embedded_vm": 62761625.0,
+        "extension_native": 40830333.0
+      },
+      {
+        "sdk": 68276854.0,
+        "extension_vm": 41467208.5,
+        "stock": 41916354.0,
+        "extension_native": 42146729.0,
+        "embedded_native": 61003020.5,
+        "embedded_vm": 61438437.5
+      }
+    ]
+  },
+  "finished": "2026-12-19T00:04:48+0100"
+}
