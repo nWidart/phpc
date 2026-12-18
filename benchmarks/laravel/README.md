@@ -4,6 +4,8 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS with JIT off, Laravel 13.46.0. Optional Go 1.27 and Rust 1.99 peer harnesses.\
 **Status:** Current.
 
+A [later re-run](../rerun-2026-12-18.md) repeated the headline measurements on this page at `b94f892`.
+
 The native helper resolves middleware names. Laravel still executes the middleware and kernel termination.
 
 The [controller injection and session comparison](specializations.md) tests two further options against this HTTP baseline, including individual request timings with returning clients. The [cookie and URL history comparison](cookies.md) measures the next two options and exercises the standalone VM over loopback. The [transient service comparison](transients.md) measures repeated construction during dispatch and kernel termination with those options enabled. The [pipeline comparison](pipeline.md) covers full chains, short circuits, a CORS preflight and the quote route. The [mixed route comparison](routes.md) measures matching, parameter binding and exception handling with live and compiled route collections. The [transport benchmark](transport.md) compares header processing, local sockets and HTTP/1.1 request scheduling with four returning clients.

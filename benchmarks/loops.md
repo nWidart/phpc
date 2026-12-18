@@ -4,6 +4,8 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, release compiler at `8d1433d`.\
 **Status:** Current.
 
+A [later re-run](rerun-2026-12-18.md) repeated the headline measurements on this page at `b94f892`. In that run the dynamic control compiles both arrow functions and runs slower than stock PHP.
+
 These timings use reusable builds. They exclude the Rust compiler, standalone extraction and VM bundle loader. The [earlier measurements](results.md) cover the original wrappers and standalone startup separately.
 
 ## Removing calls from the inner loop
