@@ -6,6 +6,10 @@ permissions:
   contents: read
 
 jobs:
+  mac:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/mac-runner.yml
+
   offline:
     runs-on: ubuntu-24.04-arm
     strategy:
@@ -45,7 +49,8 @@ jobs:
   # The standalone smoke check uses the macOS extracting launcher and
   # sandbox-exec, so it runs on macOS only.
   smoke-macos:
-    runs-on: macos-15
+    needs: mac
+    runs-on: ${{ github.run_attempt == 1 && needs.mac.outputs.runner || 'macos-15' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -57,7 +62,7 @@ jobs:
           persist-credentials: false
       - name: Prepare PHP and locked Rust dependencies
         run: |
-          brew install php@${{ matrix.php }}
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then brew install php@${{ matrix.php }}; fi
           echo "$(brew --prefix php@${{ matrix.php }})/bin" >> "$GITHUB_PATH"
           cargo fetch --locked
       - name: Build release compiler
@@ -72,8 +77,8 @@ jobs:
           retention-days: 1
 
   fresh-mac:
-    needs: smoke-macos
-    runs-on: macos-15
+    needs: [mac, smoke-macos]
+    runs-on: ${{ github.run_attempt == 1 && needs.mac.outputs.runner || 'macos-15' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false

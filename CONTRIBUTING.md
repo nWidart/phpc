@@ -1,6 +1,6 @@
 # Contributing to phpc
 
-Thanks for your interest. phpc is an experimental prototype, so open an issue before you start a large change.
+Only repository collaborators can open pull requests. Everyone can open an issue to report a bug or propose a change.
 
 ## Set up
 
@@ -14,7 +14,7 @@ cargo build --release --locked
 
 ## Check your change
 
-Run the same checks as CI. CI runs the tests on Linux arm64 and macOS arm64.
+Pull requests, pushes to `main` and manual runs test Linux and macOS arm64. Run these checks locally before pushing.
 
 ```sh
 cargo fmt --check
@@ -28,6 +28,12 @@ If your change affects what PHP code does, run the [PHP compatibility suite](com
 ```sh
 python3 compatibility/phpt.py
 ```
+
+## Mac CI
+
+For the owner’s first run on a branch in this repository, **CI** and **PHP compatibility** each select `phpc-mac` if the host reported it idle in the last 90 seconds. Each job gets a disposable VM. Jobs can queue behind one another. Forks, other authors, missing or stale signals and reruns use GitHub-hosted `macos-15`. If the Mac sleeps after selection, cancel the waiting run and rerun it on GitHub. Release builds always use GitHub-hosted runners.
+
+The host sets `PHPC_MAC_IDLE_AT` to the current Unix time while idle and zero when busy. Stop the host service and let the signal expire before changing collaborator access. Anyone who can modify a workflow can target a runner directly.
 
 ## Rules for compiled code
 
