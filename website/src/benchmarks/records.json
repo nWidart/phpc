@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/vendor",
+    "published": "2026-12-18T23:08:40+01:00",
+    "measured": "2026-12-18",
+    "commit": "e424355",
+    "group": "native",
+    "outcome": "baseline",
+    "metric": "PHP-Parser · median self time in µs per 64 parses · lower is better",
+    "rows": [["Composer include", 4686.35], ["doParse", 2339.07], ["createTokenMap", 1767.58]],
+    "note": "The loader includes file compilation. Both parser methods return arrays and stay in Zend. Profiling raised median process time from 64.91 to 76.01 ms."
+  },
+  {
     "source": "coverage/scalar-calls",
     "published": "2026-12-18T22:56:09+01:00",
     "measured": "2026-12-18",
