@@ -28,4 +28,8 @@ foreach ([
     $_SERVER[$name] = $_ENV[$name] = $value;
 }
 
-return require __DIR__.'/skeleton.php';
+$app = require __DIR__.'/skeleton.php';
+if (__DIR__ === '/__phpc__/bootstrap') {
+    require __DIR__.'/compiled-views.php';
+}
+return $app;
