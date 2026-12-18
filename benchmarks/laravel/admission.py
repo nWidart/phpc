@@ -14,6 +14,7 @@ import time
 
 SECOND = 1_000_000_000
 MESSAGE = struct.Struct("<QQQ")
+OUTCOMES = ("stale", "busy", "full", "deadline_rejected", "expired", "validated")
 DEFAULT = Path(__file__).resolve().parents[2] / "target/release/examples/admission"
 
 
@@ -57,21 +58,24 @@ def emit(fd, plan, rate, burst):
 
 def verify(row, count, workers, queue):
     if (row["received"] + row["dropped"] != count
-            or sum(row[k] for k in ("stale", "busy", "full", "validated")) != row["received"]
+            or sum(row[k] for k in OUTCOMES) != row["received"]
             or len(row["per_worker"]) != workers or sum(row["per_worker"]) != row["validated"]
             or len(row["steps"]) != 6 or sum(row["steps"]) != row["validated"]
             or row["peak"] > workers * (1 + queue)
-            or any(row[k] < 0 for k in ("dropped", "stale", "busy", "full", "within_2ms"))
+            or any(row[k] < 0 for k in (*OUTCOMES, "dropped", "within_2ms", "transfers"))
+            or row["transfers"] > row["validated"] - row["steps"][0]
+            or (row["policy"] != "shared" and row["transfers"])
+            or (not row["dispatch_us"] and (row["deadline_rejected"] or row["expired"]))
             or not row["validated"]
             or row["scheduled_ns"]["over_2ms"] + row["within_2ms"] != row["validated"]):
         raise ValueError("missing responses, no completions or invalid admission accounting")
 
 
-def sample(args, plan, policy, queue, burst, cache):
+def sample(args, plan, policy, queue, burst, dispatch, cache):
     key = "base64:" + base64.b64encode(os.urandom(32)).decode()
     env = dict(os.environ, APP_KEY=key, PHPC_POOL_CACHE=cache)
     command = [args.driver, args.executable, policy, *map(str, (
-        args.workers, queue, args.clients, args.offers, args.rate, burst))]
+        args.workers, queue, args.clients, args.offers, args.rate, burst, dispatch))]
     with subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         if proc.stdout.readline() != b"ready\n":
             raise ValueError("receiver warmup failed")
@@ -82,7 +86,7 @@ def sample(args, plan, policy, queue, burst, cache):
         result = proc.stdout.read()
         if proc.wait():
             raise ValueError("receiver failed")
-    row = dict(json.loads(result), policy=policy, queue=queue, burst=burst, dropped=dropped)
+    row = dict(json.loads(result), policy=policy, queue=queue, burst=burst, dispatch_us=dispatch, dropped=dropped)
     verify(row, args.offers, args.workers, queue)
     return row
 
@@ -96,7 +100,7 @@ def summarize(rows):
     out["worker_ns"] = {k: {p: median(row["worker_ns"][k][p] for row in rows)
                             for p in ("p50", "p95", "p99")} for k in ("cpu", "wall")}
     out["totals"] = {k: sum(row[k] for row in rows)
-                     for k in ("dropped", "stale", "busy", "full", "validated", "within_2ms")}
+                     for k in ("dropped", *OUTCOMES, "within_2ms", "transfers")}
     offered = sum(row["received"] + row["dropped"] for row in rows)
     out["offered"] = offered
     out["within_2ms_fraction"] = out["totals"]["within_2ms"] / offered
@@ -115,28 +119,36 @@ def main():
     parser.add_argument("--rate", type=int, default=14000)
     parser.add_argument("--bursts", type=int, nargs="+", default=[1, 16])
     parser.add_argument("--queues", type=int, nargs="+", default=[0, 1, 3])
+    parser.add_argument("--policies", nargs="+", choices=("fixed", "least", "file", "shared"),
+                        default=["fixed", "least"], help="file pins sessions, shared allows movement")
+    parser.add_argument("--dispatch-us", type=int, nargs="+", default=[0],
+                        help="latest dispatch in microseconds from scheduled slot (0 disables expiry)")
     parser.add_argument("--seed", type=int, default=17)
     args = parser.parse_args()
     if not (1 <= args.workers <= 32 and 1 <= args.clients <= 4096 and 1 <= args.offers <= 18000
             and 1 <= args.rate <= 1_000_000 and 1 <= args.rounds <= 100
             and all(1 <= b <= args.offers for b in args.bursts)
             and all(0 <= q <= 64 for q in args.queues)
+            and all(0 <= d <= 2000 for d in args.dispatch_us)
+            and len(set(args.dispatch_us)) == len(args.dispatch_us)
+            and len(set(args.policies)) == len(args.policies)
             and len(set(args.bursts)) == len(args.bursts) and len(set(args.queues)) == len(args.queues)):
         parser.error("invalid limits or duplicate arms")
-    cases = list(itertools.product(args.bursts, args.queues, ("fixed", "least")))
+    cases = list(itertools.product(args.bursts, args.queues, args.policies, args.dispatch_us))
     rows = []
     before = os.getloadavg()
     with tempfile.TemporaryDirectory() as cache:
         for index in range(args.rounds):
             plan = schedule(args.clients, args.offers, args.seed + index)
             # Reverse adjacent paired policies and queue order each round.
-            for burst, queue, policy in (reversed(cases) if index % 2 else cases):
-                row = sample(args, plan, policy, queue, burst, cache)
+            for burst, queue, policy, dispatch in (reversed(cases) if index % 2 else cases):
+                row = sample(args, plan, policy, queue, burst, dispatch, cache)
                 rows.append(dict(row, round=index, load=os.getloadavg()))
     summary = []
-    for burst, queue, policy in cases:
-        group = [r for r in rows if (r["burst"], r["queue"], r["policy"]) == (burst, queue, policy)]
-        summary.append(dict(summarize(group), policy=policy, queue=queue, burst=burst))
+    for burst, queue, policy, dispatch in cases:
+        group = [r for r in rows if (r["burst"], r["queue"], r["policy"], r["dispatch_us"])
+                 == (burst, queue, policy, dispatch)]
+        summary.append(dict(summarize(group), policy=policy, queue=queue, burst=burst, dispatch_us=dispatch))
     print(json.dumps(dict(config=vars(args), load_before=before, load_after=os.getloadavg(),
                           cpus=os.cpu_count(), summary=summary, samples=rows), default=str))
 

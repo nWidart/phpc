@@ -1,16 +1,18 @@
-//! An opaque session belongs to one generation of one worker. The caller
+//! By default a session belongs to one worker generation. The caller
 //! keeps the handle alongside its cookie jar, never keyed by an untrusted
 //! cookie value inside the pool.
 use super::{Pending, Pool, Queue, broken, validate_frame};
 use std::io;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Weak};
+use std::time::Instant;
 
 const IDLE: u8 = 0;
 const BUSY: u8 = 1;
 const LOST: u8 = 2;
 
 struct Owner {
+    pool: Weak<()>,
     index: usize,
     generation: Weak<Queue>,
     state: Arc<AtomicU8>,
@@ -20,12 +22,25 @@ struct Owner {
 /// handle until the application's session ends, including cookie rotations.
 /// A lost response invalidates the handle. Never retry ambiguous requests.
 #[derive(Default)]
-pub struct Session(Option<Owner>);
+pub struct Session {
+    owner: Option<Owner>,
+    shared: bool,
+}
 
 impl Session {
-    /// The original worker index, even if the generation has since exited.
+    /// Allow placement on any worker in the same pool on every request.
+    /// All workers must share session storage, keys and configuration.
+    /// Keep a single handle for each logical session to serialize updates.
+    pub fn shared() -> Self {
+        Self {
+            owner: None,
+            shared: true,
+        }
+    }
+
+    /// The most recently admitted worker, even after expiry or replacement.
     pub fn worker(&self) -> Option<usize> {
-        self.0.as_ref().map(|owner| owner.index)
+        self.owner.as_ref().map(|owner| owner.index)
     }
 }
 
@@ -58,17 +73,35 @@ impl Drop for Lease {
 
 impl Pool {
     /// Admit one frame without waiting for capacity. New sessions prefer
-    /// the least loaded available worker, rotating ties. Existing sessions
+    /// the least loaded available worker, rotating ties. Default sessions
     /// never spill to a peer. WouldBlock means no admission, including when
     /// a previous ticket hasn't been consumed. BrokenPipe means the owner
     /// or the session state was lost.
     pub fn try_schedule(&self, session: &mut Session, frame: Vec<u8>) -> io::Result<Pending> {
+        self.schedule(session, frame, None)
+    }
+
+    /// Check the deadline at admission and again before the first write.
+    /// TimedOut here or on the ticket means nothing was sent. Once dispatch
+    /// starts the regular worker timeout applies and the response must drain.
+    pub fn try_schedule_until(
+        &self,
+        session: &mut Session,
+        frame: Vec<u8>,
+        deadline: Instant,
+    ) -> io::Result<Pending> {
+        self.schedule(session, frame, Some(deadline))
+    }
+
+    fn schedule(
+        &self,
+        session: &mut Session,
+        mut frame: Vec<u8>,
+        deadline: Option<Instant>,
+    ) -> io::Result<Pending> {
         validate_frame(&frame)?;
-        let mut frame = Some(frame);
-        if let Some(owner) = &session.0 {
-            let slot = self.workers.get(owner.index).ok_or_else(broken)?;
-            let worker = slot.try_read().map_err(|_| io::ErrorKind::WouldBlock)?;
-            if !owner.generation.ptr_eq(&Arc::downgrade(&worker.queue)) {
+        if let Some(owner) = &session.owner {
+            if !owner.pool.ptr_eq(&Arc::downgrade(&self.identity)) {
                 return Err(broken());
             }
             match owner.state.load(Ordering::Acquire) {
@@ -76,7 +109,19 @@ impl Pool {
                 BUSY => return Err(io::ErrorKind::WouldBlock.into()),
                 _ => return Err(broken()),
             }
-            let mut ticket = self.admit(&worker.queue, &mut frame)?;
+        }
+        if deadline.is_some_and(|t| t <= Instant::now()) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if !session.shared
+            && let Some(owner) = &session.owner
+        {
+            let slot = self.workers.get(owner.index).ok_or_else(broken)?;
+            let worker = slot.try_read().map_err(|_| io::ErrorKind::WouldBlock)?;
+            if !owner.generation.ptr_eq(&Arc::downgrade(&worker.queue)) {
+                return Err(broken());
+            }
+            let mut ticket = self.admit(&worker.queue, &mut frame, deadline)?;
             ticket.lease = Some(Lease::new(&owner.state));
             return Ok(ticket);
         }
@@ -108,11 +153,12 @@ impl Pool {
                 busy = true;
                 continue;
             };
-            match self.admit(&worker.queue, &mut frame) {
+            match self.admit(&worker.queue, &mut frame, deadline) {
                 Ok(mut ticket) => {
-                    let state = Arc::new(AtomicU8::new(BUSY));
+                    let state = session.owner.take().map(|o| o.state).unwrap_or_default();
                     ticket.lease = Some(Lease::new(&state));
-                    session.0 = Some(Owner {
+                    session.owner = Some(Owner {
+                        pool: Arc::downgrade(&self.identity),
                         index,
                         generation: Arc::downgrade(&worker.queue),
                         state,

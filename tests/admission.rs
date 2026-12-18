@@ -443,3 +443,26 @@ fn shared_sessions_cannot_fail_over_after_losing_a_reply() {
     rejected(&pool, &mut abandoned, ErrorKind::BrokenPipe);
     assert!(pool.finish().is_err());
 }
+
+#[test]
+fn expiration_frees_capacity_behind_an_older_job_while_the_socket_is_busy() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = pool(&dir, 1, 2);
+    let hold = pool.try_submit(0, b"hold-active\n".to_vec()).unwrap();
+    wait_for(&dir, "hold-active");
+    let older = pool.try_submit(0, b"older\n".to_vec()).unwrap();
+    let deadline = Instant::now() + Duration::from_millis(100);
+    let expires = pool
+        .try_submit_until(0, b"expires\n".to_vec(), deadline)
+        .unwrap();
+    // The PHP fixture exits on its own if the writer waits for a socket
+    // credit instead of waking at the earlier deadline.
+    assert_eq!(expires.wait().err().unwrap().kind(), ErrorKind::TimedOut);
+    assert!(Instant::now() >= deadline);
+    let next = pool.try_submit(0, b"next\n".to_vec()).unwrap();
+    release(&dir);
+    reply(hold, 0, 1, "hold-active");
+    reply(older, 0, 2, "older");
+    reply(next, 0, 3, "next");
+    pool.finish().unwrap();
+}

@@ -6,9 +6,11 @@ its standalone build. No two requests against a session run concurrently.
 import argparse
 import base64
 from contextlib import ExitStack
+import http.client
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -63,6 +65,43 @@ def run(label, first, second):
     print(f"{label}: shared auth, worker replacement and isolation passed", flush=True)
 
 
+def check_directory(command):
+    """Refuse invalid roots at startup and a replaced store on the next request."""
+    with tempfile.TemporaryDirectory() as root:
+        base = Path(root)
+        sessions = base / "sessions"
+        sessions.mkdir(mode=0o700)
+        alias = base / "alias"
+        alias.symlink_to(sessions, target_is_directory=True)
+        public = base / "public"
+        public.mkdir()
+        public.chmod(0o755)
+        key = "base64:" + base64.b64encode(os.urandom(32)).decode()
+        for directory in (base / "missing", alias, public, base):
+            env = dict(PATH="", TMPDIR=root, APP_KEY=key, APP_ENV="probe", APP_DEBUG="false",
+                       LOG_CHANNEL="stderr", PHPC_STATE_DIR=str(base / "state"),
+                       PHPC_SESSION_DIR=str(directory))
+            result = subprocess.run([*command, "--auth"], env=env, input=b"", capture_output=True,
+                                    cwd=root, timeout=60)
+            if result.returncode != 1 or result.stdout or not result.stderr.startswith(b"Worker failed at line "):
+                raise RuntimeError("invalid session directory did not fail cleanly")
+
+        cmd = [shutil.which("env"), f"PHPC_SESSION_DIR={sessions}", *command]
+        replaced = False
+        try:
+            with worker("replacement", cmd, key=key) as client:
+                jar = request(client, "/who", {}, 200, dict(before=None, after=None, visit=1, rotated=False))
+                sessions.rename(base / "retired")
+                sessions.mkdir(mode=0o700)
+                replaced = True
+                request(client, "/who", jar, 200, dict(before=None, after=None, visit=2, rotated=False))
+        except http.client.RemoteDisconnected:
+            if replaced:
+                return
+            raise
+        raise RuntimeError("continued after losing the session directory")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stock_auth_php", type=Path, metavar="STOCK_AUTH_PHP")
@@ -75,6 +114,9 @@ def main():
         for label, first, second in (("stock", stock, stock), ("standalone", standalone, standalone),
                                      ("mixed", stock, standalone)):
             run(label, first, second)
+        for label, command in (("stock", stock), ("standalone", standalone)):
+            check_directory(command)
+            print(f"{label}: directory checks passed", flush=True)
     except Exception as error:
         # Protocol and decoding exceptions can contain raw headers or bodies.
         raise SystemExit(f"{label}: shared auth failed ({type(error).__name__})") from None

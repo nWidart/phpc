@@ -42,10 +42,17 @@ class AdmissionTest(unittest.TestCase):
             self.assertEqual(MESSAGE.unpack(os.read(reader, MESSAGE.size)), (i, i, 12_500_000))
 
     def test_lost_or_misclassified_job_fails(self):
-        row = dict(received=9, dropped=1, stale=1, busy=1, full=1, validated=6,
+        row = dict(expired=0, deadline_rejected=0, transfers=0, policy="fixed", dispatch_us=0,
+                   received=9, dropped=1, stale=1, busy=1, full=1, validated=6,
                    per_worker=[3, 3], steps=[1] * 6, peak=4, within_2ms=5,
                    scheduled_ns={"over_2ms": 1})
         verify(row, 10, 2, 1)
+        timed = dict(row, policy="shared", dispatch_us=1500, transfers=5, busy=0, full=0,
+                     expired=1, deadline_rejected=1)
+        verify(timed, 10, 2, 1)
+        for override in (dict(dispatch_us=0), dict(policy="file"), dict(transfers=6), dict(expired=0)):
+            with self.assertRaises(ValueError):
+                verify({**timed, **override}, 10, 2, 1)
         for key in ("received", "dropped", "busy", "full", "validated", "within_2ms", "peak"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 verify({**row, key: row[key] + 1}, 10, 2, 1)

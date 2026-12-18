@@ -49,10 +49,12 @@ struct User {
     auth: Client,
     session: Session,
     busy: bool,
+    previous: Option<usize>,
 }
 
 struct Job {
     id: usize,
+    worker: usize,
     due: u64,
     admitted: u64,
     ticket: Pending,
@@ -61,6 +63,9 @@ struct Job {
 #[derive(Default)]
 struct Report {
     stale: usize,
+    deadline_rejected: usize,
+    expired: usize,
+    transfers: usize,
     busy: usize,
     full: usize,
     peak: usize,
@@ -79,14 +84,25 @@ impl Report {
         user: &mut User,
         due: u64,
         admitted: u64,
-        response: Response,
+        worker: usize,
+        outcome: io::Result<Response>,
     ) -> Result<()> {
+        user.busy = false;
+        let response = match outcome {
+            Ok(response) => response,
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+                self.expired += 1;
+                return Ok(());
+            }
+            Err(e) => return Err(e.into()),
+        };
+        self.per_worker[worker] += 1;
+        if user.previous.is_some_and(|last| last != worker) {
+            self.transfers += 1;
+        }
         self.steps[user.auth.step()] += 1;
         user.auth.check(&response)?;
-        user.busy = false;
-        if user.auth.step() == 0 {
-            user.session = Session::default();
-        }
+        user.previous = (user.auth.step() != 0).then_some(worker);
         let end = admitted + response.elapsed.as_nanos() as u64;
         self.last = self.last.max(end);
         self.latency.push(end - due);
@@ -117,10 +133,19 @@ impl Report {
     }
 }
 
+#[derive(PartialEq)]
+enum Policy {
+    Fixed,
+    Least,
+    File,
+    Shared,
+}
+
 struct Config {
     limits: Limits,
     clients: usize,
-    adaptive: bool,
+    policy: Policy,
+    dispatch_us: u64,
     offers: u64,
     rate: u64,
     burst: u64,
@@ -161,10 +186,19 @@ fn receive(pool: &Pool, cfg: &Config) -> Result<(Report, u64)> {
         // Only scan the bounded set of active tickets. No waiting on a
         // specific worker, even if it is the oldest or the session owner.
         for i in (0..jobs.len()).rev() {
-            if let Some(response) = jobs[i].ticket.try_wait()? {
-                let job = jobs.swap_remove(i);
-                report.check(&mut users[job.id], job.due, job.admitted, response)?;
-            }
+            let outcome = match jobs[i].ticket.try_wait() {
+                Ok(None) => continue,
+                Ok(Some(response)) => Ok(response),
+                Err(e) => Err(e),
+            };
+            let job = jobs.swap_remove(i);
+            report.check(
+                &mut users[job.id],
+                job.due,
+                job.admitted,
+                job.worker,
+                outcome,
+            )?;
         }
         let user = &mut users[id];
         let now = clock()?;
@@ -182,19 +216,35 @@ fn receive(pool: &Pool, cfg: &Config) -> Result<(Report, u64)> {
             continue;
         }
         let frame = user.auth.request();
-        let result = if cfg.adaptive {
-            pool.try_schedule(&mut user.session, frame)
+        if user.auth.step() == 0 {
+            user.session = if cfg.policy == Policy::Shared {
+                Session::shared()
+            } else {
+                Session::default()
+            };
+        }
+        let deadline = if cfg.dispatch_us == 0 {
+            None
         } else {
-            pool.try_submit(id % workers, frame)
+            // Reserve the remainder of the 2 ms target for PHP and transport.
+            // Base the budget on the producer's slot, never receiver wakeup.
+            let offset = due.checked_sub(anchor).ok_or("invalid arrival origin")?;
+            Some(start + Duration::from_nanos(offset) + Duration::from_micros(cfg.dispatch_us))
+        };
+        let result = match (cfg.policy == Policy::Fixed, deadline) {
+            (true, None) => pool.try_submit(id % workers, frame),
+            (true, Some(t)) => pool.try_submit_until(id % workers, frame, t),
+            (false, None) => pool.try_schedule(&mut user.session, frame),
+            (false, Some(t)) => pool.try_schedule_until(&mut user.session, frame, t),
         };
         match result {
             Ok(ticket) => {
                 let worker = user.session.worker().unwrap_or(id % workers);
                 let admitted = anchor + (ticket.submitted() - start).as_nanos() as u64;
                 user.busy = true;
-                report.per_worker[worker] += 1;
                 jobs.push(Job {
                     id,
+                    worker,
                     due,
                     admitted,
                     ticket,
@@ -202,6 +252,7 @@ fn receive(pool: &Pool, cfg: &Config) -> Result<(Report, u64)> {
                 report.peak = report.peak.max(jobs.len());
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => report.full += 1,
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => report.deadline_rejected += 1,
             Err(e) => return Err(e.into()),
         }
     }
@@ -210,7 +261,8 @@ fn receive(pool: &Pool, cfg: &Config) -> Result<(Report, u64)> {
             &mut users[job.id],
             job.due,
             job.admitted,
-            job.ticket.wait()?,
+            job.worker,
+            job.ticket.wait(),
         )?;
     }
     let elapsed = (cfg.offers * SECOND / cfg.rate).max(report.last.saturating_sub(origin));
@@ -219,7 +271,18 @@ fn receive(pool: &Pool, cfg: &Config) -> Result<(Report, u64)> {
 
 fn run() -> Result<Value> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [path, policy, workers, queue, clients, offers, rate, burst] = args.as_slice() else {
+    let [
+        path,
+        policy,
+        workers,
+        queue,
+        clients,
+        offers,
+        rate,
+        burst,
+        dispatch,
+    ] = args.as_slice()
+    else {
         return Err("use benchmarks/laravel/admission.py to drive this example".into());
     };
     let cfg = Config {
@@ -229,9 +292,12 @@ fn run() -> Result<Value> {
             queue: queue.parse()?,
             timeout: Duration::from_secs(60),
         },
-        adaptive: match policy.as_str() {
-            "least" => true,
-            "fixed" => false,
+        dispatch_us: dispatch.parse()?,
+        policy: match policy.as_str() {
+            "least" => Policy::Least,
+            "fixed" => Policy::Fixed,
+            "file" => Policy::File,
+            "shared" => Policy::Shared,
             _ => return Err("invalid policy".into()),
         },
         clients: clients.parse()?,
@@ -239,7 +305,8 @@ fn run() -> Result<Value> {
         rate: rate.parse()?,
         burst: burst.parse()?,
     };
-    if !(1..=4096).contains(&cfg.clients)
+    if cfg.dispatch_us > 2000
+        || !(1..=4096).contains(&cfg.clients)
         || !(1..=18000).contains(&cfg.offers)
         || !(1..=1_000_000).contains(&cfg.rate)
         || !(1..=cfg.offers).contains(&cfg.burst)
@@ -250,6 +317,12 @@ fn run() -> Result<Value> {
     let dir = tempfile::tempdir()?;
     let key = env::var("APP_KEY")?;
     let cache = std::fs::canonicalize(env::var("PHPC_POOL_CACHE")?)?;
+    let sessions = dir.path().join("sessions");
+    let file = matches!(cfg.policy, Policy::File | Policy::Shared);
+    if file {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&sessions)?;
+    }
     let log = tempfile::tempfile()?;
     let pool = Pool::spawn(cfg.limits, |i| {
         let mut cmd = Command::new(&path);
@@ -264,6 +337,9 @@ fn run() -> Result<Value> {
             .current_dir(dir.path())
             .stderr(log.try_clone().unwrap())
             .arg("--auth-timed");
+        if file {
+            cmd.env("PHPC_SESSION_DIR", &sessions);
+        }
         cmd
     })?;
     let mut warm: Vec<Client> = (0..cfg.limits.workers).map(|_| Client::default()).collect();
@@ -277,6 +353,9 @@ fn run() -> Result<Value> {
             auth.check(&ticket.wait()?)?;
         }
     }
+    if file && std::fs::read_dir(&sessions)?.next().transpose()?.is_none() {
+        return Err("worker did not persist shared sessions".into());
+    }
     let (report, elapsed) = receive(&pool, &cfg)?;
     pool.finish()?;
     if log.metadata()?.len() != 0 {
@@ -288,6 +367,7 @@ fn run() -> Result<Value> {
     let rps = |n: usize| n as f64 * SECOND as f64 / elapsed as f64;
     Ok(
         json!({"received":report.late.len(),"stale":report.stale,"busy":report.busy,"full":report.full,
+        "deadline_rejected":report.deadline_rejected,"expired":report.expired,"transfers":report.transfers,
         "validated":accepted,"within_2ms":timely,"elapsed_ns":elapsed,"rps":rps(accepted),"goodput":rps(timely),
         "peak":report.peak,"per_worker":report.per_worker,"steps":report.steps,"worker_ns":worker,
         "producer_late_ns":stats(report.late),"ingress_ns":stats(report.ingress),

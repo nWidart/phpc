@@ -2,10 +2,12 @@
 
 [Pool::try_schedule](../../src/pool/session.rs) takes a mutable session handle and a single request frame. Keep the handle alongside trusted application state, including across cookie rotations. Use a new handle only when starting an independent session. The pool keeps no global table of client IDs or cookies.
 
-- The first accepted frame pins the handle to a specific process generation. Placement considers active and waiting requests across available workers, rotating ties. The snapshot can change during a scan. The pool checks capacity again under the worker's queue lock.
-- Another request for the session must wait until the caller consumes its previous response with `Pending::wait` or `try_wait`. Apply its cookies and validate it before continuing. `WouldBlock` means nothing was admitted. A full owner cannot spill returning traffic to a peer.
-- Losing a response, abandoning a ticket, replacing the process or presenting the handle to a different pool fails closed with `BrokenPipe`. An accepted request may already have changed server state. Never replay it automatically. Recycling still requires an application boundary that permits loss of local sessions.
+- By default the first accepted frame pins the handle to a specific process generation. Placement considers active and waiting requests across available workers, rotating ties. The snapshot can change during a scan. The pool checks capacity again under the worker's queue lock.
+- Another request for the session must wait until the caller consumes its previous response with `Pending::wait` or `try_wait`. Apply its cookies and validate it before continuing. `WouldBlock` means nothing was admitted. A full pinned owner cannot spill returning traffic to a peer.
+- Losing a response, abandoning a ticket, replacing a pinned process or presenting the handle to a different pool fails closed with `BrokenPipe`. An accepted request may already have changed server state. Never replay it automatically. Recycling still requires an application boundary that permits loss of local sessions.
 - `try_submit(index, frame)` remains available for explicitly routed traffic. Both APIs share the same per-worker bound, including work already on the socket.
+
+See [dispatch deadlines and shared file sessions](deadlines.md) for optional expiry and movement between workers. The original measurements below used pinned array sessions without dispatch expiry.
 
 ## Measured results
 
@@ -53,13 +55,15 @@ The receiver owns the cookies, constructs requests and polls a bounded set of re
 
 Each [client](../../examples/admission/client.rs) visits as a guest, logs in, visits a protected route, triggers an expected 409, logs out and checks that it is a guest again. Successive cycles alternate user identities. The driver validates every status, JSON body, visit count, identity, session rotation and fresh encrypted cookie envelope. Laravel verifies the CSRF token. A rejected slot leaves the client's next action unchanged. This means the same offered client order can yield slightly different action mixes. Inspect the six step counts in raw samples. The separate [isolation probe](auth.py) includes stale cookies and negative CSRF cases.
 
-Each offered slot has exactly one outcome, in order.
+Each offered slot has exactly one outcome.
 
 1. `dropped` if the producer's atomic pipe write would block.
 2. `stale` if the receiver's admission check is more than 2 ms past the slot.
 3. `busy` if that client still has an unresolved response.
 4. `full` if no eligible capacity is available, including a saturated pinned owner.
-5. `validated` after a successful admission and verified response. Any missing, malformed or unexpected response fails the run.
+5. `deadline_rejected` if a configured dispatch deadline has passed at submission.
+6. `expired` if the writer drops a queued request before sending it.
+7. `validated` after a successful admission and verified response. Any missing, malformed or unexpected response fails the run.
 
 Scheduled latency runs from the intended slot to the complete response frame on the pool reader. It includes producer lateness, handoff, dispatch, queueing and execution. Time spent waiting for the next arrival to poll a completed ticket is excluded. Worker queue time runs from acceptance until the socket write begins. Worker wall and CPU measurements come from [auth.php](auth.php) after the first request line through writing the response. The driver checks counts per worker and excludes 18 warmup requests per process. Reported rates divide by the longer of the offered window and time through the last response. Goodput counts only validated responses within 2 ms of their original slot, including intentional 409s. Percentiles use nearest ranks on completed frames. Always read them alongside rejection counts.
 

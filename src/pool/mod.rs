@@ -38,8 +38,15 @@ pub struct Response {
     pub elapsed: Duration,
 }
 
+// Channel disconnection means an indeterminate failure. Only the writer
+// can certify expiry without sending bytes.
+enum Outcome {
+    Received(Response),
+    Expired,
+}
+
 pub struct Pending {
-    result: Receiver<Response>,
+    result: Receiver<Outcome>,
     submitted: Instant,
     lease: Option<session::Lease>,
 }
@@ -50,23 +57,28 @@ impl Pending {
         self.submitted
     }
 
-    fn received(&mut self, response: Response) -> Response {
+    fn received(&mut self, outcome: Outcome) -> io::Result<Response> {
         if let Some(lease) = self.lease.take() {
             lease.complete();
         }
-        response
+        match outcome {
+            Outcome::Received(response) => Ok(response),
+            Outcome::Expired => Err(io::ErrorKind::TimedOut.into()),
+        }
     }
 
+    /// TimedOut certifies that the dispatch deadline passed before writing.
+    /// BrokenPipe is ambiguous and must never trigger automatic replay.
     pub fn wait(mut self) -> io::Result<Response> {
         let response = self.result.recv().map_err(|_| broken())?;
-        Ok(self.received(response))
+        self.received(response)
     }
 
     /// Take a ready response once. None leaves the ticket outstanding.
     /// Discard this ticket after a response or an error.
     pub fn try_wait(&mut self) -> io::Result<Option<Response>> {
         match self.result.try_recv() {
-            Ok(response) => Ok(Some(self.received(response))),
+            Ok(response) => self.received(response).map(Some),
             Err(mpsc::TryRecvError::Empty) => Ok(None),
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.lease.take();
@@ -79,7 +91,8 @@ impl Pending {
 struct Job {
     frame: Vec<u8>,
     submitted: Instant,
-    reply: SyncSender<Response>,
+    deadline: Option<Instant>,
+    reply: SyncSender<Outcome>,
 }
 
 #[derive(Default)]
@@ -116,10 +129,33 @@ impl Queue {
                 state.active += 1;
                 return Some(job);
             }
+            // An occupied socket may outlive several queue deadlines.
+            // Expire even non-head jobs without disturbing FIFO order.
+            let now = Instant::now();
+            let mut wake: Option<Instant> = None;
+            state.waiting.retain(|job| {
+                if let Some(deadline) = job.deadline {
+                    if deadline <= now {
+                        // Each ticket has one reserved response slot.
+                        let _ = job.reply.send(Outcome::Expired);
+                        return false;
+                    }
+                    wake = Some(wake.map_or(deadline, |t| t.min(deadline)));
+                }
+                true
+            });
             if state.closing && state.waiting.is_empty() {
                 return None;
             }
-            state = self.ready.wait(state).unwrap();
+            state = match wake {
+                Some(t) => {
+                    self.ready
+                        .wait_timeout(state, t.saturating_duration_since(Instant::now()))
+                        .unwrap()
+                        .0
+                }
+                None => self.ready.wait(state).unwrap(),
+            };
         }
     }
 }
@@ -172,6 +208,7 @@ impl Worker {
 }
 
 pub struct Pool {
+    identity: Arc<()>,
     cursor: AtomicUsize,
     workers: Vec<RwLock<Worker>>,
     limits: Limits,
@@ -208,6 +245,7 @@ impl Pool {
         }
         let mut pool = Self {
             workers: Vec::new(),
+            identity: Arc::new(()),
             cursor: AtomicUsize::new(0),
             limits,
         };
@@ -221,6 +259,25 @@ impl Pool {
     /// The caller selects a stable worker for stateful traffic. Admission
     /// never waits for space. WouldBlock means no bytes have been sent.
     pub fn try_submit(&self, index: usize, frame: Vec<u8>) -> io::Result<Pending> {
+        self.submit(index, frame, None)
+    }
+
+    /// As try_submit, with a latest allowed start for the socket write.
+    pub fn try_submit_until(
+        &self,
+        index: usize,
+        frame: Vec<u8>,
+        deadline: Instant,
+    ) -> io::Result<Pending> {
+        self.submit(index, frame, Some(deadline))
+    }
+
+    fn submit(
+        &self,
+        index: usize,
+        mut frame: Vec<u8>,
+        deadline: Option<Instant>,
+    ) -> io::Result<Pending> {
         let worker = self
             .workers
             .get(index)
@@ -228,25 +285,34 @@ impl Pool {
         validate_frame(&frame)?;
         // Don't wait behind a draining generation. Other slots remain live.
         let worker = worker.try_read().map_err(|_| io::ErrorKind::WouldBlock)?;
-        self.admit(&worker.queue, &mut Some(frame))
+        self.admit(&worker.queue, &mut frame, deadline)
     }
 
     fn capacity(&self) -> usize {
         self.limits.window + self.limits.queue
     }
 
-    fn admit(&self, queue: &Queue, frame: &mut Option<Vec<u8>>) -> io::Result<Pending> {
+    fn admit(
+        &self,
+        queue: &Queue,
+        frame: &mut Vec<u8>,
+        deadline: Option<Instant>,
+    ) -> io::Result<Pending> {
         let mut state = queue.state.lock().unwrap();
         if state.closing {
             return Err(broken());
+        }
+        let submitted = Instant::now();
+        if deadline.is_some_and(|t| t <= submitted) {
+            return Err(io::ErrorKind::TimedOut.into());
         }
         if state.waiting.len() + state.active >= self.capacity() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let (reply, result) = mpsc::sync_channel(1);
-        let submitted = Instant::now();
         state.waiting.push_back(Job {
-            frame: frame.take().unwrap(),
+            frame: std::mem::take(frame),
+            deadline,
             submitted,
             reply,
         });
@@ -335,6 +401,11 @@ fn exchange(socket: TcpStream, queue: &Queue, limits: Limits) -> io::Result<()> 
         let writer = thread::Builder::new().spawn_scoped(scope, move || -> io::Result<()> {
             while let Some(job) = queue.next(limits.window) {
                 let start = Instant::now();
+                if job.deadline.is_some_and(|t| start >= t) {
+                    queue.state.lock().unwrap().active -= 1;
+                    let _ = job.reply.send(Outcome::Expired);
+                    continue;
+                }
                 output.write_all(&job.frame)?;
                 sent.send((job, start)).map_err(|_| broken())?;
             }
@@ -347,7 +418,7 @@ fn exchange(socket: TcpStream, queue: &Queue, limits: Limits) -> io::Result<()> 
                 response.elapsed = job.submitted.elapsed();
                 queue.state.lock().unwrap().active -= 1;
                 queue.ready.notify_one();
-                let _ = job.reply.send(response);
+                let _ = job.reply.send(Outcome::Received(response));
             }
             Ok(())
         })();
