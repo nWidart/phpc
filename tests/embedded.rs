@@ -132,3 +132,59 @@ fn embedded_cli_runs_in_process_without_sources_or_scratch_files() {
     assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
     assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
 }
+
+#[test]
+fn rejects_damaged_bytecode_even_after_local_resigning() {
+    let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping embedded damage test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("entry.php");
+    let binary = dir.path().join("tool");
+    fs::write(&script, "<?php echo 'must never execute';").unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .env("PHPC_EMBED_RUNTIME", runtime)
+        .args(["standalone", "--embedded"])
+        .arg(&script)
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    let layout = Command::new("otool")
+        .arg("-l")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    let layout = String::from_utf8(layout.stdout).unwrap();
+    let offset = layout
+        .split_once("sectname __phpc")
+        .unwrap()
+        .1
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("offset "))
+        .unwrap()
+        .parse::<usize>()
+        .unwrap();
+    let mut damaged = fs::read(&binary).unwrap();
+    damaged[offset] ^= 0xff;
+    fs::remove_file(script).unwrap();
+    fs::write(&binary, damaged).unwrap();
+    let sign = Command::new("codesign")
+        .args(["--force", "-s", "-"])
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(sign.status.success(), "{sign:?}");
+    let run = Command::new(binary).output().unwrap();
+    assert_eq!(run.status.code(), Some(255), "{run:?}");
+    let errors = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        errors.contains("phpc: invalid") && !errors.contains("must never execute"),
+        "{errors}"
+    );
+}

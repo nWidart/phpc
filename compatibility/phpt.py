@@ -226,6 +226,10 @@ def run_case(path, options, extensions, result):
     result["sha256"] = hashlib.sha256(data).hexdigest()
     sections = parse(data)
     flags = ini_flags(sections.get("INI", b""))
+    embedded = getattr(options, "embedded", False)
+    if embedded and any(pair.partition("=")[0] not in
+                        {"precision", "serialize_precision", "zend.assertions"} for pair in flags[1::2]):
+        raise Unsupported("INI directive outside embedded runtime profile")
     try:
         args = shlex.split(sections.get("ARGS", b"").decode())
     except ValueError as exc:
@@ -268,7 +272,7 @@ def run_case(path, options, extensions, result):
                 if reference is None:
                     check_expectation(sections, outcome[1], root, timeout)
                 else:
-                    compare(reference, outcome, root, stage == "exec" and not options.local)
+                    compare(reference, outcome, root, stage in ("exec", "embedded") and not options.local)
             except (Failure, OSError) as exc:
                 failed = exc
             if sections.get("CLEAN"):
@@ -300,13 +304,23 @@ def run_case(path, options, extensions, result):
         stock = execute("stock", PHP + ["-f", entry, "--"])
         result["stock_exit"] = stock[0]
         errors = []
-        for mode in ("run", "vm"):
+        for mode in modes(embedded):
             try:
                 reset()
-                if mode == "vm":
+                if mode == "embedded":
+                    binary = base / "application"
+                    code, out, err = invoke("link", [options.phpc, "standalone", "--embedded",
+                                           *flags, entry, binary, *modules], root, timeout)
+                    if code or err:
+                        raise Failure(f"link exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
+                    entry.unlink()
+                    for name in modules:
+                        (root / name).unlink()
+                    cmd = [binary]
+                elif mode == "vm":
                     local = options.local
-                    flags = ["--local"] if local else []
-                    packed = invoke("pack", [options.phpc, "pack", *flags, entry, bundle, *modules],
+                    pack_flags = ["--local"] if local else []
+                    packed = invoke("pack", [options.phpc, "pack", *pack_flags, entry, bundle, *modules],
                                     root, timeout, path_env=path_env)
                     code, out, err = packed
                     if code or err:
@@ -319,12 +333,16 @@ def run_case(path, options, extensions, result):
                     cmd = [options.phpc, "exec", bundle]
                 else:
                     cmd = [options.phpc, "run", entry]
-                execute(cmd[1], cmd, stock)
+                execute("embedded" if mode == "embedded" else cmd[1], cmd, stock)
                 result[mode] = "PASS"
             except (Failure, OSError) as exc:
                 result[mode] = "FAIL"
                 errors.append(f"{mode} {exc}")
         return ("FAIL", " | ".join(errors)) if errors else ("PASS", "")
+
+
+def modes(embedded):
+    return ("run", "vm", "embedded") if embedded else ("run", "vm")
 
 
 def evaluate(path, options, extensions):
@@ -359,7 +377,10 @@ def select(root, names):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phpc", type=Path, default=HERE.parent / "target/release/phpc")
-    parser.add_argument("--local", action="store_true",
+    targets = parser.add_mutually_exclusive_group()
+    targets.add_argument("--embedded", action="store_true",
+                         help="also link and run a macOS application using PHPC_EMBED_RUNTIME")
+    targets.add_argument("--local", action="store_true",
                         help="pack against real paths, retain input files and compare without path translation")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
@@ -367,6 +388,8 @@ def main():
     parser.add_argument("--php-src", type=Path, help="trusted local checkout, explicit files required")
     parser.add_argument("tests", nargs="*", help="relative PHPT paths (default all bundled fixtures)")
     options = parser.parse_args()
+    if options.embedded and os.environ.get("PHPC_EMBED_RUNTIME"):
+        os.environ["PHPC_EMBED_RUNTIME"] = str(Path(os.environ["PHPC_EMBED_RUNTIME"]).resolve())
     if options.jobs < 1:
         parser.error("jobs must be positive")
     if not math.isfinite(options.timeout) or options.timeout <= 0:
@@ -397,8 +420,8 @@ def main():
         for row in pool.map(task, paths):
             report["results"].append(row)
             if not options.json:
-                modes = " ".join(f"{m}={row[m]}" for m in ("run", "vm") if m in row)
-                fields = (row["status"], row["test"], modes, row.get("reason"))
+                outcomes = " ".join(f"{m}={row[m]}" for m in modes(options.embedded) if m in row)
+                fields = (row["status"], row["test"], outcomes, row.get("reason"))
                 print(" ".join(filter(None, fields)), flush=True)
 
     counts = Counter(row["status"] for row in report["results"])
@@ -411,7 +434,7 @@ def main():
     report["modes"] = {
         mode: {status: sum(row.get(mode) == status for row in report["results"])
                for status in ("PASS", "FAIL")}
-        for mode in ("run", "vm")
+        for mode in modes(options.embedded)
     }
     if options.json:
         print(json.dumps(report, indent=2))

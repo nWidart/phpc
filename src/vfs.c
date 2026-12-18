@@ -30,9 +30,18 @@ static zval *path_node(const char *path, char *relative) {
     return node;
 }
 
+#ifdef PHPC_EMBEDDED
+#include <main/php_memory_streams.h>
+extern const unsigned char *phpc_asset(const char *name, size_t *size);
+#endif
+
 static bool vm_known(zend_string *name) {
     char relative[MAXPATHLEN];
     zval *node = path_node(ZSTR_VAL(name), relative);
+#ifdef PHPC_EMBEDDED
+    size_t size;
+    if (node && phpc_asset(relative, &size)) return false;
+#endif
     return node && Z_TYPE_P(node) == IS_TRUE &&
         (!project_archive || zend_hash_str_exists(&project_index, relative, strlen(relative)));
 }
@@ -71,6 +80,10 @@ static int path_stat(php_stream_wrapper *wrapper, const char *url, int flags,
     }
     memset(ssb, 0, sizeof(*ssb));
     ssb->sb.st_mode = dir ? (S_IFDIR | 0555) : (S_IFREG | 0444);
+#ifdef PHPC_EMBEDDED
+    size_t size;
+    if (!dir && phpc_asset(name, &size)) ssb->sb.st_size = size;
+#endif
     ssb->sb.st_nlink = 1;
     ssb->sb.st_ino = zend_hash_func(name, strlen(name));
     return 0;
@@ -85,9 +98,20 @@ static php_stream *path_open(php_stream_wrapper *wrapper, const char *url, const
     }
     char name[MAXPATHLEN], physical[MAXPATHLEN];
     zval *node = path_node(path, name);
-    if (!node || Z_TYPE_P(node) == IS_ARRAY || !asset_path(name, physical) ||
-        mode[0] != 'r' || strchr(mode, '+')) return NULL;
+    if (!node || Z_TYPE_P(node) == IS_ARRAY || mode[0] != 'r' || strchr(mode, '+')) return NULL;
+#ifdef PHPC_EMBEDDED
+    size_t size;
+    const unsigned char *data = phpc_asset(name, &size);
+    if (!data || (options & STREAM_OPEN_FOR_INCLUDE)) return NULL;
+    zend_string *bytes = zend_string_init((const char *)data, size, 0);
+    php_stream *stream = php_stream_memory_open(TEMP_STREAM_READONLY, bytes);
+    zend_string_release(bytes);
+    if (stream && opened) *opened = zend_string_init(url, strlen(url), 0);
+    return stream;
+#else
+    if (!asset_path(name, physical)) return NULL;
     return plain->wops->stream_opener(plain, physical, mode, options, opened, ctx STREAMS_CC);
+#endif
 }
 
 typedef struct { zend_array *names; size_t position; } path_iter;
@@ -134,9 +158,9 @@ static php_stream *path_dir(php_stream_wrapper *wrapper, const char *url, const 
     return php_stream_alloc(&path_ops, it, NULL, "r");
 }
 
-static void add_path(char *path) {
+static void add_path(const char *path) {
     size_t parent_len = 0;
-    for (char *child = path; ; ) {
+    for (const char *child = path; ; ) {
         char *end = strchr(child, '/');
         size_t length = end ? (size_t)(end-path) : strlen(path);
         if (!zend_hash_str_exists(&paths, path, length)) {
@@ -369,16 +393,23 @@ static void paths_shutdown(void) {
 }
 
 static void paths_init(void) {
+#ifndef PHPC_EMBEDDED
     char *index, line[1026];
     if (cfg_get_string("phpc.paths", &index) == FAILURE) return;
     FILE *input = fopen(index, "rb");
     if (!input) zend_error(E_ERROR, "phpc: missing path index");
+#endif
     zend_hash_init(&paths, 128, NULL, ZVAL_PTR_DTOR, 0);
     zval root;
     array_init(&root);
     add_next_index_string(&root, ".");
     add_next_index_string(&root, "..");
     zend_hash_str_add_new(&paths, "", 0, &root);
+#ifdef PHPC_EMBEDDED
+    extern const char *phpc_path(size_t i);
+    const char *name;
+    for (size_t i = 0; (name = phpc_path(i)); ++i) add_path(name);
+#else
     while (fgets(line, sizeof(line), input)) {
         line[strcspn(line, "\n")] = 0;
         if (!*line || strlen(line) >= 1024) zend_error(E_ERROR, "phpc: invalid virtual path");
@@ -386,6 +417,7 @@ static void paths_init(void) {
     }
     if (ferror(input)) zend_error(E_ERROR, "phpc: cannot read path index");
     fclose(input);
+#endif
     overlay = php_plain_files_wrapper;
     overlay_ops = *overlay.wops;
     overlay_ops.url_stat = path_stat;

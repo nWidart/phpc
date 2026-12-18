@@ -112,6 +112,13 @@ For larger bodies, the wrapper returns early on native success. A null result fa
 
 ## Choose a launch mode
 
+**Embed Zend and load modules from memory on macOS arm64.** The [linked runtime](docs/embedded.md) runs PHP, OPcache and native code inside one executable without extracting a runtime or writing bytecode to disk. Build the pinned PHP 8.4.29 toolchain once and set `PHPC_EMBED_RUNTIME` as described in the guide.
+
+~~~sh
+target/release/phpc standalone --embedded examples/demo.php target/demo-linked
+target/release/phpc standalone --embedded --composer path/to/console.php target/console-linked
+~~~
+
 **Build a standalone macOS executable (experimental).** The single file includes PHP, OPcache, the linked non-system libraries, native extension and compiled Zend modules. Copy the executable by itself to a compatible host. First launch extracts the runtime to a private cache. See [standalone usage and limits](docs/standalone.md).
 
 ~~~sh
@@ -141,7 +148,7 @@ This creates a directory containing a manifest, native extension and compiled Ze
 
 ## PHP language compatibility
 
-The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for a separate comparison against physical filenames. It includes 28 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
+The [PHPT driver](compatibility/README.md) compares stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for physical filenames or `--embedded` to also test the linked executable. It includes 28 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
 
 ## Performance and roadmap
 

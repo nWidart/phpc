@@ -1,5 +1,7 @@
 # Source-free PHP applications
 
+For a single-process build with in-memory modules and resources, see the [embedded PHP toolchain](embedded.md). The following instructions cover the extracting launcher.
+
 The experimental macOS standalone builder can package an installed Composer project as one executable containing a private PHP runtime, compiled Zend modules, a native extension and resources. Use trusted inputs and a production dependency tree. No framework flag is required.
 
 ~~~sh

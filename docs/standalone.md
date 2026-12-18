@@ -1,5 +1,7 @@
 # Standalone macOS CLI
 
+For a single-process build with in-memory modules and resources, see the [embedded PHP toolchain](embedded.md). The following instructions cover the extracting launcher.
+
 The experimental standalone command produces one executable for the build machine's architecture. It embeds PHP CLI, OPcache, their linked non-system libraries, the generated extension and the selected compiled Zend modules. The app starts the included PHP runtime as a child process. No PHP, Composer, Rust, Homebrew or phpc command is needed on the target.
 
 ## Build and run

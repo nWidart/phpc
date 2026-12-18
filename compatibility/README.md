@@ -5,6 +5,14 @@ Run the 28 original CLI cases from the repository root. The driver uses Python
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](../docs/bundles.md).
 With Cargo dependencies cached, the whole check runs offline.
 
+With the [embedded runtime](../docs/embedded.md) built and PHPC_EMBED_RUNTIME
+exported, run `python3 -B compatibility/phpt.py --embedded --jobs 3` on macOS
+arm64 with PHP 8.4.29. This adds an independent linked executable result to
+each case. The driver deletes the entry and listed virtual modules before
+launch. Bare relative fixtures in the working directory remain available.
+The option is mutually exclusive with `--local`. Embedded INI coverage is
+limited to precision, serialize_precision and zend.assertions.
+
 ~~~sh
 cargo build --offline --locked --release
 python3 compatibility/phpt.py

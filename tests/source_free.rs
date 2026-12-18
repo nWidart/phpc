@@ -155,6 +155,19 @@ fn assert_no_source(dir: &Path) {
 
 #[test]
 fn moved_composer_vm_runs_without_readable_php() {
+    check_moved(false);
+}
+
+#[test]
+fn embedded_composer_vm_runs_with_no_cache() {
+    if std::env::var_os("PHPC_EMBED_RUNTIME").is_none() {
+        eprintln!("skipping embedded Composer test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    }
+    check_moved(true);
+}
+
+fn check_moved(embedded: bool) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     fixture(&root);
@@ -172,7 +185,25 @@ fn moved_composer_vm_runs_without_readable_php() {
         "items 42\nShop\\Pricing::total 15\n[1,true,true,true,true,false,false,false]\n"
     );
 
-    let built = build(&root);
+    let built = if embedded {
+        let runtime = Path::new(&std::env::var_os("PHPC_EMBED_RUNTIME").unwrap())
+            .canonicalize()
+            .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_phpc"))
+            .env("PHPC_EMBED_RUNTIME", runtime)
+            .current_dir(&root)
+            .args([
+                "standalone",
+                "--embedded",
+                "--composer",
+                "original/main.php",
+                "tool",
+            ])
+            .output()
+            .unwrap()
+    } else {
+        build(&root)
+    };
     assert!(built.status.success(), "{built:?}");
     fs::remove_dir_all(root.join("original")).unwrap();
     let dest = root.join("new location");
@@ -219,6 +250,11 @@ fn moved_composer_vm_runs_without_readable_php() {
         );
     }
 
+    if embedded {
+        assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
+        return;
+    }
     let project = fs::read_dir(scratch.path())
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -371,4 +407,62 @@ echo "after\n";
         assert_eq!(run.stderr, stock.stderr);
         assert_eq!(run.stdout, expected.as_bytes(), "{run:?}");
     }
+}
+
+#[test]
+fn embedded_assets_are_seekable_and_distinct_from_code() {
+    let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping embedded resource test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fixture(root);
+    let app = root.join("original");
+    write(&app, "lang/a \"quote\".txt", "foo\0bar");
+    write(&app, "lang/empty.txt", "");
+    write(&app, "lang/excluded.md", "do not ship");
+    write(&app, "lang/unsafe.txt", "<?php echo 99;");
+    write(
+        &app,
+        "main.php",
+        r#"<?php
+$path = __DIR__.'/lang/a "quote".txt';
+$f = fopen($path, 'rb');
+if (filesize($path) !== 7 || fseek($f, 3) !== 0 || fread($f, 4) !== "\0bar" ||
+    file_get_contents(__DIR__.'/lang/empty.txt') !== '' ||
+    @fopen($path, 'r+') !== false || @file_get_contents(__FILE__) !== false ||
+    file_exists(__DIR__.'/lang/excluded.md') || file_exists(__DIR__.'/lang/unsafe.txt')) exit(3);
+$db = new PDO('sqlite::memory:');
+echo $db->query('SELECT 6 * 7')->fetchColumn(), PHP_EOL;
+"#,
+    );
+    write(root, "policy.json", r#"{"exclude":["lang/excluded.md"]}"#);
+    let build = || {
+        Command::new(env!("CARGO_BIN_EXE_phpc"))
+            .env("PHPC_EMBED_RUNTIME", &runtime)
+            .args(["standalone", "--embedded", "--composer", "--policy"])
+            .arg(root.join("policy.json"))
+            .arg(app.join("main.php"))
+            .arg(root.join("tool"))
+            .output()
+            .unwrap()
+    };
+    let rejected = build();
+    assert!(!rejected.status.success() && !root.join("tool").exists());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("lang/unsafe.txt"),
+        "{rejected:?}"
+    );
+    fs::remove_file(app.join("lang/unsafe.txt")).unwrap();
+    let built = build();
+    assert!(built.status.success(), "{built:?}");
+    fs::remove_dir_all(&app).unwrap();
+    let run = Command::new(root.join("tool"))
+        .env_clear()
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(run.status.success() && run.stderr.is_empty(), "{run:?}");
+    assert_eq!(run.stdout, b"42\n");
 }

@@ -1,4 +1,6 @@
 mod backend;
+#[cfg(target_os = "macos")]
+mod embedded;
 mod frontend;
 mod ir;
 mod laravel;
@@ -165,6 +167,18 @@ fn cli() -> Result<ExitCode> {
                 Err("standalone currently requires a macOS build host".into())
             }
         }
+        [cmd, flag, rest @ ..] if cmd == "standalone" && flag == "--embedded" => {
+            #[cfg(target_os = "macos")]
+            {
+                embedded::build(rest)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = rest;
+                Err("embedded standalone requires macOS arm64".into())
+            }
+        }
         [cmd, input, out, modules @ ..] if cmd == "standalone" => {
             #[cfg(target_os = "macos")]
             {
@@ -222,6 +236,7 @@ fn cli() -> Result<ExitCode> {
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack [--local] <script.php> <new-directory> [relative-module.php ...]\n\
              phpc exec <directory> [args...]\n\
+             phpc standalone --embedded [-d name=value ...] [--composer [--policy FILE]] <script.php> <new-executable> [relative-module.php ...]\n\
              phpc standalone [--composer|--composer-vm [--no-source [--policy FILE]]] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }

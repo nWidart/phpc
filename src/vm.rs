@@ -347,8 +347,56 @@ pub fn compile_project(
     project: &crate::project::Project,
     plan: Option<&crate::source::Plan>,
 ) -> Result<(String, std::collections::BTreeSet<String>)> {
-    use std::collections::BTreeSet;
     use std::io::Write;
+    let runtime = root.join("runtime");
+    let loader = || {
+        launch::loader(
+            &runtime.join("php"),
+            &runtime.join("opcache.so"),
+            root,
+            &root.join("native.so"),
+        )
+    };
+    let (system, modules) = project_modules(root, namespace, project, plan, loader)?;
+    let cache = root.join(&system).join("__phpc__");
+    let mut data = fs::File::create(root.join("modules.bin"))?;
+    let mut index = fs::File::create(root.join("modules.idx"))?;
+    // Keep the digests in the launcher only, in the same order as the index.
+    let mut hashes = fs::File::create(root.join("modules.sha256"))?;
+    let mut offset = 0;
+    let mut total = 0;
+    for name in &modules {
+        let bytes = fs::read(cache.join(format!("{name}.bin")))
+            .map_err(|e| format!("missing compiled module {name}: {e}"))?;
+        let compressed = crate::standalone::compress(&bytes)?;
+        let stored = compressed.as_deref().unwrap_or(&bytes);
+        hashes.write_all(&crate::standalone::block_hashes(&bytes))?;
+        writeln!(index, "{offset} {} {} {name}", stored.len(), bytes.len())?;
+        data.write_all(stored)?;
+        offset += stored.len();
+        total += bytes.len();
+    }
+    println!(
+        "{} {} VM modules ({total} bytes, {offset} stored)",
+        modules.len(),
+        if plan.is_some() {
+            "source-free"
+        } else {
+            "vendor"
+        }
+    );
+    Ok((system, modules))
+}
+
+#[cfg(target_os = "macos")]
+pub fn project_modules(
+    root: &Path,
+    namespace: &str,
+    project: &crate::project::Project,
+    plan: Option<&crate::source::Plan>,
+    loader: impl Fn() -> Command,
+) -> Result<(String, std::collections::BTreeSet<String>)> {
+    use std::collections::BTreeSet;
     let candidates: Vec<_> = if let Some(plan) = plan {
         plan.modules.iter().collect()
     } else {
@@ -365,15 +413,6 @@ pub fn compile_project(
             .collect()
     };
     let mut modules = BTreeSet::new();
-    let runtime = root.join("runtime");
-    let loader = || {
-        launch::loader(
-            &runtime.join("php"),
-            &runtime.join("opcache.so"),
-            root,
-            &root.join("native.so"),
-        )
-    };
     let system = capture(loader().args(["-r", "echo PHPC_SYSTEM_ID;"]))?;
     check_id(&system)?;
     // Strict modules replay compiler warnings from bytecode on first load.
@@ -419,32 +458,5 @@ foreach (array_slice($argv, 1) as $path) {{
     {
         return Err("incomplete source-free VM compilation".into());
     }
-    let cache = root.join(&system).join("__phpc__");
-    let mut data = fs::File::create(root.join("modules.bin"))?;
-    let mut index = fs::File::create(root.join("modules.idx"))?;
-    // Keep the digests in the launcher only, in the same order as the index.
-    let mut hashes = fs::File::create(root.join("modules.sha256"))?;
-    let mut offset = 0;
-    let mut total = 0;
-    for name in &modules {
-        let bytes = fs::read(cache.join(format!("{name}.bin")))
-            .map_err(|e| format!("missing compiled module {name}: {e}"))?;
-        let compressed = crate::standalone::compress(&bytes)?;
-        let stored = compressed.as_deref().unwrap_or(&bytes);
-        hashes.write_all(&crate::standalone::block_hashes(&bytes))?;
-        writeln!(index, "{offset} {} {} {name}", stored.len(), bytes.len())?;
-        data.write_all(stored)?;
-        offset += stored.len();
-        total += bytes.len();
-    }
-    println!(
-        "{} {} VM modules ({total} bytes, {offset} stored)",
-        modules.len(),
-        if plan.is_some() {
-            "source-free"
-        } else {
-            "vendor"
-        }
-    );
     Ok((system, modules))
 }

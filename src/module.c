@@ -41,8 +41,16 @@ static const char *const phpc_names[] = {
 };
 static zend_string *phpc_keys[sizeof(phpc_names) / sizeof(*phpc_names)];
 
+#ifdef PHPC_EMBEDDED
+#include <Zend/zend_extensions.h>
+extern zend_extension zend_extension_entry;
+#endif
+
 PHP_MINIT_FUNCTION(phpc)
 {
+#ifdef PHPC_EMBEDDED
+    zend_register_extension(&zend_extension_entry, NULL);
+#endif
     for (size_t i = 0; phpc_names[i]; ++i) {
         phpc_keys[i] = zend_string_init(phpc_names[i], strlen(phpc_names[i]), true);
         zend_string_hash_val(phpc_keys[i]);

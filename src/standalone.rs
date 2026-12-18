@@ -152,6 +152,25 @@ fn payload(
     Ok(source)
 }
 
+pub fn strict_plan(
+    project: &crate::project::Project,
+    root: &Path,
+    policy: Option<&Path>,
+) -> Result<crate::source::Plan> {
+    let plan = crate::source::plan(project, &root.join("app"), policy)?;
+    if !plan.blocked.is_empty() {
+        let reasons = plan
+            .blocked
+            .iter()
+            .map(|(path, why)| format!("{path}: {why}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(format!("cannot build without source:\n{reasons}").into());
+    }
+    plan.install_templates(&root.join("app"))?;
+    Ok(plan)
+}
+
 pub fn composer(
     entry: &Path,
     output: &Path,
@@ -169,17 +188,7 @@ pub fn composer(
         };
         let namespace = project.stage(root, target, laravel)?;
         let plan = if strict {
-            let plan = crate::source::plan(&project, &root.join("app"), policy)?;
-            if !plan.blocked.is_empty() {
-                let reasons = plan
-                    .blocked
-                    .iter()
-                    .map(|(path, why)| format!("{path}: {why}"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                return Err(format!("cannot build without source:\n{reasons}").into());
-            }
-            plan.install_templates(&root.join("app"))?;
+            let plan = strict_plan(&project, root, policy)?;
             Some(plan)
         } else {
             None
