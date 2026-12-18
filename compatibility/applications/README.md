@@ -54,8 +54,41 @@ PATH="/opt/homebrew/opt/php@8.3/bin:$PATH" python3 compatibility/applications/ru
 | --- | --- | --- |
 | `--symfony VENDOR` | Console and DependencyInjection | Compiled container, autowired service, config argument, reservations, invalid command input with exit 2 and stderr |
 | `--laravel VENDOR` | Laravel framework | Artisan success and blank label with exit 2, injected route parameter and service, JSON, escaped Blade HTML, domain exception (409), route constraint miss (404) and unsupported method (405) |
+| `--twig VENDOR` | Twig | Escaped HTML, missing template with exit 3 and stderr, reuse of compiled PHP with different data |
 | `--packages VENDOR` | Brick Math, Doctrine Inflector, Guzzle PSR-7 | Authoritative class map and missing class, multiplication beyond PHP integer range, pluralization, in-memory request headers and body, invalid number exception with exit 3 |
 | `--upstream VENDOR --laravel-source DIR` | Laravel framework and PHPUnit | 33 reviewed configuration repository tests including dotted keys, array access, macros and type errors |
+
+### Pinned Twig setup for PHP 8.3 and 8.4
+
+The [lock file](twig-dependencies/composer.lock) pins Twig 3.31.1 and three
+transitive packages. Only the initial installation needs network access.
+Run from the repository root with Composer 2 and PHP 8.3 or 8.4.
+
+~~~sh
+set -eu
+mkdir -p compatibility/.build
+tree=$(mktemp -d "$PWD/compatibility/.build/twig.XXXXXXXX")
+mkdir "$tree/home"
+cp compatibility/applications/twig-dependencies/composer.json \
+   compatibility/applications/twig-dependencies/composer.lock "$tree/"
+env -i PATH="$PATH" HOME="$tree/home" COMPOSER_HOME="$tree/home/composer" \
+    php -n "$(command -v composer)" --working-dir="$tree" \
+    --no-plugins --no-scripts --no-interaction install --no-dev --prefer-dist
+python3 -B compatibility/applications/run.py --twig "$tree/vendor"
+~~~
+
+The offline runner checks installed versions and distribution references
+against the lock and verifies the entire resolved version map. It relies on
+the supplied files being trusted. The compiler discovers the vendor tree,
+seat calculator, configuration and Twig template from the entry script.
+Add `--standalone --vm` on macOS to exercise both moved binaries.
+
+Each mode gets a fresh directory for three processes. The first render
+must load the generated PHP file from that directory. A missing template
+must raise `LoaderError`. A final render must show a different reservation
+count. The compiled file must keep its path, inode, modification time and
+contents through the error and second render. This tests runtime generation
+with a physical template, outside the strict source-free profile.
 
 ### Pinned Laravel setup for PHP 8.3 and 8.4
 
@@ -144,7 +177,8 @@ comparison. This is a selection from the upstream suite.
   stderr. Stock PHP must meet that expectation first. Each candidate must
   then match the stock tuple byte for byte. HTTP entries emit status,
   content type and body, trimming trailing whitespace from the body.
-  Each case starts a fresh process with private application caches, a
+  Each case starts a fresh process. Apart from Twig’s cache sequence,
+  the framework cases use private application caches, a
   fixture-only key, array sessions and in-memory requests.
 * Composer projects run through `phpc run` and `build --composer`. Once
   compilation finishes, the runner deletes the complete staged project
@@ -152,7 +186,8 @@ comparison. This is a selection from the upstream suite.
   Standalones launch with an empty PATH and a fresh extraction directory
   per binary. The original trusted installation stays untouched.
 * Separate trace probes require a native hit in the moved seat calculator
-  and application builds and a vendor module load in VM mode. The PHPUnit
+  and application builds and a vendor module load in VM mode. Twig must
+  dispatch its own `Environment.php` through the VM. The PHPUnit
   entry has no native kernel requirement. Framework entry scripts can run
   wholly in Zend under `phpc run`. A pass establishes CLI behavior for these
   cases only. The driver tests neither network transport nor long-running
@@ -162,6 +197,12 @@ comparison. This is a selection from the upstream suite.
   inherited settings. Run them with `-B` to avoid writing a bytecode cache.
 
 ## Verified local selections
+
+With the compiler from `1e69bfd` on macOS arm64, Composer 2.10.3 and
+the four locked packages, all three Twig cases matched PHP 8.3.38 and
+8.4.29 in `run`, moved Composer builds and both moved standalone modes.
+
+### Earlier selections
 
 The macOS arm64 runs used the compiler from `9a31edd` and Composer 2.10.3.
 The Symfony and package rows retain the earlier integration results.
