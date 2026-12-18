@@ -1,4 +1,5 @@
 """Offline harness controls. Use real stock PHP and inject faults at the phpc boundary."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -30,6 +31,15 @@ case "$1" in
         esac
         exec php -n -f "$2" -- ;;
     pack)
+        if test "$2" = "--files"; then
+            test "$5" = "--asset"
+            test "$6" = "input.txt"
+            mkdir -p "$4/files"
+            cp "$3" "$6" "$4/files/"
+            touch should-disappear
+            echo "$4" > "$4/packed-at"
+            exit 0
+        fi
         if test "$2" = "--local"; then
             shift
             mkdir "$3"
@@ -45,6 +55,11 @@ case "$1" in
         mkdir "$3"
         cp "$2" "$3" ;;
     exec)
+        if test -f "$2/packed-at"; then
+            test "$2" != "$(cat "$2/packed-at")"
+            test ! -e should-disappear
+            exec php -n -f "$2/files/asset.php" --
+        fi
         if test -f "$2/local"; then
             entry=$(cat "$2/local")
             test -f "$entry"
@@ -253,6 +268,9 @@ Print the entry path
         for name in ("../outside.inc", "link.inc"):
             with self.assertRaises(phpt.Unsupported):
                 phpt.fixtures(self.root / "x.phpt", f"<?php include '{name}';".encode())
+        (self.root / "x").symlink_to(self.base, target_is_directory=True)
+        with self.assertRaisesRegex(phpt.Unsupported, "symlinked include directory"):
+            phpt.fixtures(self.root / "x.phpt", b"<?php set_include_path(__DIR__.'/x');")
 
     def test_expectf_raw_regions_and_nul(self):
         fmt = {"EXPECTF": rb"literal. %r[A-Z]{2}%r%0%d"}
@@ -260,6 +278,80 @@ Print the entry path
         for bad in (b"literal! AB\x004", b"literal. A\x004", b"literal. AB4"):
             with self.assertRaises(phpt.Failure):
                 phpt.check_expectation(fmt, bad, self.root, 3)
+
+    def test_explicit_language_selection_and_paths(self):
+        (self.root / "tests/lang").mkdir(parents=True)
+        for folder in ("Zend/tests", "tests/lang"):
+            (self.root / folder / "path.phpt").write_text(
+                CASE.replace('echo "answer=42\\n"', 'echo __DIR__')
+                    .replace("answer=%d", "%s/" + folder))
+        (self.root / "unrelated.phpt").write_text("bad")
+        proc = self.cli("--language", "--local")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(json.loads(proc.stdout)["summary"]["PASS"], 2)
+        self.assertEqual(self.cli("--language", "unrelated.phpt").returncode, 2)
+        self.assertEqual(self.cli("--local", "--files", "unrelated.phpt").returncode, 2)
+
+    def test_file_backed_bundle_is_moved_and_sources_removed(self):
+        (self.root / "input.txt").write_text("42")
+        case = CASE.replace('echo "answer=42\\n"', '''echo "answer=", file_get_contents(__DIR__ . '/input.txt'), "\\n"''')
+        self.suite({"asset.phpt": case}, 0, "--files")
+        self.assertEqual((self.base / "phpc.log").read_text(), "run\npack\nexec\n")
+
+    def test_external_source_is_hashed_and_confined(self):
+        case = "--TEST--\nexternal\n--FILE_EXTERNAL--\nexternal.inc\n--EXPECT--\n42\n"
+        source = self.root / "external.inc"
+        source.write_bytes(b"<?php echo 42;")
+        _, rows = self.suite({"external.phpt": case}, 0)
+        self.assertEqual(rows["external.phpt"]["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
+        (self.root / "symlink.inc").symlink_to(source)
+        for name in ("../external.inc", "/tmp/file.php", "symlink.inc", "missing.inc"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.parse(case.replace("external.inc", name).encode(), self.root / "external.phpt")
+
+    def test_env_is_scoped_and_loader_configuration_is_rejected(self):
+        case = CASE.replace('echo "answer=42\\n"', '''echo "answer=", getenv("PHPT_NUMBER"), "\\n"''')
+        self.suite({f"{n}.phpt": case.replace("%d", str(n)) + f"--ENV--\nPHPT_NUMBER={n}\n"
+                    for n in (41, 42)}, 0, "--jobs", "2")
+        for key in ("PATH", "DYLD_INSERT_LIBRARIES", "PHPRC", "PHP_INI_SCAN_DIR"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.case_environment((key + "=oops").encode())
+
+    def test_ini_forms_and_explicit_memory_override(self):
+        self.assertEqual(phpt.ini_flags(b'# comment\nvariables_order="egpcs"\nerror_log='),
+                         ["-d", "variables_order=egpcs", "-d", "error_log="])
+        self.assertEqual(phpt.ini_flags(b"memory_limit=-1", allow_unlimited=True),
+                         ["-d", "memory_limit=-1"])
+        for directive in (b"opcache.enable_cli=0", b"open_basedir=/", b"auto_prepend_file=../x.inc",
+                          b"opcache.file_cache=/tmp", b"disable_functions=x;echo"):
+            with self.assertRaises(phpt.Unsupported):
+                phpt.ini_flags(directive, self.root)
+
+    def test_prepend_staging_uses_the_validated_ini_value(self):
+        source = self.root / "init.inc"
+        source.write_bytes(b'<?php echo "started ";')
+        case = CASE.replace("answer=%d", "started answer=%d") + (
+            '--INI--\n  auto_prepend_file = "{PWD}/init.inc"\n')
+        _, rows = self.suite({"quoted.phpt": case}, 0, "--local")
+        self.assertEqual(rows["quoted.phpt"]["fixtures"],
+                         {"init.inc": hashlib.sha256(source.read_bytes()).hexdigest()})
+        source.unlink()
+        source.symlink_to(self.root / "quoted.phpt")
+        _, rows = self.suite({"quoted.phpt": case})
+        self.assertEqual(rows["quoted.phpt"]["status"], "UNSUPPORTED")
+
+    def test_stderr_oracle_and_term_signal_transcript(self):
+        case = CASE.replace('echo "answer=42\\n"', 'fwrite(STDERR, "answer=42\\n")')
+        case = case.replace("exit(17)", "exit(137)") + "\nTermsig=9\n"
+        self.suite({"signal.phpt": case}, 0)
+        _, rows = self.suite({"wrong.phpt": case.replace("Termsig=9", "Termsig=8")})
+        self.assertIn("stock EXPECTF mismatch", rows["wrong.phpt"]["reason"])
+
+    def test_literal_percent_and_unknown_format(self):
+        case = CASE.replace("answer=", "50% = ")
+        self.suite({"literal.phpt": case}, 0)
+        with self.assertRaises(phpt.Unsupported):
+            phpt.parse(CASE.replace("%d", "%Q").encode())
 
     def test_only_exact_vm_roots_are_mapped(self):
         def check(want, got, vm=True):

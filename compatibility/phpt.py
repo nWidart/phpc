@@ -20,12 +20,20 @@ HERE = Path(__file__).resolve().parent
 PHP = ["php", "-n"]
 EXPECTATIONS = {"EXPECT", "EXPECTF", "EXPECTREGEX"}
 SUPPORTED = {"TEST", "FILE", "FILEEOF", "SKIPIF", "EXTENSIONS", "DESCRIPTION",
-             "CREDITS", "INI", "ARGS", "STDIN", "CLEAN"} | EXPECTATIONS
+             "CREDITS", "INI", "ARGS", "STDIN", "CLEAN", "FILE_EXTERNAL",
+             "WHITESPACE_SENSITIVE", "FLAKY", "ENV"} | EXPECTATIONS
 INI_KEYS = {
     "precision", "serialize_precision", "memory_limit", "error_reporting",
     "zend.enable_gc", "zend.assertions", "assert.exception", "short_open_tag",
     "zend.exception_ignore_args", "zend.exception_string_param_max_len",
     "variables_order", "ignore_repeated_errors", "ignore_repeated_source",
+    "zend.multibyte", "zend.script_encoding", "internal_encoding", "mbstring.encoding_translation",
+    "zend.max_allowed_stack_size", "fiber.stack_size", "disable_functions", "disable_classes",
+    "report_memleaks", "session.auto_start", "session.save_handler", "arg_separator.output",
+    "allow_url_fopen", "allow_url_include", "date.timezone", "hard_timeout", "max_execution_time",
+    "html_errors", "docref_root", "highlight.string", "highlight.keyword", "highlight.comment",
+    "highlight.default", "highlight.html", "opcache.optimization_level", "opcache.save_comments",
+    "opcache.jit_hot_func", "opcache.jit", "opcache.enable", "opcache.enable_cli",
 }
 HEADER = re.compile(rb"^--([A-Za-z0-9_]+)--[ \t]*\r?$", re.M)
 STATUSES = ("PASS", "FAIL", "SKIP", "UNSUPPORTED")
@@ -39,7 +47,7 @@ class Failure(Exception):
     pass
 
 
-def parse(data):
+def parse(data, path=None):
     headers = list(HEADER.finditer(data))
     if not headers or headers[0].start() or headers[0][1] != b"TEST":
         raise Unsupported("expected --TEST-- first")
@@ -53,6 +61,16 @@ def parse(data):
     unknown = sections.keys() - SUPPORTED
     if unknown:
         raise Unsupported("sections " + ", ".join(sorted(unknown)))
+    if "FILE_EXTERNAL" in sections:
+        if path is None or {"FILE", "FILEEOF"} & sections.keys():
+            raise Unsupported("conflicting or unresolved FILE_EXTERNAL")
+        name = sections.pop("FILE_EXTERNAL").strip()
+        if not re.fullmatch(rb"[A-Za-z0-9_.-]+[.](?:php|inc)", name):
+            raise Unsupported("invalid FILE_EXTERNAL path")
+        external = path.parent / name.decode()
+        if external.is_symlink() or not external.is_file():
+            raise Unsupported("missing or symlinked FILE_EXTERNAL")
+        sections["FILE"] = external.read_bytes()
     if "FILEEOF" in sections:
         if "FILE" in sections:
             raise Unsupported("conflicting FILE and FILEEOF")
@@ -62,25 +80,58 @@ def parse(data):
     parts = sections.get("EXPECTF", b"").split(b"%r")
     if len(parts) % 2 == 0:
         raise Unsupported("unclosed EXPECTF %r")
-    if any(re.search(rb"%(?![eisSdxfcaAw0])", part.replace(b"%%", b"")) for part in parts[::2]):
+    if any(re.search(rb"%(?![eisSdxfcaAw0])(?=[A-Za-z0-9])", part.replace(b"%%", b"")) for part in parts[::2]):
         raise Unsupported("unknown EXPECTF placeholder")
     return sections
 
 
-def ini_flags(data):
+def ini_flags(data, root=None, allow_unlimited=False):
     flags = []
     for line in data.decode(errors="replace").splitlines():
-        if not line.strip() or line.lstrip().startswith(";"):
+        if not line.strip() or line.lstrip().startswith((";", "#")):
             continue
-        key, _, value = (s.strip() for s in line.partition("="))
-        if key not in INI_KEYS or not re.fullmatch(r"[a-zA-Z0-9_&|~+()-]+", value):
+        key, sep, value = (s.strip() for s in line.partition("="))
+        if not sep:
+            raise Unsupported(f"missing INI value for {key}")
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        if key == "open_basedir" and value == "{TMP}" and root:
+            value = str(Path(tempfile.gettempdir()).resolve())
+        elif key == "include_path" and value == "{PWD}" and root:
+            value = str(root)
+        elif key == "auto_prepend_file" and root and re.fullmatch(r"(?:[{]PWD[}]/)?[A-Za-z0-9_-]+[.]inc", value):
+            value = str(root / Path(value).name)
+        elif key == "error_log" and not value:
+            pass
+        elif key not in INI_KEYS or not re.fullmatch(r"[a-zA-Z0-9_&|~+(),./# -]+", value):
             raise Unsupported(f"INI directive {key}")
-        if key == "memory_limit":
+        if key in {"opcache.enable", "opcache.enable_cli"} and value != "1":
+            raise Unsupported(f"VM requires {key}=1")
+        if key == "opcache.jit" and value not in {"disable", "0"}:
+            raise Unsupported("JIT conflicts with file cache mode")
+        if key == "memory_limit" and not (allow_unlimited and value == "-1"):
             limit = re.fullmatch(r"([0-9]{1,9})([Mm]?)", value)
             if not limit or not 0 < int(limit[1]) <= (256 if limit[2] else 256 << 20):
                 raise Unsupported("INI memory_limit outside 1 byte to 256 MiB")
+        if key == "docref_root":
+            flags.extend(["-d", "docref_ext=.html"])
         flags.extend(["-d", f"{key}={value}"])
     return flags
+
+
+def case_environment(data):
+    # Apply only ordinary test variables. Do not let a fixture replace the
+    # compiler, its search path or the runtime configuration.
+    env = {}
+    for line in data.decode(errors="replace").splitlines():
+        if not line.strip():
+            continue
+        key, sep, value = line.partition("=")
+        allowed = re.fullmatch(r"(?:ENV[0-9]+|call_user_func|ENSURE_CONSTANT_IS_DEFINED_AT_RUNTIME|PHPT_[A-Z0-9_]+)", key)
+        if not sep or not allowed or "\0" in value:
+            raise Unsupported(f"ENV variable {key}")
+        env[key] = value
+    return env
 
 
 def php_executable():
@@ -98,8 +149,23 @@ def php_path(base, flags):
     directory = base / "bin"
     directory.mkdir()
     wrapper = directory / "php"
-    command = shlex.join([php_executable(), *flags])
-    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    php = [php_executable(), "-d", f"opcache.lockfile_path={base}"]
+    command = shlex.join([*php, *flags])
+    # Probes need access to the PHP binary and OPcache installation.
+    setup = shlex.join(php + [part for i in range(0, len(flags), 2)
+                              if not flags[i+1].startswith("open_basedir=")
+                              for part in flags[i:i+2]])
+    # Startup diagnostics belong to the CLI application. Setup probes and
+    # compiler processes use -r and must not also print them at pack time.
+    wrapper.write_text(f'''#!/bin/sh
+for arg in "$@"; do
+    case "$arg" in
+        -r) exec {setup} -d error_reporting=0 "$@" ;;
+        -f|--) break ;;
+    esac
+done
+exec {command} "$@"
+''')
     wrapper.chmod(0o700)
     return str(directory) + os.pathsep + os.environ["PATH"]
 
@@ -115,8 +181,31 @@ INCLUDE = re.compile(
 def fixtures(path, source):
     files, modules = {}, set()
     pending = [(Path("."), source)]
+    # Non-code reads, includes via a filename variable, and simple autoloaders.
+    # These are data fixtures even when the file contains PHP.
+    def stage(name):
+        file = path.parent / name
+        if ".." in name.parts or name.is_absolute() or file.resolve() != file:
+            raise Unsupported(f"unsafe fixture: {name}")
+        if file.is_file() and name not in files:
+            files[name] = file.read_bytes()
+            if name.suffix == ".inc":
+                pending.append((name.parent, files[name]))
+
+    include_dir = path.parent / path.stem
+    if b"set_include_path" in source and include_dir.is_dir():
+        if include_dir.is_symlink():
+            raise Unsupported("symlinked include directory")
+        for file in include_dir.glob("*.inc"):
+            stage(file.relative_to(path.parent))
     while pending:
         parent, data = pending.pop()
+        for literal in re.findall(
+                rb"""__DIR__\s*\.\s*(?:DIRECTORY_SEPARATOR\s*\.\s*)?['"]/?([A-Za-z0-9_./-]+[.](?:inc|ini|txt))['"]""", data):
+            stage(parent / literal.decode())
+        if re.search(rb'__DIR__\s*\.\s*"/[{]\$\w+[}][.]inc"', data):
+            for file in (path.parent / parent).glob("*.inc"):
+                stage(file.relative_to(path.parent))
         for match in INCLUDE.finditer(data):
             anchored, _, literal = match.groups()
             if not anchored and literal.startswith(b"/"):
@@ -135,15 +224,14 @@ def fixtures(path, source):
                 continue  # Some tests deliberately open nonexistent files.
             if anchored:
                 modules.add(str(name))
-            if name not in files:
-                files[name] = file.read_bytes()
-                pending.append((name.parent, files[name]))
+            stage(name)
     return files, sorted(modules)
 
 
-def invoke(stage, command, cwd, timeout, stdin=b"", path_env=None):
+def invoke(stage, command, cwd, timeout, stdin=b"", path_env=None, case_env=None):
     # phpc spawns PHP and the host compiler. Kill the group on a deadline.
     env = os.environ.copy()
+    env.update(case_env or {})
     php = php_executable()
     env.update(TEST_PHP_EXECUTABLE=php, TEST_PHP_EXECUTABLE_ESCAPED=shlex.quote(php))
     if path_env:
@@ -224,8 +312,10 @@ def compare(stock, candidate, root, vm):
 def run_case(path, options, extensions, result):
     data = path.read_bytes()
     result["sha256"] = hashlib.sha256(data).hexdigest()
-    sections = parse(data)
-    flags = ini_flags(sections.get("INI", b""))
+    sections = parse(data, path)
+    env = case_environment(sections.get("ENV", b""))
+    if any(match[1] == b"FILE_EXTERNAL" for match in HEADER.finditer(data)):
+        result["source_sha256"] = hashlib.sha256(sections["FILE"]).hexdigest()
     try:
         args = shlex.split(sections.get("ARGS", b"").decode())
     except ValueError as exc:
@@ -243,17 +333,18 @@ def run_case(path, options, extensions, result):
 
     with tempfile.TemporaryDirectory(prefix="phpt-") as tmp:
         base = Path(tmp).resolve()
-        root = base / "work"
+        moved = base / "moved"
+        root = moved / "files" if options.files else base / "work" / path.parent.relative_to(options.root)
         entry = root / path.with_suffix(".php").name
         bundle = base / "test.vm"
         timeout = options.timeout
-        path_env = php_path(base, flags)
+        path_env = None
 
         def reset():
             # Reuse the same absolute name without carrying writes between modes.
             if root.exists():
                 shutil.rmtree(root)
-            root.mkdir()
+            root.mkdir(parents=True)
             entry.write_bytes(sections["FILE"])
             for name, contents in files.items():
                 target = root / name
@@ -264,11 +355,17 @@ def run_case(path, options, extensions, result):
             # Validate before CLEAN so a second failure cannot hide the first.
             failed = None
             try:
-                outcome = invoke(stage, cmd + args, root, timeout, sections.get("STDIN", b""), path_env)
+                outcome = invoke(stage, cmd + args, root, timeout, sections.get("STDIN", b""), path_env, env)
                 if reference is None:
-                    check_expectation(sections, outcome[1], root, timeout)
+                    # Upstream checks the CLI transcript. If the only output
+                    # is on stderr its ordering is unambiguous. Still compare
+                    # both candidate channels independently below.
+                    transcript = outcome[1] or outcome[2]
+                    if 128 < outcome[0] < 160:
+                        transcript += f"\nTermsig={outcome[0] - 128}\n".encode()
+                    check_expectation(sections, transcript, root, timeout)
                 else:
-                    compare(reference, outcome, root, stage == "exec" and not options.local)
+                    compare(reference, outcome, root, stage == "exec" and not (options.local or options.files))
             except (Failure, OSError) as exc:
                 failed = exc
             if sections.get("CLEAN"):
@@ -296,6 +393,17 @@ def run_case(path, options, extensions, result):
             if message:
                 raise Failure(f"unexpected SKIPIF output {message[:300]!r}")
 
+        flags = ini_flags(sections.get("INI", b""), root, options.allow_unlimited_memory)
+        for setting in flags[1::2]:
+            key, _, value = setting.partition("=")
+            if key == "auto_prepend_file":
+                name = Path(value).name
+                target = path.parent / name
+                if target.is_symlink() or not target.is_file():
+                    raise Unsupported("missing or symlinked auto_prepend_file")
+                files[Path(name)] = target.read_bytes()
+                result.setdefault("fixtures", {})[name] = hashlib.sha256(files[Path(name)]).hexdigest()
+        path_env = php_path(base, flags)
         reset()
         stock = execute("stock", PHP + ["-f", entry, "--"])
         result["stock_exit"] = stock[0]
@@ -304,17 +412,27 @@ def run_case(path, options, extensions, result):
             try:
                 reset()
                 if mode == "vm":
-                    local = options.local
-                    flags = ["--local"] if local else []
-                    packed = invoke("pack", [options.phpc, "pack", *flags, entry, bundle, *modules],
-                                    root, timeout, path_env=path_env)
+                    flags = ["--local"] if options.local else ["--files"] if options.files else []
+                    inputs = list(modules)
+                    if options.files:
+                        for name in sorted(files):
+                            if str(name) not in modules:
+                                inputs.extend(["--asset", name])
+                    packed = invoke("pack", [options.phpc, "pack", *flags, entry, bundle, *inputs],
+                                    root, timeout, path_env=path_env, case_env=env)
                     code, out, err = packed
                     if code or err:
                         # Keep a matching rejection separate from an executed VM pass.
                         if code == 255 and (out or err) and not bundle.exists():
                             result["pack_diagnostic"] = "MATCH" if packed == stock else "DIFFER"
                         raise Failure(f"pack exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
-                    if not local:
+                    if options.files:
+                        # Only bundled bytes survive. Place the new tree at the
+                        # exact location used for the stock comparison.
+                        shutil.rmtree(moved)
+                        bundle.rename(moved)
+                        bundle = moved
+                    elif not options.local:
                         entry.unlink()
                     cmd = [options.phpc, "exec", bundle]
                 else:
@@ -359,12 +477,20 @@ def select(root, names):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phpc", type=Path, default=HERE.parent / "target/release/phpc")
-    parser.add_argument("--local", action="store_true",
-                        help="pack against real paths, retain input files and compare without path translation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--local", action="store_true",
+                      help="pack against real paths and keep input files")
+    mode.add_argument("--files", action="store_true",
+                      help="bundle sources and assets, delete the inputs and relocate before exec")
+    parser.add_argument("--language", action="store_true",
+                        help="explicitly select Zend/tests and tests/lang in a trusted --php-src")
+    parser.add_argument("--allow-unlimited-memory", action="store_true",
+                        help="honor memory_limit=-1 in reviewed tests")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
+    parser.add_argument("--progress", action="store_true", help="print progress every 250 cases to stderr")
     parser.add_argument("--json", action="store_true", help="write one JSON report to stdout")
-    parser.add_argument("--php-src", type=Path, help="trusted local checkout, explicit files required")
+    parser.add_argument("--php-src", type=Path, help="trusted local checkout, select files or use --language")
     parser.add_argument("tests", nargs="*", help="relative PHPT paths (default all bundled fixtures)")
     options = parser.parse_args()
     if options.jobs < 1:
@@ -374,6 +500,14 @@ def main():
     try:
         options.root = (options.php_src or HERE / "fixtures").resolve(strict=True)
         names = options.tests
+        if options.language:
+            if not options.php_src or names:
+                parser.error("--language requires --php-src and no individual test names")
+            for directory in ("Zend/tests", "tests/lang"):
+                folder = options.root / directory
+                if folder.resolve() != folder or not folder.is_dir():
+                    parser.error(f"missing or symlinked language directory: {directory}")
+                names.extend(p.relative_to(options.root) for p in folder.rglob("*.phpt"))
         if not names and not options.php_src:
             names = [p.relative_to(options.root) for p in options.root.rglob("*.phpt")]
         paths = select(options.root, names)
@@ -386,16 +520,20 @@ def main():
         parser.error(str(exc))
 
     extensions = {name.lower().encode() for name in modules}
-    report = dict(local=options.local, php=php, version=version, phpc=str(options.phpc),
+    report = dict(local=options.local, files=options.files, php=php, version=version, phpc=str(options.phpc),
                   phpc_sha256=hashlib.sha256(options.phpc.read_bytes()).hexdigest(),
                   root=str(options.root), timeout=options.timeout, results=[])
     if not options.json:
-        mode = "local" if options.local else "relocatable"
+        mode = "local" if options.local else "files" if options.files else "relocatable"
         print(f"PHP {version} ({php}) | {options.phpc} | {options.root} | VM {mode}", flush=True)
     task = partial(evaluate, options=options, extensions=extensions)
     with ThreadPoolExecutor(max_workers=options.jobs) as pool:
         for row in pool.map(task, paths):
             report["results"].append(row)
+            done = len(report["results"])
+            if options.progress and (done % 250 == 0 or done == len(paths)):
+                counts = Counter(item["status"] for item in report["results"])
+                print(f"{version} {done}/{len(paths)} {dict(counts)}", file=sys.stderr, flush=True)
             if not options.json:
                 modes = " ".join(f"{m}={row[m]}" for m in ("run", "vm") if m in row)
                 fields = (row["status"], row["test"], modes, row.get("reason"))
@@ -404,6 +542,7 @@ def main():
     counts = Counter(row["status"] for row in report["results"])
     report["summary"] = {"selected": len(paths), **{s: counts[s] for s in STATUSES}}
     report["jobs"] = options.jobs
+    report["allow_unlimited_memory"] = options.allow_unlimited_memory
     report["pack_diagnostics"] = {
         key: sum(row.get("pack_diagnostic") == key for row in report["results"])
         for key in ("MATCH", "DIFFER")
