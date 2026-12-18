@@ -366,17 +366,18 @@ class OfflineGate(unittest.TestCase):
             output = Path(tmp) / "stdlib-controls.json"
             for code in (0, 1):
                 child.return_value = subprocess.CompletedProcess([], code, json.dumps(data))
-                ok = run.run_stdlib(["--controls"], data, data["phpc_sha256"], output)
+                ok = run.run_selection("stdlib-controls", data, data["phpc_sha256"], output)
                 self.assertEqual(ok, code == 0)
                 self.assertIn("--controls", child.call_args.args[0])
                 self.assertEqual(json.loads(output.read_text())["summary"], data["summary"])
             with self.assertRaisesRegex(ValueError, "different PHP or compiler"):
-                run.run_stdlib([], data, "c" * 64, output)
+                run.run_selection("extension-cases", data, "c" * 64, output)
+            self.assertIn(run.COMPAT / "extensions/check.py", child.call_args.args[0])
             with self.assertRaisesRegex(ValueError, "bundle mode"):
-                run.run_stdlib(["--files"], data, data["phpc_sha256"], output)
+                run.run_selection("stdlib-moved", data, data["phpc_sha256"], output)
             child.return_value = subprocess.CompletedProcess(
                 [], 0, json.dumps(dict(data, files=True)))
-            self.assertTrue(run.run_stdlib(["--files"], data, data["phpc_sha256"], output))
+            self.assertTrue(run.run_selection("stdlib-moved", data, data["phpc_sha256"], output))
 
     def test_moved_language_suite_requires_all_fixtures_and_actual_relocation(self):
         names = (run.HERE / "fixtures.txt").read_text().splitlines()

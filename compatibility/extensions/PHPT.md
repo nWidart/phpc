@@ -1,4 +1,6 @@
-# Optional CLI extensions for PHPTs
+# Extension parity
+
+## Optional CLI extensions for PHPTs
 
 Use [phpt.py](../phpt.py) with reviewed tests and trusted local shared
 modules. Probing a shared module executes native code. Put the matching
@@ -86,3 +88,52 @@ started. Both commands exit 1. On 8.4 `gh23842.phpt` requests
 `opcache.file_cache_only=0` and stays outside this general CLI selection.
 It subsequently passed in the dedicated profile with the source removed.
 These are selected reruns and leave the default sweep unchanged.
+
+## Reviewed offline fixtures
+
+[The manifest](fixtures.sha256) pins six original, self-contained PHPTs.
+The [checker](check.py) verifies the names and hashes before execution
+and checks the reported hashes again. Review the PHP, declared requirements
+and expected output before changing any pin. The tests use no external
+checkout, database server or network.
+
+| Fixture | Behavior |
+| --- | --- |
+| [pdo-sqlite](fixtures/pdo-sqlite.phpt) | Roll back a unique constraint violation and reuse the statement |
+| [sqlite-blob](fixtures/sqlite-blob.phpt) | Preserve NUL, non-UTF-8 data and SQL NULL |
+| [xml-reader](fixtures/xml-reader.phpt) | Clear malformed XML errors and read namespaced text |
+| [session-reopen](fixtures/session-reopen.phpt) | Abort an update and reopen binary data in a temporary working directory |
+| [openssl-digest](fixtures/openssl-digest.phpt) | Handle an unknown digest and verify raw and hex SHA-256 |
+| [mb-dynamic](fixtures/mb-dynamic.phpt) | Select a function from argv and recover from an invalid encoding |
+
+Run from the repository root with the [driver prerequisites](../README.md).
+The host profile uses PHP on PATH. The other two require the
+[v2 SDK](../../docs/embedded.md) in `PHPC_EMBED_RUNTIME` and use its PHP
+for stock, run and VM as well as linking. Each invocation writes one raw
+[private report](../README.md#runtime-identity-and-sharing-results).
+
+~~~sh
+cargo build --release --locked
+export PHPC_COMPILER_REVISION=$(git rev-parse HEAD)
+reports=$(mktemp -d)
+for profile in host full auto; do
+    python3 -B compatibility/extensions/check.py --profile "$profile" > "$reports/$profile.json" || exit 1
+done
+cargo test --locked --test extensions -- --nocapture
+~~~
+
+The offline gate runs the host profile. Exit 0 requires all six strict
+matches and zero stock exits. A missing reference extension yields a
+`SKIP` with its requirement in the raw report and no candidate execution.
+Incomplete coverage or a mismatch returns 1. Setup, pin and report errors
+return 2. A missing SDK prevents a linked run. The Rust tests print an
+explicit skip when the SDK variable is absent.
+
+In automatic mode the driver passes each PHPT's declared extension as an
+explicit requirement. The checker verifies the actual linked selection,
+including PDO for pdo_sqlite and DOM and libxml for XMLReader. Separate
+[Rust tests](../../tests/extensions/embedded.rs) cover static discovery
+without overrides and the dynamic call with and without mbstring. They
+check a missing requirement on a fresh output and the existing-output
+guard separately. The original executable must remain byte-identical and
+run successfully after a retry to a new path and source removal.

@@ -65,6 +65,7 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | `stdlib.json` | All 25 originals pass except the expected PHP 8.3 array search skip |
 | `stdlib-moved.json` | Same fixtures and skip after moving the bundle |
 | `stdlib-controls.json` | The stock expectation mismatch and matching compile rejection are both detected |
+| `extension-cases.json` | Six [pinned extension fixtures](../extensions/PHPT.md#reviewed-offline-fixtures) match the host CLI in run and VM |
 
 The same command runs the [offline application fixture](../applications/README.md)
 including a modified asset, and the [Rust extension tests](../../docs/extensions.md)
