@@ -17,6 +17,8 @@ json.phpt
 keys.phpt
 loops.phpt
 magic.phpt
+memory-limit.phpt
+memory-peak.phpt
 methods.phpt
 paths.phpt
 property-hooks.phpt

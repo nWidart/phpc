@@ -309,7 +309,7 @@ def compare(stock, candidate, root, vm):
         raise Failure(", ".join(differences))
 
 
-def run_case(path, options, extensions, result):
+def run_case(path, options, extensions, result, observations=None):
     data = path.read_bytes()
     result["sha256"] = hashlib.sha256(data).hexdigest()
     sections = parse(data, path)
@@ -356,6 +356,10 @@ def run_case(path, options, extensions, result):
             failed = None
             try:
                 outcome = invoke(stage, cmd + args, root, timeout, sections.get("STDIN", b""), path_env, env)
+                # Optional in-process evidence for the pinned runtime audit.
+                # Do not publish raw streams or use the audit to change PASS.
+                if observations is not None:
+                    observations[stage] = outcome
                 if reference is None:
                     # Upstream checks the CLI transcript. If the only output
                     # is on stderr its ordering is unambiguous. Still compare

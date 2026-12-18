@@ -634,3 +634,38 @@ fn opaque_entry_and_dynamic_include_keep_zend_semantics() {
         assert_eq!(result.stderr, stock.stderr);
     }
 }
+
+#[test]
+fn vm_exposes_only_its_loader_and_opcache_in_addition_to_stock_modules() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path();
+    let script = "<?php echo json_encode([get_loaded_extensions(), get_loaded_extensions(true)]);";
+    fs::write(cwd.join("inventory.php"), script).unwrap();
+    let stock = Command::new("php")
+        .current_dir(cwd)
+        .args(["-n", "inventory.php"])
+        .output()
+        .unwrap();
+    let inventory = |output: Output| {
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        let mut lists: [Vec<String>; 2] = serde_json::from_slice(&output.stdout).unwrap();
+        for list in &mut lists {
+            list.sort();
+        }
+        lists
+    };
+    let mut expected = inventory(stock);
+    expected[0].extend(["phpc".to_owned(), "Zend OPcache".to_owned()]);
+    expected[1].push("Zend OPcache".to_owned());
+    for list in &mut expected {
+        list.sort();
+    }
+    let pack = run(cwd, &["pack", "--files", "inventory.php", "bundle"]);
+    assert!(pack.status.success(), "{pack:?}");
+    fs::remove_file(cwd.join("inventory.php")).unwrap();
+    fs::rename(cwd.join("bundle"), cwd.join("deployed")).unwrap();
+    assert_eq!(inventory(run(cwd, &["exec", "deployed"])), expected);
+}

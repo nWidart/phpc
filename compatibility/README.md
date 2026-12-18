@@ -16,7 +16,7 @@ Symfony, Laravel and Composer installations.
 
 ## Language fixtures
 
-Run the 28 original CLI cases from the repository root. The driver uses Python
+Run the 30 original CLI cases from the repository root. The driver uses Python
 3.9+ (standard library), a Unix host, and the same PHP CLI, matching
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](../docs/bundles.md).
 With Cargo dependencies cached, the whole check runs offline.
@@ -209,6 +209,9 @@ matcher, INI isolation, cleanup and path rules. The second command uses the real
 **should exit 1 with two failures**. The intentionally wrong expectation
 fails stock. The embedded payload passes run and fails default VM packing.
 With `--local` or `--files`, the payload should pass both modes. These controls live outside the default fixtures.
+
+The [runtime audit](runtime/README.md) checks the observable behavior behind
+the stable differences separately, keeping all strict failures in the report.
 
 ## Language verification on macOS arm64
 
