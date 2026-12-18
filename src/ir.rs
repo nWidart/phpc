@@ -228,20 +228,22 @@ impl Kernel {
         }
     }
 
-    // Estimate the removed PHP work on the expanded body. Keep loops,
-    // inlined calls, control flow and builtin operations out of this rule.
-    pub fn small_function(&self) -> bool {
-        !self.name.contains("::")
-            && self.integer().is_some_and(|body| {
-                body.effects.inlined_functions == 0
-                    && body.effects.bindings.is_empty()
-                    && !body.effects.uses_intdiv
-                    && body.steps.len() <= 2
-                    && body
-                        .steps
-                        .iter()
-                        .all(|step| matches!(step, Step::Binary { .. }))
-            })
+    // A direct scalar call still enters PHP before crossing into C. Count
+    // lowered operations, but never discard an entry that removes PHP calls.
+    pub fn small_scalar(&self) -> bool {
+        self.integer().is_some_and(|body| {
+            let effects = &body.effects;
+            effects.inlined_functions == 0
+                && effects.inlined_methods == 0
+                && effects.inlined_static_calls == 0
+                && effects.bindings.is_empty()
+                && !effects.uses_intdiv
+                && body.steps.len() <= 4
+                && body
+                    .steps
+                    .iter()
+                    .all(|step| matches!(step, Step::Binary { .. } | Step::ReadString { .. }))
+        })
     }
 
     pub fn has_loop(&self) -> bool {

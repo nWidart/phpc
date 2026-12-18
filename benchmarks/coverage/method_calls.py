@@ -1,5 +1,6 @@
 """Balanced comparisons of Zend and two compiler entry policies."""
 import argparse
+import hashlib
 from itertools import permutations
 import json
 import math
@@ -14,6 +15,23 @@ HERE = Path(__file__).resolve().parent
 CASES = ["rate", "line", "pair", 0, 1, 16, 128]
 EXPECTED = {"rate": 7, "direct": 17, "line": 17, "pair": 41}
 STATIC_CASES = ["line", "single", "plain", 0, 1, 2, 4, 16, 128]
+# Case order is the fixture's invocation order. Resolve IDs from inspect,
+# then verify the exact trace rather than inferring dispatch from timings.
+SCALAR_CASES = {
+    "bytes": ("remainingBytes", 128 - 3),
+    "length": ("length", 128),
+    "remaining": ("Limits::remaining", 256 - 128),
+    "instance": ("Limits::scale", 2 * 7),
+    "static": ("Limits::price", 2 * 7 + 3),
+    "byte": ("firstByte", 65),
+    "two": ("twoBytes", 65 + 0),
+    "three": ("threeBytes", 65 + 0 + 65),
+    "divide": ("halve", 17 // 2),
+    "masked": ("masked", (24 * 7 + 3) & 127),
+    "fee": ("fee", ((24 * 7 + 3) & 127) + 1),
+    "pair": ("pair", (128 - 3) + (128 - 5)),
+    "batch": ("batch", sum(128 - i for i in range(64))),
+}
 EXPECTED.update(single=17, plain=0)
 EXPECTED.update({n: sum(7 * (i & 15) + 3 for i in range(n)) for n in STATIC_CASES[3:]})
 
@@ -41,7 +59,7 @@ def stats(values):
                 maximum=max(values), samples=values)
 
 
-def sample(command, calls, traces=b"", *, cases=CASES):
+def sample(command, calls, traces=b"", *, cases=CASES, expected=EXPECTED):
     result = run([*command, str(calls)], **({"PHPC_TRACE": "1"} if traces else {}))
     if result.stderr != traces:
         raise ValueError(f"unexpected diagnostics: {result.stderr[:200]!r}")
@@ -50,10 +68,20 @@ def sample(command, calls, traces=b"", *, cases=CASES):
         raise ValueError("unexpected workload")
     values = {}
     for case, checksum, elapsed in rows:
-        if checksum != EXPECTED[case] * calls or elapsed <= 0:
+        if checksum != expected[case] * calls or elapsed <= 0:
             raise ValueError(f"invalid checksum or timer for {case}")
         values[str(case)] = elapsed / calls
     return values
+
+
+def scalar_trace(compiler, source, name):
+    plan = json.loads(check_clean(run([compiler, "inspect", source], PHPC_COST_MODEL="1")))
+    ids = {row["function"]: row["trace"] for row in plan}
+    functions = [fn for fn, _ in SCALAR_CASES.values()]
+    wanted = functions if name == "reference" else ["threeBytes", "halve", "pair", "batch"]
+    if len(plan) != len(wanted) or set(ids) != set(wanted):
+        raise ValueError(f"{name}: unexpected scalar selection {ids}")
+    return "".join(f"{ids[fn]} native\n" for fn in functions if fn in ids).encode()
 
 
 def main():
@@ -61,6 +89,7 @@ def main():
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--phpc", type=Path, default=HERE.parents[1] / "target/release/phpc")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scalar", action="store_true", help="compare two scalar cost models")
     mode.add_argument("--static", action="store_true", help="compare cross-class static calls")
     mode.add_argument("--free", action="store_true", help="compare free functions with PHPC_COST_MODEL=1")
     parser.add_argument("--rounds", type=int, default=30)
@@ -70,7 +99,12 @@ def main():
         parser.error("use a positive multiple of six rounds and at least two calls")
     source = HERE / ("free_calls.php" if args.free else "method_calls.php")
     cases = CASES
-    if args.static:
+    expected = EXPECTED
+    if args.scalar:
+        source = HERE / "scalar_calls.php"
+        cases = list(SCALAR_CASES)
+        expected = {key: value for key, (_, value) in SCALAR_CASES.items()}
+    elif args.static:
         source = HERE / "static_calls.php"
         cases = STATIC_CASES
     elif args.free:
@@ -78,14 +112,21 @@ def main():
     report = dict(php=check_clean(run(["php", "-n", "-r", "echo PHP_VERSION;"])).decode(),
                   fixture=source.name, calls=args.calls, rounds=args.rounds, ns_per_call={})
     with tempfile.TemporaryDirectory() as tmp:
+        if args.scalar:
+            report["sha256"] = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in
+                                [("reference", args.reference), ("candidate", args.phpc), ("fixture", source)]}
         commands = {"php": [*extensions(), source]}
         for name, compiler in [("reference", args.reference), ("candidate", args.phpc)]:
             out = Path(tmp).resolve() / name
-            options = {"PHPC_COST_MODEL": "1"} if args.free and name == "candidate" else {}
+            options = {"PHPC_COST_MODEL": "1"} if args.scalar or (args.free and name == "candidate") else {}
             check_clean(run([compiler, "build", source, out], **options))
             commands[name] = [*extensions(out / "native.so"), out / "main.php"]
-        sample(commands["php"], 1, cases=cases)
-        if args.static:
+        sample(commands["php"], 1, cases=cases, expected=expected)
+        if args.scalar:
+            for name, compiler in [("reference", args.reference), ("candidate", args.phpc)]:
+                trace = scalar_trace(compiler, source, name)
+                sample(commands[name], 1, trace, cases=cases, expected=expected)
+        elif args.static:
             prefix = b"phpc_native_0 native\n" * 2 + b"phpc_native_1 native\n"
             sample(commands["reference"], 1, prefix + b"phpc_native_0 native\n" * sum(cases[3:]),
                    cases=cases)
@@ -105,7 +146,7 @@ def main():
         report["load_before"] = os.getloadavg()
         for order in list(permutations(commands)) * (args.rounds // 6):
             for name in order:
-                samples[name].append(sample(commands[name], args.calls, cases=cases))
+                samples[name].append(sample(commands[name], args.calls, cases=cases, expected=expected))
         report["load_after"] = os.getloadavg()
         for case in samples["php"][0]:
             data = {name: [r[case] for r in rows] for name, rows in samples.items()}

@@ -67,17 +67,18 @@ fn direct_calls_stay_in_php_while_outer_regions_inline_and_replay() {
 }
 
 #[test]
-fn arithmetic_budget_excludes_division_methods_and_branches() {
+fn scalar_budget_keeps_division_branches_and_longer_expressions() {
     compare(
         r#"<?php declare(strict_types=1);
 function tiny(int $x, int $y): int { return $x * $y + 3; }
-function large(int $x): int { return ($x * 3 + 4) & 7; }
+function four(int $x): int { return (($x * 3 + 4) & 7) + 1; }
+function large(int $x): int { return ((($x * 3 + 4) & 7) + 1) * 2; }
 function halve(int $x): int { return intdiv($x, 2); }
 function cap(int $x): int { if ($x > 5) { return 5; } return $x + 1; }
 class Value { public static function change(int $x): int { return $x + 1; } }
-var_dump(tiny(4,5), large(4), halve(4), cap(4), Value::change(4));
+var_dump(tiny(4,5), four(4), large(4), halve(4), cap(4), Value::change(4));
 "#,
-        "phpc_native_0 native\nphpc_native_1 native\nphpc_native_2 native\nphpc_native_3 native\n",
+        "phpc_native_0 native\nphpc_native_1 native\nphpc_native_2 native\n",
     );
 }
 

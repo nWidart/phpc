@@ -111,7 +111,10 @@ Each decision gives `module`, `function`, `line`, `calls`, `emit` and `reason`.
 - `unobserved_loop` keeps a zero-count wrapper containing a counted loop,
   a `foreach` reduction or a fused JSON operation over rows.
 - `unobserved` leaves other zero-count entries in PHP unless required below.
-- `inline_only` applies the existing optional `PHPC_COST_MODEL=1` rule.
+- `inline_only` applies the optional [scalar entry rule](function-discovery.md#scalar-entry-costs)
+  when `PHPC_COST_MODEL=1`. Even a frequently called method such as
+  `return $limit - strlen($target);` stays in PHP for direct calls.
+  A higher call count cannot override this decision.
 - `binding` preserves targets needed by linked call guards, even when
   training never loaded the target.
 - `json_dependency` retains a decoder or consumer needed by a selected

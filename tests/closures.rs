@@ -268,7 +268,7 @@ var_dump($block(2), $arrow(2));
 #[test]
 fn same_line_inspection_distinguishes_positions_and_respects_the_cost_model() {
     let source = r#"<?php declare(strict_types=1);
-$callbacks = [fn(int $x): int => $x + 1, fn(int $x): int => ($x * 3 + 4) & 7];
+$callbacks = [fn(int $x): int => $x + 1, fn(int $x): int => ((($x * 3 + 4) & 7) + 1) * 2];
 "#;
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("entry.php");

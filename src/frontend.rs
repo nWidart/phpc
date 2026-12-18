@@ -239,7 +239,7 @@ impl Candidates {
             for (i, kernel) in self.kernels.iter().enumerate() {
                 if required.contains(&kernel.name.to_ascii_lowercase()) {
                     reasons[i] = "binding";
-                } else if cost && kernel.small_function() {
+                } else if cost && kernel.small_scalar() {
                     reasons[i] = "inline_only";
                     keep[i] = false;
                     if let Some(report) = &mut self.skipped {
