@@ -66,8 +66,14 @@ jobs:
           path: phpc-*.tar.gz*
           if-no-files-found: error
 
-  github-release:
+  validate-macos:
     needs: build
+    uses: ./.github/workflows/macos.yml
+    with:
+      release: true
+
+  github-release:
+    needs: [build, validate-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -1,0 +1,235 @@
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn run(root: &Path, mode: &str, code: i32) -> (String, String) {
+    let output = Command::new(root.join("worker"))
+        .current_dir(root)
+        .env_clear()
+        .env("TMPDIR", root)
+        .env("PHPC_TRACE", "1")
+        .env("PHPC_VM_TRACE", "1")
+        .env(mode, "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(code), "{mode}: {output:?}");
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+fn check_requests(root: &Path, prefix: &str, registry: &str) {
+    let (out, log) = run(root, "NORMAL", 0);
+    let replies: Vec<_> = out
+        .strip_prefix("ready\n")
+        .unwrap()
+        .split("status ")
+        .skip(1)
+        .collect();
+    assert_eq!(replies.len(), 9, "{out}\n{log}");
+    let headers = "header X-Powered-By=PHP/8.4.29\n";
+    let content = "header Content-type=text/html; charset=UTF-8\n";
+    let done = "chunk shutdown\ncomplete 0\n";
+    assert_eq!(
+        replies[0],
+        format!(
+            "201\n{headers}header X-List=first\nheader X-List=second\n\
+        header Set-Cookie=one=a\nheader Set-Cookie=two=b\n{content}chunk 42 {registry},phpc,Zend OPcache\n{done}"
+        ),
+        "{log}"
+    );
+    let ok = format!("200\n{headers}{content}");
+    assert_eq!(
+        replies[1],
+        format!("{ok}chunk add(): Return value must be of type int, float returned\n{done}")
+    );
+    assert_eq!(
+        replies[2],
+        format!("500\n{headers}{content}chunk shutdown\ncomplete 255\n")
+    );
+    assert_eq!(replies[3], format!("{ok}chunk shutdown\ncomplete 23\n"));
+    assert_eq!(replies[4], format!("{ok}chunk 3\n{done}"));
+    let upload = replies[5]
+        .strip_prefix(&format!("{ok}chunk "))
+        .unwrap()
+        .strip_suffix(&format!("\n{done}"))
+        .unwrap();
+    assert_eq!(Path::new(upload).parent(), Some(root));
+    assert!(!Path::new(upload).exists(), "upload survived shutdown");
+    assert_eq!(replies[6], format!("{ok}chunk a\0b\n{done}"));
+    assert_eq!(replies[7], format!("{ok}complete 0\n"));
+    assert_eq!(replies[8], replies[4]);
+    assert_eq!(
+        log.matches("Uncaught RuntimeException: worker test exception")
+            .count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(log.matches("Fatal error").count(), 1, "{log}");
+    let modules = format!("phpc_vm {prefix}index.php\nphpc_vm {prefix}helper.php\n");
+    assert_eq!(log.matches(&modules).count(), 9, "{log}");
+    let calls = log
+        .lines()
+        .filter(|line| line.starts_with("phpc_native"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        calls,
+        [
+            "phpc_native_0 native",
+            "phpc_native_0 fallback",
+            "phpc_native_0 native",
+            "phpc_native_0 native"
+        ]
+    );
+}
+
+fn check_failures(root: &Path) {
+    let (out, log) = run(root, "BAD_PROFILE", 1);
+    assert!(
+        out.is_empty() && log.contains("Zend system ID mismatch"),
+        "{out}\n{log}"
+    );
+    let (out, log) = run(root, "FAIL_START", 1);
+    assert_eq!(out, "ready\n");
+    assert_eq!(log, "phpc: web request startup failed\n");
+    for mode in ["LOSE_HOOK", "FAIL_WRITE"] {
+        let (out, log) = run(root, mode, 1);
+        assert!(
+            out.starts_with("ready\nstatus 201\n") && !out.contains("complete"),
+            "{out}"
+        );
+        assert_eq!(out.matches("status ").count(), 1);
+        if mode == "LOSE_HOOK" {
+            assert!(log.contains("could not restore web worker state"), "{log}");
+        }
+    }
+
+    // Damage an unrequested raw module. A check deferred to the first include
+    // would allow this worker to announce readiness and serve every request.
+    let exe = root.join("worker");
+    let mut bytes = fs::read(&exe).unwrap();
+    let marker = b"unrequested-web-module";
+    let offset = bytes
+        .windows(marker.len())
+        .position(|w| w == marker)
+        .unwrap();
+    bytes[offset] ^= 1;
+    fs::write(&exe, bytes).unwrap();
+    #[cfg(target_os = "macos")]
+    assert!(
+        Command::new("codesign")
+            .args(["--force", "-s", "-"])
+            .arg(&exe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (out, log) = run(root, "NORMAL", 1);
+    assert!(
+        out.is_empty() && log.contains("invalid embedded VM images"),
+        "{out}\n{log}"
+    );
+}
+
+#[test]
+fn web_worker() {
+    let Some(runtime) = env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping web worker test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    // Avoid toolchain() re-execing the entire test runner when PATH differs.
+    let bin = Path::new(&runtime).canonicalize().unwrap().join("bin");
+    let path = env::var_os("PATH").unwrap_or_default();
+    if env::split_paths(&path).next().as_ref() != Some(&bin) {
+        let path = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env("PATH", path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let fixture = Path::new("tests/fixtures/web");
+    for selected in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let app = root.join("app");
+        let prefix = if selected { "public/" } else { "" };
+        let public = app.join(prefix);
+        fs::create_dir_all(&public).unwrap();
+        let entry = public.join("index.php");
+        fs::copy(fixture.join("index.php"), &entry).unwrap();
+        fs::write(public.join("helper.php"), "<?php function helper() {}").unwrap();
+        let mut args = Vec::new();
+        let registry = if selected {
+            fs::write(app.join("composer.json"), r#"{"name":"example/web"}"#).unwrap();
+            let dump = Command::new("composer")
+                .args(["dump-autoload", "--no-scripts", "--no-plugins", "--no-dev"])
+                .env("COMPOSER_DISABLE_NETWORK", "1")
+                .env("COMPOSER_HOME", root.join("home"))
+                .env_remove("COMPOSER")
+                .env_remove("COMPOSER_VENDOR_DIR")
+                .current_dir(&app)
+                .output()
+                .unwrap();
+            assert!(dump.status.success(), "{dump:?}");
+            args.push("--auto-extensions".into());
+            "Core,date,pcre,filter,hash,json,standard,SPL,random,Reflection".to_owned()
+        } else {
+            let trace = root.join("trace");
+            fs::write(&trace, "phpc_vm unused.php\n").unwrap();
+            fs::write(
+                public.join("unused.php"),
+                "<?php echo 'unrequested-web-module';",
+            )
+            .unwrap();
+            args.push(format!("--raw-modules={}", trace.display()).into());
+            let php = Command::new("php")
+                .args(["-n", "-r", "echo implode(',', get_loaded_extensions());"])
+                .output()
+                .unwrap();
+            assert!(php.status.success());
+            String::from_utf8(php.stdout).unwrap()
+        };
+        args.extend(["-d".into(), "precision=5".into()]);
+        if selected {
+            args.push("--composer".into());
+        }
+        args.extend([entry.into(), root.join("worker").into()]);
+        if !selected {
+            args.extend(["helper.php".into(), "unused.php".into()]);
+        }
+        super::super::build_for(&args, Some(super::Host::Harness(fixture.join("host.c")))).unwrap();
+        fs::remove_dir_all(&app).unwrap();
+        check_requests(&root, prefix, &registry);
+        if !selected {
+            check_failures(&root);
+        }
+    }
+}
+
+// No SDK needed. A matching file digest alone does not prove that the image
+// came from the selected producer, even when it is stored compressed.
+#[test]
+fn web_images_require_the_producer_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let system_id = "a".repeat(32);
+    let cache = root.join(&system_id).join("__phpc__");
+    fs::create_dir_all(&cache).unwrap();
+    for (id, valid) in [("b".repeat(32), false), (system_id.clone(), true)] {
+        let bytes = format!("OPCACHE\0{id}{}", "x".repeat(512));
+        fs::write(cache.join("index.php.bin"), &bytes).unwrap();
+        let app = crate::vm::Compiled {
+            system_id: system_id.clone(),
+            entry: "index.php".into(),
+            modules: [("index.php".into(), crate::digest(bytes.as_bytes()))].into(),
+        };
+        let result = super::super::images(root, &app, &[], super::super::Storage::Compressed, true);
+        assert_eq!(result.is_ok(), valid, "{result:?}");
+        assert_eq!(root.join("integrity.h").exists(), valid);
+    }
+}

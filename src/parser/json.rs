@@ -200,6 +200,7 @@ impl<'a> Parser<'a, '_> {
         if callee.params.len() != 2
             || !body.effects.bindings.is_empty()
             || body.effects.requires_is_int
+            || !body.strings.is_empty()
             || !body.mixed.is_empty()
             || !body.nullable.is_empty()
             || body.array_param != Some(0)
@@ -236,6 +237,6 @@ fn supported(steps: &[Step], fields: &[JsonField; 2]) -> bool {
         Step::Each { kind, body, .. } => *kind == RowKind::StdClass && supported(body, fields),
         Step::Branch { yes, no, .. } => supported(yes, fields) && supported(no, fields),
         Step::Set { .. } | Step::Binary { .. } | Step::Exit { .. } | Step::Join { .. } => true,
-        Step::Loop { .. } | Step::Property { .. } => false,
+        Step::Loop { .. } | Step::ReadString { .. } | Step::Property { .. } => false,
     })
 }
