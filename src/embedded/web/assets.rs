@@ -134,18 +134,26 @@ impl Assets {
         app: &vm::Compiled,
         resources: &mut Vec<String>,
     ) -> Result<Self> {
+        let prefix = app.entry.rfind('/').map_or("", |i| &app.entry[..=i]);
+        Self::collect(entry, staging, prefix, app.modules.keys(), resources)
+    }
+
+    pub(super) fn collect<'a>(
+        entry: &Path,
+        staging: &Path,
+        prefix: &str,
+        private: impl Iterator<Item = &'a String>,
+        resources: &mut Vec<String>,
+    ) -> Result<Self> {
         let dir = entry.parent().ok_or("missing document root")?.join(".");
         let mut assets = Self {
             root: dir.canonicalize()?,
             ..Self::default()
         };
-        let prefix = app.entry.rfind('/').map_or("", |i| &app.entry[..=i]);
-        let mut taken: BTreeSet<_> = app
-            .modules
-            .keys()
-            .chain(resources.iter())
-            .filter_map(|s| s.strip_prefix(prefix))
-            .map(str::to_ascii_lowercase)
+        let relative = |s: &String| s.strip_prefix(prefix).map(str::to_ascii_lowercase);
+        let mut taken: BTreeSet<_> = private
+            .filter_map(relative)
+            .chain(resources.iter().filter_map(relative))
             .collect();
         assets.walk("", &mut taken)?;
 
@@ -163,13 +171,28 @@ impl Assets {
             if !taken.insert(name.into()) {
                 return Err(format!("web resource collision: {name}").into());
             }
-            let virtual_name = format!("{prefix}{name}");
-            let dest = staging.join("app").join(&virtual_name);
-            fs::create_dir_all(dest.parent().unwrap())?;
-            fs::File::create_new(dest)?.write_all(&read(&from)?)?;
-            resources.push(virtual_name);
+            assets.copy_private(name, prefix, staging, resources)?;
         }
         Ok(assets)
+    }
+
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.files.contains_key(name)
+    }
+
+    pub(super) fn copy_private(
+        &self,
+        name: &str,
+        prefix: &str,
+        staging: &Path,
+        resources: &mut Vec<String>,
+    ) -> Result<()> {
+        let virtual_name = format!("{prefix}{name}");
+        let dest = staging.join("app").join(&virtual_name);
+        fs::create_dir_all(dest.parent().unwrap())?;
+        fs::File::create_new(dest)?.write_all(&read(&self.root.join(name))?)?;
+        resources.push(virtual_name);
+        Ok(())
     }
 
     fn walk(&mut self, prefix: &str, taken: &mut BTreeSet<String>) -> Result<()> {

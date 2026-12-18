@@ -2,7 +2,7 @@
 
 `phpc build --web -o ./site` produces one executable. Run `./site` to serve the application over HTTP on `127.0.0.1:8000`. The destination needs compatible system libraries. It needs no PHP installation, Composer, application source or phpc.
 
-This is experimental. Use it for local testing. Rust serves packaged public assets directly. Two PHP workers handle application requests by default. TLS and general Laravel deployment support are still in development.
+This is experimental. Use it for local testing. Rust serves packaged public assets directly. Two PHP workers handle application requests by default. For a Laravel application, use the [Laravel web build](laravel-web.md). Terminate TLS separately.
 
 ## Prepare the builder
 
@@ -43,6 +43,8 @@ Expect HTTP 200 for both requests, `Hello from PHP` in the HTML and a `text/css`
 
 ## Build an existing application
 
+For Laravel, [review the inventory and prepare Blade](laravel-web.md) with `phpc audit --laravel public/index.php` and `phpc build --web --trust-laravel -o ../site`. Only the second command boots the application.
+
 Run from the application root with Composer 2. Install the dependencies the app needs before building.
 
 ```sh
@@ -60,7 +62,7 @@ phpc build --web --composer public/front.php -o ../app
 phpc build --web --auto-extensions index.php lib/helper.php -o ../demo
 ```
 
-Build options follow the embedded CLI order. Use `--raw-modules[=TRACE]` immediately after `--web`, then [extension selection](embedded.md#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then `--composer [--policy FILE]` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
+Build options follow the embedded CLI order. Use `--raw-modules[=TRACE]` immediately after `--web`, then [extension selection](embedded.md#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
 
 ## Package public assets
 

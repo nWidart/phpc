@@ -8,7 +8,10 @@ repository = "https://github.com/nWidart/phpc"
 readme = "README.md"
 keywords = ["php", "compiler", "laravel", "symfony", "native"]
 categories = ["compilers", "command-line-utilities", "development-tools"]
-include = ["/src/**", "/README.md", "/LICENSE", "/Cargo.toml", "/Cargo.lock"]
+include = [
+    "/src/**", "/examples/templates/http.json", "/examples/templates/prepare.php",
+    "/examples/templates/blade.php", "/examples/frameworks/laravel/bootstrap/compiled-views.php",
+    "/README.md", "/LICENSE", "/Cargo.toml", "/Cargo.lock"]
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }

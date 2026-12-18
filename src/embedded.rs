@@ -13,6 +13,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+pub use web::laravel::audit as audit_laravel;
 
 fn toolchain(web: bool) -> Result<(PathBuf, PathBuf)> {
     let dir = env::var_os("PHPC_EMBED_RUNTIME")
@@ -282,14 +283,17 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         settings.push(pair);
         args = rest;
     }
+    let server_build = matches!(web_host, Some(web::Host::Site));
+    let laravel = server_build && args.first().is_some_and(|s| s == "--trust-laravel");
     let (composer, policy, args) = match args {
-        [flag, opt, policy, rest @ ..] if flag == "--composer" && opt == "--policy" => {
+        [flag, opt, policy, rest @ ..]
+            if (laravel || flag == "--composer") && opt == "--policy" =>
+        {
             (true, Some(Path::new(policy)), rest)
         }
-        [flag, rest @ ..] if flag == "--composer" => (true, None, rest),
+        [flag, rest @ ..] if laravel || flag == "--composer" => (true, None, rest),
         _ => (false, None, args),
     };
-    let server_build = matches!(web_host, Some(web::Host::Site));
     let (entry, output, modules, composer) = if server_build {
         web::inputs(args, composer)?
     } else {
@@ -330,11 +334,23 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     if server_build && (entry.is_symlink() || entry.parent().is_some_and(Path::is_symlink)) {
         return Err("web entry and document root must not be symlinks".into());
     }
+    let mut laravel_assets = None;
     let (app, mut resources) = if composer {
-        let project = crate::project::discover(entry)?;
+        let mut project = crate::project::discover(entry)?;
+        if server_build && !laravel && project.packages.iter().any(|p| p == "laravel/framework") {
+            eprintln!(
+                "phpc: for Laravel, review `phpc audit --laravel public/index.php` before using `--trust-laravel` to boot the app and prepare Blade"
+            );
+        }
         let namespace =
             project.stage(&root, crate::backend::Target::Vm, crate::laravel::Mode::Off)?;
-        let plan = crate::packaging::strict_plan(&project, &root, policy)?;
+        let plan = if laravel {
+            let (plan, assets) = web::laravel::prepare(&mut project, &root, policy)?;
+            laravel_assets = Some(assets);
+            plan
+        } else {
+            crate::packaging::strict_plan(&project, &root, policy)?
+        };
         let selected = if auto || web {
             let files: Vec<_> = plan
                 .modules
@@ -384,7 +400,9 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
             Vec::new(),
         )
     };
-    let assets = if server_build {
+    let assets = if let Some(assets) = laravel_assets {
+        assets
+    } else if server_build {
         web::Assets::discover(entry, &root, &app, &mut resources)?
     } else {
         web::Assets::default()
@@ -401,6 +419,13 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         .unwrap_or(Path::new("."));
     let pending = tempfile::NamedTempFile::new_in(destination.canonicalize()?)?.into_temp_path();
     let mut cc = Command::new("cc");
+    if laravel {
+        fs::write(
+            root.join("laravel.h"),
+            include_str!("embedded/web/laravel.h"),
+        )?;
+        cc.arg("-DPHPC_LARAVEL=1");
+    }
     if let Some(host) = web_host {
         web::link(&mut cc, &root, host)?;
     }

@@ -5,6 +5,9 @@
 #include <Zend/zend_system_id.h>
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef PHPC_LARAVEL
+#include "laravel.h"
+#endif
 
 extern zend_module_entry phpc_module_entry;
 extern bool phpc_verify_images(void);
@@ -158,6 +161,10 @@ static void server_variables(zval *vars)
     web_context *context = SG(server_context);
     const phpc_request *request = &context->request;
     char number[32];
+#ifdef PHPC_LARAVEL
+    // Application::storagePath() checks superglobals directly.
+    variable(vars, "LARAVEL_STORAGE_PATH", getenv("LARAVEL_STORAGE_PATH"));
+#endif
     variable(vars, "SERVER_SOFTWARE", "phpc");
     variable(vars, "SERVER_NAME", request->server_name);
     variable(vars, "SERVER_PROTOCOL", request->protocol);
@@ -313,6 +320,10 @@ int phpc_web_run(const char *executable, const phpc_callbacks *callbacks, void *
         fprintf(stderr, "phpc: Zend system ID mismatch\n");
     } else if (!phpc_verify_images()) {
         fprintf(stderr, "phpc: invalid embedded VM images\n");
+#ifdef PHPC_LARAVEL
+    } else if (!laravel_state()) {
+        fprintf(stderr, "phpc: Laravel needs APP_KEY and a private writable absolute PHPC_STATE_DIR\n");
+#endif
     } else if (cwd >= 0 && callbacks->ready(host)) {
         for (;;) {
             web_context context = {.callbacks = callbacks, .host = host};

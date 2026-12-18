@@ -7,6 +7,8 @@ RUN apt-get update && \
 WORKDIR /work
 COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
+COPY examples/templates/http.json examples/templates/blade.php examples/templates/prepare.php examples/templates/
+COPY examples/frameworks/laravel/bootstrap/compiled-views.php examples/frameworks/laravel/bootstrap/
 RUN cargo build --release --locked --jobs 2
 
 COPY experiments/embedded/ experiments/embedded/
