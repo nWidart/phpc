@@ -169,3 +169,40 @@ fn vm_only_pack_and_invalid_inputs() {
     assert_eq!(result.stdout, b"HELLO");
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn ini_reads_use_real_streams_even_for_virtual_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path();
+    fs::write(cwd.join("settings.ini"), "answer=42\n").unwrap();
+    fs::write(cwd.join("lib.php"), "<?php echo 'loaded', PHP_EOL;").unwrap();
+    fs::write(
+        cwd.join("app.php"),
+        r#"<?php
+set_error_handler(function ($level, $message) {
+    if ($level !== E_WARNING || !str_contains($message, 'Failed to open stream')) {
+        throw new Exception($message);
+    }
+    echo "missing\n";
+});
+var_dump(parse_ini_file(__DIR__ . '/missing.ini', true, INI_SCANNER_RAW));
+var_dump(parse_ini_file(__FILE__, false, 100));
+restore_error_handler();
+echo parse_ini_file('settings.ini')['answer'], PHP_EOL;
+require_once __DIR__ . '/lib.php';
+include_once __DIR__ . '/./lib.php';
+"#,
+    )
+    .unwrap();
+    let packed = run(cwd, &["pack", "app.php", "bundle", "lib.php"]);
+    assert!(packed.status.success(), "{packed:?}");
+    fs::remove_file(cwd.join("app.php")).unwrap();
+    fs::remove_file(cwd.join("lib.php")).unwrap();
+    let result = run(cwd, &["exec", "bundle"]);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        result.stdout,
+        b"missing\nbool(false)\nmissing\nbool(false)\n42\nloaded\n"
+    );
+    assert!(result.stderr.is_empty(), "{result:?}");
+}

@@ -39,6 +39,21 @@ static zend_result vm_open(zend_file_handle *file)
     return previous_open(file);
 }
 
+// Only *_once opens the script before invoking the compiler. Other callers
+// (notably parse_ini_file) need a real stream with a reader and a size
+// callback. A prefilled compiler buffer is not a successful stream open.
+static zend_result vm_stream_open(zend_file_handle *file)
+{
+    zend_execute_data *frame = EG(current_execute_data);
+    if (frame && frame->func && ZEND_USER_CODE(frame->func->common.type) && frame->opline &&
+        frame->opline->opcode == ZEND_INCLUDE_OR_EVAL &&
+        (frame->opline->extended_value == ZEND_INCLUDE_ONCE ||
+         frame->opline->extended_value == ZEND_REQUIRE_ONCE)) {
+        return vm_open(file);
+    }
+    return previous_open(file);
+}
+
 // The CLI has already recorded the physical launcher before asking Zend
 // to compile it. Replace that identity without adding a PHP require frame.
 static void vm_set_argv(zval *args, zend_string *name)
@@ -143,7 +158,7 @@ PHP_FUNCTION(phpc_compile_module)
 static void vm_start(void)
 {
     previous_open = zend_stream_open_function;
-    zend_stream_open_function = vm_open;
+    zend_stream_open_function = vm_stream_open;
     previous_compile = zend_compile_file;
     previous_resolve = zend_resolve_path;
     zend_compile_file = vm_compile;
