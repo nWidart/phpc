@@ -30,7 +30,7 @@
     "outcome": "baseline",
     "metric": "PHP-Parser · median self time in µs per 64 parses · lower is better",
     "rows": [["Composer include", 4686.35], ["doParse", 2339.07], ["createTokenMap", 1767.58]],
-    "note": "The loader includes file compilation. Both parser methods return arrays and stay in Zend. Profiling raised median process time from 64.91 to 76.01 ms."
+    "note": "The loader includes file compilation. Both parser methods ran in Zend at 4d5c7a6. Profiling raised median process time from 64.91 to 76.01 ms."
   },
   {
     "source": "coverage/scalar-calls",

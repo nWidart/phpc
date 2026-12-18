@@ -1,10 +1,10 @@
 # Where Composer dependencies spend time
 
-**Result:** Composer's include closure had the highest median self time in all four CLI workloads. With 64 PHP-Parser runs per process, parsing and token-map construction accounted for 2,339 and 1,768 µs of self time respectively. Neither method fits the compiler's current signatures. The observer increased median process time from 64.91 to 76.01 ms in this case.
+**Result:** Composer's include closure had the highest median self time in all four CLI workloads. With 64 PHP-Parser runs per process, parsing and token-map construction accounted for 2,339 and 1,768 µs of self time respectively. Neither method qualified for compilation at `4d5c7a6`. The observer increased median process time from 64.91 to 76.01 ms in this case.
 
 **Setup:** On 2026-12-18 we ran the [locked apps](apps/README.md) at `5d471cd` using the compiler from `4d5c7a6` on macOS 27.2.1 arm64, Apple M3 Max, 16 logical CPUs, PHP 8.4.29 NTS with `-n`, Monolog 3.14.0, PHP-Parser 5.10.0 and Guzzle PSR-7 3.7.0. No OPcache or JIT. One-minute load fell from 19.06 to 16.16.
 
-**Status:** Current diagnostic baseline. No native wrappers ran in these measurements. Use this ranking to choose experiments. It cannot predict speedups from compiling methods.
+**Status:** Historical compiler baseline. [PR #93](https://github.com/nWidart/phpc/pull/93) subsequently enabled native token-map construction. See the [follow-up indexing experiment](https://github.com/nWidart/phpc/pull/99) for application timings. No native wrappers ran in these measurements. Use this ranking to choose experiments. It cannot predict speedups from compiling methods.
 
 ## Startup and repeated work
 
@@ -46,7 +46,7 @@ The [driver](vendor.py) runs `phpc inspect` on each observed vendor file separat
 
 Counting definitions separately for each app, 233 of 368 vendor rows had unsupported signatures, 67 were closures, 36 had unsupported headers, 29 had unsupported nesting and two had unsupported bodies. The remaining getter, `Response::getStatusCode`, was inline-only. No observed named entry survived this filter. Unsupported signatures accounted for 50,496 of 67,349 vendor calls in the batches.
 
-All eight methods in the loop table failed the signature check. For example, `doParse` returns a nullable array, `createTokenMap` and `parseMessage` return arrays, and `parseFormat` returns void. These bodies need more than a relaxed signature check. Keep them in Zend until the compiler can prove the relevant array, string and object operations safe. For vendor selection, start with explicit packages and require a positive dispatch control as well as unchanged output on these four apps.
+All eight methods in the loop table failed the signature check. For example, `doParse` returns a nullable array, `createTokenMap` and `parseMessage` return arrays, and `parseFormat` returns void. The later token-map implementation also needed guarded property reads, live constants and sequential loops. The [grammar probe](check_token_map.php) checks both maps and parser recovery. Repeating inspection with a newer compiler can change the classifications above.
 
 ## Reproduce
 
