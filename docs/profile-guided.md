@@ -1,7 +1,8 @@
 # Choose native wrappers from a CLI run
 
 Use `phpc profile` on a **trusted** workload to count calls to declarations
-that phpc can compile. Then pass the JSON file to a build. Cold functions
+that phpc can compile. Then pass the JSON file to a build. The compiler
+keeps native loops even when training misses them. Other unobserved functions
 remain callable in PHP. Builds without `--profile` keep their usual selection.
 Counts describe one execution and say nothing about the time saved or spent.
 
@@ -107,12 +108,22 @@ order within each module. Other compiler diagnostics also use stderr.
 Each decision gives `module`, `function`, `line`, `calls`, `emit` and `reason`.
 
 - `observed` keeps an entry called at least once, including dynamic calls.
-- `unobserved` leaves a zero-count entry in PHP.
+- `unobserved_loop` keeps a zero-count wrapper containing a counted loop,
+  a `foreach` reduction or a fused JSON operation over rows.
+- `unobserved` leaves other zero-count entries in PHP unless required below.
 - `inline_only` applies the existing optional `PHPC_COST_MODEL=1` rule.
 - `binding` preserves targets needed by linked call guards, even when
   training never loaded the target.
 - `json_dependency` retains a decoder or consumer needed by a selected
   wrapper, including when training failed validation before reaching it.
+
+A call count cannot predict the number of iterations on a new input.
+For example, training a shipping app on domestic quotes can miss an
+express rate that later processes thousands of parcels. Keeping the loop
+trades some generated code and possible overhead on short inputs for native
+execution on that path. This rule applies to all three profile modes,
+including with `PHPC_COST_MODEL=1`. A linked guard or JSON dependency
+takes precedence in the report. No trip counts are collected.
 
 Selection runs after inlining. A removed entry can still contribute its
 body to another kernel. All original native checks and PHP replay paths

@@ -253,6 +253,13 @@ impl Candidates {
             // JSON edges point backwards. Close response -> decoder -> consumer
             // before assigning compact IDs, even on an early exception path.
             for (i, kernel) in self.kernels.iter().enumerate().rev() {
+                // Zero calls say nothing about trip counts on an unseen path.
+                // Decide here so a retained JSON caller claims its dependencies
+                // first, even when the consumer also contains a loop.
+                if profile.is_some() && !keep[i] && kernel.has_loop() {
+                    keep[i] = true;
+                    reasons[i] = "unobserved_loop";
+                }
                 if keep[i] {
                     let dependency = match &kernel.body {
                         Body::Json(plan) => plan.consumer,

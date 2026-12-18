@@ -36,7 +36,11 @@ fn compare(dir: &Path, args: &[&str], result: &Output, trace: &str) {
 
 fn build(dir: &Path) -> Vec<Value> {
     let result = ok(compiler(dir).args(["build", "--profile", "counts", "main.php", "out"]));
-    String::from_utf8(result.stderr)
+    decisions(&result)
+}
+
+fn decisions(result: &Output) -> Vec<Value> {
+    std::str::from_utf8(&result.stderr)
         .unwrap()
         .lines()
         .map(|s| serde_json::from_str(s).unwrap())
@@ -201,33 +205,37 @@ fn failed_workloads_preserve_php_diagnostics_and_publish_nothing() {
 
 #[test]
 fn json_replay_keeps_the_unreached_consumer_after_compaction() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
     let (pricing, _) = include_str!("../examples/checkout/checkout.php")
         .split_once("const MAX_RECORD_BYTES")
         .unwrap();
-    fs::write(
-        dir.join("main.php"),
-        format!(
-            "{pricing}\n{}",
-            r#"
+    let source = format!(
+        "{pricing}\n{}",
+        r#"
+if (($argv[1] ?? '') === 'skip') return;
 try { echo orderResponse($argv[1] ?? '{'); }
 catch (JsonException $e) { echo $e->getMessage(); }
 "#
-        ),
-    )
-    .unwrap();
-    ok(compiler(dir).args(["profile", "main.php", "counts"]));
-    let report = build(dir);
-    assert_eq!(report[0]["emit"], false);
-    assert_eq!(report[1]["calls"], 0);
-    assert_eq!(report[1]["reason"], "json_dependency");
-    run(dir, &[], "phpc_native_2 fallback\nphpc_native_1 replay\n");
-    run(
-        dir,
-        &[r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#],
-        "phpc_native_2 native\n",
     );
+    for training in ["{", "skip"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        fs::write(base.join("main.php"), &source).unwrap();
+        ok(compiler(base).args(["profile", "main.php", "counts", "--", training]));
+        let report = build(base);
+        assert_eq!(report[0]["emit"], false);
+        assert_eq!(report[1]["calls"], 0);
+        assert_eq!(report[1]["reason"], "json_dependency");
+        if training == "skip" {
+            assert_eq!(report[2]["reason"], "json_dependency");
+            assert_eq!(report[3]["reason"], "unobserved_loop");
+        }
+        run(base, &[], "phpc_native_2 fallback\nphpc_native_1 replay\n");
+        run(
+            base,
+            &[r#"{"items":[{"unit_cents":5000,"quantity":1}]}"#],
+            "phpc_native_2 native\n",
+        );
+    }
 }
 
 #[test]
@@ -399,6 +407,122 @@ const PROJECT_BUILD: [&str; 6] = [
     "out",
 ];
 
+fn run_composer(dir: &Path, args: &[&str], trace: &str) {
+    let result = ok(Command::new("php")
+        .current_dir(dir)
+        .args([
+            "-n",
+            "-d",
+            "extension=out/native.so",
+            "-f",
+            "out/app/main.php",
+            "--",
+        ])
+        .args(args)
+        .env("PHPC_TRACE", "1"));
+    compare(dir, args, &result, trace);
+}
+
+#[test]
+fn incomplete_composer_training_keeps_both_rates_and_replays_unseen_inputs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    composer_app(dir);
+    fs::write(
+        dir.join("src/Caller.php"),
+        include_str!("../benchmarks/composer-profile/rates.php"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.php"),
+        r#"<?php
+require __DIR__.'/vendor/autoload.php';
+$weights = json_decode($argv[1], true);
+try {
+    if ($argc == 2) var_dump(Shipping\domestic($weights));
+    else var_dump(Shipping\express($weights));
+} catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+"#,
+    )
+    .unwrap();
+    let training = ok(compiler(dir).args([
+        "profile",
+        "--composer",
+        "main.php",
+        "counts",
+        "--",
+        "[2,5,7]",
+    ]));
+    compare(dir, &["[2,5,7]"], &training, "");
+    let build = ok(compiler(dir).args(PROJECT_BUILD));
+    let decisions = decisions(&build);
+    assert_eq!(decisions.len(), 2);
+    assert_eq!(decisions[0]["reason"], "observed");
+    assert_eq!(
+        decisions[1],
+        json!({"module":"src/Caller.php", "function":"Shipping\\express", "line":15,
+        "calls":0, "emit":true, "reason":"unobserved_loop"})
+    );
+    for (input, trace) in [
+        ("[1,2,3]", "phpc_native_1 native\n"),
+        ("[]", "phpc_native_1 native\n"),
+        (r#"[1,"2"]"#, "phpc_native_1 fallback\n"),
+        ("[1,9223372036854775807]", "phpc_native_1 fallback\n"),
+    ] {
+        let args = [input, "express"];
+        run_composer(dir, &args, trace);
+    }
+}
+
+#[test]
+fn empty_training_keeps_counted_loops_after_scalar_pruning() {
+    let source = r#"<?php declare(strict_types=1);
+function tiny(int $n): int { return $n + 1; }
+function total(int $n, int $base): int {
+    $sum = $base;
+    for ($i = 0; $i < $n; ++$i) { $sum += $i; }
+    return $sum;
+}
+if ($argc > 1) {
+    var_dump(tiny(4), total(0, 7), total(100, 1));
+    try { total(2, PHP_INT_MAX); }
+    catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+}
+"#;
+    for cost in ["0", "1"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        fs::write(base.join("main.php"), source).unwrap();
+        ok(compiler(base)
+            .env("PHPC_COST_MODEL", cost)
+            .args(["profile", "main.php", "counts"]));
+        let out = ok(compiler(base).env("PHPC_COST_MODEL", cost).args([
+            "build",
+            "--profile",
+            "counts",
+            "main.php",
+            "out",
+        ]));
+        let decisions = decisions(&out);
+        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions[0]["emit"], false);
+        assert_eq!(
+            decisions[0]["reason"],
+            if cost == "1" {
+                "inline_only"
+            } else {
+                "unobserved"
+            }
+        );
+        assert_eq!(decisions[1]["reason"], "unobserved_loop");
+        run(
+            base,
+            &["later"],
+            "phpc_native_0 native\nphpc_native_0 native\nphpc_native_0 fallback\n",
+        );
+    }
+}
+
 #[test]
 fn composer_autoload_selects_wrappers_and_preserves_cold_calls_and_guards() {
     let tmp = tempfile::tempdir().unwrap();
@@ -450,10 +574,7 @@ final class Prices {
     compare(dir, &args, &captured, "");
     ok(compiler(dir).args(["build", "--composer", "main.php", "default"]));
     let build = ok(compiler(dir).args(PROJECT_BUILD));
-    let decisions: Vec<Value> = String::from_utf8_lossy(&build.stderr)
-        .lines()
-        .map(|s| serde_json::from_str(s).unwrap())
-        .collect();
+    let decisions = decisions(&build);
     assert_eq!(
         Value::Array(decisions),
         json!([
@@ -472,27 +593,14 @@ final class Prices {
             fs::read(dir.join(vendor)).unwrap()
         );
     }
-    let run = |args: &[&str], trace| {
-        let result = ok(Command::new("php")
-            .current_dir(dir)
-            .args([
-                "-n",
-                "-d",
-                "extension=out/native.so",
-                "-f",
-                "out/app/main.php",
-                "--",
-            ])
-            .args(args)
-            .env("PHPC_TRACE", "1"));
-        compare(dir, args, &result, trace);
-    };
-    run(
+    run_composer(
+        dir,
         &["hot", "41", "load"],
         "phpc_native_2 native\nphpc_native_0 native\n",
     );
-    run(&["cold", "9"], "phpc_native_0 fallback\n");
-    run(
+    run_composer(dir, &["cold", "9"], "phpc_native_0 fallback\n");
+    run_composer(
+        dir,
         &["hot", "9223372036854775807"],
         "phpc_native_2 fallback\nphpc_native_0 fallback\n",
     );
