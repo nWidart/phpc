@@ -31,7 +31,7 @@ input, select { font: inherit; padding: .4em; border-radius: 6px; border: 1px so
 </p>
 CONTENT
 <script>
-const rows = Array.from(document.querySelectorAll('tbody tr'));
+const rows = Array.from(document.querySelectorAll('tbody tr[data-result]'));
 const query = document.querySelector('input');
 const select = document.querySelector('select');
 for (const value of new Set(rows.map(row => row.dataset.result))) {

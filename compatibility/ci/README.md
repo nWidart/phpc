@@ -12,7 +12,19 @@ no upstream checkout, shared cache or secrets configured.
 On same-repository pull requests, open **Artifacts → PHP-compatibility**.
 The [publisher](../../.github/workflows/report.yml) updates the report for the
 PR head after the matrix finishes. It shows the Linux job outcome
-and the gate for each PHP version. Filter by gate verdict,
+and the gate for each PHP version. Start with the summary. Each unexpected
+case (including a dropped test) and each failed standalone or helper check
+counts as one regression. Passed / applicable counts raw PHPT passes among
+reported cases, excluding controls and confirmed expected skips. Each suite
+counts separately. A failed helper cannot confirm individual skips or
+intentional failures. Missing reports and gate errors show dashes.
+
+Expand **Parity by test and suite** to compare raw results across PHP versions.
+This covers recorded PHPT cases only, excluding controls. A dash means no
+result was recorded. The table does not measure native compilation coverage
+or untested PHP features. Search and filters apply only to the suite tables.
+
+Filter by gate verdict,
 sort by column or expand a suite and case to read the recorded verdict and
 execution modes. The reference details show dependency versions, the compiler
 binary hash and the checked-out GitHub Actions revision (the merge commit

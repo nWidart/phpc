@@ -46,6 +46,7 @@ class Reports(unittest.TestCase):
         self.assertIn('data-result="ok"><td><details><summary>controls', page)
         self.assertIn('FAIL · wrong.phpt', page)
         self.assertIn('missing.phpt', page)
+        self.assertIn('incomplete data</td><td>—', page)
         self.assertIn('data-result="regression"', page)
         self.assertNotIn('</pre><script>', page)
         self.assertIn('8.4 · missing gate report', page)
@@ -61,6 +62,37 @@ class Reports(unittest.TestCase):
         page = render('compatibility', self.root, 'success')
         for label in ('10.49', 'a' * 40, 'Verdict totals', 'EXPECTATION_MATCH · warning.phpt', 'Raw fail'):
             self.assertIn(label, page)
+
+    def test_summary_and_parity(self):
+        for minor, hooks in [('8.3', 'SKIP'), ('8.4', 'PASS')]:
+            folder = f'compatibility-php-{minor}/'
+            self.write(folder + 'gate.json', dict(status='ok', checks={'stdlib-controls': 'ok'},
+                       suites=dict(local=dict(regressions=[]), moved=dict(regressions=[]))))
+            for suite in ('local', 'moved'):
+                self.write(folder + suite + '.json', dict(summary={'PASS': 2} if hooks == 'PASS' else {'PASS': 1, 'SKIP': 1},
+                           results=[dict(test='<hooks>.phpt', status=hooks), dict(test='ok.phpt', status='PASS')]))
+            self.write(folder + 'stdlib-controls.json', dict(summary={'FAIL': 1},
+                       results=[dict(test='control.phpt', status='FAIL')]))
+        page = render('compatibility', self.root, 'success')
+        summary, details = page.split('<h2>PHP 8.3')
+        self.assertIn('<td>8.3</td><td>ok</td><td>0</td><td>2 / 2</td><td>2</td><td>1</td><td>0</td>', summary)
+        self.assertIn('<td>8.4</td><td>ok</td><td>0</td><td>4 / 4</td><td>0</td><td>1</td><td>0</td>', summary)
+        self.assertIn('&lt;hooks&gt;.phpt</td><td>local</td><td>SKIP</td><td>PASS</td>', summary)
+        self.assertNotIn('control.phpt', summary)
+        self.assertIn('control.phpt', details)
+
+    def test_unexpected_outcomes(self):
+        folder = 'compatibility-php-8.3/'
+        problems = [dict(test=name) for name in ('skip', 'unsupported', 'dropped')]
+        self.write(folder + 'gate.json', dict(status='regression', checks={'applications': 'regression'},
+                   suites=dict(local=dict(regressions=problems), controls=dict(regressions=[dict(test='bad')]))))
+        self.write(folder + 'local.json', dict(summary={'SKIP': 1, 'UNSUPPORTED': 1},
+                   results=[dict(test='skip', status='SKIP'), dict(test='unsupported', status='UNSUPPORTED')]))
+        self.write(folder + 'controls.json', dict(summary={'FAIL': 2},
+                   results=[dict(test='bad', status='FAIL'), dict(test='good', status='FAIL')]))
+        page = render('compatibility', self.root, 'failure')
+        self.assertIn('regression</td><td>5</td><td>0 / 2</td><td>0</td><td>1</td><td>1</td>', page)
+        self.assertIn('missing gate report</td><td>—', page)
 
     def test_incomplete_runs(self):
         self.assertIn('unavailable', render('benchmarks', self.root, 'failure'))
