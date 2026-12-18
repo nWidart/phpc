@@ -14,7 +14,7 @@ pub const RESPONSE_DATA: u8 = 5;
 pub const RESPONSE_END: u8 = 6;
 pub const MAX_HEADERS: usize = 100;
 pub const CHUNK: usize = 16 * 1024;
-const MAX_METADATA: usize = 64 * 1024;
+pub const MAX_METADATA: usize = 64 * 1024;
 
 pub fn invalid() -> io::Error {
     io::Error::new(ErrorKind::InvalidData, "invalid worker message")
@@ -29,18 +29,34 @@ fn check(kind: u8, len: usize) -> io::Result<()> {
     }
 }
 
+// The supervisor uses Tokio, while the single-threaded SAPI callbacks use
+// blocking I/O. Both validate the same header before reading a payload.
+pub fn frame(id: u64, kind: u8, len: usize) -> io::Result<[u8; 14]> {
+    check(kind, len)?;
+    let mut head = [0; 14];
+    head[..2].copy_from_slice(&[VERSION, kind]);
+    head[2..10].copy_from_slice(&id.to_be_bytes());
+    head[10..].copy_from_slice(&(len as u32).to_be_bytes());
+    Ok(head)
+}
+
+pub fn parse_frame(head: [u8; 14], id: u64, allowed: &[u8]) -> io::Result<(u8, usize)> {
+    let kind = head[1];
+    if head[0] != VERSION || !allowed.contains(&kind) || head[2..10] != id.to_be_bytes() {
+        return Err(invalid());
+    }
+    let len = u32::from_be_bytes(head[10..].try_into().unwrap()) as usize;
+    check(kind, len)?;
+    Ok((kind, len))
+}
+
 pub async fn send(
     stream: &mut (impl AsyncWrite + Unpin),
     id: u64,
     kind: u8,
     data: &[u8],
 ) -> io::Result<()> {
-    check(kind, data.len())?;
-    let mut head = [0; 14];
-    head[..2].copy_from_slice(&[VERSION, kind]);
-    head[2..10].copy_from_slice(&id.to_be_bytes());
-    head[10..].copy_from_slice(&(data.len() as u32).to_be_bytes());
-    stream.write_all(&head).await?;
+    stream.write_all(&frame(id, kind, data.len())?).await?;
     stream.write_all(data).await
 }
 
@@ -51,18 +67,13 @@ pub async fn receive(
 ) -> io::Result<(u8, Vec<u8>)> {
     let mut head = [0; 14];
     stream.read_exact(&mut head).await?;
-    let kind = head[1];
-    if head[0] != VERSION || !allowed.contains(&kind) || head[2..10] != id.to_be_bytes() {
-        return Err(invalid());
-    }
-    let len = u32::from_be_bytes(head[10..].try_into().unwrap()) as usize;
-    check(kind, len)?;
+    let (kind, len) = parse_frame(head, id, allowed)?;
     let mut data = vec![0; len];
     stream.read_exact(&mut data).await?;
     Ok((kind, data))
 }
 
-fn field(buf: &mut Vec<u8>, value: &[u8]) {
+pub fn field(buf: &mut Vec<u8>, value: &[u8]) {
     buf.extend_from_slice(&(value.len() as u32).to_be_bytes());
     buf.extend_from_slice(value);
 }
@@ -95,11 +106,11 @@ fn take<'a>(buf: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
     buf.split_off(..len).ok_or_else(invalid)
 }
 
-fn number(buf: &mut &[u8]) -> io::Result<u16> {
+pub fn number(buf: &mut &[u8]) -> io::Result<u16> {
     Ok(u16::from_be_bytes(take(buf, 2)?.try_into().unwrap()))
 }
 
-fn bytes<'a>(buf: &mut &'a [u8]) -> io::Result<&'a [u8]> {
+pub fn bytes<'a>(buf: &mut &'a [u8]) -> io::Result<&'a [u8]> {
     let len = u32::from_be_bytes(take(buf, 4)?.try_into().unwrap());
     take(buf, len as usize)
 }

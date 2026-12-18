@@ -255,16 +255,19 @@ pub fn build(args: &[OsString]) -> Result<()> {
     build_for(args, None)
 }
 
-// A web host provides main() and the callbacks declared in web.h.
-// This is an internal link target, never a user-supplied CLI option.
-pub(crate) fn build_for(mut args: &[OsString], web_host: Option<&Path>) -> Result<()> {
+pub fn build_web(args: &[OsString]) -> Result<()> {
+    build_for(args, Some(web::Host::Site))
+}
+
+fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     let web = web_host.is_some();
     let storage = Storage::parse(&mut args)?;
     if args
         .iter()
         .any(|arg| arg == "--raw-modules" || arg.as_bytes().starts_with(b"--raw-modules="))
     {
-        return Err("use --raw-modules[=TRACE] once, immediately after --embedded".into());
+        let mode = if web { "--web" } else { "--embedded" };
+        return Err(format!("use --raw-modules[=TRACE] once, immediately after {mode}").into());
     }
     let auto = args.first().is_some_and(|s| s == "--auto-extensions");
     let mut manual = Vec::new();
@@ -298,18 +301,27 @@ pub(crate) fn build_for(mut args: &[OsString], web_host: Option<&Path>) -> Resul
         [flag, rest @ ..] if flag == "--composer" => (true, None, rest),
         _ => (false, None, args),
     };
-    let [entry, output, modules @ ..] = args else {
-        return Err("--embedded requires an entry and output".into());
+    let server_build = matches!(web_host, Some(web::Host::Site));
+    let (entry, output, modules, composer) = if server_build {
+        web::inputs(args, composer)?
+    } else {
+        let [entry, output, modules @ ..] = args else {
+            return Err("--embedded requires an entry and output".into());
+        };
+        if (composer && !modules.is_empty()) || entry.to_string_lossy().starts_with("--") {
+            return Err("invalid --embedded arguments".into());
+        }
+        (Path::new(entry), Path::new(output), modules, composer)
     };
-    if (composer && !modules.is_empty()) || entry.to_string_lossy().starts_with("--") {
-        return Err("invalid --embedded arguments".into());
-    }
-    let entry = Path::new(entry);
-    let output = Path::new(output);
     if output.try_exists()? {
         return Err("output already exists".into());
     }
     let runtime = toolchain()?;
+    let server = if server_build {
+        Some(web::library(&runtime)?)
+    } else {
+        None
+    };
     let scratch = tempfile::tempdir()?;
     let root = scratch.path().canonicalize()?;
     let producer = |selected| extensions::producer(&runtime, &root, selected, web);
@@ -422,13 +434,22 @@ pub(crate) fn build_for(mut args: &[OsString], web_host: Option<&Path>) -> Resul
         .arg(format!(r#"-DPHPC_ID="{}""#, app.system_id))
         .args(extensions::includes()?)
         .args(["native.c", "embedded.c", "images.s"]);
+    if let Some(server) = server {
+        cc.arg(server);
+        #[cfg(target_os = "linux")]
+        cc.args(["-lrt", "-lutil"]);
+    }
     extensions::link(&mut cc, &runtime);
     let status = cc.arg("-o").arg(&pending).status()?;
     if !status.success() {
         return Err("cannot link embedded executable".into());
     }
     pending.persist_noclobber(output)?;
-    println!("Built embedded executable {}", output.display());
+    if server_build {
+        println!("Built web executable {}", output.display());
+    } else {
+        println!("Built embedded executable {}", output.display());
+    }
     Ok(())
 }
 

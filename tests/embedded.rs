@@ -36,7 +36,7 @@ if ((include_once 'helper.php') !== true) exit(3);
 fn check_cli(mut cmd: Command, cwd: &Path, source: &Path, stderr: &str) {
     let mut child = cmd
         .current_dir(cwd)
-        .args(["-d", "display_errors=0", "-r", "two words", "--"])
+        .args(["serve", "-d", "display_errors=0", "-r", "two words", "--"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -50,7 +50,7 @@ fn check_cli(mut cmd: Command, cwd: &Path, source: &Path, stderr: &str) {
     assert_eq!(
         String::from_utf8_lossy(&result.stdout),
         format!(
-            "{pid} cli {}\n6 {source}/main.php|-d|display_errors=0|-r|two words|--\n\
+            "{pid} cli {}\n7 {source}/main.php|serve|-d|display_errors=0|-r|two words|--\n\
              stdin\n{source}/lib/helper.php:2 42\n\
              add(): Return value must be of type int, float returned\nshutdown\n",
             cwd.display()

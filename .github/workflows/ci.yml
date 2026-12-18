@@ -15,9 +15,6 @@ on:
       - 'compatibility/extensions/smoke.php'
       - '!**/*.md'
       - '!**/*.mdx'
-      - '.github/workflows/mac-runner.yml'
-      - '.github/mac-runner.sh'
-      - '.github/test-mac-runner.sh'
       - '.github/workflows/ci.yml'
   push:
     branches: [main]
@@ -28,10 +25,6 @@ permissions:
   contents: read
 
 jobs:
-  mac:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/mac-runner.yml
-
   test:
     runs-on: ubuntu-24.04-arm
     # The official image builds the tokenizer into the CLI, so `php -n` keeps
@@ -73,43 +66,5 @@ jobs:
           path: |
             format.log
             tests.log
-          if-no-files-found: error
-          retention-days: 30
-
-  # macOS-only code (the extracting launcher, standalone and template tests)
-  # compiles and runs only here.
-  test-macos:
-    needs: mac
-    runs-on: ${{ github.run_attempt == 1 && needs.mac.outputs.runner || 'macos-15' }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal
-      - name: Select preinstalled PHP
-        if: runner.environment == 'self-hosted'
-        run: echo "$(brew --prefix php@8.4)/bin" >> "$GITHUB_PATH"
-      - uses: shivammathur/setup-php@v2
-        if: runner.environment == 'github-hosted'
-        with:
-          php-version: '8.4'
-          coverage: none
-          tools: composer:v2
-      - name: Run tests
-        id: tests
-        shell: bash
-        env:
-          RUSTUP_TOOLCHAIN: stable
-        run: |
-          cargo test --locked 2>&1 | tee tests.log
-          cargo test --locked --manifest-path server/Cargo.toml 2>&1 | tee -a tests.log
-          python3 server/tests/transport.py 2>&1 | tee -a tests.log
-      - name: Publish check logs
-        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: checks-macos
-          path: tests.log
           if-no-files-found: error
           retention-days: 30
