@@ -42,10 +42,26 @@ $path = __DIR__.'/lib/../lib/';
 $it = new DirectoryIterator($path);
 foreach ([1, 2] as $round) {
     $found = [];
-    foreach ($it as $file) if ($file->isFile()) $found[] = $file->getFilename();
+    foreach ($it as $file) if ($file->isFile()) {
+        $found[] = $file->getFilename();
+        if ($file->getRealPath() !== __DIR__.'/lib/'.$file->getFilename()) exit(7);
+    }
     sort($found);
     echo json_encode($found), PHP_EOL;
 }
+class FinderFile extends SplFileInfo {
+    public function getPathname(): string { throw new Exception('must not dispatch'); }
+}
+$files = new RecursiveDirectoryIterator(__DIR__, FilesystemIterator::SKIP_DOTS);
+$found = [];
+foreach (new RecursiveIteratorIterator($files) as $file) {
+    $found[] = $file->getRealPath() === $file->getPathname();
+}
+echo json_encode([$found,
+ (new FinderFile($path.'a.php'))->getRealPath() === __DIR__.'/lib/a.php',
+ (new SplFileInfo($path.'none'))->getRealPath() === false,
+ (new SplFileInfo(__DIR__))->getRealPath() === __DIR__,
+ (new SplFileInfo('.'))->getRealPath() === getcwd()]), PHP_EOL;
 echo json_encode([$x,$items,$f->start(),$ref->getAttributes()[0]->getName(),$ref->getStartLine(),
  file_exists(__DIR__.'/lib.php'), is_file($ref->getFileName()), is_dir($path),
  realpath($path.'a.php') === __DIR__.'/lib/a.php', realpath(__DIR__) === __DIR__,

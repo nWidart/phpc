@@ -178,9 +178,55 @@ static ZEND_NAMED_FUNCTION(phpc_realpath) {
     host_realpath(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
+// SPL resolves physical paths internally, bypassing both realpath() and
+// the stream wrapper. Read the internal pathname without calling a subclass
+// override. Directory iterators expose the current (not cached) entry.
+#include <ext/spl/spl_directory.h>
+static zif_handler host_spl_realpath;
+static ZEND_NAMED_FUNCTION(phpc_spl_realpath) {
+    if (paths_active && ZEND_NUM_ARGS() == 0 && ZEND_THIS) {
+        spl_filesystem_object *info = (spl_filesystem_object *)
+            ((char *) Z_OBJ_P(ZEND_THIS) - XtOffsetOf(spl_filesystem_object, std));
+        bool iter = info->type == SPL_FS_DIR;
+        zend_string *base = iter ? info->path : info->file_name;
+        if (base && virtual_path(ZSTR_VAL(base))) {
+            char relative[MAXPATHLEN], path[MAXPATHLEN];
+            const char *name = ZSTR_VAL(base);
+            if (iter) {
+                if (!info->u.dir.entry.d_name[0] ||
+                    snprintf(path, sizeof(path), "%s/%s", name, info->u.dir.entry.d_name)
+                        >= sizeof(path)) RETURN_FALSE;
+                name = path;
+            }
+            if (!path_node(name, relative)) RETURN_FALSE;
+            if (!*relative) RETURN_STRING(VROOT);
+            RETURN_STR(strpprintf(0, VM_ROOT "%s", relative));
+        }
+    }
+    host_spl_realpath(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+static void spl_realpath_hook(bool enable) {
+    zend_class_entry *classes[] = {spl_ce_SplFileInfo, spl_ce_DirectoryIterator,
+        spl_ce_FilesystemIterator, spl_ce_RecursiveDirectoryIterator, spl_ce_GlobIterator,
+        spl_ce_SplFileObject, spl_ce_SplTempFileObject};
+    for (size_t i = 0; i < sizeof(classes)/sizeof(*classes); ++i) {
+        zend_function *fn = zend_hash_str_find_ptr(&classes[i]->function_table, ZEND_STRL("getrealpath"));
+        if (!fn || fn->type != ZEND_INTERNAL_FUNCTION || fn->common.scope != spl_ce_SplFileInfo) continue;
+        zif_handler *handler = &fn->internal_function.handler;
+        if (enable) {
+            if (i == 0) host_spl_realpath = *handler;
+            if (*handler == host_spl_realpath) *handler = phpc_spl_realpath;
+        } else if (*handler == phpc_spl_realpath) {
+            *handler = host_spl_realpath;
+        }
+    }
+}
+
 static void paths_shutdown(void) {
     if (!paths_active) return;
     if (realpath_fn && realpath_fn->handler == phpc_realpath) realpath_fn->handler = host_realpath;
+    spl_realpath_hook(false);
     paths_active = false;
     zend_hash_destroy(&paths);
 }
@@ -221,5 +267,6 @@ static void paths_init(void) {
         host_realpath = realpath_fn->handler;
         realpath_fn->handler = phpc_realpath;
     }
+    spl_realpath_hook(true);
     paths_active = true;
 }
