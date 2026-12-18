@@ -45,6 +45,7 @@ jobs:
   # The standalone smoke check uses the macOS extracting launcher and
   # sandbox-exec, so it runs on macOS only.
   smoke-macos:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 40
     strategy:

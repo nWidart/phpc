@@ -14,7 +14,9 @@ cargo build --release --locked
 
 ## Check your change
 
-Run the same checks as CI. CI runs the tests on Linux arm64 and macOS arm64.
+Pull requests run tests and PHP compatibility checks on Linux arm64. Pushes to `main` also run them on GitHub-hosted macOS arm64 runners.
+
+For changes to the macOS launcher, templates or standalone binaries, a maintainer can run both **CI** and **PHP compatibility** before merging. In **Actions**, select each workflow, choose **Run workflow**, and select the branch to test.
 
 ```sh
 cargo fmt --check

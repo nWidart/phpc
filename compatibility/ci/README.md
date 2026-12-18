@@ -1,6 +1,8 @@
 # Continuous PHP compatibility checks
 
-The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job and two macOS smoke jobs per PHP minor on pushes, pull requests and manual dispatch. Each job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
+The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job per PHP minor on pushes, pull requests and manual dispatch. Pushes to `main` and manual runs also run two macOS smoke jobs per minor.
+
+Each Linux job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
 locked Rust dependencies before running the offline check. The jobs use a
 read-only repository token, disable persisted checkout credentials and have
 no upstream checkout, shared cache or secrets configured.
