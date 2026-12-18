@@ -125,14 +125,20 @@ pub struct Effects {
     pub uses_intdiv: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reads_properties: bool,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub inlined_methods: usize,
     pub iterates: bool,
     pub reads_rows: bool,
     pub linked_depth: usize,
 }
 
+fn is_zero(value: &usize) -> bool {
+    *value == 0
+}
+
 impl Effects {
     pub fn can_inline(&self) -> bool {
-        !self.reads_properties && !self.iterates && !self.reads_rows
+        self.inlined_methods == 0 && !self.reads_properties && !self.iterates && !self.reads_rows
     }
 
     pub fn include(&mut self, callee: &Self, external: bool) {

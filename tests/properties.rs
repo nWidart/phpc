@@ -55,10 +55,7 @@ var_dump($a->unit(), $a->total(2));
 $a->unit = 11;
 var_dump($a->unit(), $a->total(3), $b->total(3));
 "#,
-        concat!(
-            "phpc_native_0 native\nphpc_native_1 native\n",
-            "phpc_native_0 native\nphpc_native_1 native\nphpc_native_1 native\n",
-        ),
+        "phpc_native_0 native\nphpc_native_0 native\nphpc_native_0 native\n",
     );
 }
 
@@ -320,7 +317,7 @@ fn initialized_proxy_never_reads_its_own_stale_slot() {
 declare(strict_types=1);
 class Balance {
     public int $value = 7;
-    public function current(): int { return $this->value; }
+    public function current(): int { return $this->value + 1; }
 }
 $real = new Balance;
 $real->value = 42;

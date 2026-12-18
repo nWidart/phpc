@@ -101,6 +101,93 @@ fn integer_properties(header: &[Token]) -> BTreeSet<&str> {
     fields
 }
 
+const MODIFIERS: &[&str] = &["public", "private", "protected", "final", "static"];
+
+fn instance(prefix: &[Token]) -> bool {
+    !prefix
+        .iter()
+        .rev()
+        .take_while(|t| MODIFIERS.iter().any(|m| t.text.eq_ignore_ascii_case(m)))
+        .any(|t| t.text.eq_ignore_ascii_case("static"))
+}
+
+// Analyze only referenced declarations in the same lexical class. Each
+// round consumes completed summaries from earlier rounds, so declaration
+// order is immaterial and cycles have no starting point.
+fn method_summaries(
+    header: &[Token],
+    fields: &BTreeSet<&str>,
+    imports: super::Imports,
+) -> HashMap<String, Kernel> {
+    let mut depth = 0;
+    let mut calls = BTreeSet::new();
+    let mut candidates = Vec::new();
+    for (i, token) in header.iter().enumerate() {
+        let rest = &header[i..];
+        match token.kind {
+            Kind::OpenBrace => depth += 1,
+            Kind::CloseBrace if depth <= 1 => break,
+            Kind::CloseBrace => depth -= 1,
+            Kind::Variable
+                if token.text == "$this"
+                    && rest.len() >= 4
+                    && rest[1].text == "->"
+                    && rest[3].kind == Kind::OpenParen =>
+            {
+                calls.insert(rest[2].text.to_ascii_lowercase());
+            }
+            Kind::Function
+                if depth == 1
+                    && boundary(&header[..i], MODIFIERS, true)
+                    && instance(&header[..i]) =>
+            {
+                if let Some(name) = declaration(rest) {
+                    candidates.push((name.text.to_ascii_lowercase(), rest));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut methods = HashMap::new();
+    let no_callees = HashMap::new();
+    candidates.retain(|(name, _)| calls.contains(name));
+    for _ in 0..4 {
+        let mut next = Vec::new();
+        for (name, rest) in &candidates {
+            if methods.contains_key(name) {
+                continue;
+            }
+            let mut parser = Parser::new(rest, &no_callees, &[], Scope::Method, imports);
+            parser.properties = Some(fields);
+            parser.methods = Some(&methods);
+            if let Some(kernel) = parser.function()
+                && let Some(body) = kernel.integer()
+                && !body.effects.iterates
+                && body.array_param.is_none()
+                && body.mixed.is_empty()
+                && body.nullable.is_empty()
+            {
+                next.push((name.clone(), kernel));
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        methods.extend(next);
+    }
+    methods
+}
+
+// A standalone helper crossing can cost more than a Zend property fetch.
+// Keep summaries for inlining even when no native entry point is emitted.
+fn inline_only(kernel: &Kernel) -> bool {
+    kernel.integer().is_some_and(|body| {
+        !body.effects.iterates
+            && (matches!(body.steps.as_slice(), [super::Step::Property { .. }])
+                || body.effects.inlined_methods == 1)
+    })
+}
+
 pub(super) fn independent(
     namespace: &str,
     tokens: &[Token],
@@ -112,6 +199,7 @@ pub(super) fn independent(
     let mut braces = 0usize;
     let mut controls = 0usize;
     let mut class = None;
+    let mut methods = HashMap::new();
     let mut fields = BTreeSet::new();
     for (i, token) in tokens.iter().enumerate() {
         let rest = &tokens[i..];
@@ -145,6 +233,7 @@ pub(super) fn independent(
                     .map(|t| &t.text);
                 if class.is_some() {
                     fields = integer_properties(rest);
+                    methods = method_summaries(rest, &fields, imports);
                 }
             }
             Kind::Function => {
@@ -152,11 +241,7 @@ pub(super) fn independent(
                     continue;
                 };
                 let member = class.filter(|_| braces == 1);
-                let modifiers: &[&str] = if member.is_some() {
-                    &["public", "private", "protected", "final", "static"]
-                } else {
-                    &[]
-                };
+                let modifiers: &[&str] = if member.is_some() { MODIFIERS } else { &[] };
                 let reason = if (braces != 0 && member.is_none()) || controls != 0 {
                     "nested_scope"
                 } else if !boundary(&tokens[..i], modifiers, member.is_some()) {
@@ -168,18 +253,21 @@ pub(super) fn independent(
                         Scope::Independent
                     };
                     let mut parser = Parser::new(rest, &no_callees, &[], scope, imports);
-                    if member.is_some()
-                        && !tokens[..i]
-                            .iter()
-                            .rev()
-                            .take_while(|t| {
-                                modifiers.iter().any(|m| t.text.eq_ignore_ascii_case(m))
-                            })
-                            .any(|t| t.text.eq_ignore_ascii_case("static"))
-                    {
+                    if member.is_some() && instance(&tokens[..i]) {
+                        parser.methods = Some(&methods);
                         parser.properties = Some(&fields);
                     }
                     if let Some(mut kernel) = parser.function() {
+                        if member.is_some() && inline_only(&kernel) {
+                            if let Some(report) = &mut skipped {
+                                report.push(Skipped {
+                                    function: name.text.clone(),
+                                    line: token.line,
+                                    reason: "inline_only",
+                                });
+                            }
+                            continue;
+                        }
                         if let Some(class) = member {
                             kernel.name = format!("{class}::{}", kernel.name);
                         }
