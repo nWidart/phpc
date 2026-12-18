@@ -159,6 +159,69 @@ fn moved_composer_vm_runs_without_readable_php() {
     check_moved(false);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn moved_source_free_project_loads_selected_shared_extension() {
+    let phpc = env!("CARGO_BIN_EXE_phpc");
+    let inventory = Command::new(phpc).arg("extensions").output().unwrap();
+    assert!(inventory.status.success(), "{inventory:?}");
+    let report: serde_json::Value = serde_json::from_slice(&inventory.stdout).unwrap();
+    match report["modules"]["intl"]["kind"].as_str() {
+        Some("shared") => (),
+        Some("built-in" | "missing") => return,
+        _ => panic!("{report}"),
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fixture(&root);
+    write(
+        &root,
+        "original/main.php",
+        r#"<?php
+require __DIR__ . '/vendor/autoload.php';
+echo Normalizer::normalize("e\u{301}"), ' ', nextQuantity(41), PHP_EOL;
+"#,
+    );
+    let build = Command::new(phpc)
+        .current_dir(&root)
+        .args([
+            "standalone",
+            "--extensions",
+            "intl",
+            "--composer-vm",
+            "--no-source",
+            "original/main.php",
+            "tool",
+        ])
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    fs::remove_dir_all(root.join("original")).unwrap();
+    let moved = root.join("moved tool");
+    fs::rename(root.join("tool"), &moved).unwrap();
+    let cache = tempfile::tempdir_in(&root).unwrap();
+    for _ in 0..2 {
+        let run = Command::new(&moved)
+            .current_dir(&root)
+            .env_clear()
+            .env("TMPDIR", cache.path())
+            .env("PATH", "")
+            .env("PHPC_TRACE", "1")
+            .env("PHPC_VM_TRACE", "1")
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run.stdout, "é 42\n".as_bytes());
+        let trace = String::from_utf8(run.stderr).unwrap();
+        assert!(
+            trace.contains("phpc_vm helpers.php") && trace.contains(" native\n"),
+            "{trace}"
+        );
+    }
+    assert_no_source(cache.path());
+}
+
 #[test]
 fn embedded_composer_vm_runs_with_no_cache() {
     if std::env::var_os("PHPC_EMBED_RUNTIME").is_none() {
