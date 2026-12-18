@@ -8,16 +8,20 @@ The [same-class method comparison](coverage/method-calls.md) measures direct get
 
 ## Where phpc stands
 
+The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` in one session. The linked pages hold earlier runs and their detailed experiments.
+
 | Workload | Result | Page |
 |---|---|---|
-| Integer loop compiled as a whole | 0.546 ns vs 20.44 ns per iteration in plain PHP (37×). With tracing JIT, tied with hand-inlined PHP. | [loops](loops.md) |
-| Loop over an empty order | Stock PHP wins: 16.47 ns vs 23.62 ns. Native wins from two lines per order. | [loops](loops.md#how-small-can-the-loop-be) |
-| 150,000 JSON orders in one process | 126 ms, vs 248 ms for `php -n` and 324 ms for FrankenPHP. | [FrankenPHP](frankenphp.md) |
-| One JSON order, runtime already unpacked | 69 ms, vs 66 ms for `php -n` and 37 ms for FrankenPHP. | [FrankenPHP](frankenphp.md) |
-| First launch with the macOS launcher | 1.9 s, which includes unpacking the runtime. | [FrankenPHP](frankenphp.md) |
-| Laravel request, warm, in process | 4,419 req/s with `--laravel-http`, vs 3,663 for stock PHP. Go and Rust peers run 8.3× and 12.6× faster. | [Laravel](laravel/README.md) |
-| Laravel, 8 persistent workers | 30,832 to 32,650 req/s, vs 23,269 for stock PHP. | [worker pool](laravel/pool.md) |
-| Laravel executable size | 39.5 MB, down from 135 MB. | [compact](compact.md) |
+| Integer loop compiled as a whole | 0.568 ns vs 21.61 ns per iteration in plain PHP (38×). With tracing JIT, tied with hand-inlined PHP. | [re-run](rerun-2026-12-18.md#removing-calls-from-the-inner-loop) |
+| Loop over an empty order | Stock PHP wins: 17.99 ns vs 25.45 ns. Native medians win from one line per order. | [re-run](rerun-2026-12-18.md#order-size) |
+| Two one-line arrow functions per iteration | Regression: 2.98 ms vs 1.85 ms per warm batch for stock PHP. `PHPC_COST_MODEL=1` keeps them in Zend. | [re-run](rerun-2026-12-18.md#default-runner-and-dynamic-control) |
+| 150,000 JSON orders in one process | 99 ms, vs 217 ms for `php -n` and 269 ms for FrankenPHP. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
+| One JSON order, runtime already unpacked | 59 ms, vs 57 ms for `php -n` and 31 ms for FrankenPHP. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
+| First launch with the macOS launcher | 1.9 to 2.2 s, which includes unpacking the runtime. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
+| Laravel request, warm, in process | 4,206 req/s with `--laravel-http`, vs 3,522 for stock PHP. Go and Rust peers run 8.8× and 12.6× faster. | [re-run](rerun-2026-12-18.md#laravel-in-one-process) |
+| Laravel, 8 persistent workers | 35,175 req/s, vs 25,476 for stock PHP. | [re-run](rerun-2026-12-18.md#laravel-worker-pool) |
+| Laravel executable size | 39.5 MB, down from 135 MB. Flat since `389c107`. | [compact](compact.md), [re-run](rerun-2026-12-18.md#compact-archives) |
+| Web executable, 20,000-line page, one worker | 10,050 req/s vs 2,763 for `php -S` and 899 for FrankenPHP. Tied with `php -S` on a light page. | [web server](web/README.md) |
 
 ## Native code
 
@@ -50,6 +54,7 @@ The [same-class method comparison](coverage/method-calls.md) measures direct get
 | Page | Measures |
 |---|---|
 | [FrankenPHP](frankenphp.md) | Checkout CLI startup and batch throughput against FrankenPHP's embedded CLI. |
+| [Web server](web/README.md) | `phpc build --web` against `php -S` and FrankenPHP over loopback HTTP, 1 to 8 workers. |
 | [Go and Rust peers](laravel/go/pool.md) | The protocol the Go and Rust quote servers implement. No results. |
 
 The [Laravel](laravel/README.md) and [worker pool](laravel/pool.md) pages also compare with Go and Rust.

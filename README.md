@@ -75,6 +75,8 @@ php -d "extension=$PWD/dist/native.so" dist/main.php
 
 ## Serve a compiled page
 
+For an installed Composer project, [preview with `phpc serve`](docs/serve.md) after setting up the web SDK. A configured Laravel app requires [explicit trust for Blade preparation](docs/serve.md#preview-laravel). Preview caches the same compiled server you can export below.
+
 After [installing a matching web SDK](docs/web-sdk.md) or [building from source](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
 
 ```sh
@@ -82,7 +84,7 @@ phpc build --web -o ./site
 ./site
 ```
 
-Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](docs/web.md#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, Docker, limitations and the HTTP smoke test.
+Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](docs/web.md#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](docs/web.md) for entry selection, limitations and the HTTP smoke test. To build and serve with only Docker installed, use the [paired images](docs/docker.md).
 
 ## Compile a Laravel app
 

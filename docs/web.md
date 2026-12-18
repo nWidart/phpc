@@ -43,6 +43,8 @@ Expect HTTP 200 for both requests, `Hello from PHP` in the HTML and a `text/css`
 
 ## Build an existing application
 
+For a local preview, [run `phpc serve`](serve.md) from an installed Composer application. It reuses unchanged builds and launches the compiled executable directly.
+
 For Laravel, [review the inventory and prepare Blade](laravel-web.md) with `phpc audit --laravel public/index.php` and `phpc build --web --trust-laravel -o ../site`. Only the second command boots the application.
 
 Run from the application root with Composer 2. Install the dependencies the app needs before building.
@@ -62,11 +64,11 @@ phpc build --web --composer public/front.php -o ../app
 phpc build --web --auto-extensions index.php lib/helper.php -o ../demo
 ```
 
-Build options follow the embedded CLI order. Use `--raw-modules[=TRACE]` immediately after `--web`, then [extension selection](embedded.md#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
+Build options follow the embedded CLI order. Use `--raw-modules[=TRACE]` immediately after `--web`, then [extension selection](embedded.md#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then optional `--public-root DIR` for Composer applications, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
 
 ## Package public assets
 
-Run your frontend build before invoking phpc. The directory containing the chosen entry is the document root. For example, `public/build/assets/app-B7f5a.js` becomes `/build/assets/app-B7f5a.js` when the entry is `public/index.php`. **Use a dedicated public directory.** With a top-level `index.php`, the project root is scanned. Keep secrets and writable files outside it.
+Run your frontend build before invoking phpc. The directory containing the chosen entry is the default document root. For Composer builds, `--public-root DIR` selects a different asset directory and virtual `DOCUMENT_ROOT` inside the project. For example, `public/build/assets/app-B7f5a.js` becomes `/build/assets/app-B7f5a.js` when the entry is `public/index.php`. **Use a dedicated public directory.** With a top-level `index.php`, the project root is scanned. Keep secrets and writable files outside it.
 
 - The compiler walks this directory recursively and packages CSS, JavaScript (`.js`, `.mjs`), images (PNG, JPEG, GIF, SVG, WebP, AVIF, ICO) and fonts (WOFF, WOFF2, TTF, OTF). Rebuild to change these bytes. Only `build --web` performs this scan.
 - Hidden paths, symbolic links, source maps, PHP files, credentials such as `auth.json`, and application or writable directories such as `vendor`, `node_modules`, `storage` and `uploads` are skipped. See the [complete selection rules](../src/embedded/web/assets.rs). These rules cannot identify secrets inside JavaScript or other public content.
@@ -102,16 +104,7 @@ The probe exits zero when the listener and all workers are ready. Busy workers c
 
 SIGTERM and Ctrl-C stop the listener and health checks. Waiting requests receive 503. Active responses have up to the drain timeout to finish, subject to their own deadlines. The supervisor kills and reaps remaining workers before exiting.
 
-For a **Linux** build, check `ldd ./site` on your own output. For the plain page above, rebuild on Debian 12 with `phpc build --web --auto-extensions -o ./site` in a fresh directory containing `index.php` and `app.css`. Mount only the executable into a matching container. Bind to all interfaces inside the container and publish only to loopback on the host.
-
-```sh
-docker run --rm --read-only --user 65534:65534 \
-  -v "$PWD/site:/site:ro" -p 127.0.0.1:8080:8080 \
-  --health-cmd="/site healthcheck" -e PHPC_WORKERS=2 \
-  -e PHPC_HOST=0.0.0.0 -e PORT=8080 debian:bookworm /site
-```
-
-Build on the same OS and architecture as the runtime. Other extension sets can require additional [system libraries and data](embedded.md#runtime-profile). Review licenses before redistributing the embedded runtime.
+For Linux containers, use the [Docker builder and runtime pair](docker.md). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](embedded.md#runtime-profile). Review licenses before redistributing the embedded runtime.
 
 ## Request handling and limits
 

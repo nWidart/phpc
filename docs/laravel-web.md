@@ -4,6 +4,8 @@ Start with a configured Laravel 13 application that uses the standard `public/in
 
 ## Build and run
 
+For a configured application with an existing key and external state, [preview locally with `phpc serve --trust-laravel`](serve.md#preview-laravel).
+
 [Prepare the builder](web.md#prepare-the-builder) on the target OS and architecture. Use a clean, trusted production checkout with Composer dependencies installed and Vite assets built. Keep production credentials off the builder. From the application root, review the inventory first.
 
 ```sh

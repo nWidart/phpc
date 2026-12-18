@@ -66,6 +66,11 @@ fn inspect(program: &ir::Program) -> Result<()> {
                         "checked_json_response"
                     } else if matches!(kernel.body, ir::Body::Json(_)) {
                         "checked_json"
+                    } else if kernel
+                        .integer()
+                        .is_some_and(|body| body.result == ir::RegionResult::Array)
+                    {
+                        "checked_array"
                     } else if kernel.integer().is_some_and(|body| body.effects.reads_rows) {
                         "checked_foreach"
                     } else if kernel.has_loop() {
@@ -173,6 +178,11 @@ fn cli() -> Result<ExitCode> {
         return Err("standalone --composer-vm --no-source requires an entry and output".into());
     }
     match args.as_slice() {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        [cmd, rest @ ..] if cmd == "serve" => {
+            embedded::serve(rest)?;
+            Ok(ExitCode::SUCCESS)
+        }
         [cmd] if cmd == "extensions" => {
             extensions::report(None)?;
             Ok(ExitCode::SUCCESS)
@@ -192,6 +202,11 @@ fn cli() -> Result<ExitCode> {
         }
         [cmd, flag, policy, input] if cmd == "audit" && flag == "--policy" => {
             source::audit(input.as_ref(), Some(policy.as_ref()))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        [cmd, flag, input] if cmd == "discover" && flag == "--reachability" => {
+            let report = project::reachability(input.as_ref(), &extensions)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(ExitCode::SUCCESS)
         }
         [cmd, input] if cmd == "discover" => {
@@ -312,12 +327,13 @@ fn cli() -> Result<ExitCode> {
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
              phpc profile --composer <entry> <new-profile.json> [-- args...]\n\
              phpc build --composer --profile <profile.json> <entry> <new-directory>\n\
-             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
+             phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]\n\
+             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--public-root DIR] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
              phpc build --profile <profile.json> <script.php> <new-directory>\n\
              phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\
              phpc run <script.php> [args...]\n\
-             phpc discover <entry>\n\
+             phpc discover [--reachability] <entry>\n\
              phpc audit [--laravel] [--policy FILE] <entry>\n\
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack [--local|--files] <script.php> <new-directory> [relative-module.php ...] [--asset file ...]\n\

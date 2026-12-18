@@ -14,6 +14,8 @@ pub struct Project {
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub native_packages: BTreeSet<String>,
     pub files: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reachability: Option<serde_json::Value>,
     pub warnings: Vec<String>,
     #[serde(skip_serializing)]
     pub extensions: std::collections::BTreeMap<String, Vec<String>>,
@@ -31,6 +33,19 @@ pub fn discover(entry: &Path) -> Result<Project> {
 }
 
 pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
+    inspect(entry, extensions, "default")
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn discover_web(entry: &Path) -> Result<Project> {
+    inspect(entry, &Default::default(), "web")
+}
+
+pub fn reachability(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
+    inspect(entry, extensions, "reachability")
+}
+
+fn inspect(entry: &Path, extensions: &crate::extensions::Selection, mode: &str) -> Result<Project> {
     let entry = entry
         .canonicalize()
         .map_err(|e| format!("cannot read {}: {e}", entry.display()))?;
@@ -40,6 +55,16 @@ pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) ->
         .find(|dir| dir.join("composer.json").is_file())
         .ok_or("no composer.json above entry")?;
     let script = include_str!("discover.php").strip_prefix("<?php").unwrap();
+    let combined;
+    let script = if mode == "reachability" {
+        let analysis = include_str!("reachability.php")
+            .strip_prefix("<?php")
+            .unwrap();
+        combined = format!("{script}\n{analysis}");
+        &combined
+    } else {
+        script
+    };
     let mut php = Command::new("php");
     php.arg("-n");
     extensions.configure(&mut php);
@@ -47,6 +72,7 @@ pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) ->
         .current_dir(root)
         .args(["-d", "display_errors=stderr", "-r", script, "--"])
         .arg(entry.strip_prefix(root)?)
+        .arg(mode)
         .output()?;
     if !result.status.success() || !result.stderr.is_empty() {
         return Err(format!(

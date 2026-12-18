@@ -34,9 +34,142 @@ Use a single by-value loop over a read-only array parameter. The function can ha
 
 The iteration variable must be fresh and read-only. Key bindings, by-reference iteration, mutations of the input, observable side effects and reads of loop-only variables after the loop stay in PHP. Each loop uses one representation throughout, even across branches. Integer reads cannot mix with array offsets or object properties. The separate field and JSON paths retain their existing checks.
 
+## Returning a list
+
+A strict function or method that returns `array` can build a new list with counted loops or by-value `foreach` loops. Start with a fresh local initialized to `[]`, append integer expressions inside the loop and finish with `return` of that local.
+
+~~~php
+<?php declare(strict_types=1);
+
+function lineTotals(array $rows): array {
+    $out = [];
+    foreach ($rows as $row) {
+        if ($row['qty'] > 0) {
+            $out[] = $row['price'] * $row['qty'];
+        }
+    }
+    return $out;
+}
+
+var_dump(lineTotals([['qty' => 0], ['qty' => 3, 'price' => 7]]));
+var_dump(lineTotals([['qty' => 2, 'price' => '5']]));
+~~~
+
+Save this as `lines.php` and run the inspection and trace commands above with that filename. The operation is `checked_array`. The first call runs natively and returns `[21]`. The second replays in PHP and returns `[10]` because the price is a numeric string.
+
+The list grows with each append. Empty inputs and filtered rows require no preallocation based on the input size. A successful call transfers the private array to PHP. A failed guard releases the entire partial array before replay, so even a late overflow can produce the float PHP would put in the list. Inputs keep their original keys and values. Appends assign consecutive integer keys starting at zero.
+
+Reading or aliasing the output, arbitrary computed keys, early returns, arbitrary callbacks and nested loops keep the body in Zend. Only integer elements can enter the output.
+
+## Preserving keys and filtering mixed values
+
+When building a fresh array, a by-value `foreach` can copy each incoming key into the result. The input parameter can be `array`, `iterable`, `mixed` or untyped. Zend checks the declared parameter type before calling the helper. Only runtime arrays enter the native loop. Objects, iterators and invalid scalar inputs go to the original body before the helper visits any elements.
+
+~~~php
+<?php declare(strict_types=1);
+
+function scores(iterable $rows): array {
+    $out = [];
+    foreach ($rows as $key => $score) {
+        if (\is_int($score)) {
+            $out[$key] = $score * 2;
+        }
+    }
+    return $out;
+}
+
+$rows = ['08' => 3, 10 => '4', -2 => 5];
+var_dump(scores($rows), scores(new ArrayIterator($rows)));
+~~~
+
+Both calls return `['08' => 6, -2 => 10]`. The first traces `native`. The iterator traces `fallback` and runs once in Zend. Use `$out[]` instead for consecutive integer keys. Both forms use PHP's insertion order, overwrite and next-index rules.
+
+- Bind the key to a fresh variable and use it only as the direct output index. Changing the key keeps the loop in PHP. A separate form below can derive a new integer key from a constant.
+- A braced `if` can test the row with `\is_int` or its negation. Read it as an integer only on the proven branch. A numeric string fails this test. Bare `is_int` is eligible in global code when function imports cannot redirect it. Disabled or replaced predicates replay through PHP.
+- A reference element triggers replay even inside a filter. A failed operation anywhere in the loop releases the partial output. This also covers appending when the largest possible integer key is already in use.
+
+## Runtime integer constants
+
+A strict function can return `\constant($name)` from a string parameter. A method can also use `constant(static::class . '::' . $name)` to read a public integer constant on the class that received the call. The compiler looks up the current values on each call. It does not record build-machine values or cache misses.
+
+~~~php
+<?php declare(strict_types=1);
+
+class Symbols {
+    public const T_PLUS = 9;
+    public function ids(array $names): array {
+        $out = [];
+        foreach ($names as $name) {
+            if ($name[0] === 'T') {
+                $out[\constant($name)] = constant(static::class . '::' . $name);
+            }
+        }
+        return $out;
+    }
+}
+
+define('T_PLUS', 43);
+var_dump((new Symbols)->ids(['+', 'T_PLUS']));
+~~~
+
+This prints an array with key 43 and value 9. A first-byte test requires a nonempty string and a single ASCII byte in single quotes. Repeated integer keys keep their insertion position and take the last value.
+
+Use simple ASCII identifiers. A missing, non-integer, deprecated or inaccessible constant, an unresolved class expression, a reference or a name containing `::` triggers replay. This leaves autoloading, warnings and exceptions to Zend. A bare call in a namespace checks for a local override. Function imports can prevent selection. Global `\constant` still checks that PHP provides the builtin.
+
+## Sequential loops and property tables
+
+An array builder can fill one table, then iterate it to produce its result.
+For example, the first loop below preserves the input keys and the second
+drops IDs whose translation is negative.
+
+~~~php
+<?php declare(strict_types=1);
+class Dictionary {
+    protected array $ids = ['a' => 1, 'b' => 0];
+    protected array $translation = [-1, 42];
+
+    public function entries(): array {
+        $table = [];
+        foreach ($this->ids as $key => $id) { $table[$key] = $id; }
+        $out = [];
+        foreach ($table as $key => $id) {
+            $value = $this->translation[$id];
+            if ($value < 0) { continue; }
+            $out[$key] = $value;
+        }
+        return $out;
+    }
+}
+var_dump((new Dictionary)->entries());
+~~~
+
+The result is `['a' => 42]`. The second `[]` initializer makes the first
+local read-only. It can only supply a later by-value `foreach`. The two
+arrays are private until return. A failed lookup or overflow discards both
+and lets Zend rerun the original method, including any warnings. A loop
+can run zero times, so its row and new temporaries cannot be read after it.
+
+- Use sequential top-level loops. A counted loop can also use a decimal
+  literal bound and write at the current counter. A by-value `foreach` can
+  skip the rest of an iteration with plain `continue;`. Arithmetic stays
+  checked across multiple loops and paths with `continue`.
+- Array properties require an explicit `array` declaration in the method's
+  class. The helper checks each reached slot once per call. Child objects
+  must share the same public or protected slot, type and offset. A private
+  slot on a child, a hook, a lazy object, a reference or an uninitialized
+  slot triggers replay. Inlining an instance method still requires the
+  exact class. Property writes and nested loops stay in PHP.
+- A builder can write at a fully qualified integer constant key and use
+  a public late-static integer constant or `ord(';')` as a value. The
+  literal form of `ord` accepts one single-quoted ASCII byte. The helper
+  checks builtin availability and namespace overrides.
+
+The [PHP-Parser probe](../benchmarks/coverage/apps/README.md#check-the-token-maps)
+checks an unmodified method that combines all three loops.
+
 ## Replay in PHP
 
-The native loop visits values in PHP iteration order, skipping deleted entries and ignoring keys. It checks each value before running the body, even if a branch would skip its use. A reference (including a reference to an integer), any other non-integer, arithmetic overflow or an exceptional division discards all partial results. Zend runs the original body from the beginning with the original arguments, preserving PHP conversions, warnings and exceptions. A late failure can therefore cost nearly two passes.
+The integer reduction visits values in PHP iteration order, skipping deleted entries and ignoring keys. It checks each value before running the body, even if a branch would skip its use. A reference (including a reference to an integer), any other non-integer, arithmetic overflow or an exceptional division discards all partial results. Zend runs the original body from the beginning with the original arguments, preserving PHP conversions, warnings and exceptions. A late failure can therefore cost nearly two passes.
 
 A subsequent `declare` directive, including `declare(ticks=1)`, stops function discovery so tick callbacks remain under Zend's control. The loop checks for a pending VM interrupt on the first value and every 1,024 values thereafter. Detection also triggers replay. Exact signal timing can differ from stock PHP.
 

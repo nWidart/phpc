@@ -92,7 +92,7 @@ Zend creates both closures and captures the value 3. It handles invocation, name
 
 ## Methods of named classes
 
-An ordinary class can follow imports or statements. Zend resolves the call, checks visibility and binds the receiver. The compiler considers each method separately. Eligible methods can be static or instance methods, public, protected or private. They follow the strict integer rules above. Magic methods, `foreach` in methods, calls through `static::`, and methods with observable effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
+An ordinary class can follow imports or statements. Zend resolves the call, checks visibility and binds the receiver. The compiler considers each method separately. Eligible methods can be static or instance methods, public, protected or private. Methods that return integers follow the rules above. Methods that [build arrays](integer-reductions.md#sequential-loops-and-property-tables) can also use by-value `foreach`. Magic methods, calls through `static::` and methods with observable effects stay in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
 ## Typed property reads
 
@@ -113,7 +113,7 @@ class Pricing {
 
 An eligible instance method can read a directly declared `int` property, including a promoted or readonly property. A method with no arguments needs at least one such read. The scanner recognizes a literal property name, an explicit integer type and visibility. Use one declaration per property. Access through another receiver, static or computed names, nullable types, assignments and general object operations remain in PHP.
 
-The native helper takes the receiver from the calling Zend frame. It verifies the exact declaring class and ordinary object handlers. Every distinct read site checks live property metadata, rejects hooks, and requires an initialized integer slot. A subclass executing its parent's implementation, a lazy receiver, a proxy, an unset property, a reference or arithmetic overflow returns control to the original PHP body. No speculative property handler runs. An override can have its own compiled implementation.
+For integer results, the native helper takes the receiver from the calling Zend frame. It verifies the exact declaring class and ordinary object handlers. Every distinct read site checks live property metadata, rejects hooks, and requires an initialized integer slot. A subclass executing its parent's implementation, a lazy receiver, a proxy, an unset property, a reference or arithmetic overflow returns control to the original PHP body. No speculative property handler runs. An override can have its own compiled implementation. An array builder reading a declared array property can also accept a child with a compatible slot layout, provided the builder inlines no instance methods.
 
 Each read site retains the checked integer for the remainder of that invocation. A skipped branch or a loop with zero trips never reads its property. The compiler allows no object writes or observable calls in the region. All retained values die on return or replay. Methods with property reads cannot be inlined into free functions. `PHPC_ANALYSIS=1` reports `reads_properties` for these methods.
 

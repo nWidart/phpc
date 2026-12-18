@@ -106,9 +106,13 @@ static void script_variables(zval *vars, const char *target)
 {
     const char *entry = ENTRY;
     const char *script = strrchr(entry, '/');
+#ifdef PHPC_DOCUMENT_ROOT
+    variable(vars, "DOCUMENT_ROOT", PHPC_DOCUMENT_ROOT);
+#else
     char *root = estrndup(entry, script - entry);
     variable(vars, "DOCUMENT_ROOT", root);
     efree(root);
+#endif
     variable(vars, "SCRIPT_FILENAME", ENTRY);
     variable(vars, "SCRIPT_NAME", script);
 
