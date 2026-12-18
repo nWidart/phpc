@@ -12,7 +12,7 @@ This includes the language fixtures, [standard library](stdlib/README.md)
 fixtures, [extension tests](../docs/extensions.md) and the self-contained
 [application checks](applications/README.md). The standard library and
 application guides also describe separate runs with trusted upstream PHP,
-Symfony, Laravel and Composer installations.
+Symfony, Laravel, Twig and Composer installations.
 
 ## Language fixtures
 

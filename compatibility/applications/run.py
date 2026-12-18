@@ -2,6 +2,7 @@
 """Offline application parity. Only use audited local Composer installations."""
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ REPOSITORY_TEST = "526144f34e9e38f32578ee8c2e42ac28ff0abaac1fbb1f4fe548c0cfc771f
 REQUIRE = {
     "symfony": ["symfony/console", "symfony/dependency-injection"],
     "laravel": ["laravel/framework"],
+    "twig": ["twig/twig"],
     "packages": ["brick/math", "doctrine/inflector", "guzzlehttp/psr7"],
     "upstream": ["laravel/framework", "phpunit/phpunit"],
 }
@@ -56,6 +58,11 @@ CASES = {
             b' Supported methods: GET, HEAD."\n}\n'
         ))),
     ],
+    "twig": [
+        (["hall", "10"], Output(stdout=b"<h1>Arts &amp; Crafts</h1>\n<p>81 seats available</p>\n")),
+        (["missing", "0"], Output(3, stderr=b"Twig\\Error\\LoaderError\n")),
+        (["hall", "12"], Output(stdout=b"<h1>Arts &amp; Crafts</h1>\n<p>79 seats available</p>\n")),
+    ],
     "packages": [
         (["1000000000000000000"], Output(stdout=b"/galleries Arts & Crafts 91000000000000000000\n")),
         (["invalid"], Output(3, stderr=b"Brick\\Math\\Exception\\NumberFormatException\n")),
@@ -84,6 +91,15 @@ def build(cmd, cwd, env):
                          f"{(result.stdout + result.stderr)[-1800:].decode(errors='replace')}")
 
 
+def twig_versions(records):
+    lock = json.loads((HERE / "twig-dependencies/composer.lock").read_bytes())
+    pins = {p["name"]: (p["version"], p["dist"]["reference"]) for p in lock["packages"]}
+    found = {p["name"]: (p["version"], p.get("dist", {}).get("reference"))
+             for p in records if p["name"] in pins}
+    compare("Twig installation", pins, found)
+    return {name: version for name, (version, _) in pins.items()}
+
+
 def install(suite, vendor, src, env):
     # Supply only library distributions from the specified Composer 2 installation.
     # Composer resolves their dependencies locally and mirrors the needed directories.
@@ -91,6 +107,7 @@ def install(suite, vendor, src, env):
     if not composer:
         raise ValueError("Composer 2 required on PATH")
     records = json.loads((vendor / "composer/installed.json").read_bytes())["packages"]
+    pins = twig_versions(records) if suite == "twig" else None
     repo = []
     for package in records:
         name = package["name"]
@@ -127,6 +144,8 @@ def install(suite, vendor, src, env):
     (src / "composer.lock").unlink()
     installed = json.loads((src / "vendor/composer/installed.json").read_bytes())["packages"]
     versions = {p["name"]: p["version"] for p in installed}
+    if pins is not None:
+        compare("resolved Twig dependency tree", pins, versions)
     digest = hashlib.sha256(json.dumps(versions, sort_keys=True).encode()).hexdigest()
     print(suite, " ".join(f"{n}={versions[n]}" for n in REQUIRE[suite]),
           f"({len(versions)} packages, versions sha256={digest})", flush=True)
@@ -153,12 +172,31 @@ def invoke(cmd, work, env):
                                      LARAVEL_STORAGE_PATH=state, VIEW_COMPILED_PATH=str(views)))
 
 
+def twig_cache(state):
+    files = list(state.rglob("*.php"))
+    if len(files) != 1 or not files[0].stat().st_size:
+        raise ValueError("expected one compiled Twig template")
+    template = files[0]
+    info = template.stat()
+    return template, info.st_ino, info.st_mtime_ns, hashlib.sha256(template.read_bytes()).hexdigest()
+
+
 def check_cases(suite, mode, cmd, work, env, reference=None):
     results = []
-    for index, (args, expected) in enumerate(CASES[suite]):
-        result = invoke([*cmd, *args], work, env)
-        compare(f"{suite} {mode} {args}", expected if reference is None else reference[index], result)
-        results.append(result)
+    with (tempfile.TemporaryDirectory(dir=work) if suite == "twig" else nullcontext()) as state:
+        for index, (args, expected) in enumerate(CASES[suite]):
+            if suite == "twig":
+                # Only this sequence shares generated state across processes.
+                result = execute([*cmd, *args], work, dict(env, PHPC_STATE_DIR=state))
+            else:
+                result = invoke([*cmd, *args], work, env)
+            compare(f"{suite} {mode} {args}", expected if reference is None else reference[index], result)
+            if suite == "twig":
+                if index == 0:
+                    cold = twig_cache(Path(state))
+                else:
+                    compare("reused Twig cache", cold, twig_cache(Path(state)))
+            results.append(result)
     print(f"PASS {suite} {mode} ({len(results)})", flush=True)
     return results
 
@@ -170,7 +208,10 @@ def check_trace(suite, mode, cmd, work, env):
     compare(f"{suite} {mode} trace", expected, traced._replace(stderr=b""))
     if suite != "upstream" and not re.search(rb"^phpc_native_\d+ native$", traced.stderr, re.M):
         raise ValueError(f"{suite} {mode} missing native dispatch")
-    if mode == "vm" and not re.search(rb"^phpc_vm .*vendor/", traced.stderr, re.M):
+    vendor = rb"^phpc_vm .*vendor/"
+    if suite == "twig":
+        vendor += rb"twig/twig/src/Environment\.php$"
+    if mode == "vm" and not re.search(vendor, traced.stderr, re.M):
         raise ValueError(f"{suite} missing vendor VM dispatch")
 
 
