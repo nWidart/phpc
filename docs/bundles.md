@@ -58,6 +58,15 @@ Keep the original tree in place, including the entry if the application reads it
 
 Local and file-backed roots accept the same ASCII characters as module names plus spaces. The root must be a directory below `/` and outside `/__phpc__`. The entry cannot be a symlink and dependency paths must resolve to their declared locations. Each module in a file-backed mode adds a PHP CLI argument, so the system argument limit applies. Local bundles use manifest format 2. The default format 1 and standalone builds retain the virtual root and need no source tree.
 
+## Object lifetime
+
+The cache compiler disables OPcache's dead-code elimination pass by default.
+That pass can release a local array and destroy its objects before a fiber
+suspends. The stock CLI keeps the array until the function returns. An explicit
+`opcache.optimization_level` setting takes precedence. The change applies
+during pack and cache regeneration, leaving the application's INI unchanged.
+Repack existing bundles to pick it up. Retaining locals can increase memory use.
+
 ## Diagnostics
 
 Execution follows `php -n` for error display. The packer asks OPcache to record compiler warnings so PHP reports them at module load time, including in dependencies. Fatal compile errors still reject the bundle. When tokenization or module compilation fails, phpc checks the original file with `php -n -l` without executing it. If PHP confirms a compile error, phpc reports the CLI diagnostic with the original absolute path and exits 255. It omits the lint command’s final summary. Other build failures retain the phpc diagnostic. Explicit writes to stderr stay on stderr. On Unix, `phpc run` and `phpc exec` report child signals and exit with 128 plus the signal number.

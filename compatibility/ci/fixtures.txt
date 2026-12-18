@@ -7,6 +7,7 @@ destructuring.phpt
 diagnostics.phpt
 enum.phpt
 exceptions.phpt
+fiber-lifetime.phpt
 fibers.phpt
 foreach.phpt
 generators.phpt

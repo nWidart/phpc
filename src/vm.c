@@ -1,6 +1,7 @@
 // Experimental CLI loader. OPcache indexes bytecode by system ID and opened_path.
 // Use the same logical names during compilation and after moving the bundle.
 #include <Zend/zend_system_id.h>
+#include <Zend/Optimizer/zend_optimizer.h>
 #include <main/fopen_wrappers.h>
 #define PHPC_VM_LOADER
 #define VM_ROOT "/__phpc__/"
@@ -160,6 +161,24 @@ ZEND_BEGIN_ARG_INFO_EX(module_args, 0, 0, 2)
     ZEND_ARG_TYPE_INFO(0, name, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
+// OPcache's dead-code pass can replace a local assignment with FREE,
+// destroying objects before the function returns (even before a fiber
+// suspends). Preserve CLI lifetimes while building the cache. Respect
+// explicit optimization levels and leave the application INI untouched.
+static bool vm_preserve_lifetimes(void)
+{
+    static const char key[] = "opcache.optimization_level";
+    if (cfg_get_entry(ZEND_STRL(key))) return true;
+    zend_long level = INI_INT(key);
+    if (!(level & ZEND_OPTIMIZER_PASS_14)) return true;
+    zend_string *name = zend_string_init(ZEND_STRL(key), 0);
+    zend_string *value = zend_long_to_str(level & ~ZEND_OPTIMIZER_PASS_14);
+    zend_result result = zend_alter_ini_entry(name, value, PHP_INI_SYSTEM, PHP_INI_STAGE_RUNTIME);
+    zend_string_release(value);
+    zend_string_release(name);
+    return result == SUCCESS;
+}
+
 // Called by the packer in an isolated CLI process, before any application code.
 PHP_FUNCTION(phpc_compile_module)
 {
@@ -175,6 +194,7 @@ PHP_FUNCTION(phpc_compile_module)
                        : (!zend_string_starts_with_literal(name, VM_ROOT) || strstr(ZSTR_VAL(name), "..")))) {
         RETURN_FALSE;
     }
+    if (!vm_preserve_lifetimes()) RETURN_FALSE;
     zend_file_handle file;
     zend_stream_init_filename_ex(&file, source);
     if (zend_stream_open(&file) == FAILURE) {
