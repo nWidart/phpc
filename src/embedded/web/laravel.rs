@@ -25,12 +25,19 @@ struct Inventory {
 }
 
 fn inspect(project: &Project, root: &Path, policy: Option<&Path>) -> Result<Inventory> {
-    if project.entry != "public/index.php"
+    // The entry is public/index.php or another front controller beside it,
+    // such as a persistent worker entry. Assets are served from public/.
+    let front = project
+        .entry
+        .strip_prefix("public/")
+        .and_then(|name| name.strip_suffix(".php"))
+        .is_some_and(|stem| !stem.is_empty() && !stem.contains('/'));
+    if !front
         || !project.files.iter().any(|f| f == BOOT)
         || !project.packages.iter().any(|p| p == "laravel/framework")
     {
         return Err(
-            "expected an installed Laravel application with public/index.php and bootstrap/app.php"
+            "expected an installed Laravel application with a front controller in public/ and bootstrap/app.php"
                 .into(),
         );
     }

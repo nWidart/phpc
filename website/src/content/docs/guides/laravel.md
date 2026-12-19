@@ -3,7 +3,7 @@ title: Serve a Laravel app
 description: Preview Laravel 13 with Blade and Vite, then run it from a single executable.
 ---
 
-Use a configured Laravel 13 application with the standard `public/index.php` and a standard `bootstrap/app.php` that returns an application. The executable runs that front controller and Laravel's HTTP kernel with embedded PHP on the [Rust HTTP server](../web/#export-one-executable). It needs no Artisan server. It can serve the app even when phpc finds zero native functions.
+Use a configured Laravel 13 application with the standard `public/index.php` and a standard `bootstrap/app.php` that returns an application. The executable runs that front controller and Laravel's HTTP kernel with embedded PHP on the [Rust HTTP server](../web/#export-one-executable). It needs no Artisan server. It can serve the app even when phpc finds zero native functions. To boot the application once per web worker instead of once per request, see [persistent workers](../persistent-workers/#run-a-laravel-application).
 
 For a container build, follow [Docker Compose](../docker/). For a separate Artisan command, use a [PHP directory build](#build-directories-for-php-and-artisan).
 

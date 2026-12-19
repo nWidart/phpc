@@ -103,6 +103,40 @@ fn passive_laravel_inventory_only_applies_reviewed_paths() {
 }
 
 #[test]
+fn laravel_entry_is_a_front_controller_in_public() {
+    let dir = fixture();
+    let root = dir.path();
+    // A persistent worker entry beside public/index.php is accepted.
+    for path in [
+        "public/worker.php",
+        "worker.php",
+        "public/nested/worker.php",
+    ] {
+        write(root, path, "<?php throw new Exception('executed');");
+    }
+    let audit = |entry: &str| {
+        Command::new(env!("CARGO_BIN_EXE_phpc"))
+            .current_dir(root)
+            .args(["audit", "--laravel", entry])
+            .output()
+            .unwrap()
+    };
+    let report = audit("public/worker.php");
+    assert!(report.status.success(), "{report:?}");
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(report["entry"], "public/worker.php");
+    for entry in ["worker.php", "public/nested/worker.php"] {
+        let rejected = audit(entry);
+        assert!(!rejected.status.success(), "{entry}");
+        assert!(
+            String::from_utf8_lossy(&rejected.stderr).contains("front controller in public/"),
+            "{rejected:?}"
+        );
+    }
+    assert!(!root.join("executed").exists());
+}
+
+#[test]
 fn vite_checks_literal_entries_imports_and_only_servable_files() {
     let dir = fixture();
     let root = dir.path();
