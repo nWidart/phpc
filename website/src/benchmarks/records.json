@@ -1,5 +1,16 @@
 [
   {
+    "source": "app-baseline/2026-12-19",
+    "published": "2026-12-19T23:17:21+01:00",
+    "measured": "2026-12-19",
+    "commit": "eb99d97",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Cold Laravel JSON request, one process each, session 1 · median ms per process · lower is better",
+    "rows": [["Stock PHP", 75.94], ["phpc build", 76.59], ["Composer VM", 100.41]],
+    "note": "A moved phpc build --composer matched stock PHP cold and warm. The packaged VM started slower for Laravel and Symfony but served warm requests 3.9 to 7.9% faster. WordPress ran in a build at stock speed; its VM and warm requests are unsupported."
+  },
+  {
     "source": "single-call/2026-12-19",
     "published": "2026-12-19T23:14:11+01:00",
     "measured": "2026-12-19",

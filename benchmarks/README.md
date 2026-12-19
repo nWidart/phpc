@@ -19,6 +19,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | 150,000 JSON orders in one process | 99 ms, vs 217 ms for `php -n` and 269 ms for FrankenPHP. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
 | One JSON order, runtime already unpacked | 59 ms, vs 57 ms for `php -n` and 31 ms for FrankenPHP. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
 | First launch with the macOS launcher | 1.9 to 2.2 s, which includes unpacking the runtime. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
+| Laravel, Symfony and WordPress, one request per process | `phpc build --composer` matched stock PHP: 76.59 vs 75.94 ms per cold Laravel request. The packaged VM started slower, 100.41 ms, and served warm requests 3.9 to 7.9% faster. Measured at `9cd82b1`. | [app baseline](app-baseline/2026-12-19.md) |
 | Laravel request, warm, in process | 4,206 req/s with `--laravel-http`, vs 3,522 for stock PHP. Go and Rust peers run 8.8× and 12.6× faster. | [re-run](rerun-2026-12-18.md#laravel-in-one-process) |
 | Laravel, 8 persistent workers | 35,175 req/s, vs 25,476 for stock PHP. | [re-run](rerun-2026-12-18.md#laravel-worker-pool) |
 | Laravel executable size | 39.5 MB, down from 135 MB. Flat since `389c107`. | [compact](compact.md), [re-run](rerun-2026-12-18.md#compact-archives) |
@@ -60,6 +61,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [Laravel, Symfony and WordPress against stock PHP](app-baseline/2026-12-19.md) | Cold processes and warm in-process requests under a moved `phpc build --composer` and the packaged Composer VM. |
 | [Direct VM inflation at CLI startup](coverage/arena-loader.md) | Compare first launch, repeat latency and peak RSS for a large literal, Symfony Console and Laravel JSON with compressed and raw modules. |
 | [Module loading and property reads](coverage/loading.md) | Historical CLI launches and isolated getter and loop costs. |
 | [Module selection, startup and peak memory](coverage/module-startup.md) | Compare size-only, static and trained selection under matched caps in four Composer applications. |
