@@ -1,5 +1,16 @@
 [
   {
+    "source": "web/fpm",
+    "published": "2026-12-19T09:12:02+01:00",
+    "measured": "2026-12-19",
+    "commit": "4729f41",
+    "group": "runtime",
+    "outcome": "mixed",
+    "metric": "Sustained mixed HTTP traffic · four clients · requests/s · higher is better",
+    "rows": [["PHP-FPM", 9478], ["phpc", 7683]],
+    "note": "Behind Nginx, phpc served 19% fewer mixed requests per second than PHP-FPM. It improved p95 but raised p99. On 20,000-line quotes alone, phpc served 7,944 requests/s against 2,689 for FPM."
+  },
+  {
     "source": "web/module-storage",
     "published": "2026-12-19T08:57:28+01:00",
     "measured": "2026-12-19",
