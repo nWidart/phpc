@@ -1,0 +1,48 @@
+name: PHPT impact observation
+
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Trusted main ancestor (full SHA, default HEAD^)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    if: github.ref == 'refs/heads/main' && github.repository == 'nWidart/phpc'
+    runs-on: ubuntu-24.04-arm
+    container: php:8.4-cli-bookworm
+    timeout-minutes: 25
+    steps:
+      - name: Install coverage tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates clang curl git libclang-rt-dev llvm python3 zlib1g-dev
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --component llvm-tools-preview
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check controls
+        run: python3 -B -m unittest discover -s compatibility/impact
+      - name: Observe reviewed PHPTs
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 -B compatibility/impact/observe.py --base "$BASE" > impact.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phpt-impact
+          path: impact.json
+          retention-days: 14
+          if-no-files-found: warn
