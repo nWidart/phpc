@@ -77,7 +77,7 @@ fn tool_hint(line: &str) -> Option<&'static str> {
     };
     if line.contains("cannot find -l") || line.contains("unable to find library -l") {
         return Some(
-            "Install the missing development packages listed for Debian 12 in https://github.com/nWidart/phpc/blob/main/docs/installation.md",
+            "Install the missing development packages listed for Debian 12 in https://nwidart.github.io/phpc/getting-started/check/#repair-the-host-toolchain",
         );
     }
     if line.contains("library not found for -l")
