@@ -6,10 +6,9 @@ Use Apple Silicon macOS or Debian 12 amd64 or arm64. For local compilation and `
 
 ## Composer project
 
-Add the [Composer repository](https://nwidart.github.io/phpc/composer/packages.json) to a Composer 2 project. These commands also upgrade projects that required `^0.1.0`. Existing projects can stay on that version until ready to upgrade.
+Install [nwidart/phpc from Packagist](https://packagist.org/packages/nwidart/phpc) with Composer 2. These commands also upgrade projects that required `^0.1.0`.
 
 ```sh
-composer config repositories.phpc composer https://nwidart.github.io/phpc/composer
 composer require --dev 'nwidart/phpc:^0.2.0'
 vendor/bin/phpc --install-sdk
 vendor/bin/phpc --version
@@ -21,7 +20,9 @@ With Docker running, build a single script from your project directory into a ne
 vendor/bin/phpc compile --docker sum.php -o sum-linux
 ```
 
-Composer installs a [shell launcher](../packages/composer/bin/phpc) as a development dependency. It runs no package install scripts. Commit `composer.json` and `composer.lock` to share the same launcher. The lock records a GitHub URL pinned to a full commit and the launcher's checksum. The launcher stays out of `composer install --no-dev`.
+Composer installs a [shell launcher](../packages/composer/bin/phpc) as a development dependency. It runs no package install scripts. Commit `composer.json` and `composer.lock` to share the same launcher. The lock records the exact source commit. The launcher stays out of `composer install --no-dev`.
+
+Existing projects can keep the [GitHub Pages feed](https://nwidart.github.io/phpc/composer/packages.json). To switch to Packagist, remove the old entry with `composer config --unset repositories.phpc` if it points to that feed. Existing lock files still work.
 
 Only `--install-sdk` downloads the SDK. It requires curl, tar and either sha256sum or shasum. To install offline, supply the matching release archive instead.
 
@@ -70,3 +71,9 @@ brew test nwidart/tap/phpc
 ```
 
 The feed check verifies the previous version remains available, resolves the latest package, verifies the commit in the lock file and installs the launcher from a local mirror. The path repository check creates a temporary application and cache, disables Packagist and checks offline installation, checksum rejection, cache reuse, native compilation, argument forwarding, exit status and conflicts. The formula test checks the compiler version and an embedded native build. For a release update, verify every SDK archive against its published checksum, then update the formula in the tap, the Composer launcher, the [Composer feed](../website/src/pages/composer/packages.json.ts) and version assertions together.
+
+## Publish the Composer launcher
+
+Edit `packages/composer` here. The [Composer split workflow](../.github/workflows/composer-split.yml) publishes that directory to [phpc-composer](https://github.com/nWidart/phpc-composer) when it changes on `main`. It reads the version from `bin/phpc` because the SDK release precedes the launcher update. Publish the SDK first. The workflow checks for a published release and creates the matching tag only if missing. Existing tags stay fixed. Packagist follows the mirror automatically.
+
+To retry, run **Composer split** on `main`. The `COMPOSER_SPLIT_KEY` Actions secret holds the private half of a write-enabled deploy key scoped to the mirror.
