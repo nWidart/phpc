@@ -1,6 +1,6 @@
 ---
 title: Benchmarks
-description: Compare checkout CLI latency and warm Laravel throughput on an Apple M3 Max.
+description: Compare HTTP throughput behind Nginx, checkout CLI latency and warm Laravel requests.
 ---
 import Benchmark from '../../../Benchmark.astro';
 import { report, reports, base } from '../../../benchmarks/catalog';
@@ -13,9 +13,17 @@ import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
 [Native compilation](../../benchmarks/native/) · [JSON](../../benchmarks/json/) · [Laravel](../../benchmarks/laravel/) · [Startup & memory](../../benchmarks/startup/) · [Runtimes](../../benchmarks/runtime/) · [Methodology](../../benchmarks/methodology/)
 
-**Batch size changes the winner.** phpc finished the large batch first. FrankenPHP launched fastest for one order.
-
 These runs used PHP 8.4.29 NTS on one 16-core Apple M3 Max. The host was busy. Compare bars within each chart. Each scale starts at zero and ends at the largest value shown.
+
+## HTTP traffic behind Nginx
+
+<Benchmark caption={report('web-fpm').metric} decimals={0} rows={report('web-fpm').rows} />
+
+With four returning clients and two workers per backend, phpc handled **19% fewer mixed cart requests per second** than PHP-FPM. The 95th percentile improved from 0.832 to 0.630 ms, while the 99th rose from 2.245 to 3.219 ms.
+
+Only one in eight requests calculated a large quote. When every request calculated a 20,000-line quote, phpc served 7,944 requests/s and PHP-FPM served 2,689. This Docker Desktop test used Linux arm64, one CPU per backend and no TLS. It excluded framework boot.
+
+[HTTP setup, latency and stalls](../../benchmarks/reports/web-fpm/) · [First-page checks](../../benchmarks/reports/web-first-page/) · [HTTP server reference](../web/)
 
 ## One checkout order
 

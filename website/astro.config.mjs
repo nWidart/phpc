@@ -11,10 +11,11 @@ export default defineConfig({
     social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/nWidart/phpc' }],
     customCss: ['./src/theme.css'],
     sidebar: [
-      { label: 'Tutorials', items: ['tutorials/first-compile', 'tutorials/fallback'] },
-      { label: 'How-to guides', items: ['guides/composer', 'guides/laravel', 'guides/symfony',
+      { label: 'Tutorials', items: ['tutorials/first-page', 'tutorials/first-compile', 'tutorials/fallback'] },
+      { label: 'How-to guides', items: ['guides/web', 'guides/laravel', 'guides/docker',
+        'guides/composer', 'guides/symfony',
         'guides/executable', 'guides/bundles', 'guides/extensions', 'guides/audit'] },
-      { label: 'Reference', items: ['reference/commands', 'reference/builds'] },
+      { label: 'Reference', items: ['reference/commands', 'reference/web', 'reference/builds'] },
       { label: 'Benchmarks', items: [
         { slug: 'reference/benchmarks', label: 'Overview' },
         'benchmarks/timeline',

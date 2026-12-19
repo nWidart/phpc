@@ -1,6 +1,6 @@
 # phpc documentation
 
-Start with [your first compile](src/content/docs/tutorials/first-compile.md). The [Starlight](https://starlight.astro.build/) site adds search, benchmark graphs and links to the detailed engineering notes in this repository.
+Start with [your first web page](src/content/docs/tutorials/first-page.md) or [your first compile](src/content/docs/tutorials/first-compile.md). The [Starlight](https://starlight.astro.build/) site adds search, benchmark graphs and links to the detailed engineering notes in this repository.
 
 ## Run locally
 

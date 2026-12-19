@@ -2,7 +2,7 @@
 title: Check for PHP source
 ---
 
-Run an audit before packaging an installed Composer project without PHP source. Replace the entry path with yours.
+Run an audit before packaging an installed Composer project without PHP source. Replace the entry path with yours. For Laravel web apps, use the [Laravel inventory and Blade preparation](../laravel/#check-what-will-ship).
 
 ```sh
 phpc audit bin/console

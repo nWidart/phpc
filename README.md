@@ -1,10 +1,10 @@
 # phpc
 
-phpc compiles parts of a PHP application to native code and runs everything else in the normal PHP engine (Zend). It also packages Composer applications, including Laravel and Symfony, as a build directory or as a single executable.
+phpc compiles parts of a PHP application to native code and runs everything else in the normal PHP engine (Zend). It can serve a Composer or Laravel app from one executable containing a Rust HTTP server, PHP workers and public assets. It also packages CLI applications, including Symfony consoles.
 
 > **Status: experimental prototype. Do not use it in production.** It is tested on macOS arm64 with PHP 8.3 and 8.4, on Debian 12 arm64 with PHP 8.4, and on Linux x86-64 with PHP 8.4 in the official Docker image. Expect breaking changes.
 
-[Compile your first script](website/src/content/docs/tutorials/first-compile.md) · [Run the documentation site with benchmark graphs](website/README.md)
+[Serve your first page](website/src/content/docs/tutorials/first-page.md) · [Deploy with Docker](docs/docker.md#start-an-existing-app-with-compose) · [Compile your first script](website/src/content/docs/tutorials/first-compile.md) · [Run the documentation site with benchmark graphs](website/README.md)
 
 ## What to expect
 
@@ -64,7 +64,7 @@ Expect `18` on stdout and `phpc_native_0 native` on stderr. The executable conta
 
 **Experimental quickstarts** · [CLI and relocated export](docs/first-page.md#cli-quickstart) · [Compose and plain Docker](docs/first-page.md#docker-quickstart)
 
-For an installed Composer project, [preview with `phpc serve`](docs/serve.md) after setting up the phpc SDK. A configured Laravel app requires [explicit trust for Blade preparation](docs/serve.md#preview-laravel). Preview caches the same compiled server you can export below.
+With the SDK installed, run [`phpc serve`](docs/serve.md) in a Composer project with installed dependencies and built assets. Open the printed URL. Stop with Ctrl-C and restart after edits. Preview reuses unchanged builds. For Laravel, [review the inventory and configure runtime state](docs/serve.md#preview-laravel) before running `phpc serve --trust-laravel`.
 
 After [installing a matching phpc SDK](docs/sdk.md) or [building from source](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
 
