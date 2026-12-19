@@ -41,6 +41,6 @@ jobs:
         run: |
           PHPC_PREFIX="$(mktemp -d)/prefix"
           export PHPC_PREFIX
-          sh install-sdk.sh --tag v0.1.0
-          test "$("$PHPC_PREFIX/bin/phpc" --version)" = "phpc 0.1.0"
-          sh install-sdk.sh --use v0.1.0
+          sh install-sdk.sh
+          test "$("$PHPC_PREFIX/bin/phpc" --version)" = "phpc 0.2.0"
+          sh install-sdk.sh --use v0.2.0

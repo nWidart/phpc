@@ -35,7 +35,8 @@ vendor/bin/phpc --install-sdk "$archive"
 vendor/bin/phpc --install-sdk
 test ! -e "$COMPOSER_HOME/download"
 version=$(vendor/bin/phpc --version)
-test "$version" = "phpc 0.1.0"
+test "$version" = "phpc 0.2.0"
+vendor/bin/phpc --help | grep -F 'compile --docker'
 vendor/bin/phpc doctor > report
 grep -Fx 'OK  phpc compile' report
 cat > 'input script.php' <<'PHP'

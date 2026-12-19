@@ -17,17 +17,26 @@ export function GET() {
   const blob = (path: string) => execFileSync('git', ['show', `${sha}:${path}`]);
   const path = 'packages/composer/bin/phpc';
   const metadata = JSON.parse(blob('packages/composer/composer.json').toString());
-  const version = '0.1.0';
-  const pkg = {
+  const launcher = blob(path);
+  const version = /^version=v(\d+\.\d+\.\d+)$/m.exec(launcher.toString())?.[1];
+  if (!version) throw new Error('Missing SDK version in the committed launcher');
+
+  const release = (version: string, reference: string, shasum: string) => ({
     ...metadata,
     version,
     bin: ['phpc'], // Composer's file downloader uses the URL basename.
     dist: {
       type: 'file',
-      url: `https://raw.githubusercontent.com/${repo}/${sha}/${path}`,
-      reference: sha,
-      shasum: createHash('sha1').update(blob(path)).digest('hex'),
+      url: `https://raw.githubusercontent.com/${repo}/${reference}/${path}`,
+      reference,
+      shasum,
     },
+  });
+  // Keep the original launcher resolvable for projects constrained to ^0.1.
+  // Shallow Pages checkouts cannot read its Git blob from local history.
+  const versions = {
+    '0.1.0': release('0.1.0', '3a4be3c4a151fbfabc38a06d61c88de8f1217e1c', '8b06810496b180a3a21766df39115271f2936beb'),
+    [version]: release(version, sha, createHash('sha1').update(launcher).digest('hex')),
   };
-  return Response.json({ packages: { [pkg.name]: { [version]: pkg } } });
+  return Response.json({ packages: { [metadata.name]: versions } });
 }

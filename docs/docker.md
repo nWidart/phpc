@@ -7,7 +7,7 @@ Use Docker with BuildKit and Linux containers. The experimental images target **
 The Docker Hub image includes PHP, a compiler and a demo. Docker picks the native Linux amd64 or arm64 image. To verify the exact release, use the `trial=` reference in `phpc-trial-image.txt` from [GitHub Releases](https://github.com/nWidart/phpc/releases) in place of the tag.
 
 ```sh
-docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0
+docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.0
 ```
 
 Expect two calls returning 42 and an overflow handled by Zend. Follow the [script tutorial](../website/src/content/docs/tutorials/first-compile.md) to mount your own code. The trial supports `run` and `inspect`. Use the SDK or the web builder for embedded executables.

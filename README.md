@@ -16,10 +16,10 @@ Composer builds can also analyze [selected dependencies](docs/composer.md#native
 
 ## Try phpc with Docker
 
-With Docker running, try the [v0.1.0 release](https://github.com/nWidart/phpc/releases) on Linux amd64 or arm64, including Docker Desktop. The image includes a [demo](examples/demo.php). You need no checkout, PHP installation or compiler.
+With Docker running, try the [v0.2.0 release](https://github.com/nWidart/phpc/releases/tag/v0.2.0) on Linux amd64 or arm64, including Docker Desktop. The image includes a [demo](examples/demo.php). You need no checkout, PHP installation or compiler.
 
 ```sh
-docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0
+docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.0
 ```
 
 Expect `Direct call: 42` on stdout and both `native` and `fallback` on stderr. [Run your own script](website/src/content/docs/tutorials/first-compile.md) with a read-only mount. For web applications use the [Composer and Laravel starters](docs/first-page.md#docker-quickstart).

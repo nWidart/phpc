@@ -16,4 +16,4 @@ a690f7f2aa6435bd1fd7cbbd2216acb9acbb8c48c9721f2c195766375439eb13 https://deb.deb
 6c82171028adc66607915c8cc90f91ba482d2be48e1e96fb8b8fb9f937c3cbbf https://deb.debian.org/debian-security/pool/updates/main/g/glibc/libc6-dev_2.36-9+deb12u15_arm64.deb
 7ffbc27802c8b90b26edab2158a50f44d9d6ad729412875cf1f16234692d459d https://deb.debian.org/debian-security/pool/updates/main/l/linux/linux-libc-dev_6.1.195-1_arm64.deb
 d86143f08aa173aecd262358e9710a071f95b78ba0dd84971c25ebff39f78e05 https://deb.debian.org/debian-security/pool/updates/main/z/zlib/zlib1g-dev_1.2.13.dfsg-1+deb12u1_arm64.deb
-39a8051bde47b1538a58ad2d2351a3293e914e6acfbba059a6cfad32ef11b6ff https://github.com/nWidart/phpc/releases/download/v0.1.0/phpc-sdk-v0.1.0-aarch64-unknown-linux-gnu.tar.gz
+115cb9e68656481f5dff8ea2c1b36ce914e8d06aaf168acaf76aa117633473f4 https://github.com/nWidart/phpc/releases/download/v0.2.0/phpc-sdk-v0.2.0-aarch64-unknown-linux-gnu.tar.gz

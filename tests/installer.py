@@ -71,7 +71,7 @@ test "$7" = "https://github.com/nWidart/phpc/releases/download/v0.1.0/${7##*/}"
 test "$8" = -o
 cp "$DIST/${7##*/}" "$9"
 """)
-        self.install()
+        self.install("--tag", "v0.1.0")
         original = self.cli.resolve(strict=True)
         self.assertEqual(list(self.cli.parent.iterdir()), [self.cli])
         script(self.root / "curl", "exit 88")
