@@ -58,7 +58,13 @@ function classify(string $path, string $entry, string $mode, string $prepared): 
     try {
         foreach (@PhpToken::tokenize($bytes, TOKEN_PARSE) as $token) {
             if ($token->is([T_OPEN_TAG, T_OPEN_TAG_WITH_ECHO])) $php = true;
-            if ($token->id === T_HALT_COMPILER) return '__halt_compiler requires original bytes';
+            // Compiled bytecode keeps __COMPILER_HALT_OFFSET__ but never the trailing
+            // payload. Refuse files that name a way to read it, as src/vm.rs does.
+            // Precompiled templates never carry a payload contract.
+            if ($token->id === T_HALT_COMPILER && ($template
+                || preg_match('/__COMPILER_HALT_OFFSET__|__FILE__|phar/i', $bytes))) {
+                return '__halt_compiler payload requires original bytes';
+            }
         }
     } catch (ParseError $e) {
         return 'cannot parse with packaging PHP at line '.$e->getLine();

@@ -176,6 +176,60 @@ fn embedded_cli_runs_in_process_without_sources_or_scratch_files() {
 }
 
 #[test]
+fn embedded_entry_runs_code_before_halt_without_its_payload() {
+    let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping embedded halt test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let script = root.join("entry.php");
+    let binary = root.join("tool");
+    let build = |source: &str| {
+        fs::write(&script, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_phpc"))
+            .env("PHPC_EMBED_RUNTIME", &runtime)
+            .args(["standalone", "--embedded"])
+            .arg(&script)
+            .arg(&binary)
+            .output()
+            .unwrap()
+    };
+    let result = build("<?php readfile(__FILE__); __halt_compiler();data");
+    assert!(!result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("payloads read through __FILE__"),
+        "{result:?}"
+    );
+    assert!(!binary.exists());
+
+    // Zend/tests/ns_080.phpt with PHP-looking bytes after the halt.
+    let result = build(
+        "<?php\nnamespace foo {\necho \"hi\\n\";\n}\n__HALT_COMPILER();\n\
+         namespace unprocessed {\necho \"PAYLOAD_MARKER\\n\";\n}\n?>\n===DONE===\n",
+    );
+    assert!(result.status.success(), "{result:?}");
+    let stock = Command::new("php").arg("-n").arg(&script).output().unwrap();
+    assert!(
+        stock.status.success() && stock.stdout == b"hi\n",
+        "{stock:?}"
+    );
+    fs::remove_file(&script).unwrap();
+    let moved = root.join("moved");
+    fs::rename(&binary, &moved).unwrap();
+    assert!(
+        !fs::read(&moved)
+            .unwrap()
+            .windows(14)
+            .any(|w| w == b"PAYLOAD_MARKER")
+    );
+    let run = Command::new(&moved).env_clear().output().unwrap();
+    assert_eq!(run.status, stock.status, "{run:?}");
+    assert_eq!(run.stdout, stock.stdout);
+    assert!(run.stderr.is_empty(), "{run:?}");
+}
+
+#[test]
 fn rejects_damaged_bytecode_before_entry() {
     let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
         eprintln!("skipping embedded damage test: PHPC_EMBED_RUNTIME is unset");

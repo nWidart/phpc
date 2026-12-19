@@ -35,7 +35,7 @@ phpc pack path/to/main.php app.vm lib/math.php lib/messages.php
 phpc exec app.vm --flag "two words"
 ```
 
-The output directory must be new. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. The default bytecode-only format also rejects embedded compiler payloads. It compiles each file in a fresh CLI process without executing application statements.
+The output directory must be new. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. The default bytecode-only format omits [compiler payloads](#compiler-payloads) and rejects files that may read them. It compiles each file in a fresh CLI process without executing application statements.
 
 The default bytecode-only format supports [native kernels and guarded calls across modules](../../explanation/linked-calls/). Local and file-backed bundles compile native kernels only for the entry.
 
@@ -70,6 +70,14 @@ Format 3 records the initial output path because OPcache uses absolute keys. At 
 The default bundle sees `/__phpc__/main.php` as its filename and first argument. Use `require __DIR__ . '/lib/math.php';` for a bundled module. The loader normalizes dot segments under `/__phpc__/` and preserves include-once identity. A private launcher file satisfies the CLI's initial open. Zend compiles the virtual entry as the primary script so there is no extra require frame in backtraces.
 
 The [virtual path index](../audit/#logical-paths) supports file checks, directory iteration and sibling module lookup. PHP source reads, arbitrary resources and writable paths still require physical files. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
+
+### Compiler payloads
+
+PHP stops compiling a file at `__halt_compiler()` and leaves the remaining bytes as data. The default format, standalone builds and strict Composer builds compile the code before the halt and never include the bytes after it. Those bytes never run, even if they look like PHP. The bytecode records the `__COMPILER_HALT_OFFSET__` value. The file keeps its virtual name, so a read of its own source fails like any other source read.
+
+PHP code usually reads a payload by opening its own file. The packer cannot prove that a file never does this, so it refuses a file with `__halt_compiler()` that names `__COMPILER_HALT_OFFSET__`, `__FILE__` or `Phar` anywhere, case-insensitively. This also refuses some files that would run correctly. The refusal names the file and the matched text. Other ways to read the file, such as `$argv[0]` or `get_included_files()`, fail at runtime as for any module. Use `--local` to read the payload from the original file, or `--files` to distribute it with readable source.
+
+A halt inside a block or a bracketed namespace is a compile error. The packer reports the stock diagnostic and creates no bundle.
 
 INI parsing uses PHP's normal file loader. A virtual path has no readable source behind it. Keep INI files and other data on disk and pass a physical path. Repack existing bundles and rebuild standalone binaries to pick up changes to the embedded loader.
 
