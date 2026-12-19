@@ -59,33 +59,40 @@ pub fn rewrite(program: &Program, offset: usize) -> String {
         }
         if kernel.leaf().is_some() {
             // Separate the qualified call from a tightly spelled 'return$x'.
-            php.push_str(&format!(" {call} ?? "));
-        } else {
-            // No newlines. On NULL, Zend starts with the original parameters
-            // and none of the private, potentially partial native state.
-            // A class-table guard costs more than one trip. Test the original
-            // integer bound before crossing into C, without computing n + 1.
-            let mut gate = String::new();
-            if let Some(body) = kernel.integer()
-                && body.effects.inlined_static_calls != 0
-            {
-                for step in &body.steps {
-                    if let Step::Loop {
-                        start,
-                        limit,
-                        inclusive,
-                        ..
-                    } = step
-                    {
-                        let minimum = start + 2 - i64::from(*inclusive);
-                        gate = format!("{} >= {minimum} && ", kernel.params[*limit]);
-                    }
+            // Zend compiles the left side of '??' as an isset-style read,
+            // which never uses a frameless handler. '?:' reads it normally.
+            // A zero result also replays the original expression: the helper
+            // has no PHP-visible effects and the operation is pure, so PHP
+            // still evaluates it at most once and returns the same zero.
+            let original = &program.source[fallback.clone()];
+            php.push_str(&format!(" {call} ?: ({original})"));
+            cursor = fallback.end;
+            continue;
+        }
+        // No newlines. On NULL, Zend starts with the original parameters
+        // and none of the private, potentially partial native state.
+        // A class-table guard costs more than one trip. Test the original
+        // integer bound before crossing into C, without computing n + 1.
+        let mut gate = String::new();
+        if let Some(body) = kernel.integer()
+            && body.effects.inlined_static_calls != 0
+        {
+            for step in &body.steps {
+                if let Step::Loop {
+                    start,
+                    limit,
+                    inclusive,
+                    ..
+                } = step
+                {
+                    let minimum = start + 2 - i64::from(*inclusive);
+                    gate = format!("{} >= {minimum} && ", kernel.params[*limit]);
                 }
             }
-            php.push_str(&format!(
-                "if ({gate}({scratch} = {call}) !== \\null) return {scratch}; "
-            ));
         }
+        php.push_str(&format!(
+            "if ({gate}({scratch} = {call}) !== \\null) return {scratch}; "
+        ));
         php.push_str(&program.source[fallback.clone()]);
         cursor = fallback.end;
     }
@@ -230,11 +237,19 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
                 emit_json_entry(&mut kernels, i, *decoder, Some(key), &[])?;
             }
         }
-        writeln!(
-            entries,
+        let entry = format!(
             "ZEND_NS_FE(\"{}\", phpc_native_{i}, phpc_args_{i})",
             program.helper_namespace
-        )?;
+        );
+        if kernel.integer().is_some() && kernel.params.len() <= FRAMELESS_ARGS {
+            writeln!(
+                entries,
+                "#ifdef PHPC_FRAMELESS_{i}\n    ZEND_RAW_FENTRY(ZEND_NS_NAME(\"{}\", \"phpc_native_{i}\"), zif_phpc_native_{i}, phpc_args_{i}, 0, phpc_frameless_{i}, NULL)\n#else\n    {entry}\n#endif",
+                program.helper_namespace
+            )?;
+        } else {
+            writeln!(entries, "{entry}")?;
+        }
     }
     // Only emitted guards need the shared wrapper check. An ambiguous
     // binding can end guard emission early with an unconditional fallback.
@@ -472,7 +487,7 @@ fn emit_region(
     if body.effects.late_static {
         writeln!(
             c,
-            "    zend_class_entry *called = zend_get_called_scope(execute_data->prev_execute_data);"
+            "    zend_class_entry *called = zend_get_called_scope(caller);"
         )?;
         writeln!(
             c,
@@ -485,12 +500,12 @@ fn emit_region(
         let child = body.effects.reads_tables && body.effects.inlined_methods == 0;
         writeln!(
             c,
-            "    zend_object *receiver = phpc_receiver(execute_data, phpc_keys[{id}], {child});"
+            "    zend_object *receiver = phpc_receiver(caller, phpc_keys[{id}], {child});"
         )?;
         writeln!(c, "    if (!receiver) goto fallback;")?;
         writeln!(
             c,
-            "    zend_class_entry *scope = execute_data->prev_execute_data->func->common.scope;"
+            "    zend_class_entry *scope = caller->func->common.scope;"
         )?;
     }
     if body.effects.reads_properties {
@@ -869,6 +884,23 @@ fn emit_steps(
     Ok(checked)
 }
 
+// How the helper receives one argument. Every entry point parses with the
+// same Zend rules, then hands typed values to one shared kernel body.
+#[derive(Clone, Copy, PartialEq)]
+enum Param {
+    // Checked by the kernel body itself: no coercion at the boundary.
+    Raw,
+    Long,
+    NullableLong,
+    Str,
+    Array,
+}
+
+// Zend compiles a call to an internal function with frameless handlers for
+// this many arguments as one FRAMELESS_ICALL opcode: no call frame, no SEND
+// opcodes and no argument copies.
+const FRAMELESS_ARGS: usize = 3;
+
 fn emit_kernel(
     c: &mut String,
     i: usize,
@@ -890,68 +922,80 @@ fn emit_kernel(
     } else {
         n - body.closure.map_or(0, |c| c.captures)
     };
+    let params: Vec<Param> = (0..n)
+        .map(|p| {
+            if p >= guarded_from || body.mixed.contains(&p) {
+                Param::Raw
+            } else if body.nullable.contains(&p) {
+                Param::NullableLong
+            } else if body.array_param == Some(p) {
+                Param::Array
+            } else if body.strings.contains(&p) {
+                Param::Str
+            } else {
+                Param::Long
+            }
+        })
+        .collect();
     writeln!(
         c,
         "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, {result_type}, 1)"
     )?;
-    for p in 0..n {
-        if p >= guarded_from || body.mixed.contains(&p) {
-            writeln!(c, "    ZEND_ARG_INFO(0, arg{p})")?;
-            continue;
-        }
-        let kind = if body.array_param == Some(p) {
-            "IS_ARRAY"
-        } else if body.strings.contains(&p) {
-            "IS_STRING"
-        } else {
-            "IS_LONG"
+    for (p, param) in params.iter().enumerate() {
+        let (kind, nullable) = match param {
+            Param::Raw => {
+                writeln!(c, "    ZEND_ARG_INFO(0, arg{p})")?;
+                continue;
+            }
+            Param::Long => ("IS_LONG", 0),
+            Param::NullableLong => ("IS_LONG", 1),
+            Param::Str => ("IS_STRING", 0),
+            Param::Array => ("IS_ARRAY", 0),
         };
-        let nullable = u8::from(body.nullable.contains(&p));
         writeln!(c, "    ZEND_ARG_TYPE_INFO(0, arg{p}, {kind}, {nullable})")?;
     }
-    writeln!(c, "ZEND_END_ARG_INFO()\nPHP_FUNCTION(phpc_native_{i}) {{")?;
-    for slot in 0..body.slots {
-        let ty = if body.array_param == Some(slot) || body.tables.contains(&slot) {
+    writeln!(c, "ZEND_END_ARG_INFO()")?;
+    let slot_type = |slot: usize| {
+        if body.array_param == Some(slot) || body.tables.contains(&slot) {
             "HashTable *"
         } else if body.strings.contains(&slot) {
             "zend_string *"
         } else {
             "zend_long "
-        };
-        writeln!(c, "    {ty}v{slot};")?;
+        }
+    };
+    // The parsed arguments, as the kernel body's parameters and as the
+    // matching argument list. 'caller' is the PHP frame that made the call.
+    let mut formals = String::new();
+    let mut actuals = String::new();
+    for (p, param) in params.iter().enumerate() {
+        if *param == Param::Raw {
+            write!(formals, ", zval *raw{p}")?;
+            write!(actuals, ", raw{p}")?;
+            continue;
+        }
+        write!(formals, ", {}v{p}", slot_type(p))?;
+        write!(actuals, ", v{p}")?;
+        if *param == Param::NullableLong {
+            write!(formals, ", bool nonint{p}")?;
+            write!(actuals, ", nonint{p}")?;
+        }
     }
-    for p in body.mixed.iter().copied().chain(guarded_from..n) {
-        writeln!(c, "    zval *raw{p};")?;
+    writeln!(
+        c,
+        "static zend_always_inline void phpc_kernel_{i}(zval *return_value, zend_execute_data *caller{formals}) {{"
+    )?;
+    for slot in 0..body.slots {
+        if slot < n && params[slot] != Param::Raw {
+            continue;
+        }
+        writeln!(c, "    {}v{slot};", slot_type(slot))?;
     }
-    for p in body.nullable.iter().chain(&body.mixed) {
+    for p in &body.mixed {
         if Some(*p) == body.array_param {
             continue;
         }
         writeln!(c, "    bool nonint{p};")?;
-    }
-    if n == 0 {
-        writeln!(c, "    ZEND_PARSE_PARAMETERS_NONE();")?;
-    } else {
-        writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
-        for p in 0..n {
-            if p >= guarded_from || body.mixed.contains(&p) {
-                writeln!(c, "        Z_PARAM_ZVAL(raw{p})")?;
-                continue;
-            }
-            if body.nullable.contains(&p) {
-                writeln!(c, "        Z_PARAM_LONG_OR_NULL(v{p}, nonint{p})")?;
-                continue;
-            }
-            let parse = if body.array_param == Some(p) {
-                "Z_PARAM_ARRAY_HT"
-            } else if body.strings.contains(&p) {
-                "Z_PARAM_STR"
-            } else {
-                "Z_PARAM_LONG"
-            };
-            writeln!(c, "        {parse}(v{p})")?;
-        }
-        writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
     }
     if body.result == RegionResult::Array {
         writeln!(c, "    zval output; ZVAL_UNDEF(&output);")?;
@@ -1035,7 +1079,83 @@ fn emit_kernel(
     if body.result == RegionResult::Array {
         writeln!(c, "    if (!Z_ISUNDEF(output)) zval_ptr_dtor(&output);")?;
     }
-    writeln!(c, "    RETURN_NULL();\n}}")
+    writeln!(c, "    RETURN_NULL();\n}}")?;
+
+    // Ordinary entry: dynamic calls, observed calls and PHP before 8.4.
+    writeln!(c, "PHP_FUNCTION(phpc_native_{i}) {{")?;
+    for (p, param) in params.iter().enumerate() {
+        match param {
+            Param::Raw => writeln!(c, "    zval *raw{p};")?,
+            Param::NullableLong => writeln!(c, "    zend_long v{p}; bool nonint{p};")?,
+            _ => writeln!(c, "    {}v{p};", slot_type(p))?,
+        }
+    }
+    if n == 0 {
+        writeln!(c, "    ZEND_PARSE_PARAMETERS_NONE();")?;
+    } else {
+        writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
+        for (p, param) in params.iter().enumerate() {
+            let parse = match param {
+                Param::Raw => format!("Z_PARAM_ZVAL(raw{p})"),
+                Param::NullableLong => format!("Z_PARAM_LONG_OR_NULL(v{p}, nonint{p})"),
+                Param::Long => format!("Z_PARAM_LONG(v{p})"),
+                Param::Str => format!("Z_PARAM_STR(v{p})"),
+                Param::Array => format!("Z_PARAM_ARRAY_HT(v{p})"),
+            };
+            writeln!(c, "        {parse}")?;
+        }
+        writeln!(c, "    ZEND_PARSE_PARAMETERS_END();")?;
+    }
+    writeln!(
+        c,
+        "    phpc_kernel_{i}(return_value, execute_data->prev_execute_data{actuals});\n}}"
+    )?;
+    if n > FRAMELESS_ARGS {
+        return Ok(());
+    }
+    // Frameless entry for a call that Zend resolves at compile time. The
+    // caller's frame stays current, so it is the frame that made the call.
+    // Zend only selects it for an unobserved call with exactly n arguments.
+    writeln!(
+        c,
+        "#if PHP_VERSION_ID >= 80400\n#define PHPC_FRAMELESS_{i} 1\nZEND_FRAMELESS_FUNCTION(phpc_native_{i}, {n}) {{"
+    )?;
+    for (p, param) in params.iter().enumerate() {
+        let arg = p + 1;
+        match param {
+            Param::Raw => writeln!(c, "    zval *raw{p}; Z_FLF_PARAM_ZVAL({arg}, raw{p});")?,
+            Param::Long => writeln!(c, "    zend_long v{p}; Z_FLF_PARAM_LONG({arg}, v{p});")?,
+            Param::NullableLong => writeln!(
+                c,
+                "    zend_long v{p}; bool nonint{p}; Z_FLF_PARAM_LONG_OR_NULL({arg}, nonint{p}, v{p});"
+            )?,
+            Param::Str => writeln!(
+                c,
+                "    zend_string *v{p}; zval str{p}; Z_FLF_PARAM_STR({arg}, v{p}, str{p});"
+            )?,
+            Param::Array => writeln!(
+                c,
+                "    HashTable *v{p}; zval *array{p}; Z_FLF_PARAM_ARRAY({arg}, array{p}); v{p} = Z_ARRVAL_P(array{p});"
+            )?,
+        }
+    }
+    writeln!(
+        c,
+        "    phpc_kernel_{i}(return_value, EG(current_execute_data){actuals});"
+    )?;
+    if params.iter().any(|param| *param != Param::Raw) {
+        writeln!(c, "flf_clean:")?;
+        for (p, param) in params.iter().enumerate() {
+            if *param == Param::Str {
+                writeln!(c, "    Z_FLF_PARAM_FREE_STR({}, str{p})", p + 1)?;
+            }
+        }
+        writeln!(c, "    ;")?;
+    }
+    writeln!(
+        c,
+        "}}\nstatic const zend_frameless_function_info phpc_frameless_{i}[] = {{\n    {{ ZEND_FRAMELESS_FUNCTION_NAME(phpc_native_{i}, {n}), {n} }},\n    {{ 0 }},\n}};\n#endif"
+    )
 }
 
 // Reuse the object loop IR with validated field bounds. No PHP-visible
