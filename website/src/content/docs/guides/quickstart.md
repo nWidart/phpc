@@ -15,7 +15,7 @@ composer install --no-dev --optimize-autoloader --no-plugins --no-scripts
 phpc serve
 ```
 
-For Laravel replace the last command with the following. First export the existing application key, production settings, service addresses and [session and cache drivers](../laravel-web/#runtime-state). Use a dedicated private state directory outside the checkout. Review the [audit](../laravel-web/#build-and-run) before granting trust.
+For Laravel replace the last command with the following. First export the existing application key, production settings, service addresses and [session and cache drivers](../laravel/#runtime-state). Use a dedicated private state directory outside the checkout. Review the [audit](../laravel/#check-what-will-ship) before granting trust.
 
 ```sh
 npm ci --ignore-scripts

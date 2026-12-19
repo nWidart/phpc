@@ -17,7 +17,7 @@ export default defineConfig({
         'guides/composer', 'guides/symfony',
         'guides/executable', 'guides/bundles', 'guides/extensions', 'guides/audit',
         { label: 'In depth', collapsed: true, items: ['guides/quickstart', 'guides/preview',
-          'guides/web-builds', 'guides/web-operations', 'guides/laravel-web', 'guides/docker-builds',
+          'guides/web-builds', 'guides/web-operations', 'guides/docker-builds',
           'guides/composer-builds', 'guides/composer-reachability', 'guides/source-free',
           'guides/embedded', 'guides/standalone', 'guides/compiled-bundles',
           'guides/explicit-extensions', 'guides/profile-guided', 'guides/sdk', 'guides/packages'] }] },

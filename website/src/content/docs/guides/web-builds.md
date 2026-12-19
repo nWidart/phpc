@@ -4,7 +4,7 @@ title: Serve a compiled PHP application
 
 `phpc build --web -o ./site` produces one executable. Run `./site` to serve the application over HTTP on `127.0.0.1:8000`. The destination needs compatible system libraries. It needs no PHP installation, Composer, application source or phpc.
 
-This is experimental. Use it for local testing. Rust serves packaged public assets directly. Two PHP workers handle application requests by default. For a Laravel application, use the [Laravel web build](../laravel-web/). Terminate TLS separately.
+This is experimental. Use it for local testing. Rust serves packaged public assets directly. Two PHP workers handle application requests by default. For a Laravel application, use the [Laravel web build](../laravel/). Terminate TLS separately.
 
 ## Prepare the builder
 
@@ -47,7 +47,7 @@ Expect HTTP 200 for both requests, `Hello from PHP` in the HTML and a `text/css`
 
 For a local preview, [run `phpc serve`](../preview/) from an installed Composer application. It reuses unchanged builds and launches the compiled executable directly.
 
-For Laravel, [review the inventory and prepare Blade](../laravel-web/) with `phpc audit --laravel public/index.php` and `phpc build --web --trust-laravel -o ../site`. Only the second command boots the application.
+For Laravel, [review the inventory and prepare Blade](../laravel/) with `phpc audit --laravel public/index.php` and `phpc build --web --trust-laravel -o ../site`. Only the second command boots the application.
 
 Run from the application root with Composer 2. Install the dependencies the app needs before building.
 

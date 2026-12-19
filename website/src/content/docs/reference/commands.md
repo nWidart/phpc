@@ -41,7 +41,7 @@ Build commands need a new output path. The Docker starter can also restore missi
 
 ## Laravel options
 
-`audit --laravel` inspects the [web application](../../guides/laravel-web/) without booting providers. `serve --trust-laravel` and `build --web --trust-laravel` authorize provider execution and Blade preparation. The following optimization flags are separate.
+`audit --laravel` inspects the [web application](../../guides/laravel/) without booting providers. `serve --trust-laravel` and `build --web --trust-laravel` authorize provider execution and Blade preparation. The following optimization flags are separate.
 
 `build --composer` and `standalone --composer` or `--composer-vm` accept these experimental flags:
 
