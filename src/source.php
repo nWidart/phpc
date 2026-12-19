@@ -1,5 +1,5 @@
 <?php
-// Reviewed private Composer resources from examples/frameworks/laravel/composer.lock.
+// Reviewed private Composer resources from the Laravel and Symfony locks in examples/frameworks.
 // The XML declarations, stylesheet instruction and JS literals contain no PHP.
 // Keep the original bytes. A new path or different contents require fresh review.
 const REVIEWED_RESOURCES = [
@@ -7,6 +7,8 @@ const REVIEWED_RESOURCES = [
         => 'dca65bcca2773312fcc18f6221c65ff6558cfece463767547cf20384cfabdbc6',
     'vendor/laravel/framework/src/Illuminate/Foundation/resources/exceptions/renderer/dist/scripts.js'
         => '34fa0f2e4c49f0e60cc7fe027f5945fb2924016e2cc144ed628a00bab53f49e8',
+    'vendor/symfony/dependency-injection/Loader/schema/dic/services/services-1.0.xsd'
+        => '274ce2e2da41868cfe108b1563c2a066f5d178134a4fabc08b4f05a0b092d80c',
     'vendor/symfony/routing/Loader/schema/routing/routing-1.0.xsd'
         => '68200e8c531842780cb837348f9d1d78b33834e739c63839b6a7a0271547f40b',
     'vendor/symfony/translation/Resources/schemas/xliff-core-1.2-subset.xsd'
