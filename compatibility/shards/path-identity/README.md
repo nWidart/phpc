@@ -28,7 +28,7 @@ the entire stdout with the rendered template, including object IDs, line
 numbers, unrelated values and the final newline. Stderr must be empty.
 Only `closure_020` exits 255. All others exit zero.
 
-| Reviewed PHPT | Values checked | Expected virtual string lengths in dump order (bytes) |
+| Reviewed PHPT | Values checked | Verified virtual string lengths in dump order (bytes) |
 | --- | --- | --- |
 | `ext/json/tests/json_decode_exceptions.phpt` | Exception and first frame both use the same file | 12, 0, 36, 36, 11, 1 |
 | `ext/reflection/tests/ReflectionClass_FileInfo_basic.phpt` | User class filename and line range, internal class false results | 44 |
@@ -45,20 +45,45 @@ include a forged physical count on a virtual name that passes root
 translation, a character count for UTF-8 bytes, same-size file substitutions,
 altered closure and trace lines, changed unrelated strings and stray output.
 
-The smallest safe fix for a verified path representation difference is to
-report it separately and retain the strict mismatch. Rewriting arbitrary
-`string(N)` prefixes could hide incorrect PHP output. A wrong count, path,
-value, stream or exit fails the probe and needs investigation before
-attributing the difference to relocation. Packing and linking restrictions
-remain separate from runtime behavior.
-
-## Earlier two-case measurement on 2026-12-19
+## Seven-case result on 2026-12-19
 
 PHP 8.4.29 at `7d70f887545452179c543abf44c97d643498f62d`, macOS arm64,
 full v2 SDK CLI and registry, release compiler
 `bca4c7776a4d53aad7eb1e2016a749a3db92c3ba`. One worker, 30 seconds per
 subprocess. Compiler SHA-256 `437f7660fd3f71ed595847aa848f97ec00dc1fe9e71d19c88ae9a3855b251437`,
 `libphpc.a` SHA-256 `6adb2da557eff47cddc2908a7e20ee46d4a42c773e3f9f7030ab434741a19692`.
+
+The offline probe at `2d507da268ddce6ce10b54b68f47e72477edffc0` checked
+748 string lengths across 238 executions. All 84 `phpc run` transcripts
+matched stock exactly. Each of the 84 rows covers one case, path variant
+and bundle mode. A virtual row includes both VM and embedded.
+
+| Rows | Result |
+| ---: | --- |
+| 28 | Local and moved VMs matched stock exactly under the original and longer ASCII roots. |
+| 21 | Under both ASCII roots and the root containing `長`, VM and embedded differed from physical stock. Both matched every byte at the virtual path. |
+| 35 | Local and moved packing rejected the non-ASCII root. All modes rejected the spaced basename before target execution. |
+
+For example, `closure_034` printed 85 bytes for its name and 73 for its
+file under the original root, 81 and 69 after moving, and 37 and 25 in
+both virtual executions. The non-ASCII root gave 101 and 89 in stock and
+run, with the same 37 and 25 in both virtual executions.
+
+Separate driver runs over the seven original paths confirmed seven strict
+passes each for local and moved. Virtual VM and embedded each retained
+seven strict failures with `EXPECTATION_MATCH`. No case skipped or was
+unsupported. All four reports matched the probe's compiler hash and PHP
+fingerprint. The embedded report also matched the full SDK fingerprint.
+
+The only observed difference after successful execution was the path
+representation and its byte counts. These seven cases show no runtime
+defect. The smallest safe fix is to report that evidence separately and
+retain the strict mismatch. Rewriting arbitrary `string(N)` prefixes could
+hide incorrect PHP output. A wrong count, path, value, stream or exit
+fails the probe and needs investigation. The pack and link restrictions
+below still apply.
+
+## Earlier two-case measurement on 2026-12-19
 
 Each pair gives **JSON / Reflection** bytes. Stock and run agreed in every
 row. Physical counts depend on the temporary directory. Both virtual
