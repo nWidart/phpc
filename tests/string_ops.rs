@@ -203,3 +203,20 @@ var_dump($test('ab'), $ternary(-1), $dynamic(-5), $bit(3));
         "",
     );
 }
+
+#[test]
+fn boolean_method_results_cannot_be_substituted_for_integers() {
+    compare(
+        r#"<?php declare(strict_types=1);
+final class Flags {
+    public function enabled(string $s): bool { return \str_contains($s, 'a'); }
+    public function value(string $s): int {
+        if ($this->enabled($s) === 1) { return 7; }
+        return $this->enabled($s);
+    }
+}
+try { var_dump((new Flags)->value('a')); } catch (TypeError $e) { echo $e->getMessage(); }
+"#,
+        "phpc_native_0 native\nphpc_native_0 native\n",
+    );
+}

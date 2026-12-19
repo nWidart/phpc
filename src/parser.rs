@@ -4,14 +4,13 @@ mod discovery;
 mod json;
 mod reduction;
 mod scalars;
-use crate::ir::{StringOp, Text};
 mod tables;
 
 pub use discovery::{Skipped, report_skipped};
 
 use crate::ir::{
     ArrayKey, Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RegionResult, RowKind,
-    Step, Value,
+    Step, StringOp, Text, Value,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1315,6 +1314,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         arity: usize,
         external: bool,
     ) -> Option<Value> {
+        // A boolean slot stores 0 or 1 internally. PHP still distinguishes
+        // true from 1 at strict comparisons and typed return boundaries.
+        if callee.effects.returns_bool {
+            return None;
+        }
         self.expect("(")?;
         let mut args = Vec::new();
         for i in 0..arity {
