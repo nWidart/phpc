@@ -442,13 +442,26 @@ fn resource_classification_is_independent_of_short_open_tag() {
         ("echo.html", b"<p><?= 42 ?></p>", blocked),
         ("doc.xml", br#"<?xml version="1.0"?><doc/>"#, blocked),
         ("style.svg", b"<svg><?style color?></svg>", blocked),
+        // The exact name of a reviewed resource cannot admit different bytes.
+        (
+            "vendor/symfony/translation/Resources/schemas/xml.xsd",
+            b"<?xml version='1.0'?><? echo 1; ?>",
+            blocked,
+        ),
+        (
+            "vendor/laravel/framework/src/Illuminate/Foundation/resources/exceptions/renderer/dist/scripts.js",
+            b"const marker = '<?';",
+            blocked,
+        ),
         ("safe.bin", b"\xff\0< ?\r\n?>", "resource"),
         ("safe.xml", b"<doc/>", "resource"),
         ("code.php", b"<?php return 42;", "module"),
         ("view.phtml", b"<p><?= 42 ?></p>", "module"),
     ];
     for (name, bytes, _) in cases {
-        fs::write(dir.path().join(name), bytes).unwrap();
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
     }
     let expected: Vec<_> = cases.iter().map(|case| case.2).collect();
     for setting in ["short_open_tag=0", "short_open_tag=1"] {

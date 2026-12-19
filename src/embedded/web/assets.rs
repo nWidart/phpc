@@ -118,7 +118,7 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    // Match source.php regardless of the builder's short_open_tag setting.
+    // Public assets and Vite manifests have no reviewed vendor exceptions.
     if bytes.windows(2).any(|s| s == b"<?") {
         return Err(format!("PHP tag in web asset: {}", path.display()).into());
     }
