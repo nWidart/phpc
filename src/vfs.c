@@ -14,7 +14,64 @@ static bool virtual_path(const char *path) {
     return !strncmp(path, VROOT, n) && (path[n] == '/' || path[n] == '\0');
 }
 
-// A directory contains its child basenames. A file maps to true.
+#ifdef PHPC_EMBEDDED
+extern int phpc_file_kind(const char *name);
+extern size_t phpc_lower_bound(const char *key);
+extern const char *phpc_path(size_t i);
+static zval module_node, asset_node, directory_node;
+
+// Return the first descendant of an existing directory. Append the
+// separator before searching so a sibling like "lib-old" cannot match.
+static size_t first_child(const char *name, char *prefix) {
+    if (!*name) { *prefix = 0; return 0; }
+    int n = snprintf(prefix, MAXPATHLEN, "%s/", name);
+    if (n < 0 || n >= MAXPATHLEN) return SIZE_MAX;
+    size_t i = phpc_lower_bound(prefix);
+    const char *child = phpc_path(i);
+    return child && !strncmp(child, prefix, n) ? i : SIZE_MAX;
+}
+
+static zval *embedded_node(const char *name) {
+    int kind = phpc_file_kind(name);
+    if (kind >= 0) return kind ? &asset_node : &module_node;
+    char prefix[MAXPATHLEN];
+    return first_child(name, prefix) == SIZE_MAX ? NULL : &directory_node;
+}
+
+// Materialize only a requested listing, once per request. Iterators own
+// independent positions. Stat, realpath and require never build listings.
+static zend_array *listing(const char *name) {
+    size_t len = strlen(name);
+    zval *cached = zend_hash_str_find(&paths, name, len);
+    if (cached) return Z_ARR_P(cached);
+    char prefix[MAXPATHLEN];
+    size_t i = first_child(name, prefix);
+    size_t base = strlen(prefix);
+    zval result;
+    array_init(&result);
+    add_next_index_string(&result, ".");
+    add_next_index_string(&result, "..");
+    const char *last_dir = NULL;
+    size_t last_len = 0;
+    for (const char *path; (path = phpc_path(i)) && !strncmp(path, prefix, base); ++i) {
+        const char *child = path + base;
+        if (last_dir && !strncmp(child, last_dir, last_len)) continue;
+        const char *end = strchr(child, '/');
+        if (end) {
+            last_dir = child;
+            last_len = (size_t)(end - child) + 1;
+            add_next_index_stringl(&result, child, last_len - 1);
+        } else {
+            add_next_index_string(&result, child);
+        }
+    }
+    zend_hash_str_add_new(&paths, name, len, &result);
+    return Z_ARR(result);
+}
+#endif
+
+// Embedded files use immutable markers. Physical bundles use their
+// existing request-local directory tree and separate resource inventory.
 static zval *path_node(const char *path, char *relative) {
     char canonical[MAXPATHLEN];
     if (strlen(path) >= sizeof(canonical) ||
@@ -25,7 +82,11 @@ static zval *path_node(const char *path, char *relative) {
     size_t len = strlen(name);
     if (len && name[len-1] == '/') canonical[strlen(canonical)-1] = 0;
     strcpy(relative, name);
+#ifdef PHPC_EMBEDDED
+    zval *node = embedded_node(name);
+#else
     zval *node = zend_hash_str_find(&paths, name, strlen(name));
+#endif
     if (node && Z_TYPE_P(node) != IS_ARRAY && path[strlen(path)-1] == '/') return NULL;
     return node;
 }
@@ -38,10 +99,6 @@ extern const unsigned char *phpc_asset(const char *name, size_t *size);
 static bool vm_known(zend_string *name) {
     char relative[MAXPATHLEN];
     zval *node = path_node(ZSTR_VAL(name), relative);
-#ifdef PHPC_EMBEDDED
-    size_t size;
-    if (node && phpc_asset(relative, &size)) return false;
-#endif
     return node && Z_TYPE_P(node) == IS_TRUE &&
         (!project_archive || zend_hash_str_exists(&project_index, relative, strlen(relative)));
 }
@@ -153,11 +210,16 @@ static php_stream *path_dir(php_stream_wrapper *wrapper, const char *url, const 
     zval *node = path_node(path, name);
     if (!node || Z_TYPE_P(node) != IS_ARRAY) return NULL;
     path_iter *it = ecalloc(1, sizeof(*it));
+#ifdef PHPC_EMBEDDED
+    it->names = listing(name);
+#else
     it->names = Z_ARR_P(node);
+#endif
     GC_ADDREF(it->names);
     return php_stream_alloc(&path_ops, it, NULL, "r");
 }
 
+#ifndef PHPC_EMBEDDED
 static void add_path(const char *path) {
     size_t parent_len = 0;
     for (const char *child = path; ; ) {
@@ -182,6 +244,8 @@ static void add_path(const char *path) {
         parent_len = length;
     }
 }
+
+#endif
 
 // realpath() bypasses streams. Keep non-virtual calls and argument
 // handling in the original implementation. Only active in the private VM loader.
@@ -267,7 +331,7 @@ static zval *glob_node(const char *path, bool metadata) {
     // The root listing contains "..". It can match as a directory entry,
     // but glob_open must never enumerate the host parent (or alias it to /).
     if (metadata && (!strcmp(path, VM_ROOT "..") || !strcmp(path, VM_ROOT "../"))) {
-        return zend_hash_str_find(&paths, "", 0);
+        return path_node(VROOT, relative);
     }
     zval *node = virtual_path(path) ? path_node(path, relative) : NULL;
     if (!node) errno = ENOENT;
@@ -287,14 +351,20 @@ static int glob_stat(const char *path, struct stat *sb) {
 static void *glob_open(const char *path) {
     if (!glob_budget) return NULL;
     --glob_budget;
-    zval *node = glob_node(path, false);
+    char relative[MAXPATHLEN];
+    zval *node = virtual_path(path) ? path_node(path, relative) : NULL;
+    if (!node) errno = ENOENT;
     if (!node) return NULL;
     if (Z_TYPE_P(node) != IS_ARRAY) {
         errno = ENOTDIR;
         return NULL;
     }
     glob_dir *dir = ecalloc(1, sizeof(*dir));
+#ifdef PHPC_EMBEDDED
+    dir->it.names = listing(relative);
+#else
     dir->it.names = Z_ARR_P(node);
+#endif
     return dir;
 }
 
@@ -404,16 +474,25 @@ static void paths_shutdown(void) {
     glob_fn = NULL;
 #endif
     paths_active = false;
+#ifdef PHPC_EMBEDDED
+    if (phpc_profile_enabled) phpc_profile_report(index_ns, load_ns, zend_hash_num_elements(&paths));
+#endif
     zend_hash_destroy(&paths);
 }
 
 static void paths_init(void) {
-#ifndef PHPC_EMBEDDED
+#ifdef PHPC_EMBEDDED
+    uint64_t start = phpc_profile_enabled ? phpc_now() : 0;
+    zend_hash_init(&paths, 8, NULL, ZVAL_PTR_DTOR, 0);
+    paths_active = true;
+    ZVAL_TRUE(&module_node);
+    ZVAL_FALSE(&asset_node);
+    ZVAL_EMPTY_ARRAY(&directory_node);
+#else
     char *index, line[1026];
     if (cfg_get_string("phpc.paths", &index) == FAILURE) return;
     FILE *input = fopen(index, "rb");
     if (!input) zend_error(E_ERROR, "phpc: missing path index");
-#endif
     zend_hash_init(&paths, 128, NULL, ZVAL_PTR_DTOR, 0);
     paths_active = true;
     zval root;
@@ -421,11 +500,6 @@ static void paths_init(void) {
     add_next_index_string(&root, ".");
     add_next_index_string(&root, "..");
     zend_hash_str_add_new(&paths, "", 0, &root);
-#ifdef PHPC_EMBEDDED
-    extern const char *phpc_path(size_t i);
-    const char *name;
-    for (size_t i = 0; (name = phpc_path(i)); ++i) add_path(name);
-#else
     while (fgets(line, sizeof(line), input)) {
         line[strcspn(line, "\n")] = 0;
         if (!*line || strlen(line) >= 1024) zend_error(E_ERROR, "phpc: invalid virtual path");
@@ -465,4 +539,7 @@ static void paths_init(void) {
     }
 #endif
     spl_realpath_hook(true);
+#ifdef PHPC_EMBEDDED
+    if (phpc_profile_enabled) index_ns = phpc_now() - start;
+#endif
 }

@@ -88,6 +88,26 @@
     "note": "HYBRID gained 1.8–2.3% over GCC CALL across Laravel JSON and Blade on one and four workers. The four-worker native compute control lost 5.5% in paired rounds on this busy Mac."
   },
   {
+    "source": "coverage/vendor-profiles",
+    "published": "2026-12-19T20:36:43+01:00",
+    "commit": "4d3cdf2",
+    "group": "native",
+    "outcome": "baseline",
+    "metric": "Historical stock PHP · median µs per repeat invocation · lower is better",
+    "rows": [["Monolog", 16.67], ["PHP-Parser", 135.83], ["PSR-7", 28.0]],
+    "note": "The observer measured 20 repeat calls per process after bootstrap. These workload profiles cannot establish a compiler speedup."
+  },
+  {
+    "source": "coverage/loading",
+    "published": "2026-12-19T20:36:43+01:00",
+    "commit": "4d3cdf2",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Historical CLI launch · median ms per process · lower is better",
+    "rows": [["Monolog default", 8.61], ["Monolog traced", 7.91], ["PHP-Parser default", 9.37], ["PHP-Parser traced", 8.29], ["PSR-7 default", 8.63], ["PSR-7 traced", 7.89]],
+    "note": "Trace selection used the measured workloads for training. Median launch time fell on all three applications and each executable grew."
+  },
+  {
     "source": "coverage/module-startup",
     "published": "2026-12-19T09:57:15+01:00",
     "measured": "2026-12-19",

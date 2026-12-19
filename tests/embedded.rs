@@ -310,3 +310,109 @@ fn rejects_damaged_bytecode_before_entry() {
         "{errors}"
     );
 }
+
+#[test]
+fn traced_storage_preserves_unseen_modules_and_lazy_directory_iteration() {
+    let Some(runtime) = std::env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping module selection test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let src = root.join("source");
+    let modules = [
+        "lib/item.php",
+        "lib/nested/b.php",
+        "lib/nested/a.php",
+        "lib-old/a.php",
+        "lib.php",
+    ];
+    for name in modules {
+        let path = src.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            path,
+            if name == "lib/item.php" {
+                r#"<?php declare(strict_types=1);
+class Entry { public function __construct(private int $value) {}
+    public function cost(int $n): int { return $this->value * $n; } }
+"#
+            } else {
+                "<?php return 9;"
+            },
+        )
+        .unwrap();
+    }
+    fs::write(
+        src.join("main.php"),
+        r#"<?php
+$dir = __DIR__.'/lib';
+if (!is_dir($dir) || is_dir(__DIR__.'/li') || is_file($dir.'/item.php/')
+    || realpath($dir.'/nested/../item.php') !== $dir.'/item.php') exit(10);
+require $dir.'/item.php';
+echo (new Entry(7))->cost(3), "\n";
+if ($argc === 1) return;
+if (scandir(__DIR__) !== ['.', '..', 'lib', 'lib-old', 'lib.php', 'main.php']
+    || scandir($dir) !== ['.', '..', 'item.php', 'nested']) exit(11);
+$a = opendir($dir);
+$b = opendir($dir);
+if (readdir($a) !== '.' || readdir($a) !== '..' || readdir($b) !== '.') exit(12);
+if (array_map('basename', glob($dir.'/nested/*.php')) !== ['a.php', 'b.php']
+    || array_map('basename', glob(__DIR__.'/lib*', GLOB_ONLYDIR)) !== ['lib', 'lib-old']) exit(13);
+echo require $dir.'/nested/b.php';
+"#,
+    )
+    .unwrap();
+    let trace = root.join("modules.trace");
+    let binary = root.join("tool");
+    let build = |text: &str| {
+        fs::write(&trace, text).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_phpc"))
+            .env("PHPC_EMBED_RUNTIME", &runtime)
+            .current_dir(&src)
+            .args(["standalone", "--embedded"])
+            .arg(format!("--raw-modules={}", trace.display()))
+            .arg("main.php")
+            .arg(&binary)
+            .args(modules)
+            .output()
+            .unwrap()
+    };
+    for bad in [
+        "",
+        "phpc_native_0 native\n",
+        "phpc_vm lib/missing.php\n",
+        "phpc_vm ../main.php\n",
+    ] {
+        let output = build(bad);
+        assert!(!output.status.success() && !binary.exists(), "{output:?}");
+    }
+    let output = build("phpc_vm main.php\nphpc_vm lib/item.php\nphpc_vm lib/item.php\n");
+    assert!(output.status.success(), "{output:?}");
+    fs::remove_dir_all(&src).unwrap();
+    fs::remove_file(trace).unwrap();
+    for cold in [false, true] {
+        let mut cmd = Command::new(&binary);
+        cmd.env_clear()
+            .env("PHPC_MODULE_PROFILE", "1")
+            .env("PHPC_TRACE", "1");
+        if cold {
+            cmd.arg("more");
+        }
+        let run = cmd.output().unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout),
+            if cold { "21\n9" } else { "21\n" }
+        );
+        let stderr = String::from_utf8(run.stderr).unwrap();
+        let data = stderr
+            .trim_end()
+            .strip_prefix("phpc_native_0 native\nphpc_modules ")
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert_eq!(report["loads"], if cold { 3 } else { 2 });
+        assert_eq!(report["directories"], if cold { 3 } else { 0 });
+        assert_eq!(report["stored_bytes"] == report["image_bytes"], !cold);
+    }
+}

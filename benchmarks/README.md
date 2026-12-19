@@ -36,6 +36,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | [Zend dispatch on Apple Silicon](coverage/zend-dispatch.md) | Matched GCC builds with CALL and HYBRID dispatch, including fresh and warm PHP-Parser indexing. |
 | [PHP-Parser startup and indexing](coverage/parser-app.md) | CLI startup and warm public-method indexing across 46 Guzzle files, with fresh and reused parsers. |
 | [Scalar wrapper costs](coverage/scalar-calls.md) | Direct methods, string operations and arithmetic under two cost models on PHP 8.3 and 8.4. |
+| [First and repeat vendor calls](coverage/vendor-profiles.md) | Historical stock PHP profiles after Composer bootstrap. |
 | [Composer vendor execution](coverage/vendor.md) | Method self time, possible loops and compilation blockers in four locked CLI programs. |
 | [Keeping loops missed by training](composer-profile/loops.md) | Warm two-rate quotes recovered to default speed. Cold results were mixed. |
 | [Held-out Composer call profiles (historical)](composer-profile/README.md) | Training on one shipping route slowed two-rate quotes by 10.4% versus default. Includes four locked controls. |
@@ -57,6 +58,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | Page | Measures |
 |---|---|
 | [Direct VM inflation at CLI startup](coverage/arena-loader.md) | Compare first launch, repeat latency and peak RSS for a large literal, Symfony Console and Laravel JSON with compressed and raw modules. |
+| [Module loading and property reads](coverage/loading.md) | Historical CLI launches and isolated getter and loop costs. |
 | [Module selection, startup and peak memory](coverage/module-startup.md) | Compare size-only, static and trained selection under matched caps in four Composer applications. |
 | [First working web page](web/first-page.md) | Install, build, restart, edit, relocation and rollback for plain Composer and Laravel with the packaged CLI, Compose and Docker. |
 | [Compact archives](compact.md) | Executable size, cache verification and cached launch time for Symfony and Laravel. |
