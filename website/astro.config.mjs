@@ -28,7 +28,7 @@ export default defineConfig({
           'benchmarks/laravel', 'benchmarks/startup', 'benchmarks/runtime'] },
         'benchmarks/methodology',
       ] },
-      { label: 'Explanation', items: ['explanation/compiler', 'explanation/performance',
+      { label: 'Explanation', items: ['explanation/performance',
         'explanation/how-it-works',
         { label: 'Compiler internals', collapsed: true, items: ['explanation/function-discovery',
           'explanation/linked-calls', 'explanation/guarded-unions', 'explanation/integer-reductions',

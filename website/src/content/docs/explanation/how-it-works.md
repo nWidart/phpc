@@ -1,14 +1,19 @@
 ---
 title: How phpc works
+description: How phpc selects PHP functions, compiles them to native code and lets Zend run the original PHP when a runtime check fails.
 ---
 
-phpc reads PHP source, finds functions it can prove safe to compile, and generates a PHP extension with native versions of them. A small PHP wrapper calls the native version first. When a runtime check fails, the wrapper runs the original PHP code. Everything else runs in Zend unchanged.
+phpc reads PHP source without executing it, finds functions it can prove safe to compile, and generates a PHP extension with native versions of them. A small PHP wrapper calls the native version first. When a runtime check fails, the wrapper runs the original PHP code. Everything else runs in Zend unchanged. Zend still checks arguments, resolves calls and enforces return types.
 
-Commands below run from a clone of this repository and use `target/release/phpc`. With `cargo install`, use `phpc`.
+:::note
+Commands that call `target/release/phpc` run from a clone of the repository. If you installed phpc, call `phpc` instead.
+:::
 
 ## What gets compiled
 
-PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](../function-discovery/) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline same-file calls through a gap. Use `PHPC_INSPECT_SKIPS=1 phpc inspect file.php` for skip reasons on stderr.
+Start with a UTF-8 file containing `declare(strict_types=1);`. Good candidates include integer arithmetic, a counted loop, or a read-only `foreach` over integers, array fields or plain objects. Some methods of named classes and a [specific JSON checkout pattern](https://github.com/nWidart/phpc/tree/main/examples/checkout) also qualify.
+
+PHP validates and tokenizes UTF-8 input without executing it. Rust recognizes consecutive functions immediately after `declare(strict_types=1);` and an optional first namespace declaration. Both bracketed and unbracketed namespaces work. After an unsupported declaration or statement, [independent function discovery](../function-discovery/) can still compile later top-level arithmetic functions. It skips nested and conditional declarations and does not inline same-file calls through a gap.
 
 The compiler considers methods of named top-level classes independently. Zend handles entry dispatch, including visibility and overrides. A guarded body can [read declared integer properties](../function-discovery/#typed-property-reads), [inline calls on the same receiver](../function-discovery/#same-class-method-calls) and [expand public static helpers in loops](../function-discovery/#cross-class-static-calls). Trivial getters stay in Zend for direct calls. Dynamic method names, object writes, magic methods and arbitrary effects keep the body in PHP. `inspect` identifies each selected method by its qualified class and method name.
 
@@ -36,23 +41,41 @@ The reader matches escaped JSON keys and uses the last occurrence of each decode
 
 Writes to existing arrays, by-reference iteration, superglobals, dynamic calls inside the function and other effects keep the function in Zend. The compiler limits each function to 512 instructions after inlining and limits expression nesting to 64 levels. The parser accepts up to 32 nested branches and checks the depth of inlined branch trees separately. Zend can still invoke a compiled function dynamically.
 
-~~~sh
-target/release/phpc inspect examples/loops.php
-PHPC_TRACE=1 target/release/phpc run examples/loops.php 50000
-~~~
+### What inspect reports
 
-The [order example](https://github.com/nWidart/phpc/blob/main/examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Replay discards private integers and any unfinished output array. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
+The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop`, `checked_foreach` and `checked_array`, operands are the parameters in declaration order and the range spans the body statements. An empty JSON array means Zend handles everything.
 
-The `inspect` command prints selected functions as JSON. It reports the trace label, qualified name, one-based declaration line and half-open byte range for replay. Simple binary functions show their actual operands. For `checked_region`, `checked_loop`, `checked_foreach` and `checked_array`, operands are the parameters in declaration order and the range spans the body statements. An empty array means Zend handles everything.
+Set `PHPC_INSPECT_SKIPS=1` to print skip reasons for skipped functions on stderr.
+
+```sh
+PHPC_INSPECT_SKIPS=1 phpc inspect script.php
+```
+
+An `inline_only` method still runs in PHP when called directly. Its body can become part of a larger native method, such as a loop calling a pricing helper on `$this`. The compiler checks the receiver before using that shortcut. Subclass overrides still run through Zend.
+
+## Why keep the original body?
+
+A compiled loop may encounter a missing field or overflow halfway through. It can discard its private state and let Zend run the original body from the beginning. That preserves PHP’s warnings and errors.
 
 The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the build inputs. This example shortens the generated namespace for display.
 
-~~~php
+```php
 return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;
-~~~
+```
 
 For larger bodies, the wrapper returns early on native success. A null result falls through to the original statements on their original source lines. Application code can still declare a global function named `phpc_native_0`. The extension and its actual functions remain visible to reflection. Zend handles binding, argument checks, dynamic calls, includes and return checks.
 
+```sh
+target/release/phpc inspect examples/loops.php
+PHPC_TRACE=1 target/release/phpc run examples/loops.php 50000
+```
+
+The [order example](https://github.com/nWidart/phpc/blob/main/examples/loops.php) computes 28,625,000 cents with one native call. A second order deliberately overflows. The original loop runs again in PHP and reports the return type error from `lineTotal`. Replay discards private integers and any unfinished output array. An overflow late in a loop can therefore cost nearly two passes. Long loops also poll for a pending VM interrupt every 1,024 iterations and return to Zend on detection. Exact signal timing and profiler events may differ.
+
+[Trigger an overflow](../../tutorials/fallback/) or explore [function discovery](../function-discovery/), [cross-file calls](../linked-calls/) and [integer reductions](../integer-reductions/).
+
 ## PHP language compatibility
 
-The [PHPT driver](https://github.com/nWidart/phpc/blob/main/compatibility/README.md) compares stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for physical filenames or `--embedded` to also test the linked executable. It includes 31 original cases and accepts selected, trusted tests from an external PHP checkout. The tests measure PHP behavior independently of how much code runs natively.
+The [PHPT suite](https://github.com/nWidart/phpc/tree/main/compatibility) and its [PHPT driver](https://github.com/nWidart/phpc/blob/main/compatibility/README.md) compare stock PHP with `phpc run` and explicit VM bundles. Run `python3 compatibility/phpt.py` after building the release CLI. Add `--local` for physical filenames or `--embedded` to also test the linked executable. The suite includes 31 original cases and accepts selected, trusted tests from an external PHP checkout.
+
+The tests measure PHP behavior independently of how much code runs natively, so passing a test doesn’t prove the function ran natively. Use `PHPC_TRACE=1` to check the actual call.
