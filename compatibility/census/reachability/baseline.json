@@ -1,0 +1,85 @@
+{
+  "version": "8.4.29",
+  "total": 21720,
+  "certificate": {
+    "platform": "linux",
+    "revision": "04c870d183691bcde231366b64d76c37806f5be8",
+    "paths": 5222,
+    "counts": {
+      "pass": 4882,
+      "comparison_failure": 0,
+      "matching_rejection": 0,
+      "expectation_only": 21,
+      "skip": 0,
+      "unsupported": 0,
+      "harness_error": 319,
+      "unmeasured": 16498
+    },
+    "selections": {
+      "array-functions": [139, 139, 0, 0],
+      "array-transforms": [160, 160, 0, 0],
+      "bcmath-values": [117, 116, 0, 1],
+      "class-semantics": [148, 119, 0, 29],
+      "date-arithmetic": [124, 124, 0, 0],
+      "date-values": [86, 86, 0, 0],
+      "dom-modern": [145, 145, 0, 0],
+      "dom-nodes": [140, 140, 0, 0],
+      "json-filter": [150, 149, 1, 0],
+      "language-classes": [149, 112, 1, 36],
+      "language-values": [140, 128, 0, 12],
+      "lazy-objects": [142, 142, 0, 0],
+      "object-serialization": [87, 87, 0, 0],
+      "property-hooks": [147, 89, 0, 58],
+      "reflection-api": [136, 136, 0, 0],
+      "reflection-members": [125, 121, 4, 0],
+      "reflection-symbols": [103, 102, 1, 0],
+      "regular-expressions": [136, 136, 0, 0],
+      "simple-xml": [140, 139, 0, 1],
+      "spl-collections": [150, 150, 0, 0],
+      "spl-interfaces": [120, 120, 0, 0],
+      "spl-iterators": [142, 142, 0, 0],
+      "sqlite-values": [74, 74, 0, 0],
+      "standard-array": [100, 99, 1, 0],
+      "standard-math": [57, 57, 0, 0],
+      "standard-strings": [100, 100, 0, 0],
+      "stdlib": [56, 54, 2, 0],
+      "string-formats": [148, 148, 0, 0],
+      "string-functions": [153, 153, 0, 0],
+      "trait-composition": [151, 137, 0, 14],
+      "unicode-text": [146, 146, 0, 0],
+      "upstream": [90, 90, 0, 0],
+      "zend-calls": [100, 89, 5, 6],
+      "zend-dimensions": [145, 123, 0, 22],
+      "zend-enums": [144, 123, 0, 21],
+      "zend-exceptions": [135, 124, 0, 11],
+      "zend-generators": [156, 152, 1, 3],
+      "zend-invocation": [148, 99, 2, 47],
+      "zend-names": [145, 113, 0, 32],
+      "zend-objects": [100, 74, 0, 26],
+      "zend-types": [148, 145, 3, 0]
+    },
+    "evidence": {
+      "harness_error": {
+        "compile-diagnostic-exact": 69,
+        "compile-diagnostic-full-transcript-pending": 213,
+        "compile-diagnostic-preview-only": 36,
+        "halt-compiler-payload": 1
+      },
+      "expectation_only": {
+        "relocated-length-probed": 11,
+        "relocated-length-unprobed": 9,
+        "literal-ownership-probed": 1
+      }
+    },
+    "compile_signal": {
+      "flagged": 424,
+      "flagged_harness_error": 318,
+      "unflagged_harness_error": 1
+    }
+  },
+  "reported": {
+    "zend-bugs-low": {"paths": 160, "pass": 159, "expectation_only": 1, "compile_diagnostic": 0, "unsupported": 0},
+    "zend-bugs-high": {"paths": 160, "pass": 144, "expectation_only": 4, "compile_diagnostic": 12, "unsupported": 0},
+    "strings-extra": {"paths": 143, "pass": 137, "expectation_only": 1, "compile_diagnostic": 0, "unsupported": 5}
+  }
+}
