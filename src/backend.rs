@@ -38,6 +38,18 @@ pub fn rewrite(program: &Program, offset: usize) -> String {
             }
         }
         call.push(')');
+        if let Some(index) = kernel.integer().and_then(|b| b.reduction_index.as_ref()) {
+            // Neither live variable is written on a miss. With the verified
+            // zero start, strict bound and unit step the final index is
+            // max(0, limit), including when the loop makes no trips.
+            let (limit, sum) = (&kernel.params[0], &kernel.params[1]);
+            let original = &program.source[fallback.clone()];
+            php.push_str(&format!(
+                "if (({scratch} = {call}) !== \\null) {{ {sum} = {scratch}; {index} = {limit} > 0 ? {limit} : 0; }} else {{ {original} }}"
+            ));
+            cursor = fallback.end;
+            continue;
+        }
         if arrow.is_some() {
             let original = &program.source[fallback.clone()];
             php.push_str(&format!("({call} ?? ({original}))"));
@@ -837,13 +849,19 @@ fn emit_kernel(
         RegionResult::Integer(_) => "IS_LONG",
         RegionResult::Array => "IS_ARRAY",
     };
-    let formal = n - body.closure.map_or(0, |c| c.captures);
+    // Implicit captures and loop inputs have no PHP type declaration at
+    // the helper boundary. Never ask Zend to coerce them into integers.
+    let guarded_from = if body.reduction_index.is_some() {
+        0
+    } else {
+        n - body.closure.map_or(0, |c| c.captures)
+    };
     writeln!(
         c,
         "ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(phpc_args_{i}, 0, {n}, {result_type}, 1)"
     )?;
     for p in 0..n {
-        if p >= formal || body.mixed.contains(&p) {
+        if p >= guarded_from || body.mixed.contains(&p) {
             writeln!(c, "    ZEND_ARG_INFO(0, arg{p})")?;
             continue;
         }
@@ -868,7 +886,7 @@ fn emit_kernel(
         };
         writeln!(c, "    {ty}v{slot};")?;
     }
-    for p in body.mixed.iter().copied().chain(formal..n) {
+    for p in body.mixed.iter().copied().chain(guarded_from..n) {
         writeln!(c, "    zval *raw{p};")?;
     }
     for p in body.nullable.iter().chain(&body.mixed) {
@@ -882,7 +900,7 @@ fn emit_kernel(
     } else {
         writeln!(c, "    ZEND_PARSE_PARAMETERS_START({n}, {n})")?;
         for p in 0..n {
-            if p >= formal || body.mixed.contains(&p) {
+            if p >= guarded_from || body.mixed.contains(&p) {
                 writeln!(c, "        Z_PARAM_ZVAL(raw{p})")?;
                 continue;
             }
@@ -907,8 +925,7 @@ fn emit_kernel(
     if body.effects.intermediate_array {
         writeln!(c, "    zval scratch; ZVAL_UNDEF(&scratch);")?;
     }
-    // Never let parameter parsing coerce a captured value into an integer.
-    for p in formal..n {
+    for p in guarded_from..n {
         writeln!(c, "    if (Z_TYPE_P(raw{p}) != IS_LONG) goto fallback;")?;
         writeln!(c, "    v{p} = Z_LVAL_P(raw{p});")?;
     }
@@ -940,7 +957,20 @@ fn emit_kernel(
         // Grow on demand, even if the caller passes a huge loop bound.
         writeln!(c, "    array_init(&output);")?;
     }
+    if body.reduction_index.is_some() {
+        writeln!(
+            c,
+            "    if (v0 > 65536 || zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
+        )?;
+    }
     emit_region(c, i, &kernel.name, body, None, fields)?;
+    if body.reduction_index.is_some() {
+        // Also cover the tail after the last periodic loop poll.
+        writeln!(
+            c,
+            "    if (zend_atomic_bool_load_ex(&EG(vm_interrupt))) goto fallback;"
+        )?;
+    }
     writeln!(
         c,
         "    if (trace_enabled) fprintf(stderr, \"phpc_native_{i} native\\n\");"
