@@ -7,6 +7,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import sqlite3
@@ -22,7 +23,7 @@ PINS = {
     "composer.phar": "7a2d379d5b8ffdaa028580ef26494c36d2feef4b178d3dd1473a4dbc5e17c8d6",
 }
 SITE = "vendor/compat/wordpress/"
-# These static assets contain PHP opening tags. Never remove executable files.
+# Keep the original long and echo tag cases separate for the asset-classification probe.
 ASSETS = {
     "wp-content/themes/twentytwentyfive/assets/fonts/fira-sans/FiraSans-Regular.woff2",
     "wp-content/themes/twentytwentyfour/assets/fonts/cardo/cardo_normal_700.woff2",
@@ -30,6 +31,7 @@ ASSETS = {
     "wp-includes/js/customize-loader.js",
     "wp-includes/js/dist/script-modules/vips/worker.min.js",
 }
+REASON = "PHP tag in an unclassified resource"
 PLUGIN = "wp-content/plugins/fixture/fixture.php"
 TEMPLATES = {"wp-content/themes/fixture/index.php", "wp-content/themes/fixture/message.php"}
 BOOT = {"index.php", "wp-load.php", "wp-settings.php", "wp-content/db.php",
@@ -70,6 +72,33 @@ def stage(inputs, build):
     for name in ("composer.json", "main.php"):
         shutil.copyfile(HERE / name, app / name)
     return app
+
+
+def inventory(site, pinned):
+    """Derive the expected partition from the original site, before Composer mirrors it."""
+    modules, resources, blocked = set(), set(), set()
+    for path in site.rglob("*"):
+        if not path.is_file():
+            continue
+        name = SITE + path.relative_to(site).as_posix()
+        if re.search(r"\.(?:php[0-9]*|phtml|inc)\Z", name, re.I):
+            modules.add(name)
+        elif b"<?" in path.read_bytes():
+            blocked.add(name)
+        else:
+            resources.add(name)
+    expected = {SITE + name for name in pinned}
+    require(blocked == expected, f"unexpected tagged assets: {sorted(blocked ^ expected)}")
+    return modules, resources, blocked
+
+
+def check_plan(plan, modules, resources, blocked):
+    require(not plan["excluded"] and not plan["templates"], "unexpected exclusions or templates")
+    require(plan["blocked"] == {name: REASON for name in blocked},
+            "unexpected strict audit blockers or reasons")
+    for kind, expected in (("modules", modules), ("resources", resources)):
+        actual = {name for name in plan[kind] if name.startswith(SITE)}
+        require(actual == expected, f"unexpected site {kind}: {sorted(actual ^ expected)}")
 
 
 def check_database(state, active):
@@ -148,6 +177,8 @@ def run(inputs, sdk, phpc, root):
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         build = Path(scratch)
         app = stage(inputs, build)
+        additional = (HERE / "short-tag-assets.txt").read_text().splitlines()
+        modules, resources, blocked = inventory(build / "wordpress", ASSETS.union(additional))
         env = {"PATH": f"{sdk}/bin:{os.environ['PATH']}", "PHPC_EMBED_RUNTIME": str(sdk),
                "HOME": scratch, "TMPDIR": scratch, "COMPOSER_DISABLE_NETWORK": "1"}
 
@@ -164,26 +195,15 @@ def run(inputs, sdk, phpc, root):
         stock = root / "stock"
         exercise([php, "-n", entry], stock)
         plan = json.loads(tool("audit", phpc, "audit", entry))["plan"]
-        blocked = plan["blocked"]
+        check_plan(plan, modules, resources, blocked)
         if blocked:
-            allowed = {SITE + asset for asset in ASSETS}
-            require(blocked.keys() <= allowed and
-                    set(blocked.values()) == {"PHP tag in an unclassified resource"},
-                    "unexpected strict audit blocker")
-            print(f"BLOCKED full packaging: {len(blocked)} static assets contain PHP tags")
-            for name in blocked:
+            print(f"BLOCKED full packaging: {len(blocked)} static assets contain <?")
+            for name in sorted(blocked):
                 (app / name).unlink()
             stock = root / "stock-reduced"
             exercise([php, "-n", entry], stock)
             plan = json.loads(tool("reduced audit", phpc, "audit", entry))["plan"]
-        require(not plan["blocked"] and not plan["excluded"], "strict packaging failed")
-        inventory = {kind: set(plan[kind]) for kind in ("modules", "resources")}
-        for path in (build / "wordpress").rglob("*"):
-            if path.is_file():
-                name = SITE + str(path.relative_to(build / "wordpress"))
-                if name not in blocked:
-                    kind = "modules" if path.suffix in (".php", ".inc") else "resources"
-                    require(name in inventory[kind], f"missing {kind} in audit: {name}")
+            check_plan(plan, modules, resources, set())
         print(f"Audit: {len(plan['modules'])} modules, {len(plan['resources'])} resources")
         tool("embedded build", phpc, "standalone", "--embedded", "--composer", entry, build / "site")
         (build / "site").rename(binary)

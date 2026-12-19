@@ -2,7 +2,7 @@
 
 **Partial result.** A relocated embedded CLI installed WordPress 7.1.5 on
 SQLite and rendered the same front page as stock PHP with no active plugins.
-The full distribution failed strict packaging. After removing five static
+The full distribution failed strict packaging. After removing 102 static
 assets from the disposable copy, plugin discovery still failed because
 WordPress reads headers from PHP source. [The runner](check.py) exits **1**
 for these known failures. It does not count matching HTML after a warning
@@ -49,13 +49,16 @@ cached, substitute the SDK's installation path below.
 CARGO_BUILD_JOBS=2 cargo build --offline --locked
 export PHPC_EMBED_RUNTIME="$PWD/target/php-embedded/install"
 fixture=compatibility/applications/wordpress
+python3 -B "$fixture/test_check.py"
 python3 -B "$fixture/check.py" "$inputs" --phpc target/debug/phpc
 ~~~
 
-Exit 0 requires the whole inventory and both relocated cases to pass.
-Exit 1 records the recognized blockers. Exit 2 reports a setup failure or
-unexpected result. The runner deletes temporary projects, databases and
-executables on normal exit. The input directory stays intact.
+The [inventory tests](test_check.py) need no downloads or SDK. For the site
+probe, expect exit 1 after the reduced checks. The full inventory has known
+blockers, so a successful reduced run cannot establish parity. Exit 2 reports
+a setup failure or an unexpected result, including a missing or additional
+blocker. The runner deletes temporary projects, databases and executables
+on normal exit. The input directory stays intact.
 
 - The runner checks the SDK SQLite driver before installation. It moves the
   plugin's unchanged `db.copy` to `wp-content/db.php` and uses `DB_PATH` in
@@ -66,6 +69,15 @@ executables on normal exit. The input directory stays intact.
 - [Composer](composer.json) mirrors the staged site as one local path package
   so discovery includes PHP and resources. Packagist, plugins, scripts and
   network access for Composer are disabled. WordPress uses its own loader.
+- Before Composer runs, the probe inventories the staged WordPress tree,
+  including the SQLite integration, drop-in and fixtures. It separates PHP
+  modules and scans all remaining files for the byte pair `<?`. The matches
+  must equal the five original [asset probe](../asset-classification/README.md)
+  paths in `ASSETS` plus [97 additional paths](short-tag-assets.txt).
+  The full audit must match every blocker and reason, every site module and
+  every readable site resource. Only then does the probe remove the pinned
+  matches from the disposable Composer mirror. The reduced audit must retain
+  the same modules and readable resources with no blockers or exclusions.
 - The [CLI entry](main.php) runs separate install, render and activation
   processes. It calls `wp_install`, publishes a front page and requests `/`
   through WordPress's `index.php`. The theme renders the post and a template
@@ -84,14 +96,18 @@ executables on normal exit. The input directory stays intact.
 
 ## Observed limits
 
-On macOS arm64 with PHP 8.4.29, SQLite 3.54.0 and phpc at `f8b343a`, the
-check ran with network access denied.
+The following results use macOS arm64, the PHP 8.4.29 v2 SDK, SQLite 3.54.0
+and phpc at `a3840b0`.
 
-1. Strict audit rejected PHP opening tags in three bundled theme fonts,
-   `customize-loader.js` and `vips/worker.min.js`. Only the exact paths
-   and reason listed in [the runner](check.py) allow a second attempt.
-   That attempt retained all PHP, audited 1,565 modules and 2,272 resources,
-   and rendered `Hello from SQLite` in the same HTML as stock.
+1. Strict audit still rejected three bundled theme fonts, `customize-loader.js`
+   and `vips/worker.min.js`. At `f8b343a` these were the only five blockers.
+   The [short-tag check](../../../docs/source-free.md#audit-and-build) also
+   blocked 50 WOFF2, 28 WebP, 12 PNG, five JavaScript and two SVG files.
+   All 102 came from the core ZIP. A match can be incidental or part of an
+   XML declaration. It does not establish that the file executes PHP.
+   The reduced build retained all 1,565 modules and 2,175 readable resources
+   across the application and dependencies. It rendered `Hello from SQLite`
+   in the same HTML as stock. It cannot serve or verify the omitted assets.
 2. On stock PHP the plugin activated and the next page contained
    `Hello from SQLite!`. On the moved binary, `get_plugins` reached
    `get_file_data` in `wp-includes/functions.php:7038`. Reading the first
