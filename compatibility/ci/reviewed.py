@@ -221,6 +221,16 @@ def run_selection(name, names, directory, revision):
     return proc.stdout
 
 
+def run_selections(manifests, directory, revision):
+    # Start larger selections first so a long tail does not strand a worker.
+    # Preserve registration order for evidence and ownership of shared paths.
+    order = sorted(manifests, key=lambda name: len(manifests[name]), reverse=True)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = {name: pool.submit(run_selection, name, manifests[name], directory, revision)
+                for name in order}
+        return {name: jobs[name].result() for name in manifests}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("php_src", type=Path)
@@ -233,10 +243,7 @@ def main():
         directory = Path(tmp).resolve()
         manifests = stage_cases(repo, directory)
         directory.chmod(0o755)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = {k: pool.submit(run_selection, k, names, directory, args.revision)
-                    for k, names in manifests.items()}
-            reports = {k: job.result() for k, job in jobs.items()}
+        reports = run_selections(manifests, directory, args.revision)
     result = public_census(repo, args.revision, reports)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(result["counts"], result["verified_coverage"], result["tested_agreement"])
