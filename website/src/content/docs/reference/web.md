@@ -9,7 +9,7 @@ description: Listener and worker defaults, HTTP limits, routing, readiness and s
 
 `phpc serve` binds to loopback and passes its own port and worker count regardless of server environment variables. Only `--port` and `--workers` from the table below apply to preview.
 
-The guide covers how preview [selects the project root, entry and public root](../../guides/web/#select-inputs-and-export) and how the [preview cache](../../guides/web/#local-cache) works.
+The guide covers how preview [selects the project root, entry and public root](../../guides/web/#choose-the-entry-and-public-directory) and how the [preview cache](../../guides/web/#local-cache) works.
 
 ## Executable options
 

@@ -9,7 +9,7 @@ For a container build, follow [Docker Compose](../docker/). For a separate Artis
 
 ## Check what will ship
 
-Use a clean, trusted production checkout with the [phpc SDK](../../getting-started/install/), Composer 2, PHP, Node 24 and both lockfiles. [Prepare the builder](../web/#prepare-the-builder) on the target OS and architecture. Keep production credentials off the builder. The build needs Composer dependencies installed and Vite assets built. Review the frontend scripts first. In the app root, run
+Use a clean, trusted production checkout with the [phpc SDK](../../getting-started/install/), Composer 2, PHP, Node 24 and both lockfiles. Build on the target OS and architecture. Keep production credentials off the builder. The build needs Composer dependencies installed and Vite assets built. Review the frontend scripts first. In the app root, run
 
 ```sh
 composer install --no-dev --classmap-authoritative --no-plugins --no-scripts
@@ -34,7 +34,7 @@ The audit inspects files without booting Laravel. **Check `plan.blocked` even wh
 
 ## Preview a route
 
-For a configured application with an existing key and external state, [preview locally with `phpc serve --trust-laravel`](../web/#preview-laravel).
+Preview a configured application that has an existing key and external state.
 
 Supply the existing `APP_KEY`, `APP_URL`, database, session and cache settings through your environment manager. phpc excludes the project's `.env`. Use production settings with debugging off. Use an existing schema and the drivers your app expects. phpc never generates a key, migrates a database or switches drivers.
 
@@ -46,7 +46,11 @@ export PHPC_STATE_DIR="$HOME/.my-app-test-state"
 phpc serve --trust-laravel
 ```
 
-Open [your app](http://127.0.0.1:8000/). Check its CSS, submit a form and follow the redirect. Press Ctrl-C and repeat the preview command with the same flag, key and state path. Confirm the session survives.
+Open [your app](http://127.0.0.1:8000/). The configured skeleton should show the styled welcome page at the printed URL. Check its CSS, submit a form and follow the redirect. Press Ctrl-C and repeat the preview command with the same flag, key and state path. The trust flag is required again on warm starts. Confirm the session survives.
+
+The builder excludes project `.env` files, passes only PATH to Blade preparation and suppresses provider output. Trusted providers still run with your permissions. Check source literals, generated views and JavaScript for embedded secrets. Application responses and logs remain under application control.
+
+Existing sessions and storage remain external. Each changed image gets its own generated caches.
 
 ## Export and restart
 
