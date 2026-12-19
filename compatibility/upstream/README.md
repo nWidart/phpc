@@ -25,8 +25,8 @@ The driver executes PHP as your user without sandboxing.
 
 For an isolated run on the trusted main branch, use the
 [manual Linux x86-64 check](../../docs/embedded.md#manual-linux-x86-64-check).
-It selects the SDK baseline and automatic extensions. Ordinary pull request
-checks use local fixtures and never fetch this suite.
+It selects the SDK baseline and automatic extensions. The separate [arm64 CI census](../ci/README.md#reproduce-the-release-census)
+runs the registered selections on a fresh public checkout with the full SDK.
 
 ## Reproduce
 

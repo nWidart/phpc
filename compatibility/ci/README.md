@@ -1,8 +1,8 @@
 # Continuous PHP compatibility checks
 
-The [workflow](../../.github/workflows/compatibility.yml) runs one Linux arm64 parity job per PHP minor on relevant pull requests, matching pushes to `main` and manual runs. The separate [macOS workflow](../../CONTRIBUTING.md#mac-ci) checks standalone builds and relocation on selected pull requests, nightly, manually and before release.
+The [workflow](../../.github/workflows/compatibility.yml) runs an offline Linux arm64 job per PHP minor and a separate PHP 8.4.29 release census on relevant pull requests, matching pushes to `main` and manual runs. The separate [macOS workflow](../../CONTRIBUTING.md#mac-ci) checks standalone builds and relocation on selected pull requests, nightly, manually and before release.
 
-Each Linux job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
+Each offline job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
 locked Rust dependencies before running the offline check. The jobs use a
 read-only repository token, disable persisted checkout credentials and have
 no upstream checkout, shared cache or secrets configured.
@@ -11,8 +11,22 @@ no upstream checkout, shared cache or secrets configured.
 
 On same-repository pull requests, open **Artifacts → PHP-compatibility**.
 The [publisher](../../.github/workflows/report.yml) updates the report for the
-PR head after the matrix finishes. It shows the Linux job outcome
-and the gate for each PHP version. Start with the summary. Each unexpected
+PR head after the offline matrix and census finish. The tested compiler
+revision is the checked-out merge commit.
+
+The first section reports the [release census](../census/README.md).
+
+- **Verified coverage** counts strict matches over all 21,720 PHPT paths
+  in PHP 8.4.29. The percentage measures verified tests, not language features.
+- **Tested agreement** uses only paths that completed the comparisons.
+  Matching the upstream expectation while differing from stock still costs a match.
+- Shared paths count once under the first registered selection. Expand the
+  exceptions to inspect differences, incomplete attempts and unexpected outcomes.
+  A missing census is shown as unavailable. Offline totals never replace it.
+
+The **offline checks** section counts local suite executions. For example,
+156/156 on PHP 8.3 and 161/161 on PHP 8.4 describe the same matrix with
+five expected skips on the older minor. Each unexpected
 case (including a dropped test) and each failed standalone or helper check
 counts as one regression. Passed / applicable counts raw PHPT passes among
 reported cases, excluding controls and confirmed expected skips. Each suite
@@ -36,6 +50,40 @@ expectations. CI does not run the base branch for this check.
 Forks keep the workflow downloads. If the tab is hidden, enable
 [Pull Request Artifacts](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request)
 in GitHub Feature Preview.
+
+## Reproduce the release census
+
+Use an isolated arm64 Docker host, Python 3.9+ and Git with `--no-lazy-fetch`.
+From the repository root, build a reviewed commit with the pinned Linux
+SDK recipe. The build and checkout need network access. The test containers
+run without networking, privileges or writable host mounts.
+
+~~~sh
+set -eo pipefail
+out=$(mktemp -d)
+git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility \
+  examples/templates examples/frameworks/laravel/bootstrap/compiled-views.php |
+  docker build --file experiments/embedded/linux.Dockerfile --tag phpc-census -
+git clone --quiet --depth=1 --branch php-8.4.29 https://github.com/php/php-src.git "$out/php-src"
+python3 -B compatibility/ci/reviewed.py "$out/php-src" "$(git rev-parse HEAD)" "$out/census.json"
+~~~
+
+The [runner](reviewed.py) verifies the tag, complete inventory, registered
+manifests and staged test bytes. It runs only the registered selections with
+the full SDK baseline in run, VM and embedded modes. Two selections can run
+concurrently. Registration in the [census policy](../census/evidence.py)
+automatically expands CI. Each submission must cover its complete selection
+with the same compiler, revision and SDK identity. Keep this Linux result
+separate from frozen macOS measurements and the manual x86-64 extension job.
+
+Only sanitized counts, identities, relative test names and outcomes enter
+`compatibility-php-census/census.json`. New differences, missing cases,
+unapproved rejections and changed failure shapes fail CI. The runner permits
+specific reviewed output differences only with matching expectations, and
+specific compile errors only with a matching stock pack diagnostic and
+identical pack and link previews. Neither receives strict credit. Link
+previews alone cannot prove full diagnostic equivalence. Review the
+individual case before changing an exception.
 
 ## Reproduce the matrix
 
@@ -177,8 +225,8 @@ Use the [explicit upstream instructions](../README.md#selected-upstream-tests)
 only with reviewed compiler and test revisions in a separate disposable,
 resource-limited environment without credentials or network access. Never
 run a pull request checkout or its binaries there. Do not mount trusted
-suites in pull request jobs. Neither CI nor the offline entry point fetches,
-discovers or runs external suites.
+private suites in pull request jobs. The offline entry point stays local.
+The separate Linux census uses its own fresh checkout of public PHP sources.
 
 The same comparator accepts two saved raw `phpt.py --json` reports from
 these runs, including reports with known failures. Retain the upstream checkout revision

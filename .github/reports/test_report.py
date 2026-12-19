@@ -35,6 +35,69 @@ class Reports(unittest.TestCase):
             self.assertIn(value, page)
         self.assertNotIn('<script>bad', page)
 
+    def census(self, rows, tested, matches, status='ok'):
+        def ratio(total):
+            return dict(matches=matches, total=total, percent=100 * matches / total if total else None)
+
+        self.write('compatibility-php-census/census.json', dict(
+            version='8.4.29', sdk='phpc-8.4.29-linux-aarch64-v2', profile='sdk-full',
+            compiler_revision='a' * 40, commit='b' * 40, phpc_sha256='c' * 64, sdk_fingerprint='d' * 64,
+            results=rows, counts=dict(unmeasured=21720 - len(rows)), status=status,
+            selections=sorted({row['selection'] for row in rows}),
+            verified_coverage=ratio(21720), tested_agreement=ratio(tested)))
+
+    def test_release_census_and_offline_totals_are_separate(self):
+        rows = [dict(test=f'case-{i}.phpt', selection='upstream', outcome='pass',
+                     run='PASS', vm='PASS', embedded='PASS', unexpected=False) for i in range(332)]
+        for i in range(14):
+            rows.append(dict(test=f'other-{i}.phpt', selection='other',
+                             outcome='expectation_only' if i < 8 else 'harness_error',
+                             run='PASS', vm='FAIL', embedded='FAIL', unexpected=False))
+        self.census(rows, 340, 332)
+        self.write('compatibility-php-8.4/gate.json',
+                   dict(status='ok', suites=dict(local=dict(regressions=[])), checks={}))
+        self.write('compatibility-php-8.4/local.json', dict(summary={'PASS': 156},
+                   results=[dict(test=f'local-{i}.phpt', status='PASS') for i in range(156)]))
+        page = render('compatibility', self.root, 'success')
+        census, offline = page.split('Offline checks · local suite executions')
+        for label in ('332 / 21,720', '1.529%', '332 / 340', '97.647%', '346 distinct reviewed',
+                      '21,374 unmeasured', 'Exceptions and regressions (14)', 'other-13.phpt',
+                      'other</td><td>14</td><td>0</td><td>8</td><td>6</td><td>0',
+                      'phpc-8.4.29-linux-aarch64-v2', 'a' * 40, 'b' * 40):
+            self.assertIn(label, census)
+        self.assertNotIn('case-0.phpt', census)
+        self.assertNotIn('156 / 156', census)
+        self.assertIn('156 / 156', offline)
+        self.assertLess(len(page.encode()), 1_000_000)
+
+    def test_census_escapes_results_and_omits_raw_diagnostics(self):
+        row = dict(test='Zend/<tag>.phpt', selection='<group>', outcome='harness_error',
+                   run='PASS', vm='FAIL', embedded=None, unexpected=True,
+                   reason='failed in /private/worktree')
+        self.census([row], 0, 0, status='regression')
+        page = render('compatibility', self.root, 'failure')
+        for label in ('&lt;group&gt;', 'Zend/&lt;tag&gt;.phpt', '0 / 21,720', 'no completed comparisons',
+                      'harness error', 'PASS</td><td>FAIL</td><td>—', 'class="warn">Unexpected'):
+            self.assertIn(label, page)
+        for label in ('<tag>', '<group>', '/private', '0 / 0'):
+            self.assertNotIn(label, page)
+
+    def test_census_duplicate_path_cannot_raise_coverage(self):
+        row = dict(test='shared.phpt', selection='upstream', outcome='pass',
+                   run='PASS', vm='PASS', embedded='PASS', unexpected=False)
+        self.census([row, dict(row, selection='stdlib')], 2, 2)
+        page = render('compatibility', self.root, 'success')
+        self.assertIn('Inconsistent path totals', page)
+        self.assertNotIn('2 / 21,720', page)
+
+    def test_census_missing_execution_cannot_count_as_tested(self):
+        row = dict(test='incomplete.phpt', selection='upstream', outcome='harness_error',
+                   run='PASS', vm='FAIL', embedded=None, unexpected=False)
+        self.census([row], 1, 0)
+        page = render('compatibility', self.root, 'success')
+        self.assertIn('Inconsistent path totals', page)
+        self.assertNotIn('0 / 1', page)
+
     def test_controls_and_missing_cases(self):
         folder = 'compatibility-php-8.3/'
         self.write(folder + 'gate.json', dict(status='regression', checks=dict(extensions='ok'),
@@ -98,7 +161,10 @@ class Reports(unittest.TestCase):
         self.assertIn('unavailable', render('benchmarks', self.root, 'failure'))
         self.write('compatibility-php-8.4/gate.json',
                    dict(status='error', error='PHP missing', suites={}, checks={}))
-        self.assertIn('PHP missing', render('compatibility', self.root, 'failure'))
+        page = render('compatibility', self.root, 'failure')
+        self.assertIn('PHP missing', page)
+        self.assertIn('Census unavailable', page)
+        self.assertNotIn('Verified coverage', page)
 
 
 if __name__ == '__main__':

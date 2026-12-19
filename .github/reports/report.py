@@ -113,6 +113,69 @@ def parity_table(matrix):
             + table(['Test', 'Suite', 'PHP 8.3', 'PHP 8.4'], rows) + '</details>')
 
 
+def census_ratio(ratio):
+    matches, total = ratio['matches'], ratio['total']
+    if not total:
+        return '— (no completed comparisons)'
+    return f'<strong>{matches:,d} / {total:,d}</strong> ({100 * matches / total:.3f}%)'
+
+
+def census(root):
+    path = root / 'compatibility-php-census/census.json'
+    heading = '<h2>Upstream PHP release census</h2>'
+    data = read(path) if path.is_file() else {}
+    cases = data.get('results', [])
+    if data.get('status') not in ('ok', 'regression') or not cases:
+        return heading + '<p class="warn">Census unavailable. See the census job log.</p>'
+    # The producer assigns shared paths to one selection. Never count them again.
+    groups = {name: Counter() for name in data['selections']}
+    differences = []
+    for case in cases:
+        counts = groups[case['selection']]
+        counts['paths'] += 1
+        counts[case['outcome']] += 1
+        counts['unexpected'] += case['unexpected']
+        if case['outcome'] != 'pass' or case['unexpected']:
+            gate = '<td class="warn">Unexpected</td>' if case['unexpected'] else '<td>Known</td>'
+            modes = ''.join(f'<td>{escape(case[key] or "—")}</td>' for key in ('run', 'vm', 'embedded'))
+            differences.append(f'<tr><td>{escape(case["test"])}</td><td>{escape(case["selection"])}</td>'
+                               f'<td>{escape(case["outcome"].replace("_", " "))}</td>{modes}{gate}</tr>')
+
+    coverage, agreement = data['verified_coverage'], data['tested_agreement']
+    passed = sum(c['pass'] for c in groups.values())
+    tested = passed + sum(c['expectation_only'] + c['comparison_failure'] for c in groups.values())
+    if (len({case['test'] for case in cases}) != len(cases)
+            or len(cases) + data['counts']['unmeasured'] != coverage['total']
+            or passed != coverage['matches'] or passed != agreement['matches'] or tested != agreement['total']):
+        return heading + '<p class="warn">Census unavailable. Inconsistent path totals.</p>'
+    parts = [heading,
+             f'<p>PHP {escape(data["version"])} · {escape(data["sdk"])} · '
+             f'gate <strong>{escape(data["status"])}</strong></p>',
+             f'<p>Verified coverage of all upstream PHPTs · {census_ratio(coverage)}<br>'
+             f'Agreement on fully tested paths · {census_ratio(agreement)}</p>',
+             f'<p>{len(cases):,} distinct reviewed paths · {data["counts"]["unmeasured"]:,d} unmeasured. '
+             'A strict match requires the stock result in run, VM and embedded modes. '
+             'The reviewed sample alone cannot establish compatibility across all PHP features.</p>']
+    rows = []
+    for name, counts in groups.items():
+        other = counts['expectation_only'] + counts['comparison_failure']
+        incomplete = counts['paths'] - counts['pass'] - other
+        rows.append(f'<tr><td>{escape(name)}</td><td>{counts["paths"]}</td><td>{counts["pass"]}</td>'
+                    f'<td>{other}</td><td>{incomplete}</td><td>{counts["unexpected"]}</td></tr>')
+    parts.append(table(['Selection', 'Distinct paths', 'Strict matches', 'Output or exit differences',
+                        'Incomplete', 'Unexpected'], rows))
+    parts.append('<p>Each path counts once. Differences and incomplete runs receive no coverage credit. '
+                 'Agreement excludes incomplete runs.</p>')
+    if differences:
+        parts.append(f'<details><summary>Exceptions and regressions ({len(differences)})</summary>'
+                     + table(['Path', 'Selection', 'Outcome', 'Run', 'VM', 'Embedded', 'Gate'], differences)
+                     + '</details>')
+    parts.append(details('Compiler revision, PHP source and SDK', {
+        key: data[key] for key in ('compiler_revision', 'phpc_sha256', 'commit', 'profile', 'sdk_fingerprint')
+    }))
+    return ''.join(parts)
+
+
 def compatibility(root):
     parts = []
     summaries = []
@@ -162,8 +225,10 @@ def compatibility(root):
         parts.append(table(['Suite or check', 'Raw pass', 'Raw fail', 'Raw skip', 'Unsupported', 'Gate'], rows))
     summary = table(['PHP', 'Gate', 'Unexpected regressions', 'Passed / applicable', 'Expected skips',
                      'Intentional failures detected', 'Unsupported'], summaries)
-    return (summary + '<p>Each suite counts separately. Passes use raw PHPT results, excluding controls '
-            'and confirmed skips. Regressions count unexpected cases and failed checks. '
+    return (census(root) + '<h2>Offline checks · local suite executions</h2>' + summary
+            + '<p>Each suite counts separately, so a fixture can count several times. '
+            'These totals exclude controls and confirmed skips from passed / applicable. '
+            'Regressions count unexpected cases and failed checks. '
             'Totals stay fixed when filtering the suite tables.</p>' + parity_table(matrix)
             + '<p>Expand a suite for verdicts and a test for execution details.</p>' + ''.join(parts))
 
