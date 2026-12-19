@@ -2,6 +2,13 @@
 // and vm.rs. The ordinary shared OPcache writes the build-time file cache.
 #include "profile.h"
 
+// The producer compiles but never serves requests.
+static PHP_FUNCTION(phpc_handle_request)
+{
+    zend_throw_error(NULL, "phpc_handle_request() requires a web executable");
+    RETURN_THROWS();
+}
+
 static size_t producer_write(const char *bytes, size_t length)
 {
     return fwrite(bytes, 1, length, stdout);
