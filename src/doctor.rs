@@ -49,11 +49,15 @@ fn hint(message: &str) -> Option<&'static str> {
             "Point PHPC_EMBED_RUNTIME at the runtime root or unset it and use the SDK's bin/phpc.",
         );
     }
-    if message.starts_with("unsupported embedded PHP toolchain")
-        || message.starts_with("invalid phpc SDK:")
-    {
+    if message.starts_with("unsupported embedded PHP toolchain") {
         return Some(
             "Unset PHPC_EMBED_RUNTIME and use the complete SDK for this OS and architecture.",
+        );
+    }
+    // phpc selects its own SDK, so the user may never have set the variable.
+    if message.starts_with("invalid phpc SDK:") {
+        return Some(
+            "The SDK failed its integrity check. Reinstall the SDK and run its own phpc. See https://nwidart.github.io/phpc/getting-started/check/#reinstall-a-changed-sdk",
         );
     }
     if message.starts_with("php-config --includes failed") {

@@ -25,6 +25,27 @@ Only set `PHPC_EMBED_RUNTIME` for a [private embedded build](../../guides/execut
 
 Without the SDK, use PHP 8.3 or 8.4 NTS with tokenizer available under `php -n`. For missing PHP headers or a module API mismatch, check `php -n -v`, `php-config --version` and `php-config --includes`. Put both tools from the same installation first on PATH. Matching version strings alone do not prove the module can load.
 
+## Reinstall a changed SDK
+
+`invalid phpc SDK: checksum mismatch for <file>` means a file in the SDK no longer matches the release. phpc refuses to build executables with it. The message names `PHPC_EMBED_RUNTIME` even if you never set it, because the SDK's `phpc` selects its own directory.
+
+Reinstall the SDK with the [method you used](../install/#3-install-the-sdk), then run `phpc doctor` again.
+
+### Homebrew on macOS with phpc 0.2.0
+
+On macOS, Homebrew rewrites `opcache.so` when it installs phpc 0.2.0. `phpc run` passes and `phpc compile` fails with the checksum error. `brew reinstall` repeats the change. Restore the file from the archive Homebrew downloaded.
+
+```sh
+tar -xzf "$(brew --cache nwidart/tap/phpc)" --strip-components=1 \
+  -C "$(brew --prefix nwidart/tap/phpc)/libexec" \
+  '*/lib/php/extensions/no-debug-non-zts-20240924/opcache.so'
+phpc doctor
+```
+
+Expect three `OK` lines. If Homebrew has removed the download, run `brew fetch nwidart/tap/phpc` first. Alternatively, run `brew uninstall nwidart/tap/phpc` and use the [installer script](../install/#installer-script).
+
+Releases after 0.2.0 ship an `opcache.so` that Homebrew leaves unchanged.
+
 ## Repair the host toolchain
 
 On macOS, check `xcrun --find ld` and `xcrun --show-sdk-path`. If the linker, system headers or system libraries are missing, install or select the Xcode Command Line Tools with the macOS SDK.
