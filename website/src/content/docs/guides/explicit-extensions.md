@@ -41,7 +41,7 @@ TMPDIR="$work/cache" PATH= "$work/renamed"
 Each run should print `42 CAFÉ ok offline é 12,345`. The [fixture](https://github.com/nWidart/phpc/blob/main/tests/fixtures/extensions.php) executes SQL in both in-memory APIs, uppercases UTF-8, encrypts and decrypts with OpenSSL, reads a local file through curl and uses ICU normalization and number formatting. It uses no network services.
 
 - [Directory bundles](../compiled-bundles/) still require phpc and the original PHP and OPcache builds. Formats 4, 5 and 6 correspond to the existing virtual, local and file-backed layouts with explicit requirements. The manifest records ordered requirements, the shared subset and SHA-256 digests of the packaged modules and libraries. Built-ins add no files. The loader checks the host and copies only verified content to a private directory before probing or loading packaged code. The same modules participate in compilation, file-backed relocation and execution. As with other bundles, the manifest detects damage and supplies no proof of origin.
-- [Standalone executables](../standalone/) embed the PHP executable and its dependencies. Shared modules and their linked non-system libraries join the same relocated, signed and verified runtime cache. The build reuses common libraries across the PHP and extension dependency graphs. Cache damage triggers private extraction. A startup check in the generated native module stops the application if PHP failed to register a selected shared extension.
+- [Standalone executables](../executable/#macos-launcher) embed the PHP executable and its dependencies. Shared modules and their linked non-system libraries join the same relocated, signed and verified runtime cache. The build reuses common libraries across the PHP and extension dependency graphs. Cache damage triggers private extraction. A startup check in the generated native module stops the application if PHP failed to register a selected shared extension.
 
 ## Verified scope and reproduction
 
@@ -60,7 +60,7 @@ PATH="/opt/homebrew/opt/php@8.4/bin:$PATH" "$phpc" pack --extensions intl --exte
   tests/fixtures/extensions.php "$work/incompatible"
 ```
 
-The final command should fail before producing output. Packaging shared modules currently requires single-architecture macOS Mach-O inputs and the Apple tools described in the [standalone guide](../standalone/). Other operating systems, universal binaries and shared variants of the original six local built-ins remain unverified. Only linked libraries are followed. Runtime-loaded plugins, certificates, external configuration and databases remain application or host responsibilities. These tests establish offline operation only.
+The final command should fail before producing output. Packaging shared modules currently requires single-architecture macOS Mach-O inputs and the Apple tools described in the [standalone guide](../executable/#macos-launcher). Other operating systems, universal binaries and shared variants of the original six local built-ins remain unverified. Only linked libraries are followed. Runtime-loaded plugins, certificates, external configuration and databases remain application or host responsibilities. These tests establish offline operation only.
 
 ## Standalone check on a second Mac
 

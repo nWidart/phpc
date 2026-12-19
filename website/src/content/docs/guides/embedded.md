@@ -8,7 +8,7 @@ Commands on this page run from a clone of the repository and call `target/releas
 
 `phpc standalone --embedded` builds one Mach-O or ELF executable with the PHP CLI SAPI, Zend, OPcache, generated native functions, compiled VM modules and optional Composer resources. The program enters PHP in its own process. It needs no PHP installation, temporary launcher script, module files, extracted extensions or persistent runtime cache. PHP applications can still use the host filesystem and create their own state.
 
-This is an opt-in toolchain for PHP **8.4.29 NTS**. The [existing launcher](../standalone/) remains available for applications that need the installed PHP extension set or a physical resource tree.
+This is an opt-in toolchain for PHP **8.4.29 NTS**. The [existing launcher](../executable/#macos-launcher) remains available for applications that need the installed PHP extension set or a physical resource tree.
 
 For a prebuilt toolchain with both CLI and HTTP support, [install the phpc SDK](../sdk/).
 
