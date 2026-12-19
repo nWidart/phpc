@@ -43,6 +43,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | [Cross-class static calls](coverage/static-calls.md) | Live binding checks, short-loop cutoff and repeated pricing calls. |
 | [Linked function checks](bindings.md) | Historical cost of checking one to eight live bindings per call. |
 | [Free-function wrappers](coverage/free-calls.md) | Direct arithmetic, inlined helpers and the cost of entering native code. |
+| [Composer dispatch](coverage/composer-dispatch.md) | Historical application and vendor call coverage with stock call counts. |
 | [Whole-loop results](loops.md) | Loops compiled as one native call, loop size crossover, CLI startup. |
 | [Integer reductions](https://nwidart.github.io/phpc/explanation/integer-reductions/#measure-warm-execution) | Native loops over prebuilt PHP arrays and a late fallback to PHP. |
 
