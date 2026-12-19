@@ -1,5 +1,9 @@
 # PHP language parity
 
+The **PHP-compatibility** PR artifact separates [upstream release coverage](ci/README.md#reproduce-the-release-census)
+from the local regression matrix. Each registered PHP 8.4.29 path counts once
+toward coverage, even when several selections include it.
+
 For the [combined offline regression checks](ci/README.md), select the
 matching PHP CLI and `php-config` on PATH and run the following from the
 repository root, substituting `8.3` when testing PHP 8.3.
