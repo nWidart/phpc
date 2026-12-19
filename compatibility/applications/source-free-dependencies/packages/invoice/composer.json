@@ -1,0 +1,7 @@
+{
+    "name": "phpc-fixture/invoice",
+    "version": "1.0.0",
+    "license": "MIT",
+    "require": {"phpc-fixture/money": "1.0.0"},
+    "autoload": {"psr-4": {"Acme\\Invoice\\": "src/"}}
+}
