@@ -1,5 +1,16 @@
 [
   {
+    "source": "single-call/2026-12-19",
+    "published": "2026-12-19T23:14:11+01:00",
+    "measured": "2026-12-19",
+    "commit": "4cd2d89",
+    "group": "native",
+    "outcome": "loss",
+    "metric": "One warm call to clamp() with Homebrew PHP, session 1 · median ns per call including the loop · lower is better",
+    "rows": [["Stock, plain", 14.61], ["phpc, plain", 20.57], ["Stock, tracing JIT", 3.88], ["phpc, tracing JIT", 5.19]],
+    "note": "A native hit on a short loop-free function cost 4.3 to 6.0 ns more than a stock call without JIT and 1.3 ns more with it. A guard fallback cost slightly more. Ordinary PHP calls in a build matched stock PHP. A cold build process took 0.5 to 2.4 ms longer with Homebrew PHP."
+  },
+  {
     "source": "embedded-link",
     "published": "2026-12-19T17:15:21+01:00",
     "measured": "2026-12-19",

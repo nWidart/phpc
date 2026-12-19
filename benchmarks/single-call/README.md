@@ -1,6 +1,8 @@
 # Single-call overhead
 
-This directory holds a harness and its methodology, with no results yet. [`run.py`](run.py) builds [`fixture.php`](fixture.php) with a release `phpc` and times it against stock PHP with `php -n` in plain, OPcache and tracing JIT modes. Smoke runs on a busy host checked correctness only. Do not cite their timings. Measured runs will be published as separate dated reports, each with its own Result, Setup and Status headings and a website record.
+This directory holds a harness and its methodology. [`run.py`](run.py) builds [`fixture.php`](fixture.php) with a release `phpc` and times it against stock PHP with `php -n` in plain, OPcache and tracing JIT modes. Smoke runs on a busy host checked correctness only. Do not cite their timings. Each measured run is a separate dated report with its own Result, Setup and Status headings and a website record.
+
+- [19 December 2026](2026-12-19.md): a native hit on `clamp()` cost 4.3 to 6.0 ns more than a stock call without JIT and 1.3 ns more with it. Ordinary calls cost the same as in stock PHP.
 
 The harness separates three costs of one PHP call to a function that phpc compiles:
 
