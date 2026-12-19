@@ -37,6 +37,20 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(report["hybrid"]["latency"]["max_us"], 5)
         self.assertEqual(report["call"]["median_rps"], 250000)
 
+    def test_storage_order_and_gain_keep_the_other_factor_fixed(self):
+        orders = dispatch.STORAGE_ORDERS
+        edges = [(a, b) for order in orders for a, b in zip(order, order[1:])]
+        self.assertEqual(len(set(edges)), 12)
+        for position in range(4):
+            self.assertEqual({order[position] for order in orders}, set(dispatch.STORAGE))
+        row = dict(call=(800, [800]), hybrid=(400, [400]),
+                   call_selected=(200, [200]), hybrid_selected=(160, [160]))
+        report = dispatch.aggregate([row])
+        self.assertEqual(report["call"]["hybrid_gain_pct"], 100)
+        self.assertEqual(report["call"]["call_selected_gain_pct"], 300)
+        self.assertEqual(report["hybrid"]["hybrid_selected_gain_pct"], 150)
+        self.assertEqual(report["call_selected"]["hybrid_selected_gain_pct"], 25)
+
     @patch("dispatch.run")
     def test_client_must_deliver_all_valid_samples(self, run):
         for samples in ([1], [True, 1], [0, 1], [-1, 1], [1, 11], [1, 2, 3]):

@@ -28,6 +28,10 @@ from zend_dispatch import configuration, verify_vm
 
 VARIANTS = ("clang", "call", "hybrid")
 ORDERS = list(permutations(VARIANTS))
+# Williams design: each build occupies every position once and follows
+# every other build once in four rounds.
+STORAGE = ("call", "hybrid", "call_selected", "hybrid_selected")
+STORAGE_ORDERS = [tuple(STORAGE[(i + j) % 4] for j in (0, 1, -1, 2)) for i in range(4)]
 CASES = {
     # application, URL, Accept, exact response body
     "json": ("laravel", "/quote", "application/json", b'{"currency":"EUR","total":3699}'),
@@ -135,13 +139,47 @@ def verify_binary(path):
         raise ValueError(f"{path}: unexpected dependencies {deps}")
 
 
-def build(exports, fixture, live):
+def link(sdk, work, live, v, app, storage=()):
+    env = dict(PATH="/usr/bin:/bin", PHPC_EMBED_RUNTIME=str(sdk))
+    flags = [*storage, "--trust-laravel"] if app == "laravel" else []
+    plan = run([sdk / "bin/phpc", "build", "--web", *flags, "-o", "../site"],
+               cwd=work / app, env=env)
+    # The stock skeleton checks for an optional maintenance file.
+    # Its database configuration leaves the PDO driver to deployment.
+    warnings = [
+        'phpc: public/index.php:10 unresolved include expression',
+        'phpc: dynamic PDO driver, SDK has ["mysql", "sqlite"], linking ["mysql", "sqlite"]. '
+        'Verify the deployment DSN and use --auto-extensions --extension pdo_<driver> to pin a driver',
+    ] if app == "laravel" else []
+    if plan.stderr.decode().splitlines() != warnings:
+        raise ValueError(f"{v} {app}: {plan.stderr!r}")
+    moved = (work / "site").rename(live / f"{v} {app}")
+    verify_binary(moved)
+    return {**verify_vm(sdk / "bin/php", moved, v.startswith("hybrid")),
+            "bytes": moved.stat().st_size, "sha256": digest(moved.read_bytes())}
+
+
+def selection(live, work):
+    # Train once on GCC CALL. Keep the module order and names fixed for both
+    # builds, then verify both relocated binaries again after removing sources.
+    with server(live, "call", "laravel", 1, trace=True) as port:
+        check_response(port, "json")
+    lines = (live / "call laravel.log").read_text().splitlines()
+    validate_trace("json", lines)
+    trace = work / "json.trace"
+    modules = [line for line in lines if line.startswith("phpc_vm ")]
+    trace.write_text("".join(line + "\n" for line in modules))
+    return trace, len(set(modules))
+
+
+def build(exports, fixture, live, storage):
     versions = configuration({v: exports / v / "install" for v in VARIANTS})
     report = {"compilers": versions, "builds": {}}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
         report["lock_sha256"] = prepare(fixture, work)
-        for v in VARIANTS:
+        trace = None
+        for v in (("call", "hybrid") if storage else VARIANTS):
             sdk, entry = unpack(exports / v, work)
             php = sdk / "bin/php"
             verify_binary(php)
@@ -152,24 +190,17 @@ def build(exports, fixture, live):
                     or report.setdefault("tools", tools) != tools):
                 raise ValueError(f"{v}: unmatched extensions, compiler or server")
             report["builds"][v] = entry
-            env = dict(PATH="/usr/bin:/bin", PHPC_EMBED_RUNTIME=str(sdk))
-            for app in ("plain", "laravel"):
-                flags = ["--trust-laravel"] if app == "laravel" else []
-                plan = run([sdk / "bin/phpc", "build", "--web", *flags, "-o", "../site"],
-                           cwd=work / app, env=env)
-                # The stock skeleton checks for an optional maintenance file.
-                # Its database configuration leaves the PDO driver to deployment.
-                warnings = [
-                    'phpc: public/index.php:10 unresolved include expression',
-                    'phpc: dynamic PDO driver, SDK has ["mysql", "sqlite"], linking ["mysql", "sqlite"]. '
-                    'Verify the deployment DSN and use --auto-extensions --extension pdo_<driver> to pin a driver',
-                ] if app == "laravel" else []
-                if plan.stderr.decode().splitlines() != warnings:
-                    raise ValueError(f"{v} {app}: {plan.stderr!r}")
-                moved = (work / "site").rename(live / f"{v} {app}")
-                verify_binary(moved)
-                entry[app] = {**verify_vm(php, moved, v == "hybrid"),
-                              "bytes": moved.stat().st_size, "sha256": digest(moved.read_bytes())}
+            entry["laravel"] = link(sdk, work, live, v, "laravel")
+            if storage:
+                if trace is None:
+                    trace, report["selected_modules"] = selection(live, work)
+                    report["selection_sha256"] = digest(trace.read_bytes())
+                entry["laravel_selected"] = link(sdk, work, live, v + "_selected",
+                                                 "laravel", [f"--raw-modules={trace}"])
+                if entry["laravel_selected"]["bytes"] <= entry["laravel"]["bytes"]:
+                    raise ValueError(f"{v}: selection did not expand the executable")
+            else:
+                entry["plain"] = link(sdk, work, live, v, "plain")
         # Only stock PHP may populate the source tree's Laravel caches.
         report["stock"] = stock(work)
     return report
@@ -199,11 +230,12 @@ def validate_trace(case, lines):
             "trace_sha256": digest("\n".join(lines).encode())}
 
 
-def preflight(live):
+def preflight(live, cases, variants):
     proofs = {}
-    for case, (app, _, _, body) in CASES.items():
+    for case in cases:
+        app, _, _, body = CASES[case]
         (live / case).write_bytes(body)
-        for v in VARIANTS:
+        for v in variants:
             with server(live, v, app, 1, trace=True) as port:
                 check_response(port, case)
             trace = (live / f"{v} {app}.log").read_text().splitlines()
@@ -228,7 +260,7 @@ def drive(live, port, case, clients, count):
 def aggregate(rows):
     results = {}
     rates = {}
-    for v in VARIANTS:
+    for v in rows[0]:
         batches = [row[v] for row in rows]
         rates[v] = [len(samples) * 1e9 / wall for wall, samples in batches]
         results[v] = {
@@ -236,18 +268,24 @@ def aggregate(rows):
             "median_rps": statistics.median(rates[v]),
             "latency": summarize([n for _, samples in batches for n in samples]),
         }
-    for baseline in ("call", "clang"):
-        ratios = [h / b for h, b in zip(rates["hybrid"], rates[baseline], strict=True)]
-        results[baseline]["hybrid_gain_pct"] = (statistics.median(ratios) - 1) * 100
-        results[baseline]["hybrid_wins"] = sum(r > 1 for r in ratios)
+    pairs = [("call", "hybrid")]
+    if "clang" in rates:
+        pairs.append(("clang", "hybrid"))
+    else:
+        pairs.extend([("call_selected", "hybrid_selected"),
+                      ("call", "call_selected"), ("hybrid", "hybrid_selected")])
+    for baseline, candidate in pairs:
+        ratios = [h / b for h, b in zip(rates[candidate], rates[baseline], strict=True)]
+        results[baseline][candidate + "_gain_pct"] = (statistics.median(ratios) - 1) * 100
+        results[baseline][candidate + "_wins"] = sum(r > 1 for r in ratios)
     return results
 
 
-def measure(live, workers, case, rounds, count, warmup, raw):
+def measure(live, workers, case, rounds, count, warmup, raw, orders):
     clients = workers * 2
     app = CASES[case][0]
     with ExitStack() as stack:
-        ports = {v: stack.enter_context(server(live, v, app, workers)) for v in VARIANTS}
+        ports = {v: stack.enter_context(server(live, v, app, workers)) for v in orders[0]}
         for port in ports.values():
             check_response(port, case)
             drive(live, port, case, clients, warmup)
@@ -256,7 +294,7 @@ def measure(live, workers, case, rounds, count, warmup, raw):
         for i in range(rounds):
             loads.append(os.getloadavg())
             row = {v: drive(live, ports[v], case, clients, count)
-                   for v in ORDERS[i % len(ORDERS)]}
+                   for v in orders[i % len(orders)]}
             rows.append(row)
             if raw:
                 print(json.dumps(dict(workers=workers, case=case, round=i, data=row)), file=raw)
@@ -272,21 +310,26 @@ def main():
     parser.add_argument("--requests", type=int, default=60, help="per client, 3x on compute")
     parser.add_argument("--warmup", type=int, default=10, help="per client")
     parser.add_argument("--raw", type=Path, help="also save individual latencies as JSON Lines")
+    parser.add_argument("--storage", action="store_true",
+                        help="compare default and trace-selected storage on one-worker Laravel JSON")
     args = parser.parse_args()
-    if args.rounds <= 0 or args.rounds % len(ORDERS) or min(args.requests, args.warmup) <= 0:
-        parser.error("use positive counts and a multiple of six rounds")
+    orders = STORAGE_ORDERS if args.storage else ORDERS
+    cases = ("json",) if args.storage else tuple(CASES)
+    if args.rounds <= 0 or args.rounds % len(orders) or min(args.requests, args.warmup) <= 0:
+        parser.error(f"use positive counts and a multiple of {len(orders)} rounds")
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         live = Path(tmp).resolve()
         run(["rustc", "--edition", "2024", "-O", HERE / "dispatch_client.rs", "-o", live / "client"])
-        report = build(args.exports.resolve(), args.laravel.resolve(), live)
-        report.update(system=platform.platform(), cpus=os.cpu_count(), proofs=preflight(live),
-                      rounds=args.rounds, orders=ORDERS, warmup=args.warmup, measurements=[])
+        report = build(args.exports.resolve(), args.laravel.resolve(), live, args.storage)
+        report.update(system=platform.platform(), cpus=os.cpu_count(), rounds=args.rounds,
+                      orders=orders, warmup=args.warmup, measurements=[],
+                      proofs=preflight(live, cases, orders[0]))
         raw = stack.enter_context(args.raw.open("x")) if args.raw else None
         report["start"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-        for workers in (1, 4):
-            for case in CASES:
+        for workers in ((1,) if args.storage else (1, 4)):
+            for case in cases:
                 count = args.requests * (3 if case == "compute" else 1)
-                result = measure(live, workers, case, args.rounds, count, args.warmup, raw)
+                result = measure(live, workers, case, args.rounds, count, args.warmup, raw, orders)
                 report["measurements"].append(result)
         report["end"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         report["load_end"] = os.getloadavg()
