@@ -15,7 +15,7 @@ Use the [Laravel guide](../laravel/) for Blade and Vite. To build without instal
 
 ## Prepare a fresh checkout
 
-Install the [full SDK and build prerequisites](https://github.com/nWidart/phpc/blob/main/docs/sdk.md). Composer 2 needs PHP on your PATH. Check the [extension requirements](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#check-extension-requirements) for your application.
+[Install the full SDK and the C toolchain](../../getting-started/install/). Composer 2 needs PHP on your PATH. Check the [extension requirements](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#check-extension-requirements) for your application.
 
 In a trusted checkout with `composer.lock`, install production dependencies and inspect the files phpc will package.
 

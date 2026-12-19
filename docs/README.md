@@ -1,6 +1,6 @@
 # phpc documentation
 
-Start with the [documentation site](../website/README.md) or [compile your first script](../website/src/content/docs/tutorials/first-compile.md). The pages below cover implementation details and test fixtures.
+Start with the [documentation site](../website/README.md). [Install phpc](../website/src/content/docs/getting-started/install.md), then [compile your first script](../website/src/content/docs/tutorials/first-compile.md). The pages below cover implementation details and test fixtures.
 
 Most commands in these docs run from a clone of the repository and call `target/release/phpc`. If you installed phpc with `cargo install`, call `phpc` instead.
 

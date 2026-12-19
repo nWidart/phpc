@@ -1,6 +1,6 @@
 # phpc documentation
 
-Start with [your first web page](src/content/docs/tutorials/first-page.md) or [your first compile](src/content/docs/tutorials/first-compile.md). The [Starlight](https://starlight.astro.build/) site adds search, benchmark graphs and links to the detailed engineering notes in this repository.
+[Install phpc](src/content/docs/getting-started/install.md), then start with [your first web page](src/content/docs/tutorials/first-page.md) or [your first compile](src/content/docs/tutorials/first-compile.md). The [Starlight](https://starlight.astro.build/) site adds search, benchmark graphs and links to the detailed engineering notes in this repository.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ npm run preview
 
 ## Edit a page
 
-Choose one [Diátaxis](https://diataxis.fr/) section in [src/content/docs](src/content/docs). Tutorials teach through a working example. How-to guides solve a task. Reference pages list facts. Explanations describe why something happens.
+Choose one [Diátaxis](https://diataxis.fr/) section in [src/content/docs](src/content/docs). Getting started holds the installation guide. Tutorials teach through a working example. How-to guides solve a task. Reference pages list facts. Explanations describe why something happens.
 
 Register new pages in [the sidebar](astro.config.mjs). Use relative links with trailing slashes for the deployed site. Keep benchmark numbers tied to the linked reports and label each chart with units and direction.
 

@@ -6,7 +6,7 @@ Choose the embedded runtime on macOS or Linux to run without installing PHP on t
 
 ## Embedded runtime
 
-[Install the phpc SDK](https://github.com/nWidart/phpc/blob/main/docs/sdk.md) and open a [phpc checkout](https://github.com/nWidart/phpc) for the example. Choose a fresh output name.
+[Install the phpc SDK](../../getting-started/install/) and open a [phpc checkout](https://github.com/nWidart/phpc) for the example. Choose a fresh output name.
 
 ```sh
 phpc compile examples/demo.php -o demo

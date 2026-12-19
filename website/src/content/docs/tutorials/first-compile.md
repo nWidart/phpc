@@ -41,7 +41,7 @@ If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [buil
 
 ## Save a Linux executable with Docker
 
-With Docker running, install [phpc 0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) for your host. The smaller compiler archive is enough. You can also use `brew install nwidart/tap/phpc` or [install through Composer](https://github.com/nWidart/phpc/blob/main/docs/packages.md#composer-project) and substitute `vendor/bin/phpc` below. This [Docker build](https://github.com/nWidart/phpc/blob/main/docs/docker.md#compile-a-linux-executable) needs no local C compiler, PHP headers or extension setup.
+With Docker running, [install phpc](../../getting-started/install/#3-install-the-sdk) on your host. You can skip the C toolchain for this step. The smaller compiler archive from [release v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) is also enough. This [Docker build](https://github.com/nWidart/phpc/blob/main/docs/docker.md#compile-a-linux-executable) needs no local C compiler, PHP headers or extension setup.
 
 ```sh
 phpc compile --docker sum.php -o sum-linux
@@ -51,7 +51,7 @@ Even on a Mac, this produces a **Linux** executable for your CPU architecture. C
 
 ## Reuse the build
 
-To create an executable for your computer, [install the phpc SDK](https://github.com/nWidart/phpc/blob/main/docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It supplies PHP and its headers. You need the platform's C toolchain. The Docker trial above can be used independently.
+To create an executable for your computer, [install the phpc SDK and the C toolchain](../../getting-started/install/) on Apple Silicon or Linux amd64/arm64. The SDK supplies PHP and its headers. The Docker trial above can be used independently.
 
 From the directory containing `sum.php`, choose a fresh name for the executable.
 

@@ -4,7 +4,7 @@ phpc compiles parts of a PHP application to native code and runs everything else
 
 > **Status: experimental prototype. Do not use it in production.** It is tested on macOS arm64 with PHP 8.3 and 8.4, on Debian 12 arm64 with PHP 8.4, and on Linux x86-64 with PHP 8.4 in the official Docker image. Expect breaking changes.
 
-[Serve your first page](website/src/content/docs/tutorials/first-page.md) · [Deploy with Docker](docs/docker.md#start-an-existing-app-with-compose) · [Compile your first script](website/src/content/docs/tutorials/first-compile.md) · [Run the documentation site with benchmark graphs](website/README.md)
+[Install phpc](website/src/content/docs/getting-started/install.md) · [Serve your first page](website/src/content/docs/tutorials/first-page.md) · [Deploy with Docker](docs/docker.md#start-an-existing-app-with-compose) · [Compile your first script](website/src/content/docs/tutorials/first-compile.md) · [Run the documentation site with benchmark graphs](website/README.md)
 
 ## What to expect
 
@@ -28,11 +28,40 @@ If the release is unavailable, [build the trial locally](docs/docker.md#try-a-sc
 
 To save a Linux executable without installing a C compiler, use [`phpc compile --docker`](docs/docker.md#compile-a-linux-executable) with phpc 0.2.0 or later.
 
-## Install the phpc SDK
+## Install phpc
 
-Install the released SDK with `brew install nwidart/tap/phpc` or follow the [Composer instructions](docs/packages.md#composer-project). See [Homebrew setup](docs/packages.md#homebrew) if you used the previous tap.
+To build CLI executables and HTTP servers on your computer, install the phpc SDK on Apple Silicon macOS or Debian 12 amd64/arm64. It includes a matching PHP, tokenizer, headers and OPcache. Your shell's PHP stays unchanged.
 
-For CLI executables and HTTP servers, [install the phpc SDK](docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It includes a matching PHP, tokenizer, headers and OPcache. Local builds still require a C toolchain and [platform libraries](docs/sdk.md#choose-a-target). Run [`phpc doctor`](docs/cli.md#check-the-installation) to test native compilation after installation.
+1. Install a C toolchain. On macOS, run `xcode-select --install`. On Debian 12, install the [compiler and platform libraries](docs/sdk.md#choose-a-target).
+
+2. Install the SDK with Homebrew.
+
+   ```sh
+   brew install nwidart/tap/phpc
+   ```
+
+   Without Homebrew, download the installer from the [v0.2.0 release](https://github.com/nWidart/phpc/releases/tag/v0.2.0).
+
+   ```sh
+   curl -fsSLO https://github.com/nWidart/phpc/releases/download/v0.2.0/install-sdk.sh
+   ```
+
+   Read the script, then run it and put `phpc` on your PATH.
+
+   ```sh
+   sh install-sdk.sh
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+3. Check the installation.
+
+   ```sh
+   phpc doctor
+   ```
+
+   Expect `OK  phpc run` and `OK  phpc compile`. If a check fails, [repair the installation](docs/installation.md).
+
+The [installation guide](website/src/content/docs/getting-started/install.md) also covers [Composer projects](docs/packages.md#composer-project), upgrades and removal. See [Homebrew setup](docs/packages.md#homebrew) if you used the previous tap.
 
 To develop the compiler against a system PHP installation, follow [the source setup](CONTRIBUTING.md#set-up). The compiler-only build requires a separate PHP installation and matching development files.
 

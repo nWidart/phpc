@@ -9,7 +9,7 @@ For a container build, follow [Docker Compose](../docker/). For a separate Artis
 
 ## Check what will ship
 
-Use a clean checkout with the [phpc SDK](https://github.com/nWidart/phpc/blob/main/docs/sdk.md), Composer 2, PHP, Node 24 and both lockfiles. Review the frontend scripts first. In the app root, run
+Use a clean checkout with the [phpc SDK](../../getting-started/install/), Composer 2, PHP, Node 24 and both lockfiles. Review the frontend scripts first. In the app root, run
 
 ```sh
 composer install --no-dev --classmap-authoritative --no-plugins --no-scripts

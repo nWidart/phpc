@@ -11,6 +11,7 @@ export default defineConfig({
     social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/nWidart/phpc' }],
     customCss: ['./src/theme.css'],
     sidebar: [
+      { label: 'Getting started', items: ['getting-started/install'] },
       { label: 'Tutorials', items: ['tutorials/first-page', 'tutorials/first-compile', 'tutorials/fallback'] },
       { label: 'How-to guides', items: ['guides/web', 'guides/laravel', 'guides/docker',
         'guides/composer', 'guides/symfony',

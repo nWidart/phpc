@@ -109,7 +109,7 @@ bash docker/publish-trial.sh v0.2.0 "$RUN_ID"
 
 The workflow publishes the builder and runtime to GHCR. On first publication set both packages to public. The release job checks anonymous pulls, compares the Docker Hub image configurations with the two native archives, runs the trial and tests the web starters before creating the release. If publication or visibility is still pending, finish those steps and rerun the failed release job while the artifacts are available.
 
-The release workflow pins the attached installer to the tag. Once the archives are public, verify their checksums and test an install before updating the repository installer default, [package manager recipes](docs/packages.md#check-the-recipes) and tutorials. The single-script Docker builder is pinned independently to an already published image digest.
+The release workflow pins the attached installer to the tag. Once the archives are public, verify their checksums and test an install before updating the repository installer default, [package manager recipes](docs/packages.md#check-the-recipes), the [installation guide](website/src/content/docs/getting-started/install.md) and tutorials. The single-script Docker builder is pinned independently to an already published image digest.
 
 ## License
 
