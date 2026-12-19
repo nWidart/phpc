@@ -10,6 +10,7 @@ import sys
 from typing import NamedTuple
 
 from inventory import HERE, RELEASES, inventory
+from scopes import SCOPES, scope_of
 
 sys.path.insert(0, str(HERE.parent / "ci"))
 from compare import hazards, require, validate
@@ -22,6 +23,13 @@ class Selection(NamedTuple):
     jobs: tuple[int, ...]
     sha256: str
     scopes: tuple[str, ...] = ()
+
+
+def scoped(name, size, sha256):
+    """A selection reviewed from one candidate scope, limited to that scope's paths."""
+    scope = next(scope for scope in SCOPES if scope.name == name)
+    return Selection(HERE.parent / f"shards/{name}/php-8.4.29.sha256", size, 30, (1,), sha256,
+                     scope.prefixes)
 
 
 # This trusted list is independent of the reports. Never discover selections by
@@ -183,6 +191,28 @@ SELECTIONS = {
         HERE.parent / "shards/zend-names/php-8.4.29.sha256", 145, 30, (1,),
         "817a00252e3fcef9857113123411e3a9b0fb5042c2ba446960725632e7d4d1c8",
         ("Zend/tests/",)),
+    # Each later selection was reviewed from the candidate scope of the same name.
+    **{name: scoped(name, size, sha256) for name, size, sha256 in (
+        ("zend-bugs-low", 160, "6038658dd2f39926006eabfc8c1320c95a642a5822738937042dfa283fe3a1c1"),
+        ("zend-bugs-high", 160, "a06c02a6c51b09f08017eaadbcf85242055b59ae82f4beec1e45ac5ad32464ce"),
+        ("array-extra", 160, "61a787271128900959330202256ec9749de3e3b78e299973fd1915d4dc67700e"),
+        ("strings-extra", 143, "b6b40b3634f1d6b210ff900c2b9f7341914405cd25de0823067749ce828bf6a2"),
+        ("zend-gh-issues", 160, "21a11c8a1c416e1f7869a79325bbbb065a1bded7c79b8288b304d0e95c03aeff"),
+        ("zend-direct-a-e", 160, "5ee6c861bab11d9b1f193c2bd7e8228b5cbeeac7a79522b58707910801d32e66"),
+        ("zend-direct-f-z", 160, "159b7b0cf94249e3e3c1dd7cdf0a6dca7c052ba7c1bf76cf9c4da427b5126360"),
+        ("zend-type-declarations", 157, "e734cbc72ba2913640a39d5f09352d341c8e51dd2c3fe401eb70619cab6b5e08"),
+        ("zend-features-a-m", 147, "5aa1b9c60ae5836678265e825575f542de57de29e64e99f2ba61fd9dea308d1f"),
+        ("zend-features-n-z", 154, "36707a40ab0cde929428c29b7d2f9267c948032044e47bb0bc9b0bb53865de95"),
+        ("php-language", 157, "86b8c9492e941dddb6e7494dce2e20da1ed22d943704d7ae3db8e3e65a45c098"),
+        ("standard-general", 98, "6268d3a4f2890ecfa904dfe617546e5f9ad041942ee366ae780610a787d8d245"),
+        ("standard-values", 160, "17ea859fa54af8bd09d0b7477c12f933c2e7c30530136acf9a6bb1637672cc2b"),
+        ("date-extra", 132, "ae2041d651337219196d211d1830b6e44f63b8a7b1032e9bb914b211725f6436"),
+        ("spl-extra", 160, "2396c23c332e72b700f77aa378c8458aea7e0c7747076fda51793b0b55277067"),
+        ("dom-extra", 160, "6dd987576fdb7cdc204cd0640a22ad3c52ca79652ae8fe3b8708c9b6ff267b8b"),
+        ("mbstring-values", 147, "cddb69b9d524f4f88017e1c9f84d22627f5600ad6af63a44746ca1292b5d0994"),
+        ("core-extensions", 138, "ad16afd6c40cc73fc4a59a1a1c6c987597c847f56a26eab34fe9c45a31c1da34"),
+        ("xml-family", 138, "fd2034cc8cd15ab720a0cb008ab3b76d9fb5e2424b5eaa244a6ae2766e3aed05"),
+    )},
 }
 # These three selections partition direct children of Zend/tests in priority
 # order. An invocation mentioning an offset belongs to the first group.
@@ -192,6 +222,7 @@ ZEND_TOPICS = {
     "zend-names": r"^(ns_|namespace|const|use_|lsb_|self_)",
 }
 LEGACY = {"upstream", "stdlib"}
+SCOPED = {scope.name for scope in SCOPES}
 MODES = ("run", "vm", "embedded")
 OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
             "skip", "unsupported", "harness_error")
@@ -232,6 +263,8 @@ def reviewed(name, version, pins):
             owner = next((topic for topic, pattern in ZEND_TOPICS.items()
                           if re.search(pattern, filename, re.I)), None)
             require(parent == "Zend/tests" and owner == name, f"out-of-scope pin for {name}: {path}")
+        if name in SCOPED:
+            require(scope_of(path) == name, f"out-of-scope pin for {name}: {path}")
         if name == "dom-nodes":
             require(path.rpartition("/")[0] == "ext/dom/tests", f"out-of-scope pin for {name}: {path}")
         if name == "zend-exceptions":

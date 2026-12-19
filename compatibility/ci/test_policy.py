@@ -40,6 +40,9 @@ class Certification(unittest.TestCase):
                 row.update(outcome="expectation_only", vm="FAIL", embedded="FAIL")
             if row["test"] in certify.reviewed.REJECTIONS:
                 row.update(outcome="harness_error", vm="FAIL", embedded="FAIL")
+            if row["test"] in certify.reviewed.UNEXECUTED:
+                row.update(outcome=certify.reviewed.UNEXECUTED[row["test"]][0], run=None, vm=None,
+                           embedded=None)
         outcomes = {r["test"]: r["outcome"] for r in rows}
         self.data.update(evidence.summarize(range(self.data["verified_coverage"]["total"]), outcomes))
         result = certify.certificate(self.data, SHA)
@@ -54,9 +57,20 @@ class Certification(unittest.TestCase):
             with self.assertRaises(ValueError):
                 certify.certificate(dict(self.data, **values), SHA)
         for change in (dict(embedded=None), dict(unexpected=True), dict(selection='wrong'),
-                       dict(outcome='skip'), dict(outcome='harness_error', vm='FAIL', embedded='FAIL')):
+                       dict(outcome='skip'), dict(outcome='harness_error', vm='FAIL', embedded='FAIL'),
+                       dict(outcome='skip', run=None, vm=None, embedded=None)):
             with self.assertRaises(ValueError):
                 certify.certificate(dict(self.data, results=[dict(rows[0], **change), *rows[1:]]), SHA)
+        # A reviewed skip must keep its reviewed outcome and stay unexecuted.
+        skipped = next(i for i, row in enumerate(rows) if row['test'] in certify.reviewed.UNEXECUTED)
+        outcome = certify.reviewed.UNEXECUTED[rows[skipped]['test']][0]
+        other = 'unsupported' if outcome == 'skip' else 'skip'
+        for change in (dict(outcome=other, run=None, vm=None, embedded=None),
+                       dict(outcome=outcome, run='PASS', vm=None, embedded=None)):
+            results = list(rows)
+            results[skipped] = dict(rows[skipped], **change)
+            with self.assertRaises(ValueError):
+                certify.certificate(dict(self.data, results=results), SHA)
 
 
 @patch.dict(os.environ, GITHUB_REPOSITORY=REPO, GITHUB_SHA=SHA, GITHUB_SERVER_URL='https://github.com',

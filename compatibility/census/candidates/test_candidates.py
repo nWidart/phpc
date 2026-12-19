@@ -105,7 +105,10 @@ class ScopeTests(unittest.TestCase):
                           "#317": "array-extra", "#318": "strings-extra"})
         for scope in candidates.SCOPES:
             self.assertTrue(scope.prefixes and all(p.endswith("/") for p in scope.prefixes))
-            self.assertNotIn(scope.name, evidence.SELECTIONS)
+            # Each scope supplied one registered selection limited to its pool.
+            policy = evidence.SELECTIONS[scope.name]
+            self.assertEqual(policy.scopes, scope.prefixes)
+            self.assertIn(scope.name, evidence.SCOPED)
 
 
 class InputTests(unittest.TestCase):
@@ -140,7 +143,7 @@ class FrozenTests(unittest.TestCase):
             paths.update(line.split("  ", 1)[1] for line in policy.manifest.read_text().splitlines())
         self.assertEqual(header, ["php-8.4.29", commit, "paths", str(total), "measured",
                                   str(len(paths)), "candidates", str(total - len(paths))])
-        self.assertEqual(len(paths), 5222)
+        self.assertEqual(len(paths), 8073)
         remaining = int(header[-1])
         self.assertEqual(sum(counts(f)["pool"] for f in groups["scope"].values()), remaining)
         self.assertEqual(sum(counts(f)["candidates"] for f in groups["suite"].values()), remaining)
@@ -149,15 +152,16 @@ class FrozenTests(unittest.TestCase):
             c = counts(fields)
             self.assertEqual(c["ready"] + c["review"] + c["blocked"], c.get("pool", c.get("candidates")))
 
-    def test_every_scope_leaves_headroom_above_the_strict_gap(self):
+    def test_registered_scope_selections_left_their_pools(self):
         _, groups = frozen()
-        _, total = inventory.RELEASES[candidates.VERSION]
-        gap = -(-total * 30 // 100) - 4882
-        self.assertEqual(gap, 1634)
-        screened = {name: counts(f)["ready"] + counts(f)["review"]
-                    for name, f in groups["scope"].items() if name != "unscoped"}
-        self.assertTrue(all(count >= 160 for count in screened.values()), screened)
-        self.assertGreater(120 * len(screened), gap)
+        for name, fields in groups["scope"].items():
+            if name == "unscoped":
+                continue
+            policy = evidence.SELECTIONS[name]
+            pins = [line.split("  ", 1)[1] for line in policy.manifest.read_text().splitlines()]
+            self.assertEqual(len(pins), policy.size)
+            self.assertTrue(all(scope_of(path) == name for path in pins), name)
+            self.assertGreater(counts(fields)["pool"], 0)
 
 
 if __name__ == "__main__":

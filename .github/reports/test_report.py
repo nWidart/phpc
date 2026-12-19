@@ -136,14 +136,28 @@ class Reports(unittest.TestCase):
                 ('reflection-api', 136, 0, 0), ('spl-iterators', 142, 0, 0),
                 ('sqlite-values', 74, 0, 0), ('string-formats', 148, 0, 0),
                 ('trait-composition', 137, 0, 14), ('zend-dimensions', 123, 0, 22),
-                ('zend-invocation', 99, 2, 47), ('zend-names', 113, 0, 32)):
+                ('zend-invocation', 99, 2, 47), ('zend-names', 113, 0, 32),
+                ('zend-bugs-low', 159, 1, 0), ('zend-bugs-high', 144, 4, 12),
+                ('array-extra', 160, 0, 0), ('strings-extra', 141, 1, 1),
+                ('zend-gh-issues', 150, 3, 7), ('zend-direct-a-e', 127, 3, 30),
+                ('zend-direct-f-z', 123, 3, 34), ('zend-type-declarations', 135, 0, 22),
+                ('zend-features-a-m', 125, 11, 11), ('zend-features-n-z', 125, 0, 29),
+                ('php-language', 155, 2, 0), ('standard-general', 96, 2, 0),
+                ('standard-values', 157, 0, (1, 2)), ('date-extra', 131, 0, 1),
+                ('spl-extra', 157, 3, 0), ('dom-extra', 160, 0, 0),
+                ('mbstring-values', 143, 0, (3, 1)), ('core-extensions', 132, 0, (1, 5)),
+                ('xml-family', 134, 0, (1, 3))):
+            # A pair counts harness errors, then reviewed skips or unsupported cases.
+            incomplete, unexecuted = incomplete if isinstance(incomplete, tuple) else (incomplete, 0)
             for outcome, count in (('pass', passes), ('expectation_only', differences),
-                                   ('harness_error', incomplete)):
+                                   ('harness_error', incomplete), ('skip', unexecuted)):
                 mode = 'PASS' if outcome == 'pass' else 'FAIL'
+                modes = dict(run=None, vm=None, embedded=None) if outcome == 'skip' else dict(
+                    run='PASS', vm=mode, embedded=mode)
                 for i in range(count):
                     rows.append(dict(test=f'{name}-{outcome}-{i}.phpt', selection=name,
-                                     outcome=outcome, run='PASS', vm=mode, embedded=mode, unexpected=False))
-        self.census(rows, 4903, 4882)
+                                     outcome=outcome, unexpected=False, **modes))
+        self.census(rows, 7590, 7536)
         for version, count in (('8.3', 156), ('8.4', 161)):
             self.write(f'compatibility-php-{version}/gate.json',
                        dict(status='ok', suites=dict(local=dict(regressions=[])), checks={}))
@@ -151,8 +165,11 @@ class Reports(unittest.TestCase):
                        results=[dict(test=f'local-{i}.phpt', status='PASS') for i in range(count)]))
         page = render('compatibility', self.root, 'success')
         census, offline = page.split('Offline checks · local suite executions')
-        for label in ('4,882 / 21,720', '22.477%', '4,882 / 4,903', '99.572%', '5,222 distinct reviewed',
-                      '16,498 unmeasured', 'Exceptions and regressions (340)', 'bcmath-values-harness_error-0.phpt',
+        for label in ('7,536 / 21,720', '34.696%', '7,536 / 7,590', '99.289%', '8,073 distinct reviewed',
+                      '13,647 unmeasured', 'Exceptions and regressions (537)', 'bcmath-values-harness_error-0.phpt',
+                      'core-extensions</td><td>138</td><td>132</td><td>0</td><td>6</td><td>0',
+                      'zend-features-a-m</td><td>147</td><td>125</td><td>11</td><td>11</td><td>0',
+                      'xml-family-skip-2.phpt', 'zend-direct-f-z-harness_error-33.phpt',
                       'stdlib</td><td>56</td><td>54</td><td>2</td><td>0</td><td>0',
                       'language-classes</td><td>149</td><td>112</td><td>1</td><td>36</td><td>0',
                       'zend-types</td><td>148</td><td>145</td><td>3</td><td>0</td><td>0',

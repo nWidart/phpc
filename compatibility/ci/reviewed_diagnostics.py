@@ -1,5 +1,7 @@
-"""Exact PHP 8.4.29 diagnostics for the 15 selections added at the 20% checkpoint.
+"""Exact PHP 8.4.29 compile diagnostics for reviewed selections.
 
+COMPILE_ERRORS covers the 15 selections added at the 20% checkpoint and
+THIRTY_PERCENT_ERRORS the 19 scope selections added at the 30% checkpoint.
 Each case still fails strict comparison. The CI gate checks the diagnostic
 kind, source line and message against both staged previews.
 """
@@ -452,4 +454,320 @@ COMPILE_ERRORS = {
         "Parse", 3, 'Invalid UTF-8 codepoint escape sequence'),
     "tests/lang/type_hints_003.phpt": (
         "Fatal", 3, 'Cannot use int as default value for parameter $p of type P'),
+}
+
+# The driver keeps 300 bytes of each stream. The Linux previews of the four
+# internal_declaration_error cases end inside the staged path, before the line.
+# Their lines follow the userland cases: the child method's declaration line.
+THIRTY_PERCENT_ERRORS = {
+    "Zend/tests/030.phpt": (
+        "Fatal", 11, 'Cannot re-assign $this'),
+    "Zend/tests/031.phpt": (
+        "Fatal", 4, 'Cannot use [] for reading'),
+    "Zend/tests/034.phpt": (
+        "Fatal", 13, 'Switch statements may only contain one default clause'),
+    "Zend/tests/abstract_inheritance_003.phpt": (
+        "Fatal", 4, 'Declaration of B::bar($x) must be compatible with A::bar($x, $y = 0)'),
+    "Zend/tests/access_modifiers_001.phpt": (
+        "Fatal", 4, 'Multiple access type modifiers are not allowed'),
+    "Zend/tests/access_modifiers_002.phpt": (
+        "Fatal", 4, 'Multiple access type modifiers are not allowed'),
+    "Zend/tests/access_modifiers_003.phpt": (
+        "Fatal", 3, 'Multiple final modifiers are not allowed'),
+    "Zend/tests/access_modifiers_004.phpt": (
+        "Fatal", 4, 'Multiple abstract modifiers are not allowed'),
+    "Zend/tests/access_modifiers_005.phpt": (
+        "Fatal", 4, 'Multiple final modifiers are not allowed'),
+    "Zend/tests/access_modifiers_006.phpt": (
+        "Fatal", 4, 'Multiple static modifiers are not allowed'),
+    "Zend/tests/access_modifiers_007.phpt": (
+        "Fatal", 4, 'Cannot use the final modifier on an abstract method'),
+    "Zend/tests/access_modifiers_013.phpt": (
+        "Fatal", 3, 'Cannot use the final modifier on an abstract class'),
+    "Zend/tests/allow_dynamic_properties_on_enum.phpt": (
+        "Fatal", 4, 'Cannot apply #[AllowDynamicProperties] to enum Test'),
+    "Zend/tests/allow_dynamic_properties_on_interface.phpt": (
+        "Fatal", 4, 'Cannot apply #[AllowDynamicProperties] to interface Test'),
+    "Zend/tests/allow_dynamic_properties_on_trait.phpt": (
+        "Fatal", 4, 'Cannot apply #[AllowDynamicProperties] to trait Test'),
+    "Zend/tests/array_unpack/in_destructuring.phpt": (
+        "Fatal", 3, 'Spread operator is not supported in assignments'),
+    "Zend/tests/array_unpack/in_destructuring_2.phpt": (
+        "Fatal", 3, 'Spread operator is not supported in assignments'),
+    "Zend/tests/array_unpack/unpack_invalid_type_compile_time.phpt": (
+        "Fatal", 3, 'Only arrays and Traversables can be unpacked, int given'),
+    "Zend/tests/break_error_001.phpt": (
+        "Fatal", 3, "'break' operator accepts only positive integers"),
+    "Zend/tests/break_error_002.phpt": (
+        "Fatal", 3, "'break' operator with non-integer operand is no longer supported"),
+    "Zend/tests/break_error_003.phpt": (
+        "Fatal", 3, "'break' not in the 'loop' or 'switch' context"),
+    "Zend/tests/break_error_004.phpt": (
+        "Fatal", 4, "Cannot 'break' 2 levels"),
+    "Zend/tests/bug60573.phpt": (
+        "Fatal", 49, 'Declaration of Bar4::setSelf(Bar4 $s) must be compatible with Foo4::setSelf(Foo4 $s)'),
+    "Zend/tests/bug60573_2.phpt": (
+        "Fatal", 55, 'Declaration of Bar5::setSelf(Foo5 $s) must be compatible with Foo5::setSelf(Base $s)'),
+    "Zend/tests/bug60611.phpt": (
+        "Fatal", 10, 'Method name must be a string'),
+    "Zend/tests/bug60613.phpt": (
+        "Fatal", 8, 'Method name must be a string'),
+    "Zend/tests/bug61970_1.phpt": (
+        "Fatal", 8, 'Access level to Bar::__construct() must be public (as in class Foo)'),
+    "Zend/tests/bug61970_2.phpt": (
+        "Fatal", 12, 'Access level to Baz::__construct() must be public (as in class Foo)'),
+    "Zend/tests/bug62814.phpt": (
+        "Fatal", 12, 'Access level to C::test() must be protected (as in class B) or weaker'),
+    "Zend/tests/bug64515.phpt": (
+        "Fatal", 2, 'Redefinition of parameter $unused'),
+    "Zend/tests/bug64660.phpt": (
+        "Parse", 3, 'memory exhausted'),
+    "Zend/tests/bug64988.phpt": (
+        "Fatal", 17, 'Declaration of Smooth1::insert(array $data) must be compatible with '
+        'Noisy1::insert(array $data, $option1 = null)'),
+    "Zend/tests/bug68370.phpt": (
+        "Fatal", 4, 'Cannot unset $this'),
+    "Zend/tests/bug69767.phpt": (
+        "Fatal", 2, 'Cannot use int as default value for parameter $bar of type string'),
+    "Zend/tests/builtin_in_write_context_error1.phpt": (
+        "Fatal", 3, 'Cannot use result of built-in function in write context'),
+    "Zend/tests/builtin_in_write_context_error2.phpt": (
+        "Fatal", 3, 'Cannot use result of built-in function in write context'),
+    "Zend/tests/call_user_func_array_array_slice_named_args.phpt": (
+        "Fatal", 2, 'Cannot use positional argument after named argument'),
+    "Zend/tests/class_name_as_scalar_error_001.phpt": (
+        "Fatal", 5, 'static::class cannot be used for compile-time class name resolution'),
+    "Zend/tests/class_name_as_scalar_error_002.phpt": (
+        "Fatal", 5, 'Cannot use "parent" when current class scope has no parent'),
+    "Zend/tests/class_name_as_scalar_error_003.phpt": (
+        "Fatal", 5, 'static::class cannot be used for compile-time class name resolution'),
+    "Zend/tests/class_on_constant_evaluated_expression.phpt": (
+        "Fatal", 3, 'Cannot use "::class" on int'),
+    "Zend/tests/class_on_expression_in_constant_expression.phpt": (
+        "Fatal", 3, '(expression)::class cannot be used in constant expressions'),
+    "Zend/tests/class_uses_static.phpt": (
+        "Fatal", 4, 'Cannot use "static" as trait name, as it is reserved'),
+    "Zend/tests/closure_use_auto_global.phpt": (
+        "Fatal", 4, 'Cannot use auto-global as lexical variable'),
+    "Zend/tests/constexpr/new_not_allowed_class_constant.phpt": (
+        "Fatal", 10, 'New expressions are not supported in this context'),
+    "Zend/tests/constexpr/new_positional_after_named.phpt": (
+        "Fatal", 3, 'Cannot use positional argument after named argument'),
+    "Zend/tests/constructor_abstract_grantparent.phpt": (
+        "Fatal", 10, 'Declaration of C::__construct() must be compatible with A::__construct(X $x)'),
+    "Zend/tests/custom_assert_forbidden.phpt": (
+        "Fatal", 5, 'Defining a custom assert() function is not allowed, as the function has special '
+        'semantics'),
+    "Zend/tests/declare_006.phpt": (
+        "Fatal", 2, 'declare(ticks) value must be a literal'),
+    "Zend/tests/duplicate_label_error.phpt": (
+        "Fatal", 4, "Label 'foo' already defined"),
+    "Zend/tests/first_class_callable_assert2.phpt": (
+        "Fatal", 4, 'Cannot create Closure as attribute argument'),
+    "Zend/tests/first_class_callable_assert3.phpt": (
+        "Fatal", 3, 'Cannot create Closure for new expression'),
+    "Zend/tests/flexible-heredoc-error1.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-heredoc-error11.phpt": (
+        "Parse", 5, 'Invalid body indentation level (expecting an indentation level of at least 1)'),
+    "Zend/tests/flexible-heredoc-error12.phpt": (
+        "Parse", 5, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-heredoc-error13.phpt": (
+        "Parse", 5, 'Invalid body indentation level (expecting an indentation level of at least 1)'),
+    "Zend/tests/flexible-heredoc-error2.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-heredoc-error3.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-heredoc-error4.phpt": (
+        "Parse", 6, 'Invalid body indentation level (expecting an indentation level of at least 5)'),
+    "Zend/tests/flexible-heredoc-error5.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-heredoc-error6.phpt": (
+        "Parse", 4, 'syntax error, unexpected end of file'),
+    "Zend/tests/flexible-heredoc-error7.phpt": (
+        "Parse", 5, 'syntax error, unexpected end of file, expecting variable or heredoc end or "${" or '
+        '"{$"'),
+    "Zend/tests/flexible-heredoc-error8.phpt": (
+        "Parse", 4, 'Invalid body indentation level (expecting an indentation level of at least 1)'),
+    "Zend/tests/flexible-heredoc-error9.phpt": (
+        "Parse", 6, 'Invalid body indentation level (expecting an indentation level of at least 2)'),
+    "Zend/tests/flexible-nowdoc-error1.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-nowdoc-error2.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-nowdoc-error3.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-nowdoc-error4.phpt": (
+        "Parse", 6, 'Invalid body indentation level (expecting an indentation level of at least 5)'),
+    "Zend/tests/flexible-nowdoc-error5.phpt": (
+        "Parse", 4, 'Invalid indentation - tabs and spaces cannot be mixed'),
+    "Zend/tests/flexible-nowdoc-error6.phpt": (
+        "Parse", 4, 'syntax error, unexpected end of file'),
+    "Zend/tests/flexible-nowdoc-error7.phpt": (
+        "Parse", 5, 'syntax error, unexpected end of file, expecting variable or heredoc end or "${" or '
+        '"{$"'),
+    "Zend/tests/function_arguments/call_with_leading_comma_error.phpt": (
+        "Parse", 2, 'syntax error, unexpected token ","'),
+    "Zend/tests/function_arguments/call_with_multi_inner_comma_error.phpt": (
+        "Parse", 2, 'syntax error, unexpected token ",", expecting ")"'),
+    "Zend/tests/function_arguments/call_with_multi_trailing_comma_error.phpt": (
+        "Parse", 2, 'syntax error, unexpected token ",", expecting ")"'),
+    "Zend/tests/function_arguments/call_with_only_comma_error.phpt": (
+        "Parse", 2, 'syntax error, unexpected token ","'),
+    "Zend/tests/gh10377_1.phpt": (
+        "Fatal", 3, 'Cannot apply #[AllowDynamicProperties] to readonly class class@anonymous'),
+    "Zend/tests/gh10377_2.phpt": (
+        "Fatal", 3, 'Cannot use the abstract modifier on an anonymous class'),
+    "Zend/tests/gh10377_3.phpt": (
+        "Fatal", 3, 'Cannot use the final modifier on an anonymous class'),
+    "Zend/tests/gh10377_4.phpt": (
+        "Fatal", 3, 'Multiple readonly modifiers are not allowed'),
+    "Zend/tests/gh11320_3.phpt": (
+        "Fatal", 2, 'Cannot use list() as standalone expression'),
+    "Zend/tests/gh9138.phpt": (
+        "Fatal", 4, 'Cannot use empty array elements in arrays'),
+    "Zend/tests/gh9138_2.phpt": (
+        "Fatal", 4, 'Cannot use empty array elements in arrays'),
+    "Zend/tests/heredoc_013.phpt": (
+        "Parse", 4, 'syntax error, unexpected heredoc start "<<<"MYLABEL"'),
+    "Zend/tests/heredoc_014.phpt": (
+        "Parse", 3, 'syntax error, unexpected token "<<"'),
+    "Zend/tests/in-de-crement/increment_function_return_error.phpt": (
+        "Fatal", 7, "Can't use function return value in write context"),
+    "Zend/tests/interface_extends_static.phpt": (
+        "Fatal", 3, 'Cannot use "static" as interface name, as it is reserved'),
+    "Zend/tests/invalid_const_class_name.phpt": (
+        "Fatal", 2, 'Illegal class name'),
+    "Zend/tests/jump06.phpt": (
+        "Fatal", 2, "'goto' to undefined label 'L1'"),
+    "Zend/tests/jump07.phpt": (
+        "Fatal", 5, "'goto' into loop or switch statement is disallowed"),
+    "Zend/tests/jump08.phpt": (
+        "Fatal", 2, "'goto' into loop or switch statement is disallowed"),
+    "Zend/tests/jump09.phpt": (
+        "Fatal", 7, "'goto' into loop or switch statement is disallowed"),
+    "Zend/tests/jump10.phpt": (
+        "Fatal", 2, "'goto' into loop or switch statement is disallowed"),
+    "Zend/tests/match/038.phpt": (
+        "Fatal", 7, 'Match expressions may only contain one default arm'),
+    "Zend/tests/new_without_parentheses/assign_to_new.phpt": (
+        "Parse", 3, 'syntax error, unexpected token "="'),
+    "Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_array_access.phpt": (
+        "Parse", 7, 'syntax error, unexpected token "[", expecting "," or ";"'),
+    "Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_constant.phpt": (
+        "Parse", 8, 'syntax error, unexpected identifier "C", expecting variable or "$"'),
+    "Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_method.phpt": (
+        "Parse", 11, 'syntax error, unexpected token "->"'),
+    "Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_property.phpt": (
+        "Parse", 8, 'syntax error, unexpected token "->", expecting "," or ";"'),
+    "Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_static_method.phpt": (
+        "Parse", 11, 'syntax error, unexpected identifier "test", expecting variable or "$"'),
+    "Zend/tests/new_without_parentheses/unset_new.phpt": (
+        "Parse", 3, 'syntax error, unexpected token ")", expecting "->" or "?->" or "["'),
+    "Zend/tests/nullable_types/union_nullable_property_fails.phpt": (
+        "Fatal", 4, 'Default value for property of type string|int may not be null. Use the nullable type '
+        'string|int|null to allow null default value'),
+    "Zend/tests/nullsafe_operator/004.phpt": (
+        "Fatal", 4, "Can't use nullsafe operator in write context"),
+    "Zend/tests/nullsafe_operator/005.phpt": (
+        "Fatal", 4, "Can't use nullsafe operator in write context"),
+    "Zend/tests/nullsafe_operator/006.phpt": (
+        "Fatal", 4, "Can't use nullsafe operator in write context"),
+    "Zend/tests/nullsafe_operator/007.phpt": (
+        "Fatal", 4, "Can't use nullsafe operator in write context"),
+    "Zend/tests/nullsafe_operator/008.phpt": (
+        "Fatal", 4, "Can't use nullsafe operator in write context"),
+    "Zend/tests/nullsafe_operator/009.phpt": (
+        "Fatal", 4, 'Cannot take reference of a nullsafe chain'),
+    "Zend/tests/nullsafe_operator/010.phpt": (
+        "Fatal", 4, 'Cannot take reference of a nullsafe chain'),
+    "Zend/tests/nullsafe_operator/017.phpt": (
+        "Fatal", 4, 'Cannot take reference of a nullsafe chain'),
+    "Zend/tests/nullsafe_operator/020.phpt": (
+        "Fatal", 12, "Can't use nullsafe operator in write context"),
+    "Zend/tests/nullsafe_operator/021.phpt": (
+        "Fatal", 14, 'Assignments can only happen to writable values'),
+    "Zend/tests/nullsafe_operator/022.phpt": (
+        "Fatal", 4, "Can't use nullsafe operator in write context"),
+    "Zend/tests/nullsafe_operator/024.phpt": (
+        "Fatal", 4, "Can't use nullsafe operator in write context"),
+    "Zend/tests/object_types/invalid_default_value.phpt": (
+        "Fatal", 3, 'Cannot use int as default value for parameter $obj of type object'),
+    "Zend/tests/object_types/missing_return_type_inheritance_in_class.phpt": (
+        "Fatal", 8, 'Declaration of Two::a() must be compatible with One::a(): object'),
+    "Zend/tests/parameter_default_values/internal_declaration_error_class_const.phpt": (
+        "Fatal", 4, 'Declaration of MyDateTimeZone::listIdentifiers(): array must be compatible with '
+        'DateTimeZone::listIdentifiers(int $timezoneGroup = DateTimeZone::ALL, ?string $countryCode = '
+        'null): array'),
+    "Zend/tests/parameter_default_values/internal_declaration_error_const.phpt": (
+        "Fatal", 4, 'Declaration of MyDateTimeZone::getTransitions(): array|false must be compatible with '
+        'DateTimeZone::getTransitions(int $timestampBegin = PHP_INT_MIN, int $timestampEnd = '
+        'PHP_INT_MAX): array|false'),
+    "Zend/tests/parameter_default_values/internal_declaration_error_int.phpt": (
+        "Fatal", 4, 'Declaration of MyDateTime::setTime(int $hour, int $minute, int $second = 0, bool '
+        '$microsecond = false): DateTime must be compatible with DateTime::setTime(int $hour, int '
+        '$minute, int $second = 0, int $microsecond = 0): DateTime'),
+    "Zend/tests/parameter_default_values/internal_declaration_error_null.phpt": (
+        "Fatal", 4, 'Declaration of MyDateTime::createFromFormat(): DateTime|false must be compatible with '
+        'DateTime::createFromFormat(string $format, string $datetime, ?DateTimeZone $timezone = null): '
+        'DateTime|false'),
+    "Zend/tests/parameter_default_values/userland_declaration_error_class_const.phpt": (
+        "Fatal", 17, 'Declaration of B::foo() must be compatible with A::foo($param1 = Foo\\Bar::CONSTANT, '
+        '$param2 = Foo\\Bar::CONSTANT, $param3 = Foo\\Bar::CONSTANT)'),
+    "Zend/tests/parameter_default_values/userland_declaration_error_const.phpt": (
+        "Fatal", 17, 'Declaration of B::foo() must be compatible with A::foo($param1 = Foo\\CONSTANT, '
+        '$param2 = Foo\\CONSTANT, $param3 = Foo\\CONSTANT)'),
+    "Zend/tests/property_hooks/gh17234.phpt": (
+        "Fatal", 6, 'Must not use parent::$0::get() in a different property ($a)'),
+    "Zend/tests/type_declarations/typed_class_constants_inheritance_error1.phpt": (
+        "Fatal", 6, 'Type of B::CONST1 must be compatible with A::CONST1 of type int'),
+    "Zend/tests/type_declarations/typed_class_constants_inheritance_error2.phpt": (
+        "Fatal", 6, 'Type of B::CONST1 must be compatible with A::CONST1 of type int'),
+    "Zend/tests/type_declarations/typed_class_constants_multiple_constants.phpt": (
+        "Fatal", 4, 'Cannot use string as value for class constant Test::Y of type int'),
+    "Zend/tests/type_declarations/typed_class_constants_type_error1.phpt": (
+        "Fatal", 3, 'Cannot use int as value for class constant A::CONST1 of type string'),
+    "Zend/tests/type_declarations/typed_class_constants_type_error4.phpt": (
+        "Fatal", 3, 'Class constant A::CONST1 cannot have type callable'),
+    "Zend/tests/type_declarations/typed_class_constants_type_error5.phpt": (
+        "Fatal", 3, 'Class constant A::CONST1 cannot have type void'),
+    "Zend/tests/type_declarations/typed_class_constants_type_error6.phpt": (
+        "Fatal", 3, 'Class constant A::CONST1 cannot have type never'),
+    "Zend/tests/type_declarations/typed_properties_035.phpt": (
+        "Fatal", 6, 'Type of Baz::$bar must not be defined (as in class Foo)'),
+    "Zend/tests/type_declarations/typed_properties_049.phpt": (
+        "Fatal", 3, 'Default value for property of type int may not be null. Use the nullable type ?int to '
+        'allow null default value'),
+    "Zend/tests/type_declarations/typed_properties_053.phpt": (
+        "Fatal", 3, 'Property A::$a cannot have type callable'),
+    "Zend/tests/type_declarations/typed_properties_054.phpt": (
+        "Fatal", 3, 'Property A::$a cannot have type ?callable'),
+    "Zend/tests/type_declarations/typed_properties_109.phpt": (
+        "Fatal", 3, 'Property Foo::$int cannot have type never'),
+    "Zend/tests/type_declarations/typed_properties_protected_inheritance_mismatch.phpt": (
+        "Fatal", 4, 'Type of B::$x must be int (as in class A)'),
+    "Zend/tests/type_declarations/typed_return_null_false_without_value.phpt": (
+        "Fatal", 4, 'A function with return type must return a value (did you mean "return null;" instead '
+        'of "return;"?)'),
+    "Zend/tests/type_declarations/typed_return_null_without_value.phpt": (
+        "Fatal", 4, 'A function with return type must return a value (did you mean "return null;" instead '
+        'of "return;"?)'),
+    "Zend/tests/type_declarations/typed_return_without_value.phpt": (
+        "Fatal", 4, 'A function with return type must return a value'),
+    "Zend/tests/type_declarations/variance/parent_in_class_failure1.phpt": (
+        "Fatal", 5, 'Cannot use "parent" when current class scope has no parent'),
+    "Zend/tests/type_declarations/variance/parent_in_class_failure2.phpt": (
+        "Fatal", 9, 'Declaration of B4::method(A4 $x) must be compatible with A4::method(P4 $x)'),
+    "Zend/tests/type_declarations/variance/return_type_will_change_class_error.phpt": (
+        "Fatal", 4, 'Attribute "ReturnTypeWillChange" cannot target class (allowed targets: method)'),
+    "Zend/tests/type_declarations/variance/return_type_will_change_function_error.phpt": (
+        "Fatal", 4, 'Attribute "ReturnTypeWillChange" cannot target function (allowed targets: method)'),
+    "Zend/tests/type_declarations/variance/return_type_will_change_property_error.phpt": (
+        "Fatal", 6, 'Attribute "ReturnTypeWillChange" cannot target property (allowed targets: method)'),
+    "Zend/tests/type_declarations/variance/static_variance_failure.phpt": (
+        "Fatal", 7, 'Declaration of B::test(): B must be compatible with A::test(): static'),
+    "ext/date/tests/ExtendDateTime.phpt": (
+        "Fatal", 3, 'Method MyDateTime::__set_state() must take exactly 1 argument'),
+    "ext/tokenizer/tests/PhpToken_final_constructor.phpt": (
+        "Fatal", 4, 'Cannot override final method PhpToken::__construct()'),
 }

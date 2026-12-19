@@ -46,7 +46,7 @@ class ReviewedTests(unittest.TestCase):
     def test_registered_selections_and_overlaps(self):
         data = self.census()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(len(data["results"]), 5222)
+        self.assertEqual(len(data["results"]), 8073)
         owners = {row["test"]: row["selection"] for row in data["results"]}
         for row in self.inputs["upstream"]:
             self.assertEqual(owners[row["test"]], "upstream")
@@ -54,9 +54,11 @@ class ReviewedTests(unittest.TestCase):
         self.assertEqual(data["verified_coverage"]["matches"], len(self.pins) - 1)
         self.assertEqual(data["tested_agreement"]["total"], len(self.pins) - 1)
         self.assertEqual(set(data["selections"]), evidence.SELECTIONS.keys())
-        self.assertLessEqual(reviewed.REJECTIONS | reviewed.DUMPS.keys(), self.pins.keys())
+        exceptions = (reviewed.REJECTIONS, reviewed.DUMPS.keys(), reviewed.UNEXECUTED.keys())
+        self.assertLessEqual(set().union(*exceptions), self.pins.keys())
+        self.assertEqual(sum(map(len, exceptions)), len(set().union(*exceptions)))
         self.assertLessEqual(reviewed.PARSE_ERRORS, reviewed.REJECTIONS)
-        self.assertFalse(reviewed.REJECTIONS.intersection(reviewed.DUMPS))
+        self.assertNotIn("Zend/tests/ns_080.phpt", set().union(*exceptions))
         self.assertNotIn("/private/", json.dumps(data))
 
     def test_missing_selection_row_or_revision_fails_closed(self):
@@ -91,13 +93,24 @@ class ReviewedTests(unittest.TestCase):
             self.census()
 
     def rejection(self, path, kind, line):
-        if path == reviewed.HALT_PAYLOAD:
-            refusal = r"exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\n'"
+        entry = Path(path).with_suffix(".php")
+        if path in reviewed.INVALID_UTF8 or path in reviewed.HALT_REFUSALS:
+            if path in reviewed.INVALID_UTF8:
+                message = f"invalid utf-8 sequence of 1 bytes from index {reviewed.INVALID_UTF8[path]}"
+            else:
+                token, line = reviewed.HALT_REFUSALS[path]
+                message = (f"cannot pack __halt_compiler() payload in /tmp/phpt-abcdefgh/work/{entry}: "
+                           f"unproven `{token}` on line {line} may read it, source-free builds omit the payload")
+            refusal = f"exit 1, stdout b'', stderr {f'phpc: {message}{chr(10)}'.encode()!r}"
             return dict(status="FAIL", stock_exit=0, run="PASS", vm="FAIL", embedded="FAIL",
                         reason=f"vm pack {refusal} | embedded link {refusal}")
-        entry = Path(path).with_suffix(".php")
         message = reviewed.DIAGNOSTICS.get(path, (None, "message"))[1]
-        output = f"\n{kind} error: {message} in /tmp/phpt-abcdefgh/work/{entry} on line {line}\n".encode()
+        location = f"/tmp/phpt-abcdefgh/work/{entry} on line {line}"
+        if path in reviewed.NO_FILE:
+            kind, message = reviewed.NO_FILE[path]
+            location = "[no active file] on line 0"
+        # The driver keeps the first 300 bytes of each stream.
+        output = f"\n{kind} error: {message} in {location}\n".encode()[:300]
         if path in reviewed.MULTI_LOCATION:
             location = f"/tmp/phpt-abcdefgh/work/{entry}"
             output = reviewed.MULTI_LOCATION[path].replace("<entry>", location).encode()
@@ -133,11 +146,19 @@ class ReviewedTests(unittest.TestCase):
                     expectations={"vm": "MATCH", "embedded": "MATCH"},
                     reason=f"vm {failure.exception} | embedded {failure.exception}")
 
+    @staticmethod
+    def unexecuted(path):
+        outcome, reason = reviewed.UNEXECUTED[path]
+        return dict(status=outcome.upper(), reason=reason)
+
     def test_only_reviewed_shapes_permitted_and_never_credited(self):
         for rows in self.inputs.values():
             for row in rows:
                 path = row["test"]
-                if path in reviewed.REJECTIONS:
+                if path in reviewed.UNEXECUTED:
+                    row.clear()
+                    row.update(test=path, sha256=self.pins[path], **self.unexecuted(path))
+                elif path in reviewed.REJECTIONS:
                     kind = "Parse" if path in reviewed.PARSE_ERRORS else "Fatal"
                     line = reviewed.REJECTION_LINES.get(path, 3)
                     if path in reviewed.DIAGNOSTICS:
@@ -148,11 +169,13 @@ class ReviewedTests(unittest.TestCase):
         self.pins.update({f"other-{i}.phpt": "a" * 64 for i in range(21720 - len(self.pins))})
         data = self.census()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["counts"]["unmeasured"], 16498)
-        self.assertEqual(data["counts"]["harness_error"], 319)
-        self.assertEqual(data["counts"]["expectation_only"], 21)
-        self.assertEqual(data["verified_coverage"], evidence.ratio(4882, 21720))
-        self.assertEqual(data["tested_agreement"], evidence.ratio(4882, 4903))
+        # Zend/tests/ns_080.phpt passes since source-free builds omit its payload.
+        self.assertEqual(data["counts"]["unmeasured"], 13647)
+        self.assertEqual(data["counts"]["harness_error"], 318 + 153)
+        self.assertEqual(data["counts"]["expectation_only"], 21 + 33)
+        self.assertEqual((data["counts"]["skip"], data["counts"]["unsupported"]), (4, 7))
+        self.assertEqual(data["verified_coverage"], evidence.ratio(4883 + 2654, 21720))
+        self.assertEqual(data["tested_agreement"], evidence.ratio(7537, 7537 + 54))
         self.assertNotIn("/private/", json.dumps(data))
         self.assertNotIn("/tmp/", json.dumps(data))
         failed = next(row for row in self.inputs["zend-calls"] if row["test"] in reviewed.REJECTIONS)
@@ -199,14 +222,71 @@ class ReviewedTests(unittest.TestCase):
                                dict(reason="vm stdout byte 3, other | embedded stdout byte 3, other")):
                     self.assertFalse(reviewed.accepted(dict(row, **change), "expectation_only"))
 
-    def test_halt_compiler_refusal_is_specific_to_the_unexecuted_payload(self):
-        path = "Zend/tests/ns_080.phpt"
-        row = dict(test=path, **self.rejection(path, None, None))
+    def test_source_refusals_are_specific_to_each_file(self):
+        old = r"exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\n'"
+        for path in ("Zend/tests/ns_080.phpt", "ext/simplexml/tests/012.phpt"):
+            row = dict(test=path, status="FAIL", stock_exit=0, run="PASS", vm="FAIL", embedded="FAIL",
+                       reason=f"vm pack {old} | embedded link {old}")
+            self.assertFalse(reviewed.accepted(row, "harness_error"))
+        for path in [*reviewed.INVALID_UTF8, *reviewed.HALT_REFUSALS]:
+            row = dict(test=path, **self.rejection(path, None, None))
+            with self.subTest(path=path):
+                self.assertTrue(reviewed.accepted(row, "harness_error"))
+                pack = row["reason"].partition(" | ")[0]
+                for change in (dict(test="Zend/tests/ns_081.phpt"), dict(stock_exit=255),
+                               dict(run="FAIL"), dict(pack_diagnostic="MATCH"),
+                               dict(reason=row["reason"].replace("phpc: ", "phpc: other ")),
+                               dict(reason=row["reason"].replace("index ", "index 1")),
+                               dict(reason=row["reason"].replace("line ", "line 1")),
+                               dict(reason=row["reason"].replace("/work/", "/edit/")),
+                               dict(reason=row["reason"].replace("exit 1", "exit 2", 1)),
+                               dict(reason=pack + " | embedded link exit 1, unrelated")):
+                    if change.get("reason") != row["reason"]:
+                        self.assertFalse(reviewed.accepted(dict(row, **change), "harness_error"))
+
+    def test_unexecuted_cases_require_their_reviewed_reason(self):
+        for path, (outcome, reason) in reviewed.UNEXECUTED.items():
+            row = dict(test=path, **self.unexecuted(path))
+            with self.subTest(path=path):
+                self.assertTrue(reviewed.accepted(row, outcome))
+                other = "unsupported" if outcome == "skip" else "skip"
+                self.assertFalse(reviewed.accepted(row, other))
+                self.assertFalse(reviewed.accepted(dict(row, reason=reason + "!"), outcome))
+                self.assertFalse(reviewed.accepted(dict(row, test="other.phpt"), outcome))
+                self.assertFalse(reviewed.accepted(dict(row, run="PASS"), outcome))
+                self.assertTrue(reviewed.accepted(dict(test=path), "pass"))
+
+    def test_path_length_dumps_require_matching_target_previews(self):
+        for path, code in reviewed.PATH_LENGTH_DUMPS.items():
+            row = dict(test=path, **self.dump(path, code))
+            with self.subTest(path=path):
+                self.assertTrue(reviewed.accepted(row, "expectation_only"))
+                vm = row["reason"].partition(" | ")[0]
+                for change in (dict(reason=f"{vm} | embedded stdout byte 0, other"),
+                               dict(stock_exit=1 if code == 0 else 0), dict(vm="PASS"),
+                               dict(expectations={"vm": "MATCH", "embedded": "DIFFER"})):
+                    self.assertFalse(reviewed.accepted(dict(row, **change), "expectation_only"))
+
+    def test_truncated_previews_still_check_every_visible_byte(self):
+        long = [p for p, (line, message) in reviewed.DIAGNOSTICS.items()
+                if len(f"\nFatal error: {message} in /tmp/phpt-abcdefgh/work/{p} on line {line}\n") > 300]
+        self.assertEqual(len(long), 4)
+        for path in long:
+            line, message = reviewed.DIAGNOSTICS[path]
+            row = dict(test=path, **self.rejection(path, "Fatal", line))
+            with self.subTest(path=path):
+                self.assertNotIn(" on line ", row["reason"])
+                self.assertTrue(reviewed.accepted(row, "harness_error"))
+                pack = row["reason"].partition(" | ")[0]
+                for before, after in (("compatible", "compatable"), ("/tmp/", "/var/"),
+                                      ("Zend/tests/parameter_", "Zend/tests/parametex_")):
+                    changed = pack.replace(before, after, 1)
+                    changed += " | " + changed.replace("vm pack ", "embedded link ", 1)
+                    self.assertFalse(reviewed.accepted(dict(row, reason=changed), "harness_error"))
+        path = next(iter(reviewed.NO_FILE))
+        row = dict(test=path, **self.rejection(path, "Parse", 0))
         self.assertTrue(reviewed.accepted(row, "harness_error"))
-        for change in (dict(test="Zend/tests/ns_081.phpt"), dict(stock_exit=255),
-                       dict(run="FAIL"), dict(pack_diagnostic="MATCH"),
-                       dict(reason=row["reason"].replace("cannot pack", "error")),
-                       dict(reason=row["reason"].replace("exit 1", "exit 2", 1))):
+        for change in (dict(reason=row["reason"].replace("[no active file]", "file")), dict(stock_exit=0)):
             self.assertFalse(reviewed.accepted(dict(row, **change), "harness_error"))
 
     def test_multiple_locations_must_match_the_same_source(self):
@@ -227,9 +307,11 @@ class ReviewedTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(reviewed.accepted(row, "harness_error"))
                 for before, after in (("error: ", "error: other "), (f"line {line}", "line 0"),
-                                      (".php on", ".phpx on"), (kind, "Other")):
-                    changed = dict(row, reason=row["reason"].replace(before, after))
-                    self.assertFalse(reviewed.accepted(changed, "harness_error"))
+                                      (".php on", ".phpx on"), (kind, "Other"), ("/tests/", "/test/")):
+                    # Four Linux previews end before the location. Check the rest.
+                    if before in row["reason"]:
+                        changed = dict(row, reason=row["reason"].replace(before, after))
+                        self.assertFalse(reviewed.accepted(changed, "harness_error"))
         for path, (size, prefix) in reviewed.VALUE_DUMPS.items():
             row = dict(test=path, **self.dump(path, reviewed.DUMPS[path]))
             with self.subTest(path=path):
