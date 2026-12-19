@@ -72,7 +72,7 @@ cleanup, network access, filesystem access or subprocesses.
 Use the repository root on macOS with Python 3.9+, Git supporting
 `--no-lazy-fetch`, a C toolchain and `sandbox-exec`. Set `PHP_SRC` to a
 stable trusted php-src checkout, `PHPC` to the verified compiler executable,
-`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/embedded/)
+`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/executable/)
 and `PRIVATE` to a private directory outside the repository. Use absolute
 paths. Verify the compiler build record before setting its revision.
 Review all sections again before changing any pin.

@@ -51,7 +51,7 @@ phpc compile examples/demo.php -o demo
 PHPC_TRACE=1 ./demo
 ```
 
-Expect two native calls and one fallback. Copy only the executable to a compatible system with the [runtime libraries](#deploy-and-upgrade). For additional source files or Composer use [the embedded commands](../embedded/).
+Expect two native calls and one fallback. Copy only the executable to a compatible system with the [runtime libraries](#deploy-and-upgrade). For additional source files or Composer use [the embedded commands](../executable/).
 
 [Build a page](../web-builds/#try-a-page) or run these commands in the root of an installed Composer application.
 
@@ -62,7 +62,7 @@ phpc build --web -o ../site
 
 ## Check extension requirements
 
-Both web profiles check production `ext-*` requirements from Composer discovery against the SDK's PHP. Providers and replacements count. Use Composer to check version constraints. A missing requirement names the extension and the package that needs it. The default profile links every module. `--auto-extensions` [scans the packaged code](../embedded/#select-extensions-per-application), adds dependencies and checks the linked bytecode producer's registry. A smaller profile can still require system libraries at link time.
+Both web profiles check production `ext-*` requirements from Composer discovery against the SDK's PHP. Providers and replacements count. Use Composer to check version constraints. A missing requirement names the extension and the package that needs it. The default profile links every module. `--auto-extensions` [scans the packaged code](../executable/#select-extensions-per-application), adds dependencies and checks the linked bytecode producer's registry. A smaller profile can still require system libraries at link time.
 
 The SDK includes curl, PDO SQLite and PDO MySQL with mysqlnd. The scanner recognizes literal `mysql:` and `sqlite:` prefixes. Direct `new PDO(...)` and `PDO::connect(...)` calls with an unavailable literal driver such as `pgsql:` stop the build. With a variable DSN the diagnostic lists the available and selected drivers. Check your deployment configuration. A scan can miss aliases, generated calls and framework settings, or retain code from unused branches.
 
@@ -93,7 +93,7 @@ After switching, run `phpc doctor`, remove stale runtime overrides, reinstall co
 
 ## Reproduce the release checks
 
-Maintainers use the [private builder prerequisites](../embedded/#build-the-toolchain-once), plus `libcurl4-openssl-dev` on Debian. Run from a single phpc checkout with an unused output path. The [packager](https://github.com/nWidart/phpc/blob/main/experiments/embedded/package.py) builds both locked Rust crates and uses the pinned PHP export. It normalizes archive metadata for a given payload. The toolchain, system packages and PHP build paths can affect the binaries.
+Maintainers use the [private builder prerequisites](../executable/#build-the-toolchain-once), plus `libcurl4-openssl-dev` on Debian. Run from a single phpc checkout with an unused output path. The [packager](https://github.com/nWidart/phpc/blob/main/experiments/embedded/package.py) builds both locked Rust crates and uses the pinned PHP export. It normalizes archive metadata for a given payload. The toolchain, system packages and PHP build paths can affect the binaries.
 
 ```sh
 mkdir -p target

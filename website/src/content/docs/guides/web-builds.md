@@ -10,7 +10,7 @@ This is experimental. Use it for local testing. Rust serves packaged public asse
 
 [Download and verify the matching phpc SDK](../sdk/) for macOS arm64 or Linux amd64/arm64. The packaged compiler finds its own runtime. Then [try a page](#try-a-page).
 
-For development from source, build the [embedded PHP 8.4.29 NTS toolchain](../embedded/#build-the-toolchain-once) for your target and export `PHPC_EMBED_RUNTIME` as shown there. Use a current v2 SDK. Add `--web` to the builder for curl and PDO MySQL. From the same phpc checkout, build the compiler and Rust server library together.
+For development from source, build the [embedded PHP 8.4.29 NTS toolchain](../executable/#build-the-toolchain-once) for your target and export `PHPC_EMBED_RUNTIME` as shown there. Use a current v2 SDK. Add `--web` to the builder for curl and PDO MySQL. From the same phpc checkout, build the compiler and Rust server library together.
 
 ```sh
 cargo build --release --locked
@@ -66,7 +66,7 @@ phpc build --web --composer public/front.php -o ../app
 phpc build --web --auto-extensions index.php lib/helper.php -o ../demo
 ```
 
-Build options follow the embedded CLI order. Place [`--binary-budget=BYTES`](../embedded/#limit-the-final-executable-size) and any `--raw-modules=TRACE` immediately after `--web`. Without a budget, `--raw-modules` can force all modules raw. Next come [extension selection](../embedded/#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then optional `--public-root DIR` for Composer applications, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
+Build options follow the embedded CLI order. Place [`--binary-budget=BYTES`](../executable/#limit-the-final-executable-size) and any `--raw-modules=TRACE` immediately after `--web`. Without a budget, `--raw-modules` can force all modules raw. Next come [extension selection](../executable/#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then optional `--public-root DIR` for Composer applications, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
 
 ## Package public assets
 
@@ -111,11 +111,11 @@ The probe exits zero when the listener and all workers are ready. Busy workers c
 
 SIGTERM and Ctrl-C stop the listener and health checks. Waiting requests receive 503. Active responses have up to the drain timeout to finish, subject to their own deadlines. The supervisor kills and reaps remaining workers before exiting.
 
-For Linux containers, use the [Docker builder and runtime pair](../docker/). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](../embedded/#runtime-profile). Review licenses before redistributing the embedded runtime.
+For Linux containers, use the [Docker builder and runtime pair](../docker/). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](../executable/#runtime-profile). Review licenses before redistributing the embedded runtime.
 
 ## Request handling and limits
 
-The [Rust supervisor](https://github.com/nWidart/phpc/blob/main/server/README.md) owns the only TCP listener. It starts the same executable for each [PHP worker](../embedded/#internal-web-worker) with a separate inherited Unix socket. Readiness includes PHP startup and image verification. Each process handles one request at a time. PHP request startup and shutdown run for every exchange, including an ordinary `exit`. A failed process is reaped and replaced in the background. The supervisor never resends a dispatched request, even when no response has reached the client.
+The [Rust supervisor](https://github.com/nWidart/phpc/blob/main/server/README.md) owns the only TCP listener. It starts the same executable for each [PHP worker](../executable/#internal-web-worker) with a separate inherited Unix socket. Readiness includes PHP startup and image verification. Each process handles one request at a time. PHP request startup and shutdown run for every exchange, including an ordinary `exit`. A failed process is reaped and replaced in the background. The supervisor never resends a dispatched request, even when no response has reached the client.
 
 For a Composer entry at `public/index.php`, `SCRIPT_FILENAME` is `/__phpc__/public/index.php` and `SCRIPT_NAME` is `/index.php`. `REQUEST_URI` keeps the original escapes and query. The worker derives `PATH_INFO` and `PHP_SELF` from the decoded public path. All dynamic requests execute that same entry.
 

@@ -27,7 +27,7 @@ cargo fmt --check
 cargo test --locked
 ```
 
-Some tests need the embedded PHP toolchain and skip without it. To run them, build the toolchain and set `PHPC_EMBED_RUNTIME` as [the embedded runtime guide](website/src/content/docs/guides/embedded.md) describes.
+Some tests need the embedded PHP toolchain and skip without it. To run them, build the toolchain and set `PHPC_EMBED_RUNTIME` as [the embedded runtime guide](website/src/content/docs/guides/executable.md) describes.
 
 If your change affects what PHP code does, run the [PHP compatibility suite](compatibility/README.md):
 

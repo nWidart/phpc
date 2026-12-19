@@ -31,7 +31,7 @@ Build commands need a new output path. The Docker starter can also restore missi
 | `phpc build --web [--public-root DIR] [--composer\|--trust-laravel [--policy FILE]] [entry.php] -o FILE` | Builds a [web executable](../../guides/web-builds/) with a Rust HTTP server and embedded PHP. |
 | `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |
 | `phpc audit [--laravel] [--policy FILE] <entry>` | Checks whether a Composer application can be built without PHP source. See [source-free builds](../../guides/audit/). |
-| `phpc standalone --embedded ... <script.php> <new-executable>` | Builds one executable that contains PHP. See [embedded runtime](../../guides/embedded/). |
+| `phpc standalone --embedded ... <script.php> <new-executable>` | Builds one executable that contains PHP. See [embedded runtime](../../guides/executable/). |
 | `phpc standalone [--composer\|--composer-vm] ... <script.php> <new-executable>` | Builds an executable with the macOS extracting launcher. See [standalone](../../guides/executable/#macos-launcher). |
 | `phpc pack [--local\|--files] <script.php> <new-directory> [modules...]` | Packs compiled Zend modules into a bundle directory. See [bundles](../../guides/compiled-bundles/). |
 | `phpc exec <directory> [args...]` | Runs a bundle made by `pack`. |

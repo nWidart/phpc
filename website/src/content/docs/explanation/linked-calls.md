@@ -15,7 +15,7 @@ target/release/phpc pack examples/inventory/main.php target/inventory.vm stock.p
 PHPC_TRACE=1 target/release/phpc exec target/inventory.vm
 ~~~
 
-For a single executable, first [prepare the embedded toolchain](../../guides/embedded/).
+For a single executable, first [prepare the embedded toolchain](../../guides/executable/).
 
 ~~~sh
 target/release/phpc standalone --embedded --auto-extensions \
@@ -80,7 +80,7 @@ The [flow tests](https://github.com/nWidart/phpc/blob/main/tests/flow.rs) compar
 
 ### Native execution after relocation
 
-Run the [dispatch tests](https://github.com/nWidart/phpc/blob/main/tests/native_evidence.rs) to check which calls reached native code. Set `PHPC_EMBED_RUNTIME` to an [embedded SDK](../../guides/embedded/) to include both executable builds.
+Run the [dispatch tests](https://github.com/nWidart/phpc/blob/main/tests/native_evidence.rs) to check which calls reached native code. Set `PHPC_EMBED_RUNTIME` to an [embedded SDK](../../guides/executable/) to include both executable builds.
 
 ~~~sh
 cargo test --locked --test native_evidence -- --show-output

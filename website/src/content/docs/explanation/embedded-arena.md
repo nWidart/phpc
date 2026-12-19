@@ -2,7 +2,7 @@
 title: Loading compressed VM images
 ---
 
-Rebuild the [private embedded runtime](../../guides/embedded/#build-the-toolchain-once)
+Rebuild the [private embedded runtime](../../guides/executable/#build-the-toolchain-once)
 and relink applications to use the [reader](https://github.com/nWidart/phpc/blob/main/experiments/embedded/load.inc).
 Existing executables and SDK archives keep their original loader. The image
 format, compression policy, raw module selection and PHP settings are unchanged.

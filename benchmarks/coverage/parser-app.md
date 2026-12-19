@@ -71,7 +71,7 @@ Composer normally leaves vendor files to Zend. Each temporary app explicitly req
 
 ## Reproduce
 
-Use the [embedded SDK](https://nwidart.github.io/phpc/guides/embedded/) with its CLI at `$PHPC_EMBED_RUNTIME/bin/php`, a matching PHP and `php-config` on PATH, Composer 2 and a populated Composer cache. From the repository root run
+Use the [embedded SDK](https://nwidart.github.io/phpc/guides/executable/) with its CLI at `$PHPC_EMBED_RUNTIME/bin/php`, a matching PHP and `php-config` on PATH, Composer 2 and a populated Composer cache. From the repository root run
 
 ~~~sh
 cargo build --release --locked

@@ -58,7 +58,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | [Module selection, startup and peak memory](coverage/module-startup.md) | Compare size-only, static and trained selection under matched caps in four Composer applications. |
 | [First working web page](web/first-page.md) | Install, build, restart, edit, relocation and rollback for plain Composer and Laravel with the packaged CLI, Compose and Docker. |
 | [Compact archives](compact.md) | Executable size, cache verification and cached launch time for Symfony and Laravel. |
-| [Embedded runtime](https://nwidart.github.io/phpc/guides/embedded/#earlier-fixed-profile-macos-startup-measurement) | Single executable vs the extracting launcher: 35 ms vs 108 ms per Laravel request. |
+| [Embedded runtime](https://nwidart.github.io/phpc/guides/executable/#earlier-fixed-profile-macos-startup-measurement) | Single executable vs the extracting launcher: 35 ms vs 108 ms per Laravel request. |
 
 ## Comparisons with other runtimes
 

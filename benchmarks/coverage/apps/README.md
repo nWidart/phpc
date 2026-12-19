@@ -28,7 +28,7 @@ references against the lock. It emits JSON only after every check passes.
 The report includes the PHP version and SHA-256 hashes of the compiler,
 lockfile, entry sources and stock stdout.
 
-For the optional PHP 8.4.29 [embedded SDK](https://nwidart.github.io/phpc/guides/embedded/), export
+For the optional PHP 8.4.29 [embedded SDK](https://nwidart.github.io/phpc/guides/executable/), export
 `PHPC_EMBED_RUNTIME` and run the following command using the matching host PHP.
 
 ```sh
