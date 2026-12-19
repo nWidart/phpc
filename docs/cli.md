@@ -17,6 +17,7 @@ Build commands need a new output path. The Docker starter can also restore missi
 | Command | What it does |
 |---|---|
 | `phpc compile <script.php> -o <new-executable>` | Packages one CLI script and the embedded PHP runtime. Equivalent to `phpc standalone --embedded <script.php> <new-executable>`. |
+| `phpc compile --docker [--offline] <script.php> -o <new-executable>` | [Builds a Linux executable using Docker](docker.md#compile-a-linux-executable). Works without a local SDK, PHP or C compiler. |
 | `phpc inspect <script.php>` | Prints the functions phpc would compile, as JSON. An empty array means Zend runs everything. |
 | `phpc run <script.php> [args...]` | Compiles the script, then runs it with PHP. Compiles again on every launch. |
 | `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |

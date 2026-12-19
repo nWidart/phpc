@@ -115,6 +115,8 @@ Getting started
   inspect <script.php>           Show which functions can compile
   run <script.php> [args...]     Compile and run a script
   compile <script.php> -o FILE   Build an executable with the phpc SDK
+  compile --docker [--offline] <script.php> -o FILE
+                                Build a Linux executable using Docker
 
 Applications
   serve                          Preview an installed Composer project
@@ -129,8 +131,13 @@ Run phpc with no arguments for all command forms.";
 
 fn cli() -> Result<ExitCode> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
-    // These options must work even when the SDK installation is damaged.
+    // Docker and informational flags also work without a usable local SDK.
     match args.as_slice() {
+        #[cfg(unix)]
+        [cmd, flag, rest @ ..] if cmd == "compile" && flag == "--docker" => {
+            docker::compile(rest)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         [flag] if flag == "--help" || flag == "-h" => {
             println!("{VERSION}\n{HELP}");
             return Ok(ExitCode::SUCCESS);
@@ -383,6 +390,7 @@ fn cli() -> Result<ExitCode> {
         }
         _ => Err("usage: phpc --help | --version | doctor\n\
              phpc compile <script.php> -o <new-executable>\n\
+             phpc compile --docker [--offline] <script.php> -o <new-executable>\n\
              phpc extensions [--extension-dir DIR]\n\
              phpc run|discover|pack|standalone [--extensions name[,name...] [--extension-dir DIR]] ...\n\
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
