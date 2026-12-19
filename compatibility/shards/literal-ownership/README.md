@@ -95,7 +95,7 @@ diagnostic rewrite is justified by the dump alone.
 
 Use Python 3.9+, a C toolchain, a trusted php-src checkout at
 `7d70f887545452179c543abf44c97d643498f62d`, a release compiler, the
-[full v2 SDK and matching server archive](https://nwidart.github.io/phpc/guides/web-builds/#prepare-the-builder).
+[full v2 SDK and matching server archive](https://nwidart.github.io/phpc/guides/web/#prepare-the-builder).
 Export absolute paths in `PHP_SRC`, `PHPC`, `PHPC_EMBED_RUNTIME` and
 `PHPC_SERVER_LIB`. Use a private temporary directory outside the checkout.
 The probe executes PHP as your user, links executables and listens on

@@ -16,9 +16,8 @@ export default defineConfig({
       { label: 'How-to guides', items: ['guides/web', 'guides/laravel', 'guides/docker',
         'guides/composer', 'guides/symfony',
         'guides/executable', 'guides/bundles', 'guides/extensions', 'guides/audit',
-        { label: 'In depth', collapsed: true, items: ['guides/quickstart', 'guides/web-builds',
-          'guides/web-operations', 'guides/composer-reachability', 'guides/profile-guided',
-          'guides/sdk', 'guides/packages'] }] },
+        { label: 'In depth', collapsed: true, items: ['guides/quickstart', 'guides/web-operations',
+          'guides/composer-reachability', 'guides/profile-guided', 'guides/sdk', 'guides/packages'] }] },
       { label: 'Reference', items: ['reference/commands', 'reference/web', 'reference/builds'] },
       { label: 'Benchmarks', items: [
         { slug: 'reference/benchmarks', label: 'Overview' },

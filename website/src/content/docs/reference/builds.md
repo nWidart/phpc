@@ -70,7 +70,7 @@ The destination needs the local SDK and installed dependencies. See [Serve a Com
 
 ## Serve HTTP from one file
 
-To export a single executable on macOS or Linux, [build with `phpc build --web -o ./site`](../../guides/web-builds/). The web executable includes its own [Rust HTTP server](../web/). Run `./site` to start the Rust listener and PHP workers. It starts two PHP workers by default.
+To export a single executable on macOS or Linux, [build with `phpc build --web -o ./site`](../../guides/web/#export-one-executable). The web executable includes its own [Rust HTTP server](../web/). Run `./site` to start the Rust listener and PHP workers. It starts two PHP workers by default.
 
 The destination needs compatible system libraries and external app state. See [Serve your first page](../../tutorials/first-page/).
 
