@@ -120,7 +120,7 @@ Each guide lists the inputs, the commands and the runtime settings.
 
 ## Tradeoffs
 
-- **Experimental web server.** [`build --web`](https://nwidart.github.io/phpc/guides/web-builds/) serves concurrent requests with a bounded pool of PHP processes. Rust serves packaged assets while PHP is busy. See [tested Laravel versions and limitations](https://nwidart.github.io/phpc/guides/laravel-web/#tested-scope). The [Laravel pool benchmark](benchmarks/laravel/pool.md) uses a separate harness.
+- **Experimental web server.** [`build --web`](https://nwidart.github.io/phpc/guides/web-builds/) serves concurrent requests with a bounded pool of PHP processes. Rust serves packaged assets while PHP is busy. See [tested Laravel versions and limitations](https://nwidart.github.io/phpc/guides/laravel/#tested-scope). The [Laravel pool benchmark](benchmarks/laravel/pool.md) uses a separate harness.
 - **Little native code in typical apps.** Most application and framework code runs in Zend at stock speed.
 - **Tiny calls get slower.** A native call costs more than a few PHP operations, so very short loops lose.
 - **Slow first launch with the macOS launcher.** `phpc standalone` without `--embedded` unpacks a PHP runtime on first launch, which took 1.9 s.

@@ -30,7 +30,7 @@ In another terminal, `curl -i http://127.0.0.1:8080/` should return HTTP 200 and
 
 ## Preview Laravel
 
-Use the [Laravel layout and runtime configuration](../laravel-web/). Prepare your dependencies and built frontend first. Review the passive inventory from the application root.
+Use the [Laravel layout and runtime configuration](../laravel/). Prepare your dependencies and built frontend first. Review the passive inventory from the application root.
 
 ```sh
 phpc audit --laravel public/index.php
@@ -77,7 +77,7 @@ Only completed builds with unchanged inputs are published by directory rename. F
 
 ## Reproduce the checks
 
-With the builder configured, run `cargo test --locked --test serve`. The linked test needs both private builder variables. To test Composer and Laravel together, use a freshly prepared [Laravel test skeleton](../laravel-web/#reproduce-the-comparison) and run from the repository root
+With the builder configured, run `cargo test --locked --test serve`. The linked test needs both private builder variables. To test Composer and Laravel together, use a freshly prepared [Laravel test skeleton](../laravel/#reproduce-the-comparison) and run from the repository root
 
 ```sh
 python3 tests/fixtures/web/serve.py "$(command -v phpc)" "$fixture/app"

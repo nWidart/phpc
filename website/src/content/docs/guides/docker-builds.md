@@ -48,7 +48,7 @@ Use a trusted Docker context. The active daemon receives the script and its base
 
 ## Start an existing app with Compose
 
-Use a trusted checkout with `public/index.php`, `composer.json` and `composer.lock`. For [Laravel 13](../laravel-web/), also commit `package.json`, `package-lock.json` and the Vite sources. The Laravel starter expects `npm run build` to produce `public/build/manifest.json`. Check [extension requirements](../sdk/#check-extension-requirements) first. Use modern Docker Compose with raw env files and `--wait`.
+Use a trusted checkout with `public/index.php`, `composer.json` and `composer.lock`. For [Laravel 13](../laravel/), also commit `package.json`, `package-lock.json` and the Vite sources. The Laravel starter expects `npm run build` to produce `public/build/manifest.json`. Check [extension requirements](../sdk/#check-extension-requirements) first. Use modern Docker Compose with raw env files and `--wait`.
 
 ### Download the starter
 
@@ -85,7 +85,7 @@ Before the first release with these assets, developers can [build a local pair](
 
 1. Add `/.env.docker` to the project's `.gitignore` before storing credentials. Check `git check-ignore -v .env.docker` and ensure it isn't already tracked. Keep the example free of secrets. Review `.dockerignore` for custom secrets, data and caches. It excludes `.env*`, dependencies, storage, SQLite files, bootstrap caches and stale Vite outputs. Keep downloads, dumps and private files outside the context.
 2. Keep any existing `.env.docker`. For a new file use `(umask 077; set -C; cat .env.docker.example > .env.docker)`. Use unquoted `KEY=value` lines. Compose and `docker run --env-file` pass these settings at runtime. Restrict Docker access and avoid logging resolved Compose configuration.
-3. For Laravel, supply the existing stable `APP_KEY` from your secret store and set `APP_URL`, [drivers and service addresses](../laravel-web/#runtime-state). Use DNS names reachable from the container, such as `DB_HOST=db` for a MySQL service on the same network. Loopback refers to the app container itself. Provision the schema independently. Choose `SESSION_DRIVER=file` and `CACHE_STORE=file` only if appropriate. No keys or databases are created by the starter. For plain PHP file sessions, point `session_save_path()` at a private directory on the state volume before starting a session.
+3. For Laravel, supply the existing stable `APP_KEY` from your secret store and set `APP_URL`, [drivers and service addresses](../laravel/#runtime-state). Use DNS names reachable from the container, such as `DB_HOST=db` for a MySQL service on the same network. Loopback refers to the app container itself. Provision the schema independently. Choose `SESSION_DRIVER=file` and `CACHE_STORE=file` only if appropriate. No keys or databases are created by the starter. For plain PHP file sessions, point `session_save_path()` at a private directory on the state volume before starting a session.
 4. Choose a unique, stable Compose project name per app and environment so replacements reuse the correct volume. Compose can read the checkout's `.env` for interpolation. Disable that behavior for this starter.
 
 ```sh
@@ -114,7 +114,7 @@ Follow the [operations guide](../web-operations/) to configure forwarded headers
 
 ### Build credentials and trust
 
-The builder installs locked production packages without Composer scripts or plugins, then generates the optimized autoloader after copying sources. The Laravel variant installs locked frontend dependencies with install scripts disabled, runs the project's Vite build with vendor templates available, then copies the output before `phpc build --web --trust-laravel`. Review the lockfiles, scripts, providers, Blade code and [Laravel audit](../laravel-web/#build-and-run). The frontend can access the network. The final autoloader and compiler run offline. Use a disposable builder without production credentials. Review built assets for embedded configuration.
+The builder installs locked production packages without Composer scripts or plugins, then generates the optimized autoloader after copying sources. The Laravel variant installs locked frontend dependencies with install scripts disabled, runs the project's Vite build with vendor templates available, then copies the output before `phpc build --web --trust-laravel`. Review the lockfiles, scripts, providers, Blade code and [Laravel audit](../laravel/#check-what-will-ship). The frontend can access the network. The final autoloader and compiler run offline. Use a disposable builder without production credentials. Review built assets for embedded configuration.
 
 For private packages, supply short-lived read-only credentials outside the build context. The Dockerfile mounts them only for the corresponding install. For Compose add the following to your override, deleting both `npmrc` references for plain Composer. Protect the builder and its caches, which can retain private packages.
 
@@ -183,7 +183,7 @@ docker build --build-arg BUILDER="$builder" --build-arg RUNTIME="$runtime" -t my
 
 The builder starts in `/build` with the SDK installed at `/opt/phpc`. Both images use Debian 12 and glibc. The runtime includes CA roots, the [full profile's shared libraries](../sdk/#deploy-and-upgrade) and SDK notices. Check your own application and dependency licenses before distributing it. Inspect the linked libraries with `docker run --rm --entrypoint ldd my-site:trial /app/site`.
 
-For a Composer application, copy the manifests, lockfile and required source directories into the build stage. Run `composer install --no-dev --no-plugins --no-scripts --optimize-autoloader` there before compiling. Review any scripts or plugins you need to enable. For Laravel, follow the [audit and trusted build steps](../laravel-web/#build-and-run), copy built Vite assets from a separate frontend build and use `phpc build --web --trust-laravel -o /site`. Keep the full profile unless you have checked all [required extensions](../sdk/#check-extension-requirements).
+For a Composer application, copy the manifests, lockfile and required source directories into the build stage. Run `composer install --no-dev --no-plugins --no-scripts --optimize-autoloader` there before compiling. Review any scripts or plugins you need to enable. For Laravel, follow the [audit and trusted build steps](../laravel/#check-what-will-ship), copy built Vite assets from a separate frontend build and use `phpc build --web --trust-laravel -o /site`. Keep the full profile unless you have checked all [required extensions](../sdk/#check-extension-requirements).
 
 Exclude secrets, local dependencies, caches, data and Git metadata from the build context with `.dockerignore`. Use BuildKit secret mounts for private downloads and keep production credentials out of build arguments and layers. Treat build caches as sensitive. Compiled strings, templates and public assets can still disclose values. Only copy the executable into the runtime.
 
@@ -202,7 +202,7 @@ Wait for `Listening on http://0.0.0.0:8080` and a successful probe. Open [the pa
 
 - The executable runs directly as PID 1 with UID and GID 10001. A fresh Docker volume inherits ownership and mode 0700 from `/var/lib/phpc`. Allow Docker's normal volume initialization. For bind mounts, existing volumes or a custom `PHPC_STATE_DIR`, provision a private writable directory with that owner and mode at the chosen absolute path. Keep each app and environment separate.
 - Defaults are `PHPC_HOST=0.0.0.0`, `PORT=8080`, `PHPC_STATE_DIR=/var/lib/phpc` and two workers. For a different port and concurrency use `-e PORT=9000 -e PHPC_WORKERS=4 -p 127.0.0.1:8000:9000` in place of the port mapping. Set address and port through the environment so the health check inherits them. Binding to loopback inside the container prevents access through the published port.
-- Supply [Laravel state and configuration](../laravel-web/#runtime-state), including a stable external `APP_KEY`, at runtime. Terminate TLS separately. Set the stop timeout above the [drain timeout](../web-builds/#run-the-executable).
+- Supply [Laravel state and configuration](../laravel/#runtime-state), including a stable external `APP_KEY`, at runtime. Terminate TLS separately. Set the stop timeout above the [drain timeout](../web-builds/#run-the-executable).
 - Use `docker stop my-site` to send SIGTERM and `docker rm my-site` to remove the stopped container. Reuse the volume on replacement. Back up state before upgrades.
 
 To update, take **both** references from the new release, rebuild dependencies and the executable, then smoke-test the new application image against disposable state. Deploy that tested app by digest. Keep the previous pair and application digest for rollback and check data compatibility before switching back.
