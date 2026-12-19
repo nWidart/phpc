@@ -26,7 +26,7 @@ Expect `Direct call: 42` on stdout and both `native` and `fallback` on stderr. [
 
 If the release is unavailable, [build the trial locally](docs/docker.md#try-a-script).
 
-To save a Linux executable without installing a C compiler, use [`phpc compile --docker`](docs/docker.md#compile-a-linux-executable) with a development build of the CLI.
+To save a Linux executable without installing a C compiler, use [`phpc compile --docker`](docs/docker.md#compile-a-linux-executable) with phpc 0.2.0 or later.
 
 ## Install the phpc SDK
 

@@ -41,6 +41,32 @@ fn help_and_version_work_without_php_or_a_working_sdk() {
 }
 
 #[test]
+fn generated_extension_reports_the_compiler_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("version.php");
+    fs::write(
+        &script,
+        r#"<?php
+declare(strict_types=1);
+function add(int $x, int $y): int { return $x + $y; }
+echo phpversion('phpc'), ' ', add(40, 2);
+"#,
+    )
+    .unwrap();
+    let output = Command::new(PHPC)
+        .arg("run")
+        .arg(script)
+        .env_remove("PHPC_EMBED_RUNTIME")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        concat!(env!("CARGO_PKG_VERSION"), " 42").as_bytes()
+    );
+}
+
+#[test]
 fn doctor_checks_native_execution_without_touching_the_project() {
     let project = tempfile::tempdir().unwrap();
     let script = project.path().join("sum.php");

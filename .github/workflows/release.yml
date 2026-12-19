@@ -166,14 +166,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp install-sdk.sh dist/
+          # The checkout still points at the previous public release until
+          # these SDKs are downloadable. The attached installer must match this tag.
+          sed "s/^default_tag=.*/default_tag=$GITHUB_REF_NAME/" install-sdk.sh > dist/install-sdk.sh
+          grep -Fx "default_tag=$GITHUB_REF_NAME" dist/install-sdk.sh
+          sh -n dist/install-sdk.sh
           cat > notes.md <<EOF
           Experimental release for local testing. Try the included demo on Linux amd64 or arm64 with Docker.
 
               docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:$GITHUB_REF_NAME
 
-          To build executables, [install the phpc SDK](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/sdk.md).
-          Download install-sdk.sh and the SDK for your target. The smaller compiler-only archives require a separate PHP installation.
+          Build a [Linux executable with Docker](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/docker.md#compile-a-linux-executable) using just the phpc CLI from the smaller archive for your host. This command uses a pinned builder and needs no host PHP or C compiler.
+
+              echo '<?php echo "Hello from PHP ", PHP_VERSION, PHP_EOL;' > hello.php
+              phpc compile --docker hello.php -o hello
+
+          For native builds, download and review the attached install-sdk.sh, then run the following to install the matching [phpc SDK](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/sdk.md). Local builds require a C toolchain.
+
+              sh install-sdk.sh --tag $GITHUB_REF_NAME
+              ~/.local/bin/phpc doctor
+
+          Use --switch before --tag to upgrade a managed installation. Keep your previous SDK for offline rollback.
+
           See the [web quickstart](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/first-page.md) for the Docker starters.
           EOF
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \

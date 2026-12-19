@@ -235,7 +235,9 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
     if static_guard {
         bindings.push_str(include_str!("backend/static_bound.c"));
     }
-    let mut template = include_str!("module.c").replace("/* binding guards */", &bindings);
+    let mut template = include_str!("module.c")
+        .replace("@PHPC_VERSION@", env!("CARGO_PKG_VERSION"))
+        .replace("/* binding guards */", &bindings);
     if matches!(laravel, Mode::Http { wire: true, .. }) {
         kernels.push_str(include_str!("laravel/wire.c"));
         for name in [

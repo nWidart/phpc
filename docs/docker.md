@@ -21,7 +21,7 @@ docker run --rm --network none -e PHPC_TRACE=1 phpc-trial:local
 
 ## Compile a Linux executable
 
-Use the **development CLI** on Apple Silicon macOS or amd64 or arm64 Linux with Docker running. Check that `phpc --help` lists `compile --docker`. The v0.1.0 CLI predates this command. To try it before release, [install a trusted SDK workflow artifact](sdk.md#download-and-verify) from a revision with this command. Only its `phpc` binary is needed. You can skip the local build prerequisites and `doctor` for this workflow.
+Use **phpc 0.2.0 or later** on Apple Silicon macOS or amd64 or arm64 Linux with Docker running. Check that `phpc --help` lists `compile --docker`. Only the `phpc` binary is needed. Choose the smaller compiler archive for your host from [GitHub Releases](https://github.com/nWidart/phpc/releases), verify its SHA-256 and put the extracted binary on PATH. An [installed SDK](sdk.md#download-and-verify) also works. You can skip the local build prerequisites and `doctor` for this workflow.
 
 Save a single file as `hello.php` and choose a new output name.
 

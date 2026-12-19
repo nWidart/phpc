@@ -99,15 +99,17 @@ or a push to `main`. To check your branch locally, run
 
 ## Publish an SDK release
 
-Push a trusted tag matching the version in Cargo.toml, such as `v0.1.0`. The [release workflow](.github/workflows/release.yml) builds the SDK and compiler for each target. Publishing to crates.io is separate and runs only if the repository variable `PHPC_CRATES_IO_TAG` matches the tag exactly.
+Push a trusted tag matching the version in Cargo.toml, such as `v0.2.0`. The [release workflow](.github/workflows/release.yml) builds the SDK and compiler for each target. Publishing to crates.io is separate and runs only if the repository variable `PHPC_CRATES_IO_TAG` matches the tag exactly.
 
 After both native trial jobs pass, check out the tag. Sign in to Docker Hub with permission to push `nwidart/phpc-trial`. Use the numeric GitHub Actions run ID of that tag's Release workflow. The [promotion script](docker/publish-trial.sh) uses the GitHub CLI and jq to check the run and load both tested archives. It pushes the architecture tags and the multi-platform tag using your local Docker login.
 
 ```sh
-bash docker/publish-trial.sh v0.1.0 "$RUN_ID"
+bash docker/publish-trial.sh v0.2.0 "$RUN_ID"
 ```
 
 The workflow publishes the builder and runtime to GHCR. On first publication set both packages to public. The release job checks anonymous pulls, compares the Docker Hub image configurations with the two native archives, runs the trial and tests the web starters before creating the release. If publication or visibility is still pending, finish those steps and rerun the failed release job while the artifacts are available.
+
+The release workflow pins the attached installer to the tag. Once the archives are public, verify their checksums and test an install before updating the repository installer default, [package manager recipes](docs/packages.md#check-the-recipes) and tutorials. The single-script Docker builder is pinned independently to an already published image digest.
 
 ## License
 
