@@ -67,6 +67,62 @@ SELECTIONS = {
         HERE.parent / "shards/bcmath-values/php-8.4.29.sha256", 117, 30, (1,),
         "b9bd8cc171d45155be03c4417c6cc44255c86ac5fd004b17645fb959f343ee3f",
         ("ext/bcmath/tests/",)),
+    "array-functions": Selection(
+        HERE.parent / "shards/array-functions/php-8.4.29.sha256", 139, 30, (1,),
+        "8251d05d6fb8512c7bc6732dc9bb8d9596fb724520a3defbd85bb1f5fd7586c7",
+        ("ext/standard/tests/array/",)),
+    "dom-modern": Selection(
+        HERE.parent / "shards/dom-modern/php-8.4.29.sha256", 145, 30, (1,),
+        "5c36d454f2981923127a746df8d66dba0d10fca8c6e896d5c6177d039c51dbcb",
+        ("ext/dom/tests/modern/",)),
+    "json-filter": Selection(
+        HERE.parent / "shards/json-filter/php-8.4.29.sha256", 150, 30, (1,),
+        "24be01c8b4626d4e2da35a43a8d4072cceddf65178f7c0ba5253382f14270775",
+        ("ext/json/tests/", "ext/filter/tests/")),
+    "object-serialization": Selection(
+        HERE.parent / "shards/object-serialization/php-8.4.29.sha256", 87, 30, (1,),
+        "7f193f8a30bdde851e3dfdb9242131fa9977b924d21c2b0012a0872f93882701",
+        ("ext/standard/tests/serialize/", "ext/standard/tests/class_object/")),
+    "reflection-members": Selection(
+        HERE.parent / "shards/reflection-members/php-8.4.29.sha256", 125, 30, (1,),
+        "fdb6b221d69cb8dbe994c216ac9528a6833b1e08bb924c7a8774dcb275a10510",
+        ("ext/reflection/tests/",)),
+    "regular-expressions": Selection(
+        HERE.parent / "shards/regular-expressions/php-8.4.29.sha256", 136, 30, (1,),
+        "151afe6d8711897f74a29a2a7cd860ba6a3da829590065b6314186d1195bd5b6",
+        ("ext/pcre/tests/", "ext/ctype/tests/")),
+    "simple-xml": Selection(
+        HERE.parent / "shards/simple-xml/php-8.4.29.sha256", 140, 30, (1,),
+        "51d3026b032553f41c47fd1f601e14394117bb456ce8a99c8110b2236de129d0",
+        ("ext/simplexml/tests/", "ext/xml/tests/", "ext/xmlreader/tests/", "ext/xmlwriter/tests/")),
+    "spl-interfaces": Selection(
+        HERE.parent / "shards/spl-interfaces/php-8.4.29.sha256", 120, 30, (1,),
+        "3d251caa260ebdfb11d145a4eb094bc403e428af79430881d593fce12e1e420f",
+        ("ext/spl/tests/",)),
+    "string-functions": Selection(
+        HERE.parent / "shards/string-functions/php-8.4.29.sha256", 153, 30, (1,),
+        "601887c530fe19c6836edb5989445a73fa12b50b090a490aa90e50871c131464",
+        ("ext/standard/tests/strings/",)),
+    "unicode-text": Selection(
+        HERE.parent / "shards/unicode-text/php-8.4.29.sha256", 146, 30, (1,),
+        "a6e6f854e347c4b7c3a2d81401781aa1c8fd337bf7f39e4e2bfa4227c7d9f95f",
+        ("ext/mbstring/tests/", "ext/iconv/tests/")),
+    "zend-enums": Selection(
+        HERE.parent / "shards/zend-enums/php-8.4.29.sha256", 144, 30, (1,),
+        "2981783df9e6269353472ad8ea2fbffba53f315d4677dba3af18ffae3efcb78d",
+        ("Zend/tests/enum/", "Zend/tests/attributes/")),
+    "zend-exceptions": Selection(
+        HERE.parent / "shards/zend-exceptions/php-8.4.29.sha256", 135, 30, (1,),
+        "dfe5834e9cc7b836c6ed317bc21a0f6096ac0c95ad625cd4fd7b291273c3ca3f",
+        ("Zend/tests/try/", "Zend/tests/exception/", "Zend/tests/exceptions/", "Zend/tests/")),
+    "zend-generators": Selection(
+        HERE.parent / "shards/zend-generators/php-8.4.29.sha256", 156, 30, (1,),
+        "2710d426666dd5ae8cbdffbb6cdef08b11ab5f4b5474ff23d8b8ddee8c1ff0ac",
+        ("Zend/tests/generators/", "Zend/tests/fibers/")),
+    "zend-types": Selection(
+        HERE.parent / "shards/zend-types/php-8.4.29.sha256", 148, 30, (1,),
+        "750b73d4be59153966184b6a35e82606152b4438f7afa8d4d63085cb5f2e7e4d",
+        ("Zend/tests/type_declarations/", "Zend/tests/return_types/")),
 }
 LEGACY = {"upstream", "stdlib"}
 MODES = ("run", "vm", "embedded")
@@ -103,6 +159,11 @@ def reviewed(name, version, pins):
         if name not in LEGACY:
             require(all(prefix.endswith("/") for prefix in policy.scopes)
                     and path.startswith(policy.scopes),
+                    f"out-of-scope pin for {name}: {path}")
+        if name == "zend-exceptions":
+            parent, _, filename = path.rpartition("/")
+            require(parent + "/" in policy.scopes
+                    and (parent != "Zend/tests" or re.search("exception|throw|catch|finally", filename, re.I)),
                     f"out-of-scope pin for {name}: {path}")
         expected[path] = digest
     require(len(expected) == policy.size > 0, "incomplete reviewed manifest")

@@ -58,6 +58,7 @@ selections for the same release. The [90-case selection](../upstream/README.md),
 [standard strings](../shards/standard-strings/README.md),
 [Zend objects](../shards/zend-objects/README.md) and the six additions in
 the [twelve-report snapshot](#twelve-report-snapshot) require 8.4.29.
+The [next fourteen selections](#twenty-six-report-snapshot) also require 8.4.29.
 The [64-case selection](../stdlib/README.md#compare-runtime-baselines)
 supports both releases. All require the SDK CLI baseline, full v2 registry,
 relocatable VM and linked embedded execution. Keep raw reports, provenance
@@ -151,6 +152,46 @@ failures from harness errors. The `sdk-full` profile measures agreement
 across run, VM execution and linked embedded execution on one SDK.
 
 ## PHP 8.4.29 frozen result
+
+### Twenty-six-report snapshot
+
+On 2026-12-19 the frozen macOS arm64 build matched **3,008 of 21,720
+release paths (13.848987%)**, 836 above the 10% checkpoint of 2,172.
+Tested agreement was **3,008 of 3,027 (99.372316%)**. Another 18,588
+paths remain unmeasured. This is a reviewed sample. It cannot predict
+agreement on the remaining paths or establish native execution.
+
+| Selection | Distinct paths | Strict passes | Expectation only | Failed before VM and embedded execution |
+| --- | ---: | ---: | ---: | ---: |
+| [First twelve](#twelve-report-snapshot) | 1,208 | 1,129 | 10 | 69 |
+| [array-functions](../shards/array-functions/README.md) | 139 | 139 | 0 | 0 |
+| [dom-modern](../shards/dom-modern/README.md) | 145 | 145 | 0 | 0 |
+| [json-filter](../shards/json-filter/README.md) | 150 | 149 | 1 | 0 |
+| [object-serialization](../shards/object-serialization/README.md) | 87 | 87 | 0 | 0 |
+| [reflection-members](../shards/reflection-members/README.md) | 125 | 121 | 4 | 0 |
+| [regular-expressions](../shards/regular-expressions/README.md) | 136 | 136 | 0 | 0 |
+| [simple-xml](../shards/simple-xml/README.md) | 140 | 139 | 0 | 1 |
+| [spl-interfaces](../shards/spl-interfaces/README.md) | 120 | 120 | 0 | 0 |
+| [string-functions](../shards/string-functions/README.md) | 153 | 153 | 0 | 0 |
+| [unicode-text](../shards/unicode-text/README.md) | 146 | 146 | 0 | 0 |
+| [zend-enums](../shards/zend-enums/README.md) | 144 | 123 | 0 | 21 |
+| [zend-exceptions](../shards/zend-exceptions/README.md) | 135 | 124 | 0 | 11 |
+| [zend-generators](../shards/zend-generators/README.md) | 156 | 152 | 1 | 3 |
+| [zend-types](../shards/zend-types/README.md) | 148 | 145 | 3 | 0 |
+| All 26 reports | 3,132 | 3,008 | 19 | 105 |
+
+The [frozen import](#reproduce-the-frozen-import) verified all 3,140 rows.
+Upstream retains the eight paths it shares with stdlib. The 1,924 new
+paths are disjoint from each other and all earlier selections. Their
+individual reports describe selection rules and exclusions at measurement
+time. Registration keeps every failure.
+
+On all 3,132 paths `phpc run` matched stock. VM and embedded each completed
+3,027 comparisons. Nine new differences involve printed string lengths
+in JSON exception, closure or reflection dumps. Both targets still met the
+PHPT expectations. The other 36 new failures reproduced stock diagnostics
+during packing and failed to link. Neither group earns strict credit.
+The [Linux gate](../ci/README.md) measures each candidate independently.
 
 ### Twelve-report snapshot
 
@@ -281,7 +322,8 @@ earlier sidecar intact.
 | `census-verification/provenance.json` | `upstream`, `stdlib` |
 | `combined-provenance.json` | Both above plus `zend-calls`, `standard-array` |
 | `six-provenance.json` | All four above plus `standard-strings`, `zend-objects` |
-| `twelve-provenance.json` | All six above plus `date-values`, `language-classes`, `reflection-symbols`, `spl-collections`, `standard-math`, `bcmath-values` |
+| `twelve-preflight-provenance.json` | All six above plus `date-values`, `language-classes`, `reflection-symbols`, `spl-collections`, `standard-math`, `bcmath-values` |
+| `preflight24-provenance.json` | All twelve above plus the fourteen additions in the [26-report snapshot](#twenty-six-report-snapshot) |
 
 Run the following in Bash with `repo` and `private` set as above. The
 ledger checks identity against the original result and recomputes strict
@@ -318,11 +360,18 @@ for name in date-values language-classes reflection-symbols spl-collections stan
     reports+=(--report "$name" "$private/$name.json")
     claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
 done
-check_snapshot twelve-provenance.json
+check_snapshot twelve-preflight-provenance.json
+for name in array-functions dom-modern json-filter object-serialization reflection-members \
+            regular-expressions simple-xml spl-interfaces string-functions unicode-text \
+            zend-enums zend-exceptions zend-generators zend-types; do
+    reports+=(--report "$name" "$private/$name.json")
+    claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
+done
+check_snapshot preflight24-provenance.json
 ~~~
 
 Compare each ledger summary with the preceding census counts, verified
-coverage and tested agreement. The four imports use the same release
+coverage and tested agreement. The five imports use the same release
 and SDK identity. Keep Linux results separate from this macOS snapshot.
 
 ## Register a reviewed selection
@@ -343,7 +392,10 @@ A selection is a set of reviewed tests that may span several inventory shards.
    the repository manifest path, exact case count, timeout in seconds,
    permitted worker counts, SHA-256 of the entire manifest file and a tuple
    of directory prefixes ending in `/`. For example, `language-classes`
-   permits only `tests/lang/` and `tests/classes/`. Compute the digest with
+   permits only `tests/lang/` and `tests/classes/`. For `zend-exceptions`,
+   require direct files in the listed directories and apply the
+   [filename filter](../shards/zend-exceptions/README.md) in `Zend/tests/`.
+   Compute the digest with
    `shasum -a 256 "$manifest"`. Never derive this policy from the report.
 3. Run the tests below. Import with an extra `--report NAME FILE` pair.
    Include every submitted report in the provenance sidecar when required.

@@ -35,7 +35,7 @@ const { version, dist } = lock['packages-dev'][0];
 const sha = process.argv[2];
 const repo = process.env.GITHUB_REPOSITORY ?? process.argv[3].split(/github\.com[:/]/)[1].replace(/\.git$/, '');
 const url = `https://raw.githubusercontent.com/${repo}/${sha}/packages/composer/bin/phpc`;
-if (version !== '0.2.0' || dist.url !== url || dist.reference !== sha || !/^[0-9a-f]{40}$/.test(dist.shasum)) {
+if (version !== '0.2.1' || dist.url !== url || dist.reference !== sha || !/^[0-9a-f]{40}$/.test(dist.shasum)) {
   throw new Error('Expected the commit-pinned Composer launcher and checksum');
 }
 dist.url = pathToFileURL('phpc').href;

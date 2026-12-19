@@ -11,6 +11,9 @@ permissions:
 
 jobs:
   check:
+    permissions:
+      contents: read
+      issues: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +26,11 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $version" >&2
             exit 1
           }
+
+      - name: Require resolution of open nightly census incidents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B compatibility/ci/history.py release
 
   build:
     needs: check
@@ -78,8 +86,12 @@ jobs:
     with:
       export-images: true
 
+  certify-php:
+    needs: check
+    uses: ./.github/workflows/census.yml
+
   publish-images:
-    needs: [build, validate-macos, web-sdk]
+    needs: [build, validate-macos, web-sdk, certify-php]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
