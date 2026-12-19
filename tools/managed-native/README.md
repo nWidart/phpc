@@ -55,7 +55,7 @@ leave a private `.phpc-native.*` staging directory beside the destination.
 ## Inputs and limits
 
 - The [arm64](bookworm-arm64.lock) and [amd64](bookworm-amd64.lock) locks
-  pin the published [v0.2.0 SDK](https://github.com/nWidart/phpc/releases/tag/v0.2.0)
+  pin the published [v0.2.1 SDK](https://github.com/nWidart/phpc/releases/tag/v0.2.1)
   and 18 Debian archives by SHA-256. The SDK is the released compiler even
   when this checkout contains newer code. The Debian files are extracted
   privately without running package scripts. No packages are redistributed here.

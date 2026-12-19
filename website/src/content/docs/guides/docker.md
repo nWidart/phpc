@@ -15,7 +15,7 @@ Use a trusted checkout with `public/index.php`, `composer.json` and `composer.lo
 
 ### Download the starter
 
-Choose **one** archive from a trusted [release](https://github.com/nWidart/phpc/releases) with `phpc-web-images.txt`, such as [v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0), and download its matching `.sha256` file too.
+Choose **one** archive from a trusted [release](https://github.com/nWidart/phpc/releases) with `phpc-web-images.txt`, such as [v0.2.1](https://github.com/nWidart/phpc/releases/tag/v0.2.1), and download its matching `.sha256` file too.
 
 | Application | Archive | Build inputs |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ After testing, distribute the same application image through your registry. Set 
 The Docker Hub image includes PHP, a compiler and a demo. Docker picks the native Linux amd64 or arm64 image. To verify the exact release, use the `trial=` reference in `phpc-trial-image.txt` from [GitHub Releases](https://github.com/nWidart/phpc/releases) in place of the tag.
 
 ```sh
-docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.0
+docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.1
 ```
 
 Expect two calls returning 42 and an overflow handled by Zend. Follow the [script tutorial](../../tutorials/first-compile/) to mount your own code. The trial supports `run` and `inspect`. Use the SDK or the web builder for embedded executables.

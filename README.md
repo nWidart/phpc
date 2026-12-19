@@ -16,10 +16,10 @@ Composer builds can also analyze [selected dependencies](https://nwidart.github.
 
 ## Try phpc with Docker
 
-With Docker running, try the [v0.2.0 release](https://github.com/nWidart/phpc/releases/tag/v0.2.0) on Linux amd64 or arm64, including Docker Desktop. The image includes a [demo](examples/demo.php). You need no checkout, PHP installation or compiler.
+With Docker running, try the [v0.2.1 release](https://github.com/nWidart/phpc/releases/tag/v0.2.1) on Linux amd64 or arm64, including Docker Desktop. The image includes a [demo](examples/demo.php). You need no checkout, PHP installation or compiler.
 
 ```sh
-docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.0
+docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.1
 ```
 
 Expect `Direct call: 42` on stdout and both `native` and `fallback` on stderr. [Run your own script](https://nwidart.github.io/phpc/tutorials/first-compile/) with a read-only mount. For web applications use the [Composer and Laravel starters](https://nwidart.github.io/phpc/guides/quickstart/#docker-quickstart).
@@ -40,10 +40,10 @@ To build CLI executables and HTTP servers on your computer, install the phpc SDK
    brew install nwidart/tap/phpc
    ```
 
-   Without Homebrew, download the installer from the [v0.2.0 release](https://github.com/nWidart/phpc/releases/tag/v0.2.0).
+   Without Homebrew, download the installer from the [v0.2.1 release](https://github.com/nWidart/phpc/releases/tag/v0.2.1).
 
    ```sh
-   curl -fsSLO https://github.com/nWidart/phpc/releases/download/v0.2.0/install-sdk.sh
+   curl -fsSLO https://github.com/nWidart/phpc/releases/download/v0.2.1/install-sdk.sh
    ```
 
    Read the script, then run it and put `phpc` on your PATH.

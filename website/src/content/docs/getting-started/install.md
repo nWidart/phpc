@@ -44,13 +44,9 @@ apt-get install -y --no-install-recommends build-essential libcurl4-openssl-dev 
 
 ## 3. Install the SDK
 
-Choose one method. The current release is [v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0).
+Choose one method. The current release is [v0.2.1](https://github.com/nWidart/phpc/releases/tag/v0.2.1).
 
 ### Homebrew
-
-:::caution
-On macOS, phpc 0.2.0 from Homebrew fails `phpc doctor` with `checksum mismatch for lib/php/extensions/no-debug-non-zts-20240924/opcache.so`. [Restore the file](../check/#homebrew-on-macos-with-phpc-020) after the install, or use the installer script.
-:::
 
 ```sh
 brew install nwidart/tap/phpc
@@ -63,7 +59,7 @@ Homebrew verifies the SDK archive and links only `phpc` into its `bin` directory
 Run the installer as the user who will run phpc. First download it from the release. It needs curl.
 
 ```sh
-curl -fsSLO https://github.com/nWidart/phpc/releases/download/v0.2.0/install-sdk.sh
+curl -fsSLO https://github.com/nWidart/phpc/releases/download/v0.2.1/install-sdk.sh
 ```
 
 Read the script, then run it and put `phpc` on your PATH.
@@ -102,7 +98,7 @@ phpc doctor
 Expect the version you installed and three `OK` lines. The path on the PHP line depends on your install method.
 
 ```text
-phpc 0.2.0
+phpc 0.2.1
 OK  PHP 8.4.29 NTS (/path/to/sdk/bin/php) with tokenizer
 OK  phpc run
 OK  phpc compile
