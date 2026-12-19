@@ -1,0 +1,13 @@
+{
+    "name": "compat/doctrine",
+    "license": "MIT",
+    "require": {
+        "doctrine/dbal": "4.6.0",
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*"
+    },
+    "config": {
+        "allow-plugins": false,
+        "platform-check": true
+    }
+}
