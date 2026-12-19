@@ -1,37 +1,38 @@
 ---
 title: phpc documentation
-description: Compile PHP functions to native code and package PHP applications with phpc.
+description: Serve a PHP app from one executable, build a Docker image or compile a CLI script.
 template: splash
 hero:
-  title: 'Compile PHP.<br/><span>Keep Zend.</span>'
-  tagline: phpc compiles eligible functions to native code. The PHP engine runs the rest, including your framework.
+  title: 'Compile PHP.<br/><span>Serve your app.</span>'
+  tagline: Package your app, public assets, a Rust HTTP server and PHP in one executable. phpc compiles eligible functions to native code. Zend runs the rest.
   actions:
+    - text: Serve your first page
+      link: ./tutorials/first-page/
+      icon: right-arrow
     - text: Compile your first script
       link: ./tutorials/first-compile/
-      icon: right-arrow
-    - text: Benchmarks
-      link: ./reference/benchmarks/
       variant: secondary
   image:
     html: |
       <div class="terminal">
-        <div class="tab">sum.php</div>
-        <pre>&lt;?php declare(strict_types=1);
-      <b>function</b> <em>add</em>(int $a, int $b): int {
-          <b>return</b> $a + $b;
-      }
-      <b>echo</b> <em>add</em>(40, 2), PHP_EOL;</pre>
-        <pre><em>$</em> PHPC_TRACE=1 phpc run sum.php
-      phpc_native_0 <em>native</em>
-      42</pre>
+        <div class="tab">public/index.php</div>
+        <pre>&lt;?php
+      <b>echo</b> <em>"Hello from PHP"</em>;</pre>
+        <pre><em>$</em> phpc build --web -o site
+      Built web executable site
+      <em>$</em> ./site
+      Listening on <em>http://127.0.0.1:8000</em></pre>
       </div>
 ---
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-**Experimental** · PHP 8.3 and 8.4 NTS on macOS and Linux. Avoid production use.
+**Experimental** · The web SDK includes PHP 8.4.29 NTS for Apple Silicon and Linux amd64 or arm64. Avoid production use.
 
 <CardGrid>
-  <LinkCard title="Package an application" description="Build a Composer project, Laravel app or Symfony console." href="./guides/composer/" />
+  <LinkCard title="Serve a Composer app" description="Preview your project with phpc serve, then export it." href="./guides/web/" />
+  <LinkCard title="Run Laravel" description="Prepare Blade and Vite and keep sessions across restarts." href="./guides/laravel/" />
+  <LinkCard title="Deploy with Docker" description="Build and run your app using only Docker Compose." href="./guides/docker/" />
+  <LinkCard title="Compare benchmarks" description="See where phpc gains or loses throughput against PHP-FPM." href="./reference/benchmarks/" />
   <LinkCard title="Choose a build format" description="Compare directories, bytecode bundles and executables." href="./reference/builds/" />
   <LinkCard title="Look up a command" description="Find CLI syntax, Laravel flags and trace variables." href="./reference/commands/" />
   <LinkCard title="Understand native calls" description="See which functions compile and why Zend takes over." href="./explanation/compiler/" />

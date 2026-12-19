@@ -2,7 +2,7 @@
 
 **Experimental, for local testing.** Start in a trusted, configured Composer app with a dedicated `public/index.php`, committed lockfiles and working external services. Use ready-made public assets for plain PHP. For Laravel 13 use the standard bootstrap, Blade and Vite. Check [required extensions](sdk.md#check-extension-requirements) and keep secrets outside the build. Providers and frontend scripts can execute code.
 
-Choose one path. Use a trusted [release](https://github.com/nWidart/phpc/releases) listing the indicated files. For unreleased revisions, developers can use [CI SDK archives](sdk.md#download-and-verify) and [local Docker images](docker.md#build-a-local-pair). The [first-page checks](../benchmarks/web/first-page.md) used packaged CI artifacts on macOS arm64 and local Linux arm64 images on Docker Desktop. CI also targets Debian 12 amd64 and arm64. Check the run for your revision.
+Choose one path. [Release v0.1.0](https://github.com/nWidart/phpc/releases/tag/v0.1.0) includes the SDK and both Docker starters. For unreleased revisions, developers can use [CI SDK archives](sdk.md#download-and-verify) and [local Docker images](docker.md#build-a-local-pair). The [first-page checks](../benchmarks/web/first-page.md) used packaged CI artifacts on macOS arm64 and local Linux arm64 images on Docker Desktop. CI also targets Debian 12 amd64 and arm64. Check the run for your revision.
 
 ## CLI quickstart
 
@@ -66,4 +66,4 @@ Open [your app](http://127.0.0.1:8000/). Check its CSS and JavaScript requests, 
 
 If startup reports **APP_KEY**, restore the original key from your secret store. phpc never loads the project's .env. Export the key and rerun preview, or correct .env.docker and recreate the container. Check [other startup failures](serve.md#resolve-startup-failures) for dependency, asset or state errors.
 
-The server uses HTTP/1.1 and buffers up to 8 MiB per dynamic request. PHP upload limits also apply. See [runtime limits](web.md#request-handling-and-limits). Sustained load and production hardening remain open in [#44](https://github.com/nWidart/phpc/issues/44) and [#45](https://github.com/nWidart/phpc/issues/45).
+The server uses HTTP/1.1 and buffers up to 8 MiB per dynamic request. PHP upload limits also apply. See [runtime limits](web.md#request-handling-and-limits). Review [proxy configuration, resource limits and rollback](web-operations.md) before testing a deployment. The [comparison with PHP-FPM behind Nginx](../benchmarks/web/fpm.md) found lower throughput for mixed cart traffic and higher throughput for large quotes alone. Measure your own route mix.

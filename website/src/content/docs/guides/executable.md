@@ -2,7 +2,7 @@
 title: Build a CLI executable
 ---
 
-Choose the embedded runtime on macOS or Linux to run without installing PHP on the destination. Build on a matching OS and CPU. Both options below run CLI programs only.
+Choose the embedded runtime on macOS or Linux to run without installing PHP on the destination. Build on a matching OS and CPU. Both options below run CLI programs only. For HTTP, [build a web executable](../web/#export-one-executable).
 
 ## Embedded runtime
 

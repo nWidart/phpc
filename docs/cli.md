@@ -24,9 +24,9 @@ Build commands need a new output path. The Docker starter can also restore missi
 | `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](composer.md). |
 | `phpc init --docker [--trust-laravel] [--images FILE\|--local]` | [Generate a Docker starter](docker.md#generate-the-same-files-with-phpc) for Composer or Laravel with Vite. |
 | `phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]` | [Preview an installed Composer project](serve.md) with a cached web build. |
-| `phpc build --web [--public-root DIR] [--composer] [entry.php] -o FILE` | Builds a [web executable](web.md) with a Rust HTTP server and embedded PHP. |
+| `phpc build --web [--public-root DIR] [--composer\|--trust-laravel [--policy FILE]] [entry.php] -o FILE` | Builds a [web executable](web.md) with a Rust HTTP server and embedded PHP. |
 | `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |
-| `phpc audit [--policy FILE] <entry>` | Checks whether a Composer application can be built without PHP source. See [source-free builds](source-free.md). |
+| `phpc audit [--laravel] [--policy FILE] <entry>` | Checks whether a Composer application can be built without PHP source. See [source-free builds](source-free.md). |
 | `phpc standalone --embedded ... <script.php> <new-executable>` | Builds one executable that contains PHP. See [embedded runtime](embedded.md). |
 | `phpc standalone [--composer\|--composer-vm] ... <script.php> <new-executable>` | Builds an executable with the macOS extracting launcher. See [standalone](standalone.md). |
 | `phpc pack [--local\|--files] <script.php> <new-directory>` | Packs compiled Zend modules into a bundle directory. See [bundles](bundles.md). |
@@ -36,6 +36,8 @@ Build commands need a new output path. The Docker starter can also restore missi
 `run`, `discover`, `pack` and `standalone` also accept `--extensions name[,name...]` and `--extension-dir DIR` before their other arguments.
 
 ## Laravel options
+
+`audit --laravel` inspects the [web application](laravel-web.md) without booting providers. `serve --trust-laravel` and `build --web --trust-laravel` authorize provider execution and Blade preparation. The following optimization flags are separate.
 
 `build --composer` and `standalone --composer` or `--composer-vm` accept these experimental flags:
 
@@ -58,6 +60,8 @@ Set these when you run phpc or a built application.
 | `PHPC_EMBED_RUNTIME=DIR` | Selects a private runtime for embedded builds. The phpc SDK automatically locates its own runtime. |
 | `PHPC_SERVER_LIB=FILE` | Locates the Rust archive for web builds. Defaults to `$PHPC_EMBED_RUNTIME/libphpc_server_v1.a`. |
 | `PHPC_HOST`, `PORT` | Set the web executable's bind address and port. Defaults to `127.0.0.1:8000`. Override with `--host` and `--port`. |
+| `PHPC_WORKERS` | Sets the exported [HTTP server](web.md) worker count. Defaults to 2. |
+| `PHPC_STATE_DIR` | Absolute, private, writable state directory for Laravel web apps. The existing `APP_KEY` is also required. |
 | `PHPC_STARTUP_TRACE=1` | Prints launcher startup intervals in microseconds (macOS launcher). |
 | `PHPC_CACHE_TRACE=1` | Prints which launcher caches were published, verified or used privately (macOS launcher). |
 
