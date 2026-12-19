@@ -85,7 +85,8 @@ jobs:
 
   census:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    # Includes the SDK build and every reviewed selection. See compatibility/ci/README.md.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:

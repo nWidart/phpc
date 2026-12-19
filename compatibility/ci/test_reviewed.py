@@ -1,4 +1,5 @@
 """Offline gate controls. Synthetic reports, real reviewed manifest hashes."""
+from concurrent.futures import Future
 import hashlib
 import json
 from pathlib import Path
@@ -194,6 +195,24 @@ class ReviewedTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unsafe path"):
                     reviewed.stage_cases(root, dest)
 
+    def test_large_selections_start_first_but_reports_keep_registration_order(self):
+        manifests = {"small": ["a"], "large": ["b", "c", "d"],
+                     "medium": ["e", "f"], "tie": ["g", "h"]}
+        with patch.object(reviewed, "ThreadPoolExecutor") as executor:
+            submit = executor.return_value.__enter__.return_value.submit
+            submit.side_effect = lambda fn, name, *args: self.completed(name)
+            reports = reviewed.run_selections(manifests, "/cases", REVISION)
+        executor.assert_called_once_with(max_workers=2)
+        self.assertEqual([call.args[1] for call in submit.call_args_list],
+                         ["large", "medium", "tie", "small"])
+        self.assertEqual(list(reports.items()), [(name, name) for name in manifests])
+
+    @staticmethod
+    def completed(value):
+        future = Future()
+        future.set_result(value)
+        return future
+
     def test_runner_submits_every_registered_manifest_once(self):
         manifests = evidence.reviewed_manifests(reviewed.VERSION, self.pins, evidence.SELECTIONS)
         reports = self.reports()
@@ -212,6 +231,24 @@ class ReviewedTests(unittest.TestCase):
                     self.assertEqual(reviewed.main(), 0)
             self.assertCountEqual([c.args[0] for c in submit.call_args_list], evidence.SELECTIONS)
             self.assertEqual(json.loads(output.read_bytes()), self.census())
+
+    def test_failed_selection_cannot_publish_stale_or_partial_coverage(self):
+        manifests = {"small": ["a"], "large": ["b", "c"]}
+
+        def run(name, paths, directory, revision):
+            if name == "small":
+                raise ValueError("driver failed")
+            return b"{}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "census.json"
+            output.write_text("stale")
+            with patch.object(reviewed, "stage_cases", return_value=manifests), \
+                    patch.object(reviewed, "run_selection", side_effect=run), \
+                    patch.object(sys, "argv", ["reviewed", tmp, REVISION, str(output)]):
+                with self.assertRaisesRegex(ValueError, "driver failed"):
+                    reviewed.main()
+            self.assertFalse(output.exists())
 
     def test_container_isolation_and_driver_exit(self):
         result = subprocess.CompletedProcess([], 0, encode(dict(summary=dict(FAIL=1, PASS=0))))

@@ -71,7 +71,18 @@ python3 -B compatibility/ci/reviewed.py "$out/php-src" "$(git rev-parse HEAD)" "
 The [runner](reviewed.py) verifies the tag, complete inventory, registered
 manifests and staged test bytes. It runs only the registered selections with
 the full SDK baseline in run, VM and embedded modes. Two selections can run
-concurrently. Registration in the [census policy](../census/evidence.py)
+concurrently. The runner queues larger selections first by path count, using
+registration order to break ties. The importer always reads reports in
+registration order so scheduling cannot change ownership of shared paths.
+
+The [Linux job](../../.github/workflows/compatibility.yml) allows 100 minutes
+including SDK setup. The [twelve-selection run](https://github.com/nWidart/phpc/actions/runs/50486170689)
+spent about 28 minutes executing 1,216 cases including duplicates. At that
+rate 3,456 cases would take about 80 minutes before setup. This is a planning
+estimate. Individual tests vary in cost. The job still requires every report
+and keeps the per-test timeouts and container limits unchanged.
+
+Registration in the [census policy](../census/evidence.py)
 automatically expands CI. The twelve selections currently cover 1,208
 distinct paths after counting the eight shared cases once. The result
 depends on the tested build. Each submission must cover its complete selection
