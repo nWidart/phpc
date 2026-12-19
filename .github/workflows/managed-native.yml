@@ -1,0 +1,27 @@
+name: Managed native compiler
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/managed-native.yml'
+      - 'tools/managed-native/**'
+      - 'examples/demo.php'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install as an ordinary user, build offline and run on a separate Debian 12 image
+        run: docker build --progress=plain -f tools/managed-native/test.Dockerfile .

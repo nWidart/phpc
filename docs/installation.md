@@ -8,6 +8,8 @@ Run `phpc doctor` before compiling your application. It runs a private script in
 
 A failed check exits with status 1. Read the original error on stderr and any hint below it. Fix the first failure and rerun doctor. An invalid runtime selection is a failure even if `phpc run` passed.
 
+On Debian 12 amd64 or arm64 without a system compiler, try the [private compiler prototype](../tools/managed-native/README.md). It downloads the SDK, compiler and headers into a directory you choose. Use that directory's `bin/phpc doctor` to test the private toolchain. Standalone executables still need [runtime libraries](sdk.md#deploy-and-upgrade).
+
 ## Choose a matching runtime
 
 Use the complete SDK for Apple Silicon macOS or Debian 12 with glibc on amd64 or arm64. Build on the target OS and architecture. The SDK supplies PHP 8.4.29 NTS and its headers. If you see a wrong target, missing `embedded.version` or mismatched compiler, check which `phpc` you invoked. To rule out a stale override for one invocation, run the following with the path to your SDK.

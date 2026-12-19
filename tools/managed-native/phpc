@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+root=$(dirname "$(dirname "$(realpath "$0")")")
+case "$root" in
+    *[!a-zA-Z0-9_./-]*) echo "phpc: unsafe install path" >&2; exit 1 ;;
+esac
+for tool in cc usr/bin/gcc-12 usr/bin/as usr/bin/ld; do
+    if [ ! -x "$root/sysroot/$tool" ]; then
+        echo "phpc: missing private $tool, reinstall into a fresh directory" >&2
+        exit 1
+    fi
+done
+unset PHPC_EMBED_RUNTIME PHPC_SERVER_LIB GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH CPATH C_INCLUDE_PATH
+export PATH="$root/sysroot:/usr/bin:/bin"
+triplet=$(uname -m)-linux-gnu
+export LD_LIBRARY_PATH="$root/sysroot/usr/lib/$triplet"
+exec "$root/sdk/bin/phpc" "$@"
