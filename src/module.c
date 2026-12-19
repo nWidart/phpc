@@ -218,7 +218,7 @@ zend_module_entry phpc_module_entry = {
     NULL,
 #endif
     NULL,
-    "0.1.0", STANDARD_MODULE_PROPERTIES
+    "@PHPC_VERSION@", STANDARD_MODULE_PROPERTIES
 };
 
 ZEND_GET_MODULE(phpc)
