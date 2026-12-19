@@ -78,7 +78,6 @@ To install offline, to another prefix or from a CI run, see the [SDK installer o
 Use this method to pin phpc for one Composer 2 project. Run these commands in the project root.
 
 ```sh
-composer config repositories.phpc composer https://nwidart.github.io/phpc/composer
 composer require --dev 'nwidart/phpc:^0.2.0'
 vendor/bin/phpc --install-sdk
 ```

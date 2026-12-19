@@ -1,0 +1,54 @@
+name: Composer split
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/composer/**'
+      - '.github/workflows/composer-split.yml'
+
+permissions:
+  contents: read
+
+concurrency: composer-split
+
+jobs:
+  publish:
+    if: github.repository == 'nWidart/phpc' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the launcher and split its history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          composer validate --strict packages/composer/composer.json
+          version=$(sed -n 's/^version=//p' packages/composer/bin/phpc)
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$version" --json isDraft --jq .isDraft)" = false
+          split=$(git subtree split --prefix=packages/composer HEAD)
+          git diff --exit-code HEAD:packages/composer "$split"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "SPLIT=$split" >> "$GITHUB_ENV"
+      - name: Publish main and any new launcher version
+        env:
+          DEPLOY_KEY: ${{ secrets.COMPOSER_SPLIT_KEY }}
+        run: |
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key" "$key.hosts"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          unset DEPLOY_KEY
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$key.hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$key.hosts"
+          mirror=git@github.com:nWidart/phpc-composer.git
+          refs=("$SPLIT:refs/heads/main")
+          tag=$(git ls-remote --refs "$mirror" "refs/tags/$VERSION")
+          if [[ -z "$tag" ]]; then
+            refs+=("$SPLIT:refs/tags/$VERSION")
+          fi
+          git push --atomic "$mirror" "${refs[@]}"
