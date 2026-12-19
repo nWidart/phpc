@@ -21,6 +21,9 @@ cargo build --release --locked
 out=$(mktemp -d)
 examples/frameworks/setup.sh "$out/projects"
 app="$out/projects/laravel"
+# The harnesses prove native dispatch through the fixture's one-line Pricing
+# wrappers, which the default scalar cost rule leaves in Zend.
+export PHPC_COST_MODEL=0
 target/release/phpc build --composer "$app/request.php" "$out/control"
 target/release/phpc build --composer --laravel-di "$app/request.php" "$out/di"
 target/release/phpc build --composer --laravel-http "$app/request.php" "$out/http"

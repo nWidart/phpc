@@ -3,15 +3,19 @@ use std::process::Command;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn inspect(source: &str) -> Vec<serde_json::Value> {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("entry.php");
     fs::write(&script, source).unwrap();
-    let result = Command::new(PHPC)
-        .arg("inspect")
-        .arg(script)
-        .output()
-        .unwrap();
+    let result = phpc().arg("inspect").arg(script).output().unwrap();
     assert!(result.status.success(), "{result:?}");
     serde_json::from_slice(&result.stdout).unwrap()
 }
@@ -28,7 +32,7 @@ fn compare(source: &str, trace: &str) {
         stock.status.success() && stock.stderr.is_empty(),
         "{stock:?}"
     );
-    let run = Command::new(PHPC)
+    let run = phpc()
         .current_dir(dir.path())
         .env("PHPC_TRACE", "1")
         .args(["run", "entry.php"])

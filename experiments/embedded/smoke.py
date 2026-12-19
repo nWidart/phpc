@@ -115,7 +115,8 @@ def build(dist, output):
         libraries(next(sdk.glob("lib/php/extensions/*/opcache.so")))
         # Install only the phpc symlink. The client should never need to put
         # our private PHP first on PATH or set PHPC_EMBED_RUNTIME.
-        env = {"PATH": "/usr/bin:/bin"}
+        # PHPC_COST_MODEL=0 keeps the one-line add() below native so it can fall back.
+        env = {"PATH": "/usr/bin:/bin", "PHPC_COST_MODEL": "0"}
         installer = Path(__file__).resolve().parents[2] / "install-sdk.sh"
         prefix = root / "prefix"
         damaged = root / "damaged"

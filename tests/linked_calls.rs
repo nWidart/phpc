@@ -5,6 +5,14 @@ use tempfile::tempdir;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn run(cmd: &mut Command) -> Output {
     let output = cmd.output().unwrap();
     assert!(output.status.success(), "{cmd:?}: {output:?}");
@@ -71,15 +79,12 @@ fn loaded_binding_and_error_frames_survive_source_removal() {
     let stock = run(Command::new("php")
         .current_dir(dir)
         .args(["-n", "src/main.php"]));
-    run(Command::new(PHPC).current_dir(dir).args([
-        "pack",
-        "src/main.php",
-        "bundle",
-        "lib/fee.inc",
-    ]));
+    run(phpc()
+        .current_dir(dir)
+        .args(["pack", "src/main.php", "bundle", "lib/fee.inc"]));
     let runtime = std::env::var_os("PHPC_EMBED_RUNTIME");
     if runtime.is_some() {
-        run(Command::new(PHPC).current_dir(dir).args([
+        run(phpc().current_dir(dir).args([
             "standalone",
             "--embedded",
             "--auto-extensions",
@@ -91,7 +96,7 @@ fn loaded_binding_and_error_frames_survive_source_removal() {
     }
     fs::remove_dir_all(dir.join("src")).unwrap();
     verify(
-        Command::new(PHPC).current_dir(dir).args(["exec", "bundle"]),
+        phpc().current_dir(dir).args(["exec", "bundle"]),
         &stock,
         TRACE,
     );
@@ -114,13 +119,13 @@ fn packed(main: &str, modules: &[(&str, &str)], trace: &str) {
     let stock = run(Command::new("php")
         .current_dir(dir)
         .args(["-n", "src/main.php"]));
-    run(Command::new(PHPC)
+    run(phpc()
         .current_dir(dir)
         .args(["pack", "src/main.php", "bundle"])
         .args(modules.iter().map(|m| m.0)));
     fs::remove_dir_all(dir.join("src")).unwrap();
     verify(
-        Command::new(PHPC).current_dir(dir).args(["exec", "bundle"]),
+        phpc().current_dir(dir).args(["exec", "bundle"]),
         &stock,
         trace,
     );
@@ -232,12 +237,9 @@ var_dump((new App\Quote)->total(7,3), (new App\Quote)->total(-1,5));
     let stock = run(Command::new("php")
         .current_dir(dir)
         .args(["-n", "src/main.php"]));
-    let build = run(Command::new(PHPC).current_dir(dir).args([
-        "build",
-        "--composer",
-        "src/main.php",
-        "out",
-    ]));
+    let build = run(phpc()
+        .current_dir(dir)
+        .args(["build", "--composer", "src/main.php", "out"]));
     let log = String::from_utf8(build.stdout).unwrap();
     assert!(log.contains("phpc_native_1 App\\Quote::total"), "{log}");
     fs::remove_dir_all(&root).unwrap();
@@ -397,7 +399,7 @@ catch (\Throwable $e) { var_dump($e->getMessage(), $e->getLine(), array_column($
         .args(["-n", "main.php"]));
     for cost in ["0", "1"] {
         verify(
-            Command::new(PHPC)
+            phpc()
                 .current_dir(dir)
                 .env("PHPC_COST_MODEL", cost)
                 .args(["run", "main.php"]),
@@ -474,7 +476,7 @@ var_dump(Basket::total(4,1));
     let stock = run(Command::new("php")
         .current_dir(dir)
         .args(["-n", "src/main.php"]));
-    let build = run(Command::new(PHPC)
+    let build = run(phpc()
         .current_dir(dir)
         .env("PHPC_COST_MODEL", "1")
         .env("PHPC_ANALYSIS", "1")
@@ -489,23 +491,20 @@ var_dump(Basket::total(4,1));
     assert_eq!(first["effects"]["linked_depth"], 2);
     let embedded = std::env::var_os("PHPC_EMBED_RUNTIME").is_some();
     if embedded {
-        run(Command::new(PHPC)
-            .current_dir(dir)
-            .env("PHPC_COST_MODEL", "1")
-            .args([
-                "standalone",
-                "--embedded",
-                "--auto-extensions",
-                "src/main.php",
-                "cli",
-                "tariff.php",
-                "scale.php",
-            ]));
+        run(phpc().current_dir(dir).env("PHPC_COST_MODEL", "1").args([
+            "standalone",
+            "--embedded",
+            "--auto-extensions",
+            "src/main.php",
+            "cli",
+            "tariff.php",
+            "scale.php",
+        ]));
     }
     fs::remove_dir_all(dir.join("src")).unwrap();
     let trace = "phpc_native_0 fallback\nphpc_native_2 fallback\nphpc_native_0 native\n";
     verify(
-        Command::new(PHPC).current_dir(dir).args(["exec", "bundle"]),
+        phpc().current_dir(dir).args(["exec", "bundle"]),
         &stock,
         trace,
     );

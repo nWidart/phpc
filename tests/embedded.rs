@@ -5,6 +5,14 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 const MAIN: &str = r#"<?php
 declare(strict_types=1);
 function add(int $x, int $y): int { return $x + $y; }
@@ -77,7 +85,7 @@ echo json_encode([gc_enabled(), error_reporting(), ini_get('zend.exception_ignor
     )
     .unwrap();
     let output = dir.path().join("linked");
-    let mut build = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    let mut build = phpc();
     build
         .env("PHPC_EMBED_RUNTIME", runtime)
         .args(["standalone", "--embedded"]);
@@ -125,7 +133,7 @@ fn embedded_cli_runs_in_process_without_sources_or_scratch_files() {
     check_cli(stock, &cwd, &src, "stderr\n");
 
     let build = |out: &str, extra: Option<&str>| {
-        Command::new(env!("CARGO_BIN_EXE_phpc"))
+        phpc()
             .current_dir(&src)
             .env("PHPC_EMBED_RUNTIME", &runtime)
             .args([
@@ -246,7 +254,7 @@ fn rejects_damaged_bytecode_before_entry() {
     let script = dir.path().join("entry.php");
     let binary = dir.path().join("tool");
     fs::write(&script, "<?php echo 'must never execute';").unwrap();
-    let build = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let build = phpc()
         .env("PHPC_EMBED_RUNTIME", runtime)
         .args(["standalone", "--embedded"])
         .arg(&script)

@@ -4,8 +4,9 @@ set -euo pipefail
 image=${1:?supply a trial image}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# The demo's one-line add() needs PHPC_COST_MODEL=0 to keep a native entry.
 check() {
-    docker run --rm --network none -e PHPC_TRACE=1 "$@" >"$work/result" 2>"$work/trace" || {
+    docker run --rm --network none -e PHPC_TRACE=1 -e PHPC_COST_MODEL=0 "$@" >"$work/result" 2>"$work/trace" || {
         cat "$work/trace" >&2
         exit 1
     }

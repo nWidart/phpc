@@ -5,6 +5,14 @@ use std::process::{Command, Output};
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn run(cmd: &mut Command) -> Output {
     let output = cmd.output().unwrap();
     assert!(output.status.success(), "{cmd:?}: {output:?}");
@@ -27,11 +35,7 @@ fn compare(dir: &Path, source: &str, trace: &str) -> (Vec<Value>, String) {
         .current_dir(dir)
         .args(["-n", "main.php"]));
     assert!(stock.stderr.is_empty(), "{stock:?}");
-    let report = build(
-        Command::new(PHPC)
-            .current_dir(dir)
-            .args(["build", "main.php", "out"]),
-    );
+    let report = build(phpc().current_dir(dir).args(["build", "main.php", "out"]));
     let out = run(Command::new("php")
         .current_dir(dir)
         .env("PHPC_TRACE", "1")
@@ -163,11 +167,7 @@ fn validated_json_bounds_are_private_to_the_fused_consumer() {
         include_str!("../examples/checkout/checkout.php"),
     )
     .unwrap();
-    let report = build(
-        Command::new(PHPC)
-            .current_dir(dir)
-            .args(["build", "main.php", "out"]),
-    );
+    let report = build(phpc().current_dir(dir).args(["build", "main.php", "out"]));
     assert_eq!(report[1]["json_schema"], false);
     assert_eq!(report[1]["checked"], 6);
     assert_eq!(report[2]["json_schema"], true);
@@ -232,12 +232,12 @@ fn parcel_guards_reach_the_outer_loop_even_after_type_tests_fold() {
     ] {
         fs::write(src.join("vendor").join(stub), "<?php").unwrap();
     }
-    let report = build(Command::new(PHPC).current_dir(dir).args([
-        "build",
-        "--composer",
-        "src/main.php",
-        "out",
-    ]));
+    let report =
+        build(
+            phpc()
+                .current_dir(dir)
+                .args(["build", "--composer", "src/main.php", "out"]),
+        );
     let outer = report
         .iter()
         .find(|r| r["effects"]["iterates"] == true)
@@ -344,14 +344,14 @@ fn linked_depth_limit_leaves_the_outer_call_in_zend() {
         .current_dir(dir)
         .args(["-n", "entry.php"]));
     let report = build(
-        Command::new(PHPC)
+        phpc()
             .current_dir(dir)
             .args(["pack", "entry.php", "bundle"])
             .args(files),
     );
     assert_eq!(report.len(), 9);
     assert_eq!(report[0]["effects"]["linked_depth"], 8);
-    let out = run(Command::new(PHPC)
+    let out = run(phpc()
         .current_dir(dir)
         .env("PHPC_TRACE", "1")
         .args(["exec", "bundle"]));
@@ -373,7 +373,7 @@ fn embedded_parcels_loads_the_chain_without_the_source_tree() {
     let stock = run(Command::new("php")
         .current_dir(dir)
         .args(["-n", "src/main.php"]));
-    run(Command::new(PHPC).current_dir(dir).args([
+    run(phpc().current_dir(dir).args([
         "standalone",
         "--embedded",
         "--auto-extensions",

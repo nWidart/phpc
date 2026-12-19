@@ -17,9 +17,10 @@ WRAPPER_TRACE = "phpc_native_1 native\nphpc_native_0 native\n"
 BATCH_TRACE = "phpc_native_2 native\n"
 
 
-def invoke(cmd, trace=None):
+def invoke(cmd, trace=None, **variables):
     env = os.environ.copy()
     env.pop("PHPC_TRACE", None)
+    env.update(variables)
     if trace is not None:
         env["PHPC_TRACE"] = "1"
     start = time.perf_counter_ns()
@@ -149,7 +150,13 @@ def prepare(source, tmp, phpc, result):
         control = tmp / "wrappers.php"
         control.write_text(original.replace(marker, ";\n\n" + marker))
         sources = {"wrappers": (control, WRAPPER_TRACE), "batch": (source, BATCH_TRACE)}
+        # These rows measure the native entry itself. The default cost rule
+        # leaves one-operation wrappers in Zend; compilers before #353 already
+        # select them and treat PHPC_COST_MODEL=0 as their default.
+        options = {"PHPC_COST_MODEL": "0"}
     else:
+        # The dynamic row measures the default build, whatever it selects.
+        options = {}
         sources = {"build": (source, dynamic_trace(phpc, source))}
 
     cases = {"stock": ([], source)}
@@ -157,7 +164,7 @@ def prepare(source, tmp, phpc, result):
     for name, (script, trace) in sources.items():
         native = bool(trace)
         dest = tmp / name
-        _, cost = invoke([phpc, "build", script, dest])
+        _, cost = invoke([phpc, "build", script, dest], **options)
         sizes = {f.name: f.stat().st_size for f in dest.iterdir() if f.is_file()}
         if "main.php" not in sizes or native != ("native.so" in sizes):
             raise ValueError(f"{name}: unexpected artifacts: {sizes}")

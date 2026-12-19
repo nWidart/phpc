@@ -3,6 +3,14 @@ use std::process::Command;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn compare(source: &str, weak: Option<&str>, methods: &[&str], trace: &str) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("entry.php"), source).unwrap();
@@ -19,7 +27,7 @@ fn compare(source: &str, weak: Option<&str>, methods: &[&str], trace: &str) {
         stock.status.success() && stock.stderr.is_empty(),
         "{stock:?}"
     );
-    let run = Command::new(PHPC)
+    let run = phpc()
         .current_dir(dir.path())
         .env("PHPC_TRACE", "1")
         .args(["run", "entry.php"])
@@ -31,7 +39,7 @@ fn compare(source: &str, weak: Option<&str>, methods: &[&str], trace: &str) {
         String::from_utf8(stock.stdout).unwrap()
     );
 
-    let inspect = Command::new(PHPC)
+    let inspect = phpc()
         .current_dir(dir.path())
         .args(["inspect", "entry.php"])
         .output()
@@ -371,7 +379,7 @@ var_dump($m->factor(), $m->line(3), $m->pair(1));
 "#,
     )
     .unwrap();
-    let inspection = Command::new(PHPC)
+    let inspection = phpc()
         .env("PHPC_INSPECT_SKIPS", "1")
         .arg("inspect")
         .arg(&source)
@@ -385,7 +393,7 @@ var_dump($m->factor(), $m->line(3), $m->pair(1));
         .map(|row| row["function"].as_str().unwrap())
         .collect();
     assert_eq!(helpers, ["factor", "line"]);
-    let run = Command::new(PHPC)
+    let run = phpc()
         .env("PHPC_ANALYSIS", "1")
         .arg("run")
         .arg(&source)

@@ -4,8 +4,16 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-fn compiler(root: &Path) -> Command {
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
+fn compiler(root: &Path) -> Command {
+    let mut cmd = phpc();
     cmd.current_dir(root);
     cmd
 }

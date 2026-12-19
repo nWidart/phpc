@@ -3,6 +3,14 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::Command;
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 #[test]
 fn composer_psr4_weak_calls_into_strict_entry() {
     let dir = tempfile::tempdir().unwrap();
@@ -64,7 +72,7 @@ fn composer_psr4_weak_calls_into_strict_entry() {
     let (_, overflow) = stdout.split_once("Overflow: add(): Return value").unwrap();
     assert!(overflow.contains("Demo\\Calculator::sum("));
 
-    let result = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let result = phpc()
         .current_dir(&cwd)
         .env("PHPC_TRACE", "1")
         .args(["run", entry])
@@ -80,7 +88,7 @@ fn composer_psr4_weak_calls_into_strict_entry() {
     // A bare dump-autoload can map Composer's own InstalledVersions class
     // without generating the corresponding file. Report it without blocking
     // dependency-free projects.
-    let discovery = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let discovery = phpc()
         .current_dir(&cwd)
         .args(["discover", entry])
         .output()
@@ -99,7 +107,7 @@ fn composer_psr4_weak_calls_into_strict_entry() {
     // Class maps resolve without stat() on the virtual files.
     let generated = composer.arg("--classmap-authoritative").output().unwrap();
     assert!(generated.status.success(), "{generated:?}");
-    let packed = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let packed = phpc()
         .current_dir(&cwd)
         .args([
             "pack",
@@ -115,7 +123,7 @@ fn composer_psr4_weak_calls_into_strict_entry() {
         .unwrap();
     assert!(packed.status.success(), "{packed:?}");
     fs::remove_dir_all(&app).unwrap();
-    let vm = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let vm = phpc()
         .current_dir(&cwd)
         .env("PHPC_TRACE", "1")
         .args(["exec", "app.vm"])

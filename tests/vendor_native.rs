@@ -122,7 +122,7 @@ fn stock(root: &Path) -> Vec<u8> {
 fn compiler(root: &Path, packages: Option<&str>) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
     cmd.current_dir(root)
-        .env_remove("PHPC_COST_MODEL")
+        .env("PHPC_COST_MODEL", "0")
         .env_remove("PHPC_NATIVE_VENDOR");
     if let Some(value) = packages {
         cmd.env("PHPC_NATIVE_VENDOR", value);

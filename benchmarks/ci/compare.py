@@ -88,9 +88,13 @@ def laravel_builds(phpc, app, dest):
     """Build reusable Composer variants; return compare.py flags for those that built."""
     flags, errors = [], []
     dest.mkdir(parents=True, exist_ok=True)
+    # The harness proves the extension loaded through the fixture's one-line
+    # Pricing wrappers. PHPC_COST_MODEL=0 keeps them native on both sides;
+    # compilers before #353 treat it as their default.
+    env = dict(os.environ, PHPC_COST_MODEL="0")
     for name, options in (("control", []), ("http", ["--laravel-http"])):
         proc = subprocess.run([phpc, "build", "--composer", *options, app / "request.php", dest / name],
-                              cwd=ROOT, capture_output=True, text=True)
+                              cwd=ROOT, capture_output=True, text=True, env=env)
         if proc.returncode:
             errors.append(f"{name} build exited {proc.returncode}: {proc.stderr.strip()[-300:]}")
         else:
