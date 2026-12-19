@@ -118,20 +118,25 @@ fields, extra bytes and unexpected frames.
 
 **REQUEST** carries these items in order.
 
-1. Method, raw origin-form target including any query, `HTTP/1.1` and `http`,
+1. Method, raw origin-form target including any query, `HTTP/1.1` and scheme (`http` or `https`),
    each as a field. The target starts with `/`. Percent escapes must be complete
    hex pairs. Reject `%00` in the path, fragments, backslashes and absolute URLs. Preserve
    escaped separators, repeated keys and a trailing question mark.
 2. Local IP field and u16 port, then peer IP field and u16 port. IPs are numeric
-   text from the accepted socket. Forwarding headers do not change them.
+   text from the accepted socket by default.
 3. Header list in received order, preserving name case and repeated fields.
    Outer header whitespace is stripped. Values and body chunks are bytes.
+
+The C v1 host passes the original fields and endpoints. Web executables
+[consume forwarding fields](../docs/web-operations.md#establish-the-public-origin)
+before encoding REQUEST. For a configured proxy, the effective Host, scheme,
+server port and client IP describe the public request and the peer port is zero.
 
 Require one Host with a nonempty ASCII host name or bracketed IPv6 literal
 and an optional decimal u16 port. In the SAPI bridge, derive
 `server_name` from Host without its port or IPv6 brackets, using the local
-IP when a host name is unavailable. Keep the original Host for `HTTP_HOST`
-and use the local port for `SERVER_PORT`. Split the query on the first literal
+IP when a host name is unavailable. Keep the effective Host for `HTTP_HOST`
+and use the encoded server port for `SERVER_PORT`. Split the query on the first literal
 `?` before any decoding.
 
 The HTTP head is capped at 32 KiB. Only a single decimal Content-Length or a

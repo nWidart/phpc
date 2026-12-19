@@ -12,6 +12,8 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 pub struct Pool {
     path: PathBuf,
+    site: bool,
+    max_requests: Option<u64>,
     timeout: Duration,
     slots: Mutex<Vec<Option<Worker>>>,
     admission: Arc<Semaphore>,
@@ -21,7 +23,7 @@ pub struct Pool {
 impl Pool {
     pub async fn start(config: &Config) -> io::Result<Arc<Self>> {
         let count = config.workers;
-        let starts = (0..count).map(|_| Worker::start(&config.worker));
+        let starts = (0..count).map(|_| Worker::start(&config.worker, config.site.is_some()));
         let mut workers = timeout(config.timeout, try_join_all(starts))
             .await
             .map_err(|_| io::Error::other("worker readiness timed out"))?
@@ -31,6 +33,8 @@ impl Pool {
         }
         Ok(Arc::new(Self {
             path: config.worker.clone(),
+            site: config.site.is_some(),
+            max_requests: config.site.as_ref().and_then(|s| s.max_requests),
             timeout: config.timeout,
             slots: Mutex::new(workers.into_iter().map(Some).collect()),
             admission: Arc::new(Semaphore::new(count + config.queue)),
@@ -120,7 +124,7 @@ impl Pool {
                 if pool.idle.is_closed() {
                     return;
                 }
-                match timeout(pool.timeout, Worker::start(&pool.path)).await {
+                match timeout(pool.timeout, Worker::start(&pool.path, pool.site)).await {
                     Ok(Ok(worker)) => {
                         pool.slots.lock().unwrap()[index] = Some(worker);
                         pool.idle.add_permits(1);
@@ -149,6 +153,11 @@ pub struct Lease {
 
 impl Lease {
     pub fn complete(mut self, channel: Channel) {
+        // Retire through the same bounded replacement path as a failed
+        // worker, but only after its final response has been verified.
+        if self.pool.max_requests == Some(channel.id) {
+            return;
+        }
         self.pool.slots.lock().unwrap()[self.index]
             .as_mut()
             .unwrap()

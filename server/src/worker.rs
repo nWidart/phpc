@@ -1,7 +1,9 @@
 use crate::pool::Lease;
 use crate::protocol::{self, READY, RESPONSE_DATA, RESPONSE_END};
+use std::fs::Permissions;
 use std::io;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream as Socket;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -10,16 +12,19 @@ use tokio::net::UnixStream;
 
 pub struct Worker {
     child: Child,
+    // Removed after Drop kills and waits for the child, including when
+    // PHP could not run its multipart request shutdown handler.
+    _uploads: Option<tempfile::TempDir>,
     pub idle: Option<Channel>,
 }
 
 pub struct Channel {
     socket: UnixStream,
-    id: u64,
+    pub(super) id: u64,
 }
 
 impl Worker {
-    pub async fn start(path: &Path) -> io::Result<Self> {
+    pub async fn start(path: &Path, site: bool) -> io::Result<Self> {
         let (parent, child) = Socket::pair()?;
         parent.set_nonblocking(true)?;
         let mut socket = UnixStream::from_std(parent)?;
@@ -28,6 +33,16 @@ impl Worker {
             return Err(io::Error::other("worker socket overlaps standard streams"));
         }
         let mut command = Command::new(path);
+        let uploads = if site {
+            let dir = tempfile::Builder::new()
+                .prefix("phpc-uploads-")
+                .permissions(Permissions::from_mode(0o700))
+                .tempdir()?;
+            command.env("PHPC_UPLOAD_DIR", dir.path());
+            Some(dir)
+        } else {
+            None
+        };
         command
             // Ctrl-C targets the foreground process group. Only the
             // supervisor should receive it while requests drain.
@@ -47,6 +62,7 @@ impl Worker {
         }
         let mut worker = Self {
             child: command.spawn()?,
+            _uploads: uploads,
             idle: None,
         };
         drop(child);

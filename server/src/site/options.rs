@@ -32,6 +32,8 @@ pub fn parse(executable: PathBuf, args: &[&str], public: &'static [u8]) -> io::R
     let mut host = None;
     let mut port = None;
     let mut workers = None;
+    let mut proxy = None;
+    let mut max_requests = None;
     let mut queue = None;
     let mut timeout = None;
     let mut queue_timeout = None;
@@ -42,6 +44,8 @@ pub fn parse(executable: PathBuf, args: &[&str], public: &'static [u8]) -> io::R
             "--host" => &mut host,
             "--port" => &mut port,
             "--workers" => &mut workers,
+            "--trusted-proxy" => &mut proxy,
+            "--max-requests" => &mut max_requests,
             "--queue" => &mut queue,
             "--timeout-ms" => &mut timeout,
             "--queue-timeout-ms" => &mut queue_timeout,
@@ -75,6 +79,22 @@ pub fn parse(executable: PathBuf, args: &[&str], public: &'static [u8]) -> io::R
         .ok_or_else(|| io::Error::other("expected 0..1024 for --queue"))?;
     let timeout = duration("--timeout-ms", timeout, Duration::from_millis(TIMEOUT_MS))?;
     Ok(Config {
+        site: Some(crate::SiteOptions {
+            trusted_proxy: proxy
+                .map(|s: &str| {
+                    s.parse()
+                        .map_err(|_| io::Error::other("expected a numeric IP for --trusted-proxy"))
+                })
+                .transpose()?,
+            max_requests: max_requests
+                .map(|s: &str| {
+                    s.parse()
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .ok_or_else(|| io::Error::other("expected a positive --max-requests"))
+                })
+                .transpose()?,
+        }),
         assets: crate::assets::Manifest::parse(public)?,
         worker: executable,
         bind: SocketAddr::new(ip, port),

@@ -88,7 +88,7 @@ impl Input {
             let name = bytes(&mut data)?;
             let value = bytes(&mut data)?;
             if name.eq_ignore_ascii_case(b"host") {
-                let host = crate::http::host_name(value).ok_or_else(invalid)?;
+                let (host, _) = crate::http::host_parts(value).ok_or_else(invalid)?;
                 server_name = self.string(host.as_bytes())?;
             }
             if name.eq_ignore_ascii_case(b"transfer-encoding") {
@@ -284,6 +284,7 @@ mod tests {
         request(
             "POST",
             "/x?name=a%2Bb",
+            "http",
             "127.0.0.1:8000".parse().unwrap(),
             "[::1]:4000".parse().unwrap(),
             &[

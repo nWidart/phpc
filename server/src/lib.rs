@@ -31,7 +31,13 @@ const REQUEST_BYTES: u64 = 8 << 20;
 const RESPONSE_BYTES: u64 = 64 << 20;
 const TIMEOUT_MS: u64 = 30_000;
 
+struct SiteOptions {
+    trusted_proxy: Option<IpAddr>,
+    max_requests: Option<u64>,
+}
+
 struct Config {
+    site: Option<SiteOptions>,
     assets: assets::Manifest,
     worker: PathBuf,
     bind: SocketAddr,
@@ -66,6 +72,7 @@ impl ServerConfig {
             self.timeout_ms.into()
         });
         Ok(Config {
+            site: None,
             assets: assets::Manifest::default(),
             worker: OsStr::from_bytes(path.to_bytes()).into(),
             bind: SocketAddr::new(ip, self.port),

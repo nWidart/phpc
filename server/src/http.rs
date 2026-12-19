@@ -188,7 +188,7 @@ pub(super) fn valid_target(target: &str) -> bool {
 
 // Validate the full Host field and expose its name without the optional
 // port or IPv6 brackets for the SAPI's SERVER_NAME.
-pub(super) fn host_name(value: &[u8]) -> Option<&str> {
+pub(super) fn host_parts(value: &[u8]) -> Option<(&str, Option<u16>)> {
     let value = std::str::from_utf8(value).ok()?;
     let (host, suffix) = if let Some(ip) = value.strip_prefix('[') {
         let (ip, suffix) = ip.split_once(']')?;
@@ -205,14 +205,16 @@ pub(super) fn host_name(value: &[u8]) -> Option<&str> {
         }
         (host, suffix)
     };
-    if !suffix.is_empty() {
+    let port = if suffix.is_empty() {
+        None
+    } else {
         let port = suffix.strip_prefix(':')?;
         if !port.bytes().all(|c| c.is_ascii_digit()) {
             return None;
         }
-        port.parse::<u16>().ok()?;
-    }
-    Some(host)
+        Some(port.parse::<u16>().ok()?)
+    };
+    Some((host, port))
 }
 
 // Hyper can discard a duplicate length, or a length alongside chunked.
@@ -223,7 +225,7 @@ fn validate_headers(fields: &[httparse::Header<'_>], limit: u64) -> Result<(), S
     let mut length = None;
     for field in fields {
         if field.name.eq_ignore_ascii_case("host") {
-            if host || host_name(field.value).is_none() {
+            if host || host_parts(field.value).is_none() {
                 return Err(Status::BAD_REQUEST);
             }
             host = true;
@@ -279,6 +281,14 @@ fn route<'a>(client: &Client, request: &Request, config: &'a Config) -> Result<R
     if raw.headers.len() != request.headers().len() {
         return Err(Status::BAD_REQUEST);
     }
+    let mut headers = raw.headers.to_vec();
+    let (mut local, mut peer) = (client.local, client.peer);
+    let scheme = match &config.site {
+        Some(site) => {
+            crate::site::proxy::apply(site.trusted_proxy, &mut local, &mut peer, &mut headers)?
+        }
+        None => "http",
+    };
     if matches!(*request.method(), Method::GET | Method::HEAD)
         && let Some(asset) = config.assets.get(target)
     {
@@ -287,9 +297,10 @@ fn route<'a>(client: &Client, request: &Request, config: &'a Config) -> Result<R
     Ok(Route::Application(protocol::request(
         request.method().as_str(),
         target,
-        client.local,
-        client.peer,
-        raw.headers,
+        scheme,
+        local,
+        peer,
+        &headers,
     )))
 }
 
