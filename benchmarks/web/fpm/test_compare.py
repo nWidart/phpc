@@ -1,11 +1,20 @@
 import unittest
 
 from compare import validate_profiles
+from costs import phases
 from report import aggregate
 from client import outcome
 
 
 class CompareTest(unittest.TestCase):
+    def test_overlapping_reply_and_end_and_nested_inflate(self):
+        row = [1, 4, 30, 44, 40, 50, 20, 15, 1, 1]
+        self.assertEqual(phases(row), dict(request=3, headers=14, completion=10,
+                                           loader=20, inflate=15, remainder=5))
+        for index, value in [(0, 5), (3, 29), (4, 51), (7, 21)]:
+            with self.subTest(index=index), self.assertRaises(AssertionError):
+                phases(row[:index] + [value] + row[index+1:])
+
     def test_only_server_modules_and_cache_mode_may_differ(self):
         common = dict(version="8.4.29", opcache="1", jit_buffer=False)
         profiles = dict(fpm=dict(common, sapi="fpm-fcgi", cached=True, file_only="0",

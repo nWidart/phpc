@@ -12,7 +12,7 @@ RUN PHPC_JOBS=2 sh configure.sh --with-curl --with-pdo-mysql=mysqlnd --enable-fp
 FROM fpm AS build
 WORKDIR /sdk
 RUN --mount=type=bind,target=/dist cd /dist && sha256sum -c *.sha256 && \
-    tar -xzf phpc-web-sdk-*.tar.gz --strip-components=1 -C /sdk
+    tar -xzf phpc-*.tar.gz --strip-components=1 -C /sdk
 ENV PHPC_EMBED_RUNTIME=/sdk PATH="/sdk/bin:${PATH}"
 WORKDIR /app
 COPY index.php quote.php ./

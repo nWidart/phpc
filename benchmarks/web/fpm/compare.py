@@ -35,7 +35,7 @@ FPM = ["/php-fpm", "-F", "-n", "-y", "/app/pool.conf", "-d", "zend_extension=/op
        "-d", "opcache.enable=1", "-d", "opcache.validate_timestamps=0",
        "-d", "opcache.file_update_protection=0", "-d", "memory_limit=128M",
        "-d", "display_errors=0", "-d", "log_errors=1", "-d", "register_argc_argv=0"]
-PHPC = ["/site", "--port", "9000", "--workers", "2", "--queue", "16", "--timeout-ms", "5000"]
+PHPC = ["--port", "9000", "--queue", "16", "--timeout-ms", "5000"]
 # Keep the observer alive. Only shell builtins run between the two CPU readings.
 METER = """
 cd /sys/fs/cgroup
@@ -56,7 +56,8 @@ done
 def build(dist, php, image):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        sdk, = dist.glob("phpc-web-sdk-*-unknown-linux-gnu.tar.gz")
+        sdk, = [file for prefix in ("phpc-sdk", "phpc-web-sdk")
+                for file in dist.glob(f"{prefix}-*-unknown-linux-gnu.tar.gz")]
         digest = hashlib.sha256(sdk.read_bytes()).hexdigest()
         assert Path(f"{sdk}.sha256").read_text().split() == [digest, sdk.name]
         for path in [sdk, Path(f"{sdk}.sha256"), ROOT / "experiments/embedded/configure.sh",
@@ -89,7 +90,7 @@ def send(process):
 
 
 @contextmanager
-def servers(image, kind, trace=False):
+def servers(image, kind, trace=False, site="/site", workers=2):
     with ExitStack() as stack:
         def launch(*args):
             container = docker("run", "-d", *LIMITS, *args, timeout=120)
@@ -97,7 +98,8 @@ def servers(image, kind, trace=False):
             return container
 
         env = ["-e", "PHPC_TRACE=1"] if trace and kind == "phpc" else []
-        app = launch("--network=none", *env, image, *(FPM if kind == "fpm" else PHPC))
+        command = FPM if kind == "fpm" else [site, *PHPC, "--workers", str(workers)]
+        app = launch("--network=none", *env, image, *command)
         shared = ["--network=container:" + app, "--user=10001:10001"]
         protocol = "fastcgi_pass " if kind == "fpm" else "proxy_pass http://"
         conf = (HERE / "nginx.conf").read_text().replace("BACKEND_PASS", protocol + "127.0.0.1:9000;")
@@ -122,11 +124,12 @@ def servers(image, kind, trace=False):
             raise
 
 
-def verify(image):
+def verify(image, site="/site", workers=2):
     profiles = {}
     evidence = []
     for kind in ("fpm", "phpc"):
-        with servers(image, kind, trace=True) as (app, _, client), channel(*client, "verify") as process:
+        with (servers(image, kind, trace=True, site=site, workers=workers) as (app, _, client),
+              channel(*client, "verify") as process):
             profile = json.loads(process.stdout.readline())
             profiles[kind] = profile
             print(kind, profile, flush=True)

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Add the two loader clocks only when linking the instrumented web executable.
+case " $* " in
+    *" web.c "*)
+        if [ "$CLOCKS" = 1 ]; then
+            set -- "$@" /probe/probe.c -Wl,--wrap=zend_file_cache_script_load,--wrap=uncompress
+        fi ;;
+esac
+exec /usr/bin/cc "$@"
