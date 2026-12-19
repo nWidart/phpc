@@ -48,6 +48,10 @@ Choose one method. The current release is [v0.2.0](https://github.com/nWidart/ph
 
 ### Homebrew
 
+:::caution
+On macOS, phpc 0.2.0 from Homebrew fails `phpc doctor` with `checksum mismatch for lib/php/extensions/no-debug-non-zts-20240924/opcache.so`. [Restore the file](../check/#homebrew-on-macos-with-phpc-020) after the install, or use the installer script.
+:::
+
 ```sh
 brew install nwidart/tap/phpc
 ```

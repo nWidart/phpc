@@ -101,6 +101,24 @@ fn missing_and_mismatched_runtime_are_distinct_failures() {
             "OS and architecture",
         ],
     );
+    // A current SDK that fails verification needs a reinstall, not another variable.
+    let system = if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
+    let version = format!("phpc-8.4.29-{system}-{}-v3", std::env::consts::ARCH);
+    fs::write(runtime.join("embedded.version"), version).unwrap();
+    let whole = dir.path().join("runtime");
+    fs::rename(&runtime, &whole).unwrap();
+    failure(
+        cmd.env("PHPC_EMBED_RUNTIME", &whole),
+        &[
+            "invalid phpc SDK",
+            "Reinstall the SDK",
+            "reinstall-a-changed-sdk",
+        ],
+    );
 }
 
 #[test]

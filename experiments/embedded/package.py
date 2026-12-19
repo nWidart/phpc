@@ -31,6 +31,19 @@ def copy(source, dest):
     shutil.copy(source, dest)
 
 
+def drop_rpaths(file):
+    # Homebrew rewrites Cellar search paths in each Mach-O file it installs and
+    # signs the result again. That changes bytes the SDK manifest has hashed.
+    # OPcache links to libSystem alone, so the build host's paths serve no purpose.
+    commands = subprocess.check_output(["otool", "-l", file], text=True)
+    paths = re.findall(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (.+) \(offset \d+\)", commands)
+    if not paths:
+        return
+    for path in paths:
+        subprocess.run(["install_name_tool", "-delete_rpath", path, file], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", file], check=True)
+
+
 def rust_build(project, target, notices):
     subprocess.run(["cargo", "build", "--release", "--locked"], cwd=project, check=True)
     metadata = json.loads(subprocess.check_output([
@@ -99,6 +112,7 @@ def stage(export, sdk, target):
     entry, = re.findall(r"extern\s+int\s+(phpc_site_\w+)\s*\(", adapter)
 
     if system == "darwin":
+        drop_rpaths(sdk / OPCACHE)
         # Use the same static OpenSSL and Oniguruma as the application.
         subprocess.run(["cc", "producer.o", "libphpc.a", "-lresolv", "-liconv", "-lxml2",
                         "-lsqlite3", "-lz", "-lcurl", "-o", "bin/php"], cwd=sdk, check=True)
