@@ -1,20 +1,44 @@
 # PHP 8.4.29 additional string tests
 
-**137 of 143 tests matched stock in all three modes.** Stock PHP met 138
-expectations and exited 0 each time. `phpc run` matched all 138. The
-relocatable VM and linked embedded program each matched 137 under the
-[driver's path rules](../../README.md#reading-results). The driver could not
-support five cases and ran no comparison for them.
+**141 of 143 tests matched stock in all three modes after the EXPECTF fix
+for [issue 339](https://github.com/nWidart/phpc/issues/339).** The first
+run matched 137 and left five cases unsupported because the driver rejected
+literal percent text in their EXPECTF sections. PHP 8.4.29 `run-tests.php`
+treats that text literally, and so does the driver now. Four of the five
+pass. `utf8` now fails at VM pack and embedded link time with a compiler
+error. No pin changed.
 
-The driver exited 1 with one strict failure. No cases were skipped, timed out
-or rejected at pack time. `pack_diagnostics` recorded no MATCH or DIFFER.
+| Outcome | First run | After issue 339 |
+| --- | ---: | ---: |
+| Strict pass in run, VM and embedded | 137 | 141 |
+| Strict failure, `EXPECTATION_MATCH` | 1 | 1 |
+| Strict failure, `FAIL` | 0 | 1 |
+| `UNSUPPORTED` by the driver | 5 | 0 |
+| Total selected | 143 | 143 |
 
-| Outcome | Cases |
-| --- | ---: |
-| Strict pass in run, VM and embedded | 137 |
-| Strict failure, `EXPECTATION_MATCH` | 1 |
-| `UNSUPPORTED` by the driver | 5 |
-| Total selected | 143 |
+Only six cases changed or failed. The other 137 passed in both runs with
+the same pinned SHA-256. Names omit `.phpt`.
+
+| Case | First run | After issue 339 |
+| --- | --- | --- |
+| `convert_uuencode_basic` | `UNSUPPORTED` | `PASS` |
+| `gh15552` | `UNSUPPORTED` | `PASS`, stock exit 255 |
+| `parse_str_basic4` | `UNSUPPORTED` | `PASS` |
+| `sprintf_variation52` | `UNSUPPORTED` | `PASS` |
+| `utf8` | `UNSUPPORTED` | `FAIL` |
+| `sprintf_rope_optimization_001` | `FAIL`, `EXPECTATION_MATCH` | `FAIL`, `EXPECTATION_MATCH` |
+
+The first run is kept below as historical evidence. Both runs stay in the
+denominator. Neither changes the published census.
+
+## First run (historical)
+
+Stock PHP met 138 expectations and exited 0 each time. `phpc run` matched
+all 138. The relocatable VM and linked embedded program each matched 137
+under the [driver's path rules](../../README.md#reading-results). The driver
+could not support five cases and ran no comparison for them. It exited 1
+with one strict failure. No cases were skipped, timed out or rejected at
+pack time. `pack_diagnostics` recorded no MATCH or DIFFER.
 
 ## Diagnostics
 
@@ -28,10 +52,10 @@ pattern, so the verdict is `EXPECTATION_MATCH`. The case remains a strict
 failure. It resembles the relocated closure dumps tracked in
 [issue 308](https://github.com/nWidart/phpc/issues/308).
 
-The driver reported `unknown EXPECTF placeholder` for five cases. Each
-expectation contains literal percent text that the driver's EXPECTF
-translator does not accept. No stock or candidate process ran, so they
-provide no evidence either way. Names omit `.phpt`.
+In the first run the driver reported `unknown EXPECTF placeholder` for
+five cases. Each expectation contains literal percent text that the driver
+then rejected. No stock or candidate process ran, so that run provides no
+evidence either way for them. Names omit `.phpt`.
 
 | Case | Literal text in EXPECTF |
 | --- | --- |
@@ -41,7 +65,38 @@ provide no evidence either way. Names omit `.phpt`.
 | `sprintf_variation52` | `%%%.2f`, `%X` and `%"` in echoed format strings |
 | `utf8` | URL-encoded bytes such as `%C3` and `%E6` |
 
-## Frozen SDK result
+PHP 8.4.29 matches these sequences as literal text, except that `%A` in
+`%C3%A6` still expands to `.*`, as upstream does.
+
+## Rerun after issue 339
+
+The driver from
+[issue 339](https://github.com/nWidart/phpc/issues/339) reran all 143 pins
+on 2026-12-19 between 20:21 and 21:00 CET, including queue time, on the
+same macOS 27.2.1 arm64 host. The checkout was
+`6369036538416735a429437da23de713b051fd35`. The compiler, `libphpc.a`,
+SDK fingerprint and flags match the first run, and the manifest still
+has SHA-256 `b6b40b3634f1d6b210ff900c2b9f7341914405cd25de0823067749ce828bf6a2`.
+Each pin matched the tagged php-src checkout before and after the run.
+The host ran other agents and PHPT shards in two shared slots and was
+heavily loaded. The 30-second timeout was never reached.
+
+Stock exited 0 for 142 cases and 255 for `gh15552`, whose expectation is
+an uncaught `ValueError`. `phpc run` matched all 143. VM and embedded each
+matched 141. `pack_diagnostics` recorded no MATCH or DIFFER. The driver
+exited 1.
+
+`utf8` passed under stock and `phpc run`. VM pack and embedded link both
+exited 1 before execution with `phpc: invalid utf-8 sequence of 1 bytes
+from index 38`. Byte 38 of `FILE` is a raw Latin-1 `0xE6` in a string
+literal, so this is a compiler limitation and not an expectation mismatch. The case
+stays selected as a strict failure.
+
+`sprintf_rope_optimization_001` failed as in the first run. Only the
+stock path length differs, because the run used a different temporary
+directory.
+
+## Frozen SDK result (first run)
 
 The offline run on 2026-12-19 ran from 19:07:25 to 19:13:52 UTC on macOS
 27.2.1 arm64. The checkout was `7339e8f4ae7ac97a55ac6b713748094d94d7f099`.
@@ -195,6 +250,6 @@ for name, row in rows.items():
 PY
 ~~~
 
-Expect driver exit 1 with the counts above. Exit 0 would still permit
+Expect driver exit 1 with the counts after issue 339. Exit 0 would still permit
 skips and unsupported cases, so check the counts. Exit 2 indicates a
 selection, argument or preflight error.

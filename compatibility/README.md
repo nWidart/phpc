@@ -295,8 +295,12 @@ is unchanged.
   and status. EXPECTF supports `%e %s %S %a %A %w %i %d %x %f %c`,
   embedded NUL via `%0` and paired `%r…%r` raw regex regions. As in PHP 8.4.29,
   `%%` matches two percent signs and `%%d` matches a percent sign followed
-  by digits. Placeholders also expand inside raw regions, where literal
-  slashes must be escaped as `\/`. EXPECTREGEX
+  by digits. Any other percent sequence, such as `%n`, `%X` or `%E6`, is
+  literal text, and `%f` uses the PHP 8.4.29 float pattern, which rejects
+  `1.`. Placeholders also expand inside raw regions, where literal
+  slashes must be escaped as `\/`. Unlike `run-tests.php`, the driver
+  reports an unpaired `%r` as unsupported instead of matching it literally.
+  EXPECTREGEX
   takes a PCRE body. Both use a separate time-limited PHP matcher anchored
   to the entire trimmed string with dot matching LF. Stderr is compared
   independently across modes. Merged transcripts and other SAPIs are outside

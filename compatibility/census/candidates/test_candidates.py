@@ -33,6 +33,11 @@ class ClassifyTests(unittest.TestCase):
     def test_plain_program_is_ready(self):
         self.assertEqual(classify("Zend/tests/a.phpt", phpt()), ("ready", ()))
 
+    def test_literal_expectf_percent_text_is_ready(self):
+        # PHP 8.4.29 run-tests.php matches unknown percent sequences literally.
+        source = phpt(b'--FILE--\n<?php echo "%n$ %E6 %X";\n--EXPECTF--\n%n$ %E6 %X\n')
+        self.assertEqual(classify("Zend/tests/a.phpt", source), ("ready", ()))
+
     def test_review_flags_sections_and_environment_access(self):
         source = phpt(b"--FILE--\n<?php include __DIR__ . '/x.inc'; mt_rand(); sleep(1);\n"
                       b"--EXPECT--\n\n", b"--SKIPIF--\n<?php\n--INI--\nprecision=14\n")
@@ -54,6 +59,8 @@ class ClassifyTests(unittest.TestCase):
                 "ini:INI_directive_phar.readonly",
             ("Zend/tests/a.phpt", phpt(extra=b"--ENV--\nPATH=/\n")): "env:ENV_variable_PATH",
             ("Zend/tests/a.phpt", phpt(b"--FILE--\n<?php\n")): "driver:need_FILE_and_exactly_one_expectation",
+            ("Zend/tests/a.phpt", phpt(b"--FILE--\n<?php\n--EXPECTF--\n%r.*\n")):
+                "driver:unclosed_EXPECTF_r",
         }
         for (path, data), expected in cases.items():
             with self.subTest(expected=expected):
