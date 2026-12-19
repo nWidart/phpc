@@ -309,11 +309,9 @@ def verify(args):
         total = args.rounds * len(SEQUENCE)
         print(f"{total} requests matched byte for byte, Date excluded and session IDs masked")
         print(f"kernel boots: fresh {fresh.boots()}, worker {worker.boots()}")
-        # Symfony's session storage changes session.* settings during each
-        # session request. The worker cannot restore them, so it ends that
-        # lifecycle after the response and boots again for the next request.
-        retired = args.rounds * sum(target == "/session" for _, target, _, _ in SEQUENCE)
-        if fresh.boots() != total or worker.boots() != 1 + retired:
+        # The entry lists the session.* settings that Symfony's session
+        # storage sets, so session requests keep the worker.
+        if fresh.boots() != total or worker.boots() != 1:
             raise SystemExit("unexpected kernel boot count")
 
 
