@@ -11,14 +11,15 @@ if ($argv[1] === 'EXPECTF') {
         '%0' => '\x00',
         '%e' => preg_quote(DIRECTORY_SEPARATOR, $delimiter), '%s' => '[^\r\n]+', '%S' => '[^\r\n]*',
         '%a' => '.+', '%A' => '.*', '%w' => '\s*', '%i' => '[+-]?\d+',
-        '%d' => '\d+', '%x' => '[a-fA-F0-9]+', '%c' => '.',
-        '%f' => '[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?',
+        '%d' => '\d+', '%x' => '[0-9a-fA-F]+', '%c' => '.',
+        '%f' => '[+-]?(?:\d+|(?=\.\d))(?:\.\d+)?(?:[Ee][+-]?\d+)?',
     ];
     $parts = explode('%r', $pattern);
     foreach ($parts as $index => &$part) {
         $part = $index % 2 ? "($part)" : preg_quote($part, $delimiter);
     }
-    // Stock PHP expands placeholders even inside raw regions. %% has no special meaning.
+    // Stock PHP expands placeholders even inside raw regions. %% has no special meaning,
+    // and any other percent sequence, such as %n or %E6, stays literal text.
     $pattern = strtr(implode('', $parts), $tokens);
 }
 $result = preg_match($delimiter . '\A(?:' . $pattern . ')\z' . $delimiter . 's', substr($data, $size));

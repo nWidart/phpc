@@ -361,7 +361,7 @@ Print the entry path
 
     def test_unsupported_syntax(self):
         for text in [CASE + "--FILE--\n", CASE + "--EXPECT--\n", CASE.replace("%d", "%r.*"),
-                     CASE.replace("%d", "%%q"),
+                     CASE.replace("%d", "%r.*%r%r"),
                      CASE.replace("--FILE--", "--FILE_EXTERNAL--"), "garbage"]:
             with self.assertRaises(phpt.Unsupported):
                 phpt.parse(text.encode())
@@ -642,6 +642,31 @@ for fd in (1, 2):
                 with self.assertRaises(phpt.ExpectationMismatch):
                     phpt.check_expectation(sections, wrong, self.root, 3)
 
+    def test_expectf_unknown_percent_sequences_are_literal(self):
+        # PHP 8.4.29 run-tests.php leaves sequences outside its placeholder table as text.
+        for pattern, actual, wrong in [
+            (b"%%q", b"%%q", b"%%x"),
+            (b'"%n$" index in %s:%d', b'"%n$" index in a.php:3', b'"1$" index in a.php:3'),
+            (b"%E6 -> %C3", b"%E6 -> %C3", b"\xe6 -> \xc3"),
+            (b"%E6 -> %C3%A6", b"%E6 -> %C3 anything 6", b"%E6 -> %C4%A6"),
+            (b'"%b" %X %12', b'"%b" %X %12', b'"b" %X %12'),
+            (b"%Q%r[0-9]+%r", b"%Q42", b"Q42"),
+        ]:
+            with self.subTest(pattern=pattern):
+                sections = phpt.parse(CASE.encode().replace(b"answer=%d", pattern))
+                phpt.check_expectation(sections, actual, self.root, 3)
+                with self.assertRaises(phpt.ExpectationMismatch):
+                    phpt.check_expectation(sections, wrong, self.root, 3)
+
+    def test_expectf_float_matches_php_8_4_29(self):
+        fmt = {"EXPECTF": b"%f"}
+        for good in (b"1", b"-1.5", b".5", b"+2.25e-3", b"7E10"):
+            with self.subTest(good=good):
+                phpt.check_expectation(fmt, good, self.root, 3)
+        for bad in (b"1.", b"1.e5", b".", b"-", b"1.5e"):
+            with self.subTest(bad=bad), self.assertRaises(phpt.ExpectationMismatch):
+                phpt.check_expectation(fmt, bad, self.root, 3)
+
     def test_expectf_raw_regions_and_nul(self):
         fmt = {"EXPECTF": rb"literal. %r[A-Z]{2}%r%0%d"}
         phpt.check_expectation(fmt, b"literal. AB\x004", self.root, 3)
@@ -729,8 +754,10 @@ for fd in (1, 2):
     def test_literal_percent_and_unknown_format(self):
         case = CASE.replace("answer=", "50% = ")
         self.suite({"literal.phpt": case}, 0)
-        with self.assertRaises(phpt.Unsupported):
-            phpt.parse(CASE.replace("%d", "%Q").encode())
+        sections = phpt.parse(CASE.replace("%d", "%Q").encode())
+        phpt.check_expectation(sections, b"answer=%Q", self.root, 3)
+        with self.assertRaises(phpt.ExpectationMismatch):
+            phpt.check_expectation(sections, b"answer=42", self.root, 3)
 
     def test_only_exact_vm_roots_are_mapped(self):
         def check(want, got, vm=True):
