@@ -150,6 +150,28 @@ class RegisteredSelectionTests(unittest.TestCase):
             "zend-dimensions": (145, ("Zend/tests/",)),
             "zend-invocation": (148, ("Zend/tests/",)),
             "zend-names": (145, ("Zend/tests/",)),
+            "zend-bugs-low": (160, ("Zend/tests/",)),
+            "zend-bugs-high": (160, ("Zend/tests/",)),
+            "array-extra": (160, ("ext/standard/tests/array/",)),
+            "strings-extra": (143, ("ext/standard/tests/strings/",)),
+            "zend-gh-issues": (160, ("Zend/tests/",)),
+            "zend-direct-a-e": (160, ("Zend/tests/",)),
+            "zend-direct-f-z": (160, ("Zend/tests/",)),
+            "zend-type-declarations": (157, ("Zend/tests/type_declarations/",)),
+            "zend-features-a-m": (147, ("Zend/tests/",)),
+            "zend-features-n-z": (154, ("Zend/tests/",)),
+            "php-language": (157, ("tests/",)),
+            "standard-general": (98, ("ext/standard/tests/general_functions/",)),
+            "standard-values": (160, tuple(f"ext/standard/tests/{name}/" for name in (
+                "math", "serialize", "url", "password", "class_object", "versioning", "crypt"))),
+            "date-extra": (132, ("ext/date/tests/",)),
+            "spl-extra": (160, ("ext/spl/tests/",)),
+            "dom-extra": (160, ("ext/dom/tests/",)),
+            "mbstring-values": (147, ("ext/mbstring/tests/",)),
+            "core-extensions": (138, tuple(f"ext/{name}/tests/" for name in (
+                "reflection", "hash", "tokenizer", "ctype", "json", "bcmath", "random", "filter"))),
+            "xml-family": (138, tuple(f"ext/{name}/tests/" for name in (
+                "simplexml", "xml", "xmlreader", "xmlwriter", "libxml"))),
         }
         self.assertEqual(policies.keys(), self.manifests.keys() - evidence.LEGACY)
         for name, (size, scopes) in policies.items():
@@ -175,7 +197,23 @@ class RegisteredSelectionTests(unittest.TestCase):
                 ("zend-names", "Zend/tests/other.phpt"),
                 ("zend-exceptions", "Zend/tests/unrelated.phpt"),
                 ("zend-exceptions", "Zend/tests/other/throw.phpt"),
-                ("zend-exceptions", "Zend/tests/try/nested/catch.phpt")):
+                ("zend-exceptions", "Zend/tests/try/nested/catch.phpt"),
+                # Each scope selection keeps the first-match rule of its pool.
+                ("zend-bugs-low", "Zend/tests/bug60000.phpt"),
+                ("zend-bugs-high", "Zend/tests/bug59999.phpt"),
+                ("zend-bugs-high", "Zend/tests/gh60000.phpt"),
+                ("zend-gh-issues", "Zend/tests/bug12.phpt"),
+                ("zend-direct-a-e", "Zend/tests/gh12.phpt"),
+                ("zend-direct-a-e", "Zend/tests/foo.phpt"),
+                ("zend-direct-f-z", "Zend/tests/abc.phpt"),
+                ("zend-direct-f-z", "Zend/tests/sub/foo.phpt"),
+                ("zend-features-a-m", "Zend/tests/foo.phpt"),
+                ("zend-features-a-m", "Zend/tests/type_declarations/a.phpt"),
+                ("zend-features-n-z", "Zend/tests/match/a.phpt"),
+                ("php-language", "testsuite/a.phpt"),
+                ("standard-values", "ext/standard/tests/array/a.phpt"),
+                ("core-extensions", "ext/random/tests2/a.phpt"),
+                ("xml-family", "ext/dom/tests/a.phpt")):
             policy = evidence.SELECTIONS[name]
             with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
                 manifest = Path(tmp) / "pins"

@@ -135,8 +135,8 @@ SHA-256 against the build output and load it with
 the resulting `census.json` with the hosted artifact, including fingerprints.
 
 Registration in the [census policy](../census/evidence.py)
-automatically expands CI. The [41 selections](../census/README.md#forty-one-report-snapshot)
-submit 5,230 rows covering 5,222 distinct paths. Upstream owns all eight
+automatically expands CI. The [60 selections](../census/README.md#sixty-report-snapshot)
+submit 8,081 rows covering 8,073 distinct paths. Upstream owns all eight
 cases shared with stdlib. The result
 depends on the tested build. Each submission must cover its complete selection
 with the same compiler, revision and SDK identity. Keep this Linux result
@@ -170,10 +170,37 @@ diagnostics and link failures. The two diagnostics that mention the
 filename twice must use the same staged path in both locations. Two
 closure dumps include both the closure name and the filename length
 in the Linux preview. The gate checks both byte counts. One valid PHP
-script, [ns_080](https://github.com/nWidart/phpc/issues/298), has an
-explicit packaging limitation. The gate accepts only the recorded
-payload refusal on both targets after a successful stock and run
-comparison. This remains an incomplete comparison with zero credit.
+script, [ns_080](https://github.com/nWidart/phpc/issues/298), only
+echoes a literal before `__halt_compiler()`. Since
+[#340](https://github.com/nWidart/phpc/pull/340) source-free builds omit
+its payload, so the gate requires a strict pass. The old blanket payload
+refusal now fails the gate.
+
+The 19 scope selections add 153 incomplete comparisons, 33 path-length
+differences and 11 cases that never run:
+
+- For 147 stock compile diagnostics, both previews must match the kind,
+  message, staged filename and line. The driver keeps 300 bytes per stream.
+  Four long messages end inside the staged filename, so the gate checks
+  every byte up to that cut. One heredoc diagnostic has no active file and
+  must match exactly.
+- Five valid scripts are not UTF-8. Both targets must refuse each at its
+  reviewed byte index after a successful stock and run comparison.
+- `ext/simplexml/tests/012.phpt` reads a variable before its halt. Both
+  targets must give the #340 refusal with the staged path, the token `$xml`
+  and line 3.
+- The 33 expectation-only cases print the staged path or a value built from
+  it with a different length or trace truncation. Both targets must report
+  the same preview with the reviewed stock exit.
+- Seven cases set INI outside the runtime profile and stay `unsupported`.
+  Four SKIPIF checks depend on platform libraries. Each must report its
+  reviewed reason, or pass strictly if the Linux libraries let it run.
+  Neither earns credit. Merge and certification accept only these reviewed
+  paths with their reviewed outcome and no executed mode.
+
+All of these remain incomplete or failed comparisons with zero credit.
+The local macOS evidence predates #340, so it recorded both payload cases
+with the old refusal. Expect those two rows to differ on Linux.
 
 ## Reproduce the matrix
 

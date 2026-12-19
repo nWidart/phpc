@@ -135,8 +135,9 @@ def validate_row(path, row):
     elif not row["unexpected"]:
         reviewed_dump = path in reviewed.DUMPS and row["outcome"] == "expectation_only"
         rejection = path in reviewed.REJECTIONS and row["outcome"] == "harness_error"
-        require(modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection),
-                "invalid accepted outcome")
+        unexecuted = reviewed.UNEXECUTED.get(path, ("",))[0] == row["outcome"]
+        require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection))
+                or (modes == (None,) * 3 and unexecuted), "invalid accepted outcome")
 
 
 def merge(repo, candidate, batches):

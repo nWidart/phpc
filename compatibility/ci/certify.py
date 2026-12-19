@@ -40,6 +40,9 @@ def certificate(data, revision):
         modes = tuple(row[mode] for mode in evidence.MODES)
         if outcome == "pass":
             require(modes == ("PASS", "PASS", "PASS"), "missing strict comparison")
+        elif outcome in ("skip", "unsupported"):
+            require(modes == (None,) * 3 and reviewed.UNEXECUTED.get(path, ("",))[0] == outcome,
+                    "unrecognized exception")
         else:
             require(modes == ("PASS", "FAIL", "FAIL") and (
                 (outcome == "expectation_only" and path in reviewed.DUMPS) or

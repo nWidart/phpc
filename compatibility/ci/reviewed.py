@@ -12,7 +12,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "census"))
 import evidence
 from compare import require
-from reviewed_diagnostics import COMPILE_ERRORS
+from reviewed_diagnostics import COMPILE_ERRORS, THIRTY_PERCENT_ERRORS
 
 VERSION = "8.4.29"
 # Preserve strict failures. Permit only these reviewed exception shapes in CI.
@@ -49,6 +49,45 @@ VALUE_DUMPS = {
     "ext/reflection/tests/ReflectionMethod_tentative_return_type.phpt": (
         351, "Method [ <user, overwrites DateTimeZone, prototype DateTimeZone> static public method"),
 }
+# Expectation-only cases in the 30% selections. Each prints the staged path or
+# a value containing it, such as a closure name, with its byte count or a
+# truncated trace argument. Stock and both targets meet the EXPECTF pattern
+# but print different lengths. VM and embedded must report the same preview.
+PATH_LENGTH_DUMPS = {
+    "Zend/tests/ErrorException_construct.phpt": 0,
+    "Zend/tests/bug29896.phpt": 0,
+    "Zend/tests/bug60738.phpt": 0,
+    "Zend/tests/bug60738_variation.phpt": 255,
+    "Zend/tests/bug61767.phpt": 255,
+    "Zend/tests/bug64960.phpt": 255,
+    "Zend/tests/call_user_func_005.phpt": 0,
+    "Zend/tests/closure_065.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter_arrow_function.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter_closure.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter_extra_arguments.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter_multiple_arguments.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter_named_arguments.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter_nested_calls.phpt": 0,
+    "Zend/tests/function_arguments/sensitive_parameter_variadic_arguments.phpt": 0,
+    "Zend/tests/gh15907.phpt": 255,
+    "Zend/tests/gh16293_002.phpt": 0,
+    "Zend/tests/gh16799.phpt": 255,
+    "Zend/tests/gh_21699.phpt": 255,
+    "Zend/tests/gh_21699_parent.phpt": 255,
+    "Zend/tests/gh_21699_static.phpt": 255,
+    "Zend/tests/match/029.phpt": 255,
+    "Zend/tests/match/030.phpt": 255,
+    "Zend/tests/match/037.phpt": 0,
+    "ext/spl/tests/bug71236.phpt": 0,
+    "ext/spl/tests/gh8318.phpt": 0,
+    "ext/spl/tests/spl_autoload_013.phpt": 0,
+    "ext/standard/tests/general_functions/error_clear_last.phpt": 0,
+    "ext/standard/tests/general_functions/error_get_last.phpt": 0,
+    "ext/standard/tests/strings/sprintf_rope_optimization_001.phpt": 0,
+    "tests/output/bug46897.phpt": 0,
+    "tests/output/ob_start_basic_unerasable_005.phpt": 0,
+}
 DUMPS = {
     **dict.fromkeys(VALUE_DUMPS, 0),
     "Zend/tests/type_declarations/callable_001.phpt": 255,
@@ -61,13 +100,15 @@ DUMPS = {
     "Zend/tests/closure_035.phpt": 0,
     "Zend/tests/named_params/backtrace.phpt": 0,
     **PATH_DUMPS,
+    **PATH_LENGTH_DUMPS,
 }
 PARSE_ERRORS = {
     "Zend/tests/attributes/019_variable_attribute_name.phpt",
     "Zend/tests/type_declarations/typed_properties_025.phpt",
     "tests/classes/constants_error_006.phpt",
     "tests/classes/constants_error_007.phpt",
-} | {path for path, (kind, _, _) in COMPILE_ERRORS.items() if kind == "Parse"}
+} | {path for errors in (COMPILE_ERRORS, THIRTY_PERCENT_ERRORS)
+     for path, (kind, _, _) in errors.items() if kind == "Parse"}
 ZEND_REJECTIONS = {
     # Zend objects and properties, reviewed in the zend-objects shard.
     "Zend/tests/ctor_promotion_abstract.phpt",
@@ -218,7 +259,8 @@ DIAGNOSTICS = {
         3, 'The "yield" expression can only be used inside a function'),
     "Zend/tests/generators/yield_from_by_reference.phpt": (
         4, 'Cannot use "yield from" inside a by-reference generator'),
-    **{path: (line, message) for path, (_, line, message) in COMPILE_ERRORS.items()},
+    **{path: (line, message) for errors in (COMPILE_ERRORS, THIRTY_PERCENT_ERRORS)
+       for path, (_, line, message) in errors.items()},
 }
 
 # A prior declaration or warning includes the same staged filename twice.
@@ -230,15 +272,69 @@ MULTI_LOCATION = {
         'line 8\n\nFatal error: Access level to a::__set() must be public (as in class b) '
         'in <entry> on line 8\n'),
 }
-# Stock runs this valid PHP script. Both source-free targets refuse its
-# trailing payload by policy. This is a coverage gap, not a PHP diagnostic.
-HALT_PAYLOAD = "Zend/tests/ns_080.phpt"
+# The heredoc scanner reports this before Zend records the compiled file.
+NO_FILE = {
+    "Zend/tests/flexible-heredoc-error10.phpt": (
+        "Parse", 'Invalid body indentation level (expecting an indentation level of at least 1)'),
+}
+# Stock runs these valid PHP scripts. Source-free builds compile UTF-8 only
+# and refuse each file at the byte index of its first invalid sequence.
+INVALID_UTF8 = {
+    "ext/mbstring/tests/bug26639.phpt": 12,
+    "ext/mbstring/tests/mb_ereg_search_pos.phpt": 53,
+    "ext/mbstring/tests/mb_ereg_search_setpos.phpt": 53,
+    "ext/standard/tests/serialize/006.phpt": 11,
+    "ext/standard/tests/strings/utf8.phpt": 38,
+}
+# Stock runs this valid PHP script. Source-free builds omit the bytes after
+# __halt_compiler() and refuse code that might read them (#340). The pair is
+# the first unproven token and its line. Zend/tests/ns_080.phpt only echoes a
+# literal before the halt, so it must now pass in every mode.
+HALT_REFUSALS = {
+    "ext/simplexml/tests/012.phpt": ("$xml", 3),
+}
+# These reviewed cases never reach a comparison and earn no credit. The
+# driver refuses INI outside the runtime profile. A SKIPIF result can depend
+# on the platform's libraries, so a case that runs instead must strictly pass.
+INI_ERROR_REPORTING = 'INI directive error_reporting outside embedded runtime profile'
+INI_REPORT_MEMLEAKS = 'INI directive report_memleaks outside embedded runtime profile'
+INI_SHORT_OPEN_TAG = 'INI directive short_open_tag outside embedded runtime profile'
+UNEXECUTED = {
+    "ext/ctype/tests/001.phpt": ("unsupported", INI_ERROR_REPORTING),
+    "ext/ctype/tests/bug25745.phpt": ("unsupported", INI_ERROR_REPORTING),
+    "ext/libxml/tests/bug54138_2.phpt": (
+        "skip", 'skip this test is for LIBXML_BIGLINES being undefined'),
+    "ext/mbstring/tests/mb_ereg_search_named_subpatterns_1.phpt": (
+        "skip", 'skip requires oniguruma < 6.9.4'),
+    "ext/standard/tests/serialize/bug31402.phpt": ("unsupported", INI_ERROR_REPORTING),
+    "ext/standard/tests/serialize/unserialize_mem_leak.phpt": ("unsupported", INI_REPORT_MEMLEAKS),
+    "ext/tokenizer/tests/no_inline_html_split.phpt": ("unsupported", INI_SHORT_OPEN_TAG),
+    "ext/tokenizer/tests/php_tag_only.phpt": ("unsupported", INI_SHORT_OPEN_TAG),
+    "ext/tokenizer/tests/php_tag_only_2.phpt": ("unsupported", INI_SHORT_OPEN_TAG),
+    "ext/xml/tests/bug32001b.phpt": (
+        "skip", 'skip libxml2 does not support EUC-JP encoding'),
+    "ext/xml/tests/xml007.phpt": (
+        "skip", 'skip strtoupper on non-ascii not supported on this platform'),
+}
 REJECTIONS = (ZEND_REJECTIONS | REJECTION_LINES.keys() | DIAGNOSTICS.keys()
-              | MULTI_LOCATION.keys() | {HALT_PAYLOAD})
+              | MULTI_LOCATION.keys() | NO_FILE.keys() | INVALID_UTF8.keys() | HALT_REFUSALS.keys())
 
 
 # tempfile.TemporaryDirectory(prefix="phpt-") in the Linux container.
 WORK = r"/tmp/phpt-[a-z0-9_]{8}/work/"
+# The driver keeps this many bytes of each stream in a failure reason.
+PREVIEW = 300
+
+
+def diagnostic(kind, path, line, message):
+    """Match one staged pack preview, truncated like the driver's."""
+    # A placeholder of the same length as the staged root keeps the cut exact.
+    root = "\0" * len("/tmp/phpt-abcdefgh/work/")
+    entry = Path(path).with_suffix(".php")
+    output = f"\n{kind} error: {message} in {root}{entry} on line {line}\n".encode()[:PREVIEW]
+    require(root.encode() in output, f"preview ends inside the staged root: {path}")
+    pattern = re.escape(f"exit 255, stdout {output!r}, stderr b''")
+    return pattern.replace(re.escape(repr(root.encode())[2:-1]), WORK, 1)
 
 
 def value_length_difference(reason, path):
@@ -288,23 +384,42 @@ def path_length_difference(reason, path):
             and candidate == stock.replace(f"string({match[1]})", f"string({length})"))
 
 
+def same_target_reason(reason, pack):
+    """Both targets refused the same source with the same output."""
+    return reason == f"{pack} | {pack.replace('vm pack ', 'embedded link ', 1)}"
+
+
 def accepted(row, outcome):
     if outcome == "pass":
         return True
+    path = row["test"]
+    if outcome in ("skip", "unsupported"):
+        return (UNEXECUTED.get(path) == (outcome, row["reason"])
+                and all(row.get(mode) is None for mode in evidence.MODES))
     if (row.get("run"), row.get("vm"), row.get("embedded")) != ("PASS", "FAIL", "FAIL"):
         return False
-    path = row["test"]
     if path in DUMPS:
+        vm, _, embedded = row["reason"].partition(" | ")
         return (outcome == "expectation_only"
                 and row.get("stock_exit") == DUMPS[path]
                 and row.get("expectations") == {"vm": "MATCH", "embedded": "MATCH"}
+                and (path not in PATH_LENGTH_DUMPS or embedded == vm.replace("vm ", "embedded ", 1))
                 and (path not in VALUE_DUMPS or value_length_difference(row["reason"], path))
                 and (path not in PATH_DUMPS or path_length_difference(row["reason"], path)))
-    if path == HALT_PAYLOAD:
-        refusal = r"exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\n'"
+    if path in INVALID_UTF8 or path in HALT_REFUSALS:
+        if path in INVALID_UTF8:
+            message = re.escape(f"invalid utf-8 sequence of 1 bytes from index {INVALID_UTF8[path]}")
+        else:
+            token, line = HALT_REFUSALS[path]
+            message = (re.escape("cannot pack __halt_compiler() payload in ") + WORK
+                       + re.escape(f"{Path(path).with_suffix('.php')}: unproven `{token}` on line "
+                                   f"{line} may read it, source-free builds omit the payload"))
+        pack = row["reason"].partition(" | ")[0]
         return (outcome == "harness_error" and row.get("stock_exit") == 0
                 and "pack_diagnostic" not in row
-                and row["reason"] == f"vm pack {refusal} | embedded link {refusal}")
+                and re.fullmatch(re.escape("vm pack exit 1, stdout b'', stderr b'phpc: ") + message
+                                 + re.escape("\\n'"), pack) is not None
+                and same_target_reason(row["reason"], pack))
     if path in REJECTIONS and row.get("pack_diagnostic") == "MATCH":
         # The driver records the pack comparison and only a preview for link.
         # Require matching previews here. Neither target executed.
@@ -319,16 +434,19 @@ def accepted(row, outcome):
             return (outcome == "harness_error" and row.get("stock_exit") == 255
                     and pack == f"vm pack exit 255, stdout {output!r}, stderr b''"
                     and link == pack.replace("vm pack ", "embedded link ", 1))
+        if path in NO_FILE:
+            kind, message = NO_FILE[path]
+            output = f"\n{kind} error: {message} in [no active file] on line 0\n".encode()
+            pack = f"vm pack exit 255, stdout {output!r}, stderr b''"
+            return (outcome == "harness_error" and row.get("stock_exit") == 255
+                    and same_target_reason(row["reason"], pack))
         if path in DIAGNOSTICS:
-            line, message = DIAGNOSTICS[path]
-            entry = Path(path).with_suffix(".php")
             # Format the exact bytes like the driver, including double quotes
             # around the diagnostic containing literal apostrophes.
-            output = f"\n{kind} error: {message} in ROOT{entry} on line {line}\n".encode()
-            expected = re.escape(f"exit 255, stdout {output!r}, stderr b''").replace("ROOT", WORK)
             pack, _, link = row["reason"].partition(" | ")
             return (outcome == "harness_error" and row.get("stock_exit") == 255
-                    and re.fullmatch("vm pack " + expected, pack) is not None
+                    and re.fullmatch("vm pack " + diagnostic(kind, path, *DIAGNOSTICS[path]),
+                                     pack) is not None
                     and link == pack.replace("vm pack ", "embedded link ", 1))
         if path in REJECTION_LINES:
             suffix = rf"/{Path(path).with_suffix('.php')} on line {REJECTION_LINES[path]}\n', stderr b''"

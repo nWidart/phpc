@@ -80,7 +80,10 @@ class DistributedTests(unittest.TestCase):
         for rows in self.fixture.inputs.values():
             for row in rows:
                 path = row["test"]
-                if path in dist.reviewed.REJECTIONS:
+                if path in dist.reviewed.UNEXECUTED:
+                    row.clear()
+                    row.update(test=path, sha256=self.fixture.pins[path], **self.fixture.unexecuted(path))
+                elif path in dist.reviewed.REJECTIONS:
                     kind = "Parse" if path in dist.reviewed.PARSE_ERRORS else "Fatal"
                     line = dist.reviewed.REJECTION_LINES.get(path, 3)
                     diagnostics = getattr(dist.reviewed, "DIAGNOSTICS", {})
@@ -100,6 +103,7 @@ class DistributedTests(unittest.TestCase):
             self.assertEqual(result, public_census(".", REVISION, self.raw))
             self.assertEqual(result["status"], status)
             if status == "ok":
+                self.assertEqual((result["counts"]["skip"], result["counts"]["unsupported"]), (4, 7))
                 certificate = certify.certificate(result, REVISION)
                 self.assertEqual(certificate["paths"], paths)
                 self.assertEqual(certificate["matches"], result["counts"]["pass"])

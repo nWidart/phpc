@@ -27,7 +27,8 @@ Deleting or corrupting a registered manifest also fails verification.
    every matching group. For example, the table parser exercises array
    transformations and Zend offsets alongside the earlier array selections.
    Property tests cover reflection, class behavior, lazy objects and property
-   hooks. Method tests also cover traits and dynamic invocation. JSON changes
+   hooks. Method tests also cover traits and dynamic invocation. The scope
+   selections join the array, byte string and closure groups. JSON changes
    include all JSON cases from the two legacy manifests.
    Files under a registered selection directory target that selection.
    A changed registered manifest requests all its cases in all modes.
@@ -38,8 +39,8 @@ Deleting or corrupting a registered manifest also fails verification.
    embedded case. Markdown alone adds nothing to the smoke sample.
 4. Requests combine by union. Cases rank by SHA-256 of their upstream path,
    independent of manifest order or PR revision. The first requesting selection
-   owns a shared case. The strongest mode request wins. Reviewed diagnostic
-   and dump exceptions always run in all modes when sampled.
+   owns a shared case. The strongest mode request wins. Reviewed diagnostic,
+   dump, skip and unsupported exceptions always run in all modes when sampled.
 
 The driver runs the smoke batch first, then the cheaper run and VM batch,
 then remaining embedded comparisons. Every batch uses a fresh unprivileged,

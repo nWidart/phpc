@@ -58,8 +58,9 @@ selections for the same release. The [90-case selection](../upstream/README.md),
 [standard strings](../shards/standard-strings/README.md),
 [Zend objects](../shards/zend-objects/README.md) and the six additions in
 the [twelve-report snapshot](#twelve-report-snapshot) require 8.4.29.
-The [next fourteen](#twenty-six-report-snapshot) and
-[latest fifteen](#forty-one-report-snapshot) also require 8.4.29.
+The [next fourteen](#twenty-six-report-snapshot),
+[next fifteen](#forty-one-report-snapshot) and
+[latest nineteen](#sixty-report-snapshot) also require 8.4.29.
 The [64-case selection](../stdlib/README.md#compare-runtime-baselines)
 supports both releases. All require the SDK CLI baseline, full v2 registry,
 relocatable VM and linked embedded execution. Keep raw reports, provenance
@@ -153,6 +154,76 @@ failures from harness errors. The `sdk-full` profile measures agreement
 across run, VM execution and linked embedded execution on one SDK.
 
 ## PHP 8.4.29 frozen result
+
+### Sixty-report snapshot
+
+On 2026-12-19 the frozen macOS arm64 build matched **7,536 of 21,720
+release paths (34.696133%)** across all three modes. That clears the
+6,516-match threshold for 30% by 1,020 tests on this build. Tested
+agreement was **7,536 of 7,590 (99.288538%)**. Another 13,647 paths remain
+unmeasured. This is local macOS evidence only. The
+[Linux census](../ci/README.md#reproduce-the-release-census) must verify the
+current compiler independently before any Linux claim.
+
+The 19 additions are the [candidate scopes](candidates/README.md#scopes)
+of the same names. The registry requires every pin to stay in its scope.
+They add 2,851 cases that are disjoint from each other and from the 41
+earlier selections.
+
+| Selection | Distinct paths | Strict passes | Expectation only | Failed before VM and embedded execution | Skipped or unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [First 41](#forty-one-report-snapshot) | 5,222 | 4,882 | 21 | 319 | 0 |
+| [zend-bugs-low](../shards/zend-bugs-low/README.md) | 160 | 159 | 1 | 0 | 0 |
+| [zend-bugs-high](../shards/zend-bugs-high/README.md) | 160 | 144 | 4 | 12 | 0 |
+| [array-extra](../shards/array-extra/README.md) | 160 | 160 | 0 | 0 | 0 |
+| [strings-extra](../shards/strings-extra/README.md) | 143 | 141 | 1 | 1 | 0 |
+| [zend-gh-issues](../shards/zend-gh-issues/README.md) | 160 | 150 | 3 | 7 | 0 |
+| [zend-direct-a-e](../shards/zend-direct-a-e/README.md) | 160 | 127 | 3 | 30 | 0 |
+| [zend-direct-f-z](../shards/zend-direct-f-z/README.md) | 160 | 123 | 3 | 34 | 0 |
+| [zend-type-declarations](../shards/zend-type-declarations/README.md) | 157 | 135 | 0 | 22 | 0 |
+| [zend-features-a-m](../shards/zend-features-a-m/README.md) | 147 | 125 | 11 | 11 | 0 |
+| [zend-features-n-z](../shards/zend-features-n-z/README.md) | 154 | 125 | 0 | 29 | 0 |
+| [php-language](../shards/php-language/README.md) | 157 | 155 | 2 | 0 | 0 |
+| [standard-general](../shards/standard-general/README.md) | 98 | 96 | 2 | 0 | 0 |
+| [standard-values](../shards/standard-values/README.md) | 160 | 157 | 0 | 1 | 2 |
+| [date-extra](../shards/date-extra/README.md) | 132 | 131 | 0 | 1 | 0 |
+| [spl-extra](../shards/spl-extra/README.md) | 160 | 157 | 3 | 0 | 0 |
+| [dom-extra](../shards/dom-extra/README.md) | 160 | 160 | 0 | 0 | 0 |
+| [mbstring-values](../shards/mbstring-values/README.md) | 147 | 143 | 0 | 3 | 1 |
+| [core-extensions](../shards/core-extensions/README.md) | 138 | 132 | 0 | 1 | 5 |
+| [xml-family](../shards/xml-family/README.md) | 138 | 134 | 0 | 1 | 3 |
+| All 60 reports | 8,073 | 7,536 | 54 | 472 | 11 |
+
+Each report used the 41-report compiler, SDK and settings. All 2,851
+added cases matched stock in `phpc run`, except the 11 cases that never ran.
+The incomplete comparisons and differences break down as follows:
+
+- 147 cases reproduced the stock compile diagnostic during VM packing and
+  failed to link. Neither target executed.
+- Five valid scripts are not UTF-8. Source-free builds refuse them by policy.
+- `ext/simplexml/tests/012.phpt` reads variables before `__halt_compiler()`.
+  Both targets refused its payload.
+- The 33 expectation-only cases print a staged path, or a value containing
+  one, with a different byte count or trace truncation in the compiled
+  targets.
+- Seven cases set INI outside the runtime profile and were unsupported. Four
+  SKIPIF checks skipped on this host's libraries.
+
+None of these earns credit. The [CI gate](../ci/README.md#reproduce-the-release-census)
+lists the exact shape accepted for each.
+
+The original `strings-extra` report recorded one more harness error. After
+the [EXPECTF matcher fix](https://github.com/nWidart/phpc/pull/373), all
+143 unchanged cases ran again on the same compiler and SDK. Only
+`sprintf_rope_optimization_001` changed: stock now met its expectation, and
+the case became expectation-only. The table counts the rerun.
+
+This build predates [#340](https://github.com/nWidart/phpc/pull/340). It
+refused every `__halt_compiler()` payload, including `Zend/tests/ns_080.phpt`
+in `zend-names`. The current compiler omits payloads that the code before
+the halt cannot read, so CI requires `ns_080` to pass. The simplexml case
+must show the new refusal. Both rows will differ from this snapshot on any
+build that includes #340.
 
 ### Forty-one-report snapshot
 
@@ -383,6 +454,7 @@ earlier sidecar intact.
 | `twelve-preflight-provenance.json` | All six above plus `date-values`, `language-classes`, `reflection-symbols`, `spl-collections`, `standard-math`, `bcmath-values` |
 | `preflight24-provenance.json` | All twelve above plus the fourteen additions in the [26-report snapshot](#twenty-six-report-snapshot) |
 | `fixed45-provenance.json` | All 26 above plus the fifteen additions in the [41-report snapshot](#forty-one-report-snapshot). Hash `string-formats-fixed.json` under `string-formats` and preserve the original report separately. |
+| `sixty-provenance.json` | All 41 above plus the nineteen additions in the [60-report snapshot](#sixty-report-snapshot). Hash `strings-extra-rerun.json` under `strings-extra` and preserve the original report separately. |
 
 Run the following in Bash with `repo` and `private` set as above. The
 ledger checks identity against the original result and recomputes strict
@@ -436,10 +508,20 @@ for name in array-transforms class-semantics date-arithmetic dom-nodes language-
     claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
 done
 check_snapshot fixed45-provenance.json
+for name in zend-bugs-low zend-bugs-high array-extra strings-extra zend-gh-issues \
+            zend-direct-a-e zend-direct-f-z zend-type-declarations zend-features-a-m \
+            zend-features-n-z php-language standard-general standard-values date-extra \
+            spl-extra dom-extra mbstring-values core-extensions xml-family; do
+    file="$private/$name.json"
+    if [[ $name == strings-extra ]]; then file="$private/strings-extra-rerun.json"; fi
+    reports+=(--report "$name" "$file")
+    claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
+done
+check_snapshot sixty-provenance.json
 ~~~
 
 Compare each ledger summary with the preceding census counts, verified
-coverage and tested agreement. The six imports use the same release
+coverage and tested agreement. The seven imports use the same release
 and SDK identity. Keep Linux results separate from this macOS snapshot.
 
 ## Register a reviewed selection
@@ -463,6 +545,9 @@ A selection is a set of reviewed tests that may span several inventory shards.
    permits only `tests/lang/` and `tests/classes/`. For `zend-exceptions`,
    require direct files in the listed directories and apply the
    [filename filter](../shards/zend-exceptions/README.md) in `Zend/tests/`.
+   A selection named after a [candidate scope](candidates/README.md#scopes)
+   uses `scoped()`. It takes the scope's prefixes and requires every pin to
+   satisfy the scope's rule in [scopes.py](scopes.py).
    Compute the digest with
    `shasum -a 256 "$manifest"`. Never derive this policy from the report.
 3. Run the tests below. Import with an extra `--report NAME FILE` pair.

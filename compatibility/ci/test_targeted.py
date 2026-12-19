@@ -69,7 +69,8 @@ class TargetedTests(unittest.TestCase):
         self.assertEqual({s["selection"] for s in plan["selected"]},
                          self.manifests.keys() & {"upstream", "standard-array", "array-functions",
                                                   "array-transforms", "zend-dimensions", "string-formats",
-                                                  "standard-strings", "string-functions", "unicode-text"})
+                                                  "standard-strings", "string-functions", "unicode-text",
+                                                  "array-extra", "strings-extra", "mbstring-values"})
         self.assertTrue(plan["skipped"])
         self.assertTrue(all(s["reason"] for s in plan["selected"] + plan["skipped"]))
         self.assertTrue(any(not c["embedded"] for c in cases.values()))
@@ -79,7 +80,10 @@ class TargetedTests(unittest.TestCase):
                 ("src/parser/constants.rs", {"zend-names", "class-semantics", "reflection-api"}),
                 ("tests/properties.rs", {"lazy-objects", "property-hooks", "zend-objects"}),
                 ("tests/methods.rs", {"trait-composition", "zend-invocation", "language-classes"}),
-                ("tests/closures.rs", {"zend-invocation", "zend-types", "zend-calls"})):
+                ("tests/closures.rs", {"zend-invocation", "zend-types", "zend-calls",
+                                       "zend-type-declarations"}),
+                ("tests/byte_strings.rs", {"strings-extra", "mbstring-values"}),
+                ("tests/table_loops.rs", {"array-extra"})):
             with self.subTest(path=path):
                 plan, cases = self.plan(path)
                 self.assertFalse(plan["broad_inputs"])

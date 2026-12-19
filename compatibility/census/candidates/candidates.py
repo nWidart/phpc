@@ -20,6 +20,7 @@ sys.path.insert(1, str(HERE.parent.parent))
 import evidence  # noqa: E402
 import inventory  # noqa: E402
 import phpt  # noqa: E402
+from scopes import SCOPES, scope_of  # noqa: E402,F401
 
 VERSION = "8.4.29"
 
@@ -58,47 +59,6 @@ HAZARD_PATTERNS = {name: re.compile(pattern.encode(), re.I) for name, pattern in
 REVIEW_SECTIONS = ("SKIPIF", "CLEAN", "INI", "ARGS", "STDIN", "ENV", "XFAIL", "FLAKY",
                    "FILE_EXTERNAL", "EXPECTREGEX")
 SKIPIF_EXTENSION = re.compile(rb"""extension_loaded\(\s*['"]([A-Za-z0-9_]+)['"]""")
-BUG_ID = re.compile(r"bug(\d+)")
-
-
-class Scope(NamedTuple):
-    name: str
-    issue: str  # "#NNN" for a scope with an open review issue, else "-"
-    prefixes: tuple  # directories, each ending in "/"
-    direct: bool = False  # direct children only
-    pattern: str = ""  # regex searched in the path after the prefix, ignoring case
-    bug_ids: tuple = ()  # half-open range of the leading bug ID
-
-
-ZEND = ("Zend/tests/",)
-STANDARD = "ext/standard/tests/"
-# Ordered and first match wins, so scopes are disjoint by construction. The
-# first four are the reserved first wave. The rest are proposed later waves.
-# A reviewer keeps 120 to 160 cases from one pool after reading every section.
-SCOPES = (
-    Scope("zend-bugs-low", "#315", ZEND, True, r"^bug\d", (0, 60000)),
-    Scope("zend-bugs-high", "#316", ZEND, True, r"^bug\d", (60000, 10 ** 9)),
-    Scope("array-extra", "#317", (STANDARD + "array/",)),
-    Scope("strings-extra", "#318", (STANDARD + "strings/",)),
-    Scope("zend-gh-issues", "-", ZEND, True, r"^gh\d"),
-    Scope("zend-direct-a-e", "-", ZEND, True, r"^[a-e]"),
-    Scope("zend-direct-f-z", "-", ZEND, True),
-    Scope("zend-type-declarations", "-", ("Zend/tests/type_declarations/",)),
-    Scope("zend-features-a-m", "-", ZEND, False, r"^[a-m]"),
-    Scope("zend-features-n-z", "-", ZEND),
-    Scope("php-language", "-", ("tests/",)),
-    Scope("standard-general", "-", (STANDARD + "general_functions/",)),
-    Scope("standard-values", "-", tuple(STANDARD + name + "/" for name in (
-        "math", "serialize", "url", "password", "class_object", "versioning", "crypt"))),
-    Scope("date-extra", "-", ("ext/date/tests/",)),
-    Scope("spl-extra", "-", ("ext/spl/tests/",)),
-    Scope("dom-extra", "-", ("ext/dom/tests/",)),
-    Scope("mbstring-values", "-", ("ext/mbstring/tests/",)),
-    Scope("core-extensions", "-", tuple(f"ext/{name}/tests/" for name in (
-        "reflection", "hash", "tokenizer", "ctype", "json", "bcmath", "random", "filter"))),
-    Scope("xml-family", "-", tuple(f"ext/{name}/tests/" for name in (
-        "simplexml", "xml", "xmlreader", "xmlwriter", "libxml"))),
-)
 
 
 class Candidate(NamedTuple):
@@ -174,20 +134,6 @@ def classify(path, data):
     if blocked:
         return "blocked", tuple(sorted(blocked))
     return ("review" if review else "ready"), tuple(sorted(review))
-
-
-def scope_of(path):
-    for scope in SCOPES:
-        prefix = next((p for p in scope.prefixes if path.startswith(p)), None)
-        if prefix is None:
-            continue
-        rest = path[len(prefix):]
-        if scope.direct and "/" in rest or scope.pattern and not re.search(scope.pattern, rest, re.I):
-            continue
-        if scope.bug_ids and not scope.bug_ids[0] <= int(BUG_ID.match(rest)[1]) < scope.bug_ids[1]:
-            continue
-        return scope.name
-    return "unscoped"
 
 
 def collect(repo):
