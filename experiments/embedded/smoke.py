@@ -133,6 +133,9 @@ def build(dist, output):
         assert conflict.returncode and b"already exists" in conflict.stderr, conflict
         compiler = prefix / "bin/phpc"
         assert compiler.is_symlink() and list(compiler.parent.iterdir()) == [compiler]
+        doctor = subprocess.run([compiler, "doctor"], env=env, capture_output=True, text=True)
+        assert doctor.returncode == 0, doctor
+        assert {"OK  phpc run", "OK  phpc compile"} <= set(doctor.stdout.splitlines()), doctor
         app = root / "app"
         app.mkdir()
         (app / "add.php").write_text("""<?php
