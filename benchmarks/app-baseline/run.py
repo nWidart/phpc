@@ -274,6 +274,9 @@ class Composer(App):
             shutil.copytree(APPS / "laravel", src, dirs_exist_ok=True)
         shutil.copyfile(HERE / self.framework / "main.php", src / "main.php")
         self.env = dict(apps.environment(self.work), PATH=f"{self.options.php.parent}:{os.environ['PATH']}")
+        # Measure the build users get: the compatibility environment turns the
+        # default scalar entry rule off for native dispatch evidence.
+        self.env.pop("PHPC_COST_MODEL", None)
         apps.install(self.suite, self.options.vendor.resolve(strict=True), src, self.env)
         installed = json.loads((src / "vendor/composer/installed.json").read_bytes())["packages"]
         self.versions = {p["name"]: p["version"] for p in installed}
