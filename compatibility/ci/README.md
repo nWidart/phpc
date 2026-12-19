@@ -94,6 +94,9 @@ in GitHub Feature Preview.
 
 ## Reproduce the release census
 
+See [Distributed PHP release census](distributed.md) for the reusable
+workflow, cache policy, worker limits and verification steps.
+
 Use an isolated arm64 Docker host, Python 3.9+ and Git with `--no-lazy-fetch`.
 From the repository root, build a reviewed commit with the pinned Linux
 SDK recipe. The build and checkout need network access. The test containers
@@ -104,24 +107,32 @@ set -eo pipefail
 out=$(mktemp -d)
 git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility \
   examples/templates examples/frameworks/laravel/bootstrap/compiled-views.php |
-  docker build --file experiments/embedded/linux.Dockerfile --tag phpc-census -
+  docker build --target census --file experiments/embedded/linux.Dockerfile --tag phpc-census -
 git clone --quiet --depth=1 --branch php-8.4.29 https://github.com/php/php-src.git "$out/php-src"
 python3 -B compatibility/ci/reviewed.py "$out/php-src" "$(git rev-parse HEAD)" "$out/census.json"
 ~~~
 
-The [runner](reviewed.py) verifies the tag, complete inventory, registered
+The [single-host runner](reviewed.py) verifies the tag, complete inventory, registered
 manifests and staged test bytes. It runs only the registered selections with
 the full SDK baseline in run, VM and embedded modes. Two selections can run
 concurrently. The runner queues larger selections first by path count, using
 registration order to break ties. The importer always reads reports in
 registration order so scheduling cannot change ownership of shared paths.
 
-The [Linux job](../../.github/workflows/census.yml) allows 100 minutes
-including SDK setup. The [twelve-selection run](https://github.com/nWidart/phpc/actions/runs/50486170689)
-spent about 28 minutes executing 1,216 cases including duplicates. At that
-rate 3,456 cases would take about 80 minutes before setup. This is a planning
-estimate. Individual tests vary in cost. The job still requires every report
-and keeps the per-test timeouts and container limits unchanged.
+The [Linux workflow](../../.github/workflows/census.yml) builds one image
+and distributes the full registry across up to six arm64 runners. Each runs
+two selections at a time with the same per-test timeouts and container limits
+as the single-host command. CI uses recent selection timings when available
+and falls back to path counts. The merge job verifies every assignment and
+reconstructs the public report in registration order. A separate
+[certification job](certify.py) downloads the report and checks the revision,
+registered paths, owners, exceptions and totals before issuing `verified.json`.
+
+To compare with a hosted run, use the same checked-out revision. Download
+the run's `census-image-<attempt>` artifact within one day, verify the archive
+SHA-256 against the build output and load it with
+`zstd -dc image.tar.zst | docker load` in place of the local build. Compare
+the resulting `census.json` with the hosted artifact, including fingerprints.
 
 Registration in the [census policy](../census/evidence.py)
 automatically expands CI. The [26 selections](../census/README.md#twenty-six-report-snapshot)
