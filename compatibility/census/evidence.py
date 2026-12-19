@@ -1,0 +1,191 @@
+"""Count strict agreement for reviewed PHPT reports against one complete release."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from inventory import HERE, RELEASES, inventory
+
+sys.path.insert(0, str(HERE.parent / "ci"))
+from compare import hazards, require, validate
+
+
+# The two reviewed wrappers have different scheduling policies.
+SELECTIONS = {
+    "upstream": (HERE.parent / "upstream/php-8.4.29.sha256", 90, 30, (1, 2)),
+    "stdlib": (HERE.parent / "stdlib/upstream.sha256", 64, 45, (1,)),
+}
+MODES = ("run", "vm", "embedded")
+OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
+            "skip", "unsupported", "harness_error")
+REPORT_FIELDS = set("""
+    local files auto_extensions php version runtime baseline phpc compiler_revision
+    phpc_sha256 root timeout results sdk summary verdicts jobs allow_unlimited_memory
+    pack_diagnostics modes
+""".split())
+ROW_FIELDS = {"test", "sha256", "status", "reason", "verdict", "stock_exit",
+              "expectations", "pack_diagnostic", *MODES}
+
+
+def unique(pairs):
+    result = dict(pairs)
+    require(len(pairs) == len(result), "duplicate JSON key")
+    return result
+
+
+def decode(raw):
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def reviewed(name, version, pins):
+    manifest, size, _, _ = SELECTIONS[name]
+    require(name != "upstream" or version == "8.4.29", "upstream selection requires PHP 8.4.29")
+    expected = {}
+    for line in manifest.read_text().splitlines():
+        digest, path = line.split("  ", 1)
+        require(path not in expected and pins.get(path) == digest, "invalid reviewed pin")
+        expected[path] = digest
+    require(len(expected) == size, "incomplete reviewed manifest")
+    return expected
+
+
+def validate_report(report, name, version, expected):
+    require(isinstance(report, dict) and report.keys() == REPORT_FIELDS, "unexpected report schema")
+    rows = validate(report)
+    require(report["version"] == version and report["baseline"] == "sdk"
+            and not any(report[k] for k in ("local", "files", "auto_extensions", "allow_unlimited_memory"))
+            and set(report["modes"]) == set(MODES), "expected SDK baseline and full embedded registry")
+    sdk = report["sdk"]
+    runtime = report["runtime"]
+    machine = "aarch64" if runtime["machine"] == "arm64" else runtime["machine"]
+    target = f"{runtime['os'].lower()}-{machine}"
+    require(sdk.keys() == {"version", "runtime", "libphpc_sha256", "registry_sha256", "producer_sha256"}
+            and re.fullmatch("[a-z0-9_]+-[a-z0-9_]+", target)
+            and sdk["version"] == f"phpc-{version}-{target}-v2",
+            "expected matching v2 SDK identity")
+    _, _, timeout, jobs = SELECTIONS[name]
+    require(report["timeout"] == timeout and report["jobs"] in jobs, "unexpected scheduling policy")
+    totals = [report[k] for k in ("summary", "verdicts", "pack_diagnostics")]
+    require(all(type(n) is int for group in [*totals, *report["modes"].values()] for n in group.values()),
+            "expected integer totals")
+    require({path: row["sha256"] for path, row in rows.items()} == expected,
+            "report does not match the complete reviewed selection")
+    return rows
+
+
+def classify(row):
+    # These selections have no XFAIL, external source or fixture dependencies.
+    require(row.keys() <= ROW_FIELDS, "unexpected result fields")
+    if row["status"] == "PASS":
+        # compare.validate requires stock_exit and strict PASS in every mode.
+        require("reason" not in row and "expectations" not in row, "contradictory pass")
+        return "pass"
+    require(row["reason"].strip(), "missing failure or skip reason")
+    if row["status"] in ("SKIP", "UNSUPPORTED"):
+        require("expectations" not in row, "unexpected comparison")
+        return row["status"].lower()
+    if "stock_exit" not in row:
+        require("expectations" not in row, "missing stock evidence")
+        return "harness_error"
+
+    failed = [mode for mode in MODES if row[mode] == "FAIL"]
+    parts = row["reason"].split(" | ")
+    for mode in failed:
+        require(any(part.startswith(mode + " ") for part in parts), "missing mode failure reason")
+    if "pack_diagnostic" in row:
+        require(any(part.startswith("vm pack exit 255,") for part in parts), "missing pack rejection")
+    if any(hazards(row)):
+        return "harness_error"
+    if row["verdict"] == "EXPECTED_REJECTION":
+        return "matching_rejection"
+    # A timeout, link or cleanup failure does not establish a behavioral comparison.
+    if len(parts) != len(failed) or any(
+            not re.match(rf"{mode} (exit \d+ \(stock \d+\)|(?:stdout|stderr) byte \d+,)", part)
+            for mode, part in zip(failed, parts)):
+        return "harness_error"
+    return "expectation_only" if row["verdict"] == "EXPECTATION_MATCH" else "comparison_failure"
+
+
+def ratio(matches, total):
+    return dict(matches=matches, total=total,
+                percent=round(100 * matches / total, 6) if total else None)
+
+
+def summarize(pins, outcomes):
+    counts = Counter(outcomes.values())
+    buckets = {key: counts[key] for key in OUTCOMES}
+    buckets["unmeasured"] = len(pins) - len(outcomes)
+    tested = counts["pass"] + counts["comparison_failure"] + counts["expectation_only"]
+    return dict(counts=buckets, verified_coverage=ratio(counts["pass"], len(pins)),
+                tested_agreement=ratio(counts["pass"], tested))
+
+
+def census(version, repo, revision, reports, provenance=None):
+    require(re.fullmatch("[a-f0-9]{40}|[a-f0-9]{64}", revision), "expected full compiler revision")
+    require(reports and reports.keys() <= SELECTIONS.keys(), "expected reviewed reports")
+    hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in reports.items()}
+    if provenance is not None:
+        require(isinstance(provenance, dict) and provenance.get("reports") == hashes
+                and provenance.get("compiler_revision") == revision
+                and isinstance(provenance.get("source"), str) and provenance["source"].strip(),
+                "invalid provenance or report digest")
+
+    pins = inventory(repo, version)
+    identity = None
+    rows = {}
+    outcomes = {}
+    for name, raw in reports.items():
+        report = decode(raw)
+        selection = reviewed(name, version, pins)
+        results = validate_report(report, name, version, selection)
+        recorded = report["compiler_revision"]
+        if provenance is not None:
+            require(provenance.get("phpc_sha256") == report["phpc_sha256"], "wrong compiler digest")
+        require(recorded == revision or (recorded is None and provenance is not None),
+                "compiler revision mismatch or missing provenance")
+        # validate() already requires runtime == sdk.runtime for this baseline.
+        current = (report["phpc_sha256"], report["sdk"])
+        require(identity is None or identity == current, "mixed compiler or SDK fingerprints")
+        identity = current
+        for path, row in results.items():
+            require(path not in rows or rows[path] == row, f"conflicting evidence for {path}")
+            rows[path] = row
+            outcomes[path] = classify(row)
+
+    compiler, sdk = identity
+    return dict(version=version, commit=RELEASES[version][0], profile="sdk-full",
+                compiler_revision=revision, phpc_sha256=compiler,
+                provenance="external" if provenance is not None else "report",
+                sdk=sdk["version"], sdk_fingerprint=hashlib.sha256(
+                    json.dumps(sdk, sort_keys=True).encode()).hexdigest(),
+                selections=sorted(reports), **summarize(pins, outcomes))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version", choices=RELEASES)
+    parser.add_argument("repo", type=Path)
+    parser.add_argument("--profile", choices=["sdk-full"], required=True)
+    parser.add_argument("--revision", required=True, help="full phpc commit")
+    parser.add_argument("--provenance", type=Path, help="private build evidence for null revisions")
+    parser.add_argument("--report", nargs=2, action="append", required=True,
+                        metavar=("SELECTION", "FILE"), help="upstream or stdlib, once each")
+    args = parser.parse_args()
+    try:
+        reports = {}
+        for name, path in args.report:
+            require(name in SELECTIONS and name not in reports, "unknown or duplicate selection")
+            reports[name] = Path(path).read_bytes()
+        provenance = decode(args.provenance.read_bytes()) if args.provenance else None
+        result = census(args.version, args.repo, args.revision, reports, provenance)
+    except (ValueError, OSError, OverflowError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
