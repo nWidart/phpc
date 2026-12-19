@@ -47,7 +47,9 @@ phpc doctor
 
 Homebrew verifies the matching release archive and keeps the SDK in the keg’s `libexec` directory. Only `phpc` is linked into `bin`. Uninstall with `brew uninstall nwidart/tap/phpc`.
 
-If you installed from the former `nwidart/phpc` tap, run `brew tap nwidart/tap` and `brew update`. The [migration entry](../tap_migrations.json) points Homebrew to the new formula. Check `brew info nwidart/tap/phpc` and `phpc doctor` before removing the old tap with `brew untap nwidart/phpc`.
+If you installed from the former `nwidart/phpc` tap, run `brew tap nwidart/tap` and `brew update`. The [migration entry](../tap_migrations.json) points Homebrew to the new formula. If Homebrew reports an untrusted tap, review the formula and use `brew trust --formula nwidart/tap/phpc` to trust just that formula.
+
+Check that `brew list --formula --full-name` shows `nwidart/tap/phpc` and that `phpc doctor` passes before removing the old tap with `brew untap nwidart/phpc`.
 
 ## Check the recipes
 
