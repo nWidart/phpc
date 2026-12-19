@@ -92,7 +92,7 @@ by reference). Deferred tests are outside the selection and skip counts.
 
 Use Python 3.9+, Git with `--no-lazy-fetch`, a trusted, stable php-src
 checkout, a release build of phpc, a C toolchain and the matching
-[full v2 embedded SDK](https://nwidart.github.io/phpc/guides/embedded/). Export `PHP_SRC`,
+[full v2 embedded SDK](https://nwidart.github.io/phpc/guides/executable/). Export `PHP_SRC`,
 `PHPC` (the compiler executable), `PHPC_COMPILER_REVISION` (its verified
 full commit), `PHPC_EMBED_RUNTIME` (the SDK installation) and `PRIVATE`
 (an existing private directory outside the repository). Keep raw reports

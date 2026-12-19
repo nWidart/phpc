@@ -106,7 +106,7 @@ copies with unchanged PHPT bytes and a shorter directory layout.
 ## Reproduce
 
 From the repository root, use a trusted PHP source checkout, a matching
-[full SDK](https://nwidart.github.io/phpc/guides/embedded/) and compiler. Set `PHP_SRC`, `PHPC_EMBED_RUNTIME`
+[full SDK](https://nwidart.github.io/phpc/guides/executable/) and compiler. Set `PHP_SRC`, `PHPC_EMBED_RUNTIME`
 and `PHPC` to absolute paths. Use a temporary parent accepted by the
 [file-backed modes](https://nwidart.github.io/phpc/guides/compiled-bundles/#keep-the-original-paths).
 Keep raw JSON private. The probe verifies the existing

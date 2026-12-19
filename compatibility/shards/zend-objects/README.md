@@ -103,7 +103,7 @@ and reproduced stock exit 255 and its diagnostic. Cases `001`, `002` and
 Use a trusted, stable checkout on macOS with `sandbox-exec`, Python 3.9+
 and Git with `--no-lazy-fetch`. From the repository root, set `PHP_SRC` to
 the local php-src checkout, `PHPC` to the frozen compiler and
-`PHPC_EMBED_RUNTIME` to the matching [SDK installation](https://nwidart.github.io/phpc/guides/embedded/).
+`PHPC_EMBED_RUNTIME` to the matching [SDK installation](https://nwidart.github.io/phpc/guides/executable/).
 Use absolute paths and verify the compiler build record before exporting
 its revision. Review every section again before changing any pin.
 

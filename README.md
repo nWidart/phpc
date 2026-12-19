@@ -138,7 +138,7 @@ All results come from one 16-core Apple M3 Max that was also running other work.
 | One JSON order per process, macOS launcher | 69 ms, vs 66 ms for PHP and 37 ms for FrankenPHP. First launch 1.9 s. | [FrankenPHP](benchmarks/frankenphp.md) |
 | Laravel requests in one process, no server | 4,419 req/s with `--laravel-http`, vs 3,663 for stock PHP. Go and Rust versions of the route: 36,846 and 55,555. | [Laravel](benchmarks/laravel/README.md) |
 | Laravel, 8 worker processes over local TCP | 32,650 req/s for a standalone build with `--laravel-http` options, vs 23,269 for stock PHP. Go and Rust: 62,060 and 51,778. | [worker pool](benchmarks/laravel/pool.md) |
-| Laravel CLI, one request per process | 35 ms embedded, vs 108 ms with the macOS launcher. | [embedded](https://nwidart.github.io/phpc/guides/embedded/#earlier-fixed-profile-macos-startup-measurement) |
+| Laravel CLI, one request per process | 35 ms embedded, vs 108 ms with the macOS launcher. | [embedded](https://nwidart.github.io/phpc/guides/executable/#earlier-fixed-profile-macos-startup-measurement) |
 
 ## Documentation
 

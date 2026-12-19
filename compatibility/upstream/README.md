@@ -24,14 +24,14 @@ again before changing a pin. Only run against a trusted, stable checkout.
 The driver executes PHP as your user without sandboxing.
 
 For an isolated run on the trusted main branch, use the
-[manual Linux x86-64 check](https://nwidart.github.io/phpc/guides/embedded/#manual-linux-x86-64-check).
+[manual Linux x86-64 check](https://nwidart.github.io/phpc/guides/executable/#manual-linux-x86-64-check).
 It selects the SDK baseline and automatic extensions. The separate [arm64 CI census](../ci/README.md#reproduce-the-release-census)
 runs the registered selections on a fresh public checkout with the full SDK.
 
 ## Reproduce
 
 From the repository root on macOS or Linux, use Python 3.9+, a release build
-of phpc and the [prebuilt embedded toolchain](https://nwidart.github.io/phpc/guides/embedded/).
+of phpc and the [prebuilt embedded toolchain](https://nwidart.github.io/phpc/guides/executable/).
 Put PHP 8.4.29 NTS and its matching php-config on PATH. Set the two paths
 below to the local checkout and installation.
 

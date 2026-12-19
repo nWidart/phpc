@@ -25,13 +25,13 @@ Run the 31 original CLI cases from the repository root. The driver uses Python
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](https://nwidart.github.io/phpc/guides/compiled-bundles/).
 With Cargo dependencies cached, the whole check runs offline.
 
-With the [embedded runtime](https://nwidart.github.io/phpc/guides/embedded/) built and PHPC_EMBED_RUNTIME
+With the [embedded runtime](https://nwidart.github.io/phpc/guides/executable/) built and PHPC_EMBED_RUNTIME
 exported, run `python3 -B compatibility/phpt.py --embedded --jobs 3` on macOS
 or Linux with PHP 8.4.29. This adds an independent linked executable result to
 each case. The driver deletes the entry and listed virtual modules before
 launch. Bare relative fixtures in the working directory remain available.
 The option is mutually exclusive with `--local`, `--files` and `--zend-test`.
-The [linked CLI profile](https://nwidart.github.io/phpc/guides/embedded/) accepts numeric settings for
+The [linked CLI profile](https://nwidart.github.io/phpc/guides/executable/) accepts numeric settings for
 precision, assertion behavior, garbage collection, exception arguments,
 error reporting and a positive memory_limit up to 256 MiB in canonical decimal bytes or
 whole MiB with an M or m suffix. Large and unlimited memory opt-ins have no

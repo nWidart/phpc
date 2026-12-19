@@ -1,6 +1,6 @@
 # Doctrine DBAL with SQLite
 
-This optional check compares the [embedded SDK](https://nwidart.github.io/phpc/guides/embedded/)'s
+This optional check compares the [embedded SDK](https://nwidart.github.io/phpc/guides/executable/)'s
 stock PHP CLI with two relocated executables. It uses a local, file-backed
 SQLite database. Run from the repository root with Python 3.9+ including
 `sqlite3`, a C toolchain, Rust and an SDK with extension selection support.

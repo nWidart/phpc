@@ -42,7 +42,7 @@ This report describes possible file dependencies. It cannot establish runtime
 execution or native compilation eligibility. The report itself makes no changes to
 packaging, Zend execution or fallback. Omit the flag for the original manifest.
 
-When you use [a binary budget without a trace](../embedded/#static-priorities-without-training),
+When you use [a binary budget without a trace](../executable/#static-priorities-without-training),
 the builder uses the same scanner for storage decisions. The report follows
 the full graph. The builder limits speculative class references to two hops
 and also considers eager files declared in package metadata. Both retain
