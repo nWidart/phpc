@@ -61,10 +61,14 @@ A compiled loop may encounter a missing field or overflow halfway through. It ca
 The generated extension returns null on overflow or a failed runtime check. The PHP wrapper calls a fully qualified helper in a namespace derived from the build inputs. This example shortens the generated namespace for display.
 
 ```php
-return \Phpc_abc123\phpc_native_0($a, $b) ?? $a + $b;
+return \Phpc_abc123\phpc_native_0($a, $b) ?: ($a + $b);
 ```
 
+A zero result also runs the original expression. The helper has no PHP-visible effects, so PHP still evaluates the expression at most once and returns the same zero.
+
 For larger bodies, the wrapper returns early on native success. A null result falls through to the original statements on their original source lines. Application code can still declare a global function named `phpc_native_0`. The extension and its actual functions remain visible to reflection. Zend handles binding, argument checks, dynamic calls, includes and return checks.
+
+On PHP 8.4, a helper with up to three parameters also has a frameless handler. Zend compiles the wrapper's call to it as one `FRAMELESS_ICALL` instruction, without a call frame or argument copies. Dynamic calls, calls under an observer extension such as a profiler or debugger, and older PHP versions use the ordinary internal call with the same results.
 
 ```sh
 target/release/phpc inspect examples/loops.php
