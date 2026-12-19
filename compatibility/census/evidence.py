@@ -38,6 +38,13 @@ SELECTIONS = {
         HERE.parent / "shards/standard-array/php-8.4.29.sha256", 100, 30, (1,),
         "24bf3246db1bd66da5f1fc6294a5f25c72dfd00a16a9d0f802741736e6f06b9f",
         "ext/standard/tests/array/"),
+    "standard-strings": Selection(
+        HERE.parent / "shards/standard-strings/php-8.4.29.sha256", 100, 30, (1,),
+        "dd5554f88f0f45bd84355e2cec299654fbdbf3617c418bd464e46cb3667dbc03",
+        "ext/standard/tests/strings/"),
+    "zend-objects": Selection(
+        HERE.parent / "shards/zend-objects/php-8.4.29.sha256", 100, 30, (1,),
+        "17c6533344b78507b27918c89a206dcc558198e8e47a7102963d946a0858d5a3", "Zend/tests/"),
 }
 LEGACY = {"upstream", "stdlib"}
 MODES = ("run", "vm", "embedded")
