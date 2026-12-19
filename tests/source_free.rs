@@ -430,9 +430,11 @@ fn rejects_php_in_assets_without_publishing() {
     assert_rejected("lang/short.js", "<? echo 42; ?>");
 }
 
+const SERVICES_SCHEMA: &str =
+    "vendor/symfony/dependency-injection/Loader/schema/dic/services/services-1.0.xsd";
+
 #[test]
 fn resource_classification_is_independent_of_short_open_tag() {
-    let dir = tempfile::tempdir().unwrap();
     let blocked = "PHP tag in an unclassified resource";
     let cases: &[(&str, &[u8], &str)] = &[
         ("short.js", b"<? echo 42; ?>", blocked),
@@ -443,6 +445,7 @@ fn resource_classification_is_independent_of_short_open_tag() {
         ("doc.xml", br#"<?xml version="1.0"?><doc/>"#, blocked),
         ("style.svg", b"<svg><?style color?></svg>", blocked),
         // The exact name of a reviewed resource cannot admit different bytes.
+        (SERVICES_SCHEMA, b"<?xml version='1.0'?>", blocked),
         (
             "vendor/symfony/translation/Resources/schemas/xml.xsd",
             b"<?xml version='1.0'?><? echo 1; ?>",
@@ -458,6 +461,11 @@ fn resource_classification_is_independent_of_short_open_tag() {
         ("code.php", b"<?php return 42;", "module"),
         ("view.phtml", b"<p><?= 42 ?></p>", "module"),
     ];
+    check_resources(cases);
+}
+
+fn check_resources(cases: &[(&str, &[u8], &str)]) {
+    let dir = tempfile::tempdir().unwrap();
     for (name, bytes, _) in cases {
         let path = dir.path().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -480,7 +488,73 @@ fn resource_classification_is_independent_of_short_open_tag() {
             "{output:?}"
         );
         let kinds: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(kinds, expected, "{setting}");
+        assert_eq!(kinds, expected, "{setting}, first path: {}", cases[0].0);
+    }
+}
+
+#[test]
+#[ignore = "requires PHP 8.4 and cached Composer packages for both framework examples"]
+fn locked_framework_resources_require_exact_paths_and_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = Command::new("examples/frameworks/setup.sh")
+        .arg(dir.path())
+        .env("COMPOSER_DISABLE_NETWORK", "1")
+        .env_remove("COMPOSER")
+        .env_remove("COMPOSER_VENDOR_DIR")
+        .output()
+        .unwrap();
+    assert!(setup.status.success(), "{setup:?}");
+    let symfony = dir.path().join("symfony");
+    let laravel = dir.path().join("laravel");
+    let audit = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        .arg("audit")
+        .arg(symfony.join("console.php"))
+        .output()
+        .unwrap();
+    assert!(audit.status.success(), "{audit:?}");
+    let report: serde_json::Value = serde_json::from_slice(&audit.stdout).unwrap();
+    let plan = &report["plan"];
+    assert_eq!(plan["blocked"], serde_json::json!({}));
+    assert_eq!(plan["excluded"], serde_json::json!([]));
+    assert!(
+        plan["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r == SERVICES_SCHEMA)
+    );
+
+    check_reviewed_resource(&symfony, SERVICES_SCHEMA);
+    for name in [
+        "vendor/guzzlehttp/guzzle/UPGRADING.md",
+        "vendor/laravel/framework/src/Illuminate/Foundation/resources/exceptions/renderer/dist/scripts.js",
+        "vendor/symfony/routing/Loader/schema/routing/routing-1.0.xsd",
+        "vendor/symfony/translation/Resources/schemas/xliff-core-1.2-subset.xsd",
+        "vendor/symfony/translation/Resources/schemas/xliff-core-1.2-transitional.xsd",
+        "vendor/symfony/translation/Resources/schemas/xliff-core-2.0.xsd",
+        "vendor/symfony/translation/Resources/schemas/xliff-core-2.2.xsd",
+        "vendor/symfony/translation/Resources/schemas/xml.xsd",
+    ] {
+        check_reviewed_resource(&laravel, name);
+    }
+}
+
+fn check_reviewed_resource(project: &Path, name: &str) {
+    let blocked = "PHP tag in an unclassified resource";
+    let bytes = fs::read(project.join(name)).unwrap();
+    let moved = format!("other/{name}");
+    check_resources(&[(name, &bytes, "resource"), (&moved, &bytes, blocked)]);
+
+    let mut changed = bytes.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    check_resources(&[(name, &changed, blocked)]);
+    for tag in [
+        b"<? echo 42; ?>".as_slice(),
+        b"<?php echo 42; ?>",
+        b"<?= 42 ?>",
+    ] {
+        let injected = [bytes.as_slice(), tag].concat();
+        check_resources(&[(name, &injected, blocked)]);
     }
 }
 

@@ -26,7 +26,18 @@ The audit runs [Composer discovery](composer.md#discovery) and PHP tokenization 
 
 The audit and strict Composer builds block unreviewed resources containing the byte pair `<?`. This covers `<?php`, `<?=` and short tags even when the builder disables `short_open_tag`. It also blocks XML declarations, processing instructions, documentation examples and incidental matches in binary files. A file extension or a parse error cannot rule out readable PHP elsewhere in the file. The compiler preserves accepted resource bytes and keeps PHP modules on the separate compilation path.
 
-Eight private Composer files from the [production lockfile](../examples/frameworks/laravel/composer.lock) retain their original bytes. Guzzle’s upgrade guide and six Symfony schemas contain XML declarations or a stylesheet instruction. Laravel’s exception renderer uses `<?` inside JavaScript. The [reviewed list](../src/source.php) matches both the exact project-relative path and SHA-256 of the entire file. A renamed or changed file containing `<?` remains blocked. Review the actual bytes again when updating dependencies. Public web assets and private Vite manifests have no exceptions.
+The [reviewed list](../src/source.php) preserves nine private Composer resources from the locked examples. Each must match both the exact project-relative path and SHA-256 of the entire file.
+
+- In the [Symfony Console example](../examples/frameworks/symfony/composer.lock), DependencyInjection 7.4.27 ships `services-1.0.xsd`. Its only `<?` starts the XML declaration.
+- In the [Laravel example](../examples/frameworks/laravel/composer.lock), Guzzle’s upgrade guide and six Symfony schemas contain XML declarations or a stylesheet instruction. Laravel’s exception renderer uses `<?` inside JavaScript.
+
+A renamed or changed file containing `<?` remains blocked. Review the actual bytes again when updating dependencies. Public web assets and private Vite manifests have no exceptions.
+
+With PHP 8.4 and the [framework setup](../examples/frameworks/README.md) dependencies cached, run the offline regression check from the repository root. It audits Symfony without exclusions and tests all nine resources, renamed copies, single-byte edits and appended PHP with short tags off and on.
+
+~~~sh
+cargo test --locked --test source_free locked_framework_resources -- --ignored
+~~~
 
 The builder repeats the check on staged files after applying native rewrites. Every proposed module must produce bytecode before the executable can be published. Compiler warnings are recorded for replay when a module loads. Unused modules stay quiet. Zend can still run the original logic inside a compiled module if a native check fails. Other build modes keep their existing source policies.
 
