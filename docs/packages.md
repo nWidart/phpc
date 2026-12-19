@@ -38,15 +38,16 @@ composer require --dev 'nwidart/phpc:@dev'
 
 ## Homebrew
 
-This repository doubles as a tap. Review the [formula](../Formula/phpc.rb) before trusting it. Check that `phpc` is free in your Homebrew prefix.
+Install from [nWidart’s Homebrew tap](https://github.com/nWidart/homebrew-tap). Review the [formula](https://github.com/nWidart/homebrew-tap/blob/main/Formula/phpc.rb) before trusting it. Check that `phpc` is free in your Homebrew prefix.
 
 ```sh
-brew tap nwidart/phpc https://github.com/nWidart/phpc.git
-brew install nwidart/phpc/phpc
+brew install nwidart/tap/phpc
 phpc doctor
 ```
 
-For a local test before publication, substitute `"file://$PWD"` for the URL from a committed phpc checkout. Homebrew verifies the matching release archive and keeps the SDK in the keg's `libexec` directory. Only `phpc` is linked into `bin`. Uninstall with `brew uninstall nwidart/phpc/phpc`. Remove the tap with `brew untap nwidart/phpc` if it is no longer needed.
+Homebrew verifies the matching release archive and keeps the SDK in the keg’s `libexec` directory. Only `phpc` is linked into `bin`. Uninstall with `brew uninstall nwidart/tap/phpc`.
+
+If you installed from the former `nwidart/phpc` tap, run `brew tap nwidart/tap` and `brew update`. The [migration entry](../tap_migrations.json) points Homebrew to the new formula. Check `brew info nwidart/tap/phpc` and `phpc doctor` before removing the old tap with `brew untap nwidart/phpc`.
 
 ## Check the recipes
 
@@ -57,7 +58,7 @@ composer validate --strict packages/composer/composer.json
 (cd website && npm ci && npm run build)
 sh packages/test-feed.sh
 sh packages/test.sh /absolute/path/to/host-sdk.tar.gz
-brew test nwidart/phpc/phpc
+brew test nwidart/tap/phpc
 ```
 
-The feed check resolves the generated package, verifies the commit in the lock file and installs the launcher from a local mirror. The path repository check creates a temporary application and cache, disables Packagist and checks offline installation, checksum rejection, cache reuse, native compilation, argument forwarding, exit status and conflicts. The formula test checks the compiler version and an embedded native build. For a release update, verify every SDK archive against its published checksum, then update both recipes, the [Composer feed](../website/src/pages/composer/packages.json.ts) and version assertions together.
+The feed check resolves the generated package, verifies the commit in the lock file and installs the launcher from a local mirror. The path repository check creates a temporary application and cache, disables Packagist and checks offline installation, checksum rejection, cache reuse, native compilation, argument forwarding, exit status and conflicts. The formula test checks the compiler version and an embedded native build. For a release update, verify every SDK archive against its published checksum, then update the formula in the tap, the Composer launcher, the [Composer feed](../website/src/pages/composer/packages.json.ts) and version assertions together.
