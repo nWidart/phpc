@@ -1,0 +1,384 @@
+{
+  "version": "8.4.29",
+  "total": 21720,
+  "certificate": {
+    "platform": "linux",
+    "revision": "04c870d183691bcde231366b64d76c37806f5be8",
+    "registry": "7339e8f4ae7ac97a55ac6b713748094d94d7f099",
+    "paths": 5222,
+    "counts": {
+      "pass": 4882,
+      "comparison_failure": 0,
+      "matching_rejection": 0,
+      "expectation_only": 21,
+      "skip": 0,
+      "unsupported": 0,
+      "harness_error": 319,
+      "unmeasured": 16498
+    },
+    "selections": {
+      "array-functions": {
+        "sha256": "8251d05d6fb8512c7bc6732dc9bb8d9596fb724520a3defbd85bb1f5fd7586c7",
+        "paths": 139,
+        "pass": 139,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "array-transforms": {
+        "sha256": "9faa43e1e62e2bd431cc5e968133d3b8de4c8323779a661980ebb7694f3b19d5",
+        "paths": 160,
+        "pass": 160,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "bcmath-values": {
+        "sha256": "b9bd8cc171d45155be03c4417c6cc44255c86ac5fd004b17645fb959f343ee3f",
+        "paths": 117,
+        "pass": 116,
+        "expectation_only": 0,
+        "harness_error": 1
+      },
+      "class-semantics": {
+        "sha256": "b76132f6f4ef3f616a413a1f9a1b07ab14aebae96d1a03bb1aada67318fc5e1a",
+        "paths": 148,
+        "pass": 119,
+        "expectation_only": 0,
+        "harness_error": 29
+      },
+      "date-arithmetic": {
+        "sha256": "a6355db49e0fbe3350d9a3e5cd4d8f7c626730cdfaf2dbf494fca8ec194b91ac",
+        "paths": 124,
+        "pass": 124,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "date-values": {
+        "sha256": "fde106e844e1c3433e414740efa526452d688f9d55917179cb5fb9b1626eda35",
+        "paths": 86,
+        "pass": 86,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "dom-modern": {
+        "sha256": "5c36d454f2981923127a746df8d66dba0d10fca8c6e896d5c6177d039c51dbcb",
+        "paths": 145,
+        "pass": 145,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "dom-nodes": {
+        "sha256": "36a7b2c164761a0a1c428d7d246ce41ff6ba5932fc83e14f80105c361ad7d015",
+        "paths": 140,
+        "pass": 140,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "json-filter": {
+        "sha256": "24be01c8b4626d4e2da35a43a8d4072cceddf65178f7c0ba5253382f14270775",
+        "paths": 150,
+        "pass": 149,
+        "expectation_only": 1,
+        "harness_error": 0
+      },
+      "language-classes": {
+        "sha256": "53171ebc0579b97707785a539ae1dcff95dea809af7e6c5281db57252c58b04f",
+        "paths": 149,
+        "pass": 112,
+        "expectation_only": 1,
+        "harness_error": 36
+      },
+      "language-values": {
+        "sha256": "0a4d79cab2cfda88c5542b6cdacc5f9fdc1b95edae8c38e209e9ac2fb7a9aa42",
+        "paths": 140,
+        "pass": 128,
+        "expectation_only": 0,
+        "harness_error": 12
+      },
+      "lazy-objects": {
+        "sha256": "ebe84fb83a41ee33c26aed093893facac282e1d06cd372dcd758b76470244357",
+        "paths": 142,
+        "pass": 142,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "object-serialization": {
+        "sha256": "7f193f8a30bdde851e3dfdb9242131fa9977b924d21c2b0012a0872f93882701",
+        "paths": 87,
+        "pass": 87,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "property-hooks": {
+        "sha256": "e4eafadc71e8c1b6a3655f12938eb9574bc2f2a1ebe6af66c0b3cfc95ecba577",
+        "paths": 147,
+        "pass": 89,
+        "expectation_only": 0,
+        "harness_error": 58
+      },
+      "reflection-api": {
+        "sha256": "520ba255431e76612b5f8a0231280af9dc87a90538102d6e60fa9d954146ccd3",
+        "paths": 136,
+        "pass": 136,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "reflection-members": {
+        "sha256": "fdb6b221d69cb8dbe994c216ac9528a6833b1e08bb924c7a8774dcb275a10510",
+        "paths": 125,
+        "pass": 121,
+        "expectation_only": 4,
+        "harness_error": 0
+      },
+      "reflection-symbols": {
+        "sha256": "f19f03e7b23eebba0bbbcc5548399e656d36b1ab13f6f83ac93fe6a14b265781",
+        "paths": 103,
+        "pass": 102,
+        "expectation_only": 1,
+        "harness_error": 0
+      },
+      "regular-expressions": {
+        "sha256": "151afe6d8711897f74a29a2a7cd860ba6a3da829590065b6314186d1195bd5b6",
+        "paths": 136,
+        "pass": 136,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "simple-xml": {
+        "sha256": "51d3026b032553f41c47fd1f601e14394117bb456ce8a99c8110b2236de129d0",
+        "paths": 140,
+        "pass": 139,
+        "expectation_only": 0,
+        "harness_error": 1
+      },
+      "spl-collections": {
+        "sha256": "10d8adf58be17d1718af3a6704606f124a92a3abec32af0517679f4c2e6d8b4b",
+        "paths": 150,
+        "pass": 150,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "spl-interfaces": {
+        "sha256": "3d251caa260ebdfb11d145a4eb094bc403e428af79430881d593fce12e1e420f",
+        "paths": 120,
+        "pass": 120,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "spl-iterators": {
+        "sha256": "d528db455c38b2417c738b6ed928685b21e37e745b9644f1a6c5c53a6d0fbaf5",
+        "paths": 142,
+        "pass": 142,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "sqlite-values": {
+        "sha256": "0ebf544b240ea8281ff91ef0629dc50910d6361d017f224478acb6e02fdc1fe6",
+        "paths": 74,
+        "pass": 74,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "standard-array": {
+        "sha256": "24bf3246db1bd66da5f1fc6294a5f25c72dfd00a16a9d0f802741736e6f06b9f",
+        "paths": 100,
+        "pass": 99,
+        "expectation_only": 1,
+        "harness_error": 0
+      },
+      "standard-math": {
+        "sha256": "2a52a3b699984b55ea62d2d84cc978740216a27f07ab26013a2969ac82a71497",
+        "paths": 57,
+        "pass": 57,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "standard-strings": {
+        "sha256": "dd5554f88f0f45bd84355e2cec299654fbdbf3617c418bd464e46cb3667dbc03",
+        "paths": 100,
+        "pass": 100,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "stdlib": {
+        "sha256": "114ebcd8daca1f33a3aea9daa8c4e147346bf78d5da849572f6e5f32c3c15135",
+        "paths": 56,
+        "pass": 54,
+        "expectation_only": 2,
+        "harness_error": 0
+      },
+      "string-formats": {
+        "sha256": "7d0c0cab90e8c9e476fd1332c4ba111f6341e00f7d3275a81b797ebe9a07a931",
+        "paths": 148,
+        "pass": 148,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "string-functions": {
+        "sha256": "601887c530fe19c6836edb5989445a73fa12b50b090a490aa90e50871c131464",
+        "paths": 153,
+        "pass": 153,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "trait-composition": {
+        "sha256": "310c07817e9ccb70fda525d078007d8e91ab18191d61b8c02f8376f81aa53def",
+        "paths": 151,
+        "pass": 137,
+        "expectation_only": 0,
+        "harness_error": 14
+      },
+      "unicode-text": {
+        "sha256": "a6e6f854e347c4b7c3a2d81401781aa1c8fd337bf7f39e4e2bfa4227c7d9f95f",
+        "paths": 146,
+        "pass": 146,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "upstream": {
+        "sha256": "562a0e9efaa11565cd21d24f42b31e5573789d5da5282c91981ba62c50cf9fe7",
+        "paths": 90,
+        "pass": 90,
+        "expectation_only": 0,
+        "harness_error": 0
+      },
+      "zend-calls": {
+        "sha256": "ea421befb694dfbd413e2b54c6f639e53d446e9f295c44c22dae4fcf30ef8866",
+        "paths": 100,
+        "pass": 89,
+        "expectation_only": 5,
+        "harness_error": 6
+      },
+      "zend-dimensions": {
+        "sha256": "9a57d99a5eb69e240ca8c4d68bd719c314363633c22b743e876ac55938c6a429",
+        "paths": 145,
+        "pass": 123,
+        "expectation_only": 0,
+        "harness_error": 22
+      },
+      "zend-enums": {
+        "sha256": "2981783df9e6269353472ad8ea2fbffba53f315d4677dba3af18ffae3efcb78d",
+        "paths": 144,
+        "pass": 123,
+        "expectation_only": 0,
+        "harness_error": 21
+      },
+      "zend-exceptions": {
+        "sha256": "dfe5834e9cc7b836c6ed317bc21a0f6096ac0c95ad625cd4fd7b291273c3ca3f",
+        "paths": 135,
+        "pass": 124,
+        "expectation_only": 0,
+        "harness_error": 11
+      },
+      "zend-generators": {
+        "sha256": "2710d426666dd5ae8cbdffbb6cdef08b11ab5f4b5474ff23d8b8ddee8c1ff0ac",
+        "paths": 156,
+        "pass": 152,
+        "expectation_only": 1,
+        "harness_error": 3
+      },
+      "zend-invocation": {
+        "sha256": "f45601fd8010d122c3b5d2666209d83adb49021f1a985366ee624e8b6381f1b1",
+        "paths": 148,
+        "pass": 99,
+        "expectation_only": 2,
+        "harness_error": 47
+      },
+      "zend-names": {
+        "sha256": "817a00252e3fcef9857113123411e3a9b0fb5042c2ba446960725632e7d4d1c8",
+        "paths": 145,
+        "pass": 113,
+        "expectation_only": 0,
+        "harness_error": 32
+      },
+      "zend-objects": {
+        "sha256": "17c6533344b78507b27918c89a206dcc558198e8e47a7102963d946a0858d5a3",
+        "paths": 100,
+        "pass": 74,
+        "expectation_only": 0,
+        "harness_error": 26
+      },
+      "zend-types": {
+        "sha256": "750b73d4be59153966184b6a35e82606152b4438f7afa8d4d63085cb5f2e7e4d",
+        "paths": 148,
+        "pass": 145,
+        "expectation_only": 3,
+        "harness_error": 0
+      }
+    },
+    "evidence": {
+      "harness_error": {
+        "compile-diagnostic-exact": 282,
+        "compile-diagnostic-preview-only": 36,
+        "halt-compiler-payload": 1
+      },
+      "expectation_only": {
+        "relocated-length-probed": 11,
+        "relocated-length-unprobed": 9,
+        "literal-ownership-probed": 1
+      }
+    },
+    "compile_signal": {
+      "flagged": 424,
+      "flagged_harness_error": 318,
+      "unflagged_harness_error": 1
+    }
+  },
+  "reported": {
+    "zend-bugs-low": {
+      "sha256": "6038658dd2f39926006eabfc8c1320c95a642a5822738937042dfa283fe3a1c1",
+      "paths": 160,
+      "pass": 159,
+      "expectation_only": 1,
+      "compile_diagnostic": 0,
+      "unsupported": 0
+    },
+    "zend-bugs-high": {
+      "sha256": "a06c02a6c51b09f08017eaadbcf85242055b59ae82f4beec1e45ac5ad32464ce",
+      "paths": 160,
+      "pass": 144,
+      "expectation_only": 4,
+      "compile_diagnostic": 12,
+      "unsupported": 0
+    },
+    "strings-extra": {
+      "sha256": "b6b40b3634f1d6b210ff900c2b9f7341914405cd25de0823067749ce828bf6a2",
+      "paths": 143,
+      "pass": 137,
+      "expectation_only": 1,
+      "compile_diagnostic": 0,
+      "unsupported": 5
+    },
+    "array-extra": {
+      "sha256": "61a787271128900959330202256ec9749de3e3b78e299973fd1915d4dc67700e",
+      "paths": 160,
+      "pass": 160,
+      "expectation_only": 0,
+      "compile_diagnostic": 0,
+      "unsupported": 0
+    },
+    "zend-gh-issues": {
+      "sha256": "21a11c8a1c416e1f7869a79325bbbb065a1bded7c79b8288b304d0e95c03aeff",
+      "paths": 160,
+      "pass": 150,
+      "expectation_only": 3,
+      "compile_diagnostic": 7,
+      "unsupported": 0
+    },
+    "zend-direct-f-z": {
+      "sha256": "159b7b0cf94249e3e3c1dd7cdf0a6dca7c052ba7c1bf76cf9c4da427b5126360",
+      "paths": 160,
+      "pass": 123,
+      "expectation_only": 3,
+      "compile_diagnostic": 34,
+      "unsupported": 0
+    },
+    "zend-type-declarations": {
+      "sha256": "e734cbc72ba2913640a39d5f09352d341c8e51dd2c3fe401eb70619cab6b5e08",
+      "paths": 157,
+      "pass": 135,
+      "expectation_only": 0,
+      "compile_diagnostic": 22,
+      "unsupported": 0
+    }
+  }
+}
