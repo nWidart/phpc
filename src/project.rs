@@ -2,7 +2,7 @@
 // scans and views. Keep this mode separate from explicit bytecode bundles.
 use crate::{Result, backend, frontend};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -16,9 +16,12 @@ pub struct Project {
     pub files: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reachability: Option<serde_json::Value>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[serde(default, skip_serializing)]
+    pub priorities: BTreeMap<String, u32>,
     pub warnings: Vec<String>,
     #[serde(skip_serializing)]
-    pub extensions: std::collections::BTreeMap<String, Vec<String>>,
+    pub extensions: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing)]
     pub required_code: std::collections::BTreeSet<String>,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -33,19 +36,76 @@ pub fn discover(entry: &Path) -> Result<Project> {
 }
 
 pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
-    inspect(entry, extensions, "default")
+    inspect(entry, extensions, "default", false)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn discover_web(entry: &Path) -> Result<Project> {
-    inspect(entry, &Default::default(), "web")
+    inspect(entry, &Default::default(), "web", false)
 }
 
 pub fn reachability(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
-    inspect(entry, extensions, "reachability")
+    inspect(entry, extensions, "reachability", false)
 }
 
-fn inspect(entry: &Path, extensions: &crate::extensions::Selection, mode: &str) -> Result<Project> {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn discover_for_budget(entry: &Path, web: bool) -> Result<Project> {
+    inspect(
+        entry,
+        &Default::default(),
+        if web { "web" } else { "default" },
+        true,
+    )
+}
+
+fn scanner(analysis: bool) -> std::borrow::Cow<'static, str> {
+    let script = include_str!("discover.php").strip_prefix("<?php").unwrap();
+    if !analysis {
+        return script.into();
+    }
+    let helpers = include_str!("reachability.php")
+        .strip_prefix("<?php")
+        .unwrap();
+    format!("{script}\n{helpers}").into()
+}
+
+// Only pass the validated inventory to the scanner. Include expressions never
+// supply a new filesystem path, even if they refer outside the entry directory.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn explicit_priorities(
+    entry: &Path,
+    app: &crate::vm::Compiled,
+) -> Result<BTreeMap<String, u32>> {
+    let result = Command::new("php")
+        .current_dir(entry.parent().ok_or("missing entry directory")?.join("."))
+        .args([
+            "-n",
+            "-d",
+            "display_errors=stderr",
+            "-r",
+            &scanner(true),
+            "--",
+            &app.entry,
+            "explicit",
+        ])
+        .args(app.modules.keys())
+        .output()?;
+    if !result.status.success() || !result.stderr.is_empty() {
+        return Err(format!(
+            "module scan failed: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        )
+        .into());
+    }
+    Ok(serde_json::from_slice(&result.stdout)?)
+}
+
+fn inspect(
+    entry: &Path,
+    extensions: &crate::extensions::Selection,
+    mode: &str,
+    budget: bool,
+) -> Result<Project> {
     let entry = entry
         .canonicalize()
         .map_err(|e| format!("cannot read {}: {e}", entry.display()))?;
@@ -54,25 +114,16 @@ fn inspect(entry: &Path, extensions: &crate::extensions::Selection, mode: &str) 
         .skip(1)
         .find(|dir| dir.join("composer.json").is_file())
         .ok_or("no composer.json above entry")?;
-    let script = include_str!("discover.php").strip_prefix("<?php").unwrap();
-    let combined;
-    let script = if mode == "reachability" {
-        let analysis = include_str!("reachability.php")
-            .strip_prefix("<?php")
-            .unwrap();
-        combined = format!("{script}\n{analysis}");
-        &combined
-    } else {
-        script
-    };
+    let script = scanner(budget || mode == "reachability");
     let mut php = Command::new("php");
     php.arg("-n");
     extensions.configure(&mut php);
     let result = php
         .current_dir(root)
-        .args(["-d", "display_errors=stderr", "-r", script, "--"])
+        .args(["-d", "display_errors=stderr", "-r", &script, "--"])
         .arg(entry.strip_prefix(root)?)
         .arg(mode)
+        .args(budget.then_some("budget"))
         .output()?;
     if !result.status.success() || !result.stderr.is_empty() {
         return Err(format!(
@@ -227,4 +278,93 @@ impl Project {
         );
         Ok(merged.helper_namespace)
     }
+}
+
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn static_priorities_follow_declarations_and_stop_speculating_after_two_hops() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("vendor/composer")).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{"autoload":{"psr-4":{"Demo\\":"src/"},"files":["boot.php"]}}"#,
+    )
+    .unwrap();
+    for name in ["autoload_static", "autoload_real", "ClassLoader"] {
+        fs::write(root.join(format!("vendor/composer/{name}.php")), "<?php").unwrap();
+    }
+    fs::write(root.join("vendor/autoload.php"), "<?php").unwrap();
+    fs::write(root.join("boot.php"), "<?php throw new Exception;").unwrap();
+    fs::write(
+        root.join("main.php"),
+        r"<?php namespace Demo {
+        require __DIR__.'/vendor/autoload.php';
+        new One(); new Both();
+        require __DIR__.'/src/Both.php';
+        new $dynamic();
+    }",
+    )
+    .unwrap();
+    for (name, body) in [
+        (
+            "One",
+            r"namespace Demo { use Demo\Helper as H; class One implements I, J { use H, Other; function run(){ new Two(); } } }",
+        ),
+        ("I", "namespace Demo; interface I {}"),
+        ("J", "namespace Demo; interface J {}"),
+        ("Helper", "namespace Demo; trait Helper {}"),
+        ("Other", "namespace Demo; trait Other {}"),
+        (
+            "Two",
+            "namespace Demo; class Two { function nested(){ new Three(); new One(); } }",
+        ),
+        ("Three", "namespace Demo; class Three {}"),
+        (
+            "Both",
+            "namespace Demo; require_once dirname(__DIR__).'/main.php'; class Both {}",
+        ),
+        ("Dynamic", "namespace Demo; class Dynamic {}"),
+    ] {
+        fs::write(
+            root.join(format!("src/{name}.php")),
+            format!("<?php {body}"),
+        )
+        .unwrap();
+    }
+    let entry = root.join("main.php");
+    let plain = discover_web(&entry).unwrap();
+    let budget = discover_for_budget(&entry, true).unwrap();
+    assert_eq!(
+        serde_json::to_value(plain).unwrap(),
+        serde_json::to_value(&budget).unwrap()
+    );
+    let weights = budget.priorities;
+    for name in [
+        "main.php",
+        "boot.php",
+        "vendor/autoload.php",
+        "src/Both.php",
+    ] {
+        assert_eq!(weights[name], 64);
+    }
+    for name in ["One", "I", "J", "Helper", "Other"] {
+        assert_eq!(weights[&format!("src/{name}.php")], 16);
+    }
+    assert_eq!(weights["src/Two.php"], 4);
+    assert!(!weights.contains_key("src/Three.php"));
+    assert!(!weights.contains_key("src/Dynamic.php"));
+    // The full diagnostic remains unbounded by the storage heuristic.
+    let report = reachability(&entry, &Default::default())
+        .unwrap()
+        .reachability
+        .unwrap();
+    assert!(
+        report["reached"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "src/Three.php")
+    );
 }

@@ -129,8 +129,14 @@ function includes(string $path): void {
 
 try {
     $entry = $argv[1];
+    if (($argv[2] ?? '') === 'explicit') {
+        $files = array_fill_keys(array_slice($argv, 3), true);
+        echo json_encode(modulePriorities($entry, $files, [], [], []), JSON_THROW_ON_ERROR);
+        exit;
+    }
+    $budget = ($argv[3] ?? '') === 'budget';
     $files = $queue = $warnings = $packages = $providers = [];
-    $requiredCode = $extensions = [];
+    $requiredCode = $extensions = $declaredEager = [];
     // Only authorize real package roots that pass the install-path checks below.
     $selection = getenv('PHPC_NATIVE_VENDOR');
     $native = $installedPackages = [];
@@ -228,7 +234,10 @@ try {
             $base .= '/';
         }
         $autoload = $package['autoload'] ?? [];
-        foreach ($autoload['files'] ?? [] as $file) addCode($base . $file);
+        foreach ($autoload['files'] ?? [] as $file) {
+            addCode($base . $file);
+            if ($budget) $declaredEager[relative($base . $file)] = true;
+        }
         if ($index !== 0) continue;
         foreach (['psr-4', 'psr-0'] as $type) {
             foreach ($autoload[$type] ?? [] as $paths) {
@@ -256,7 +265,7 @@ try {
                 }
                 addCode($mapped);
                 $mapped = relative($mapped);
-                if (($argv[2] ?? '') === 'reachability' && $map === 'autoload_classmap.php' &&
+                if (($budget || ($argv[2] ?? '') === 'reachability') && $map === 'autoload_classmap.php' &&
                     preg_match("~^\\s*'([^']+)' =>~", $line, $key)) {
                     $classMap[str_replace('\\\\', '\\', $key[1])] = $mapped;
                 }
@@ -293,6 +302,9 @@ try {
                       'warnings'=>$warnings];
     if (($argv[2] ?? '') === 'reachability') {
         $report['reachability'] = reachability($entry, $files, $root, $records, $eager, $classMap);
+    }
+    if ($budget) {
+        $report['priorities'] = modulePriorities($entry, $files, $eager + $declaredEager, $classMap, psrPrefixes($root, $records));
     }
     echo json_encode($report, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {

@@ -150,7 +150,7 @@ test "$(wc -c < "$out/budgeted")" -le "$limit"
 
 The same options work immediately after `build --web`. Keep both storage
 options together, in either order, before extension options and settings.
-Omit the trace to consider every compressible module once. With a trace, only
+Without a trace, the builder uses static priorities. With a trace, only
 observed modules compete for space and repeated loads add weight. Keep the
 repetitions when combining traces from representative runs. The builder
 rejects a budget combined with bare `--raw-modules`, which forces every
@@ -158,7 +158,7 @@ module to stay raw.
 
 The builder links a compressed baseline first. If it already exceeds the
 cap, the build reports its size and publishes nothing. Otherwise the builder
-ranks candidates by load count times uncompressed bytes divided by extra
+ranks candidates by weight times uncompressed bytes divided by extra
 bytes required. It takes the highest ratios that fit and checks whether
 one large module alone would save more estimated work. This heuristic
 estimates bytes spared from decompression. Actual speed depends on the
@@ -167,10 +167,37 @@ baseline and stay raw.
 
 The builder checks the linked file after each selection and can reduce the
 allowance to account for linker overhead. It performs at most three extra
-links, reusing compiled modules and resources. If no selection fits, the
+links, reusing compiled modules and resources. After two oversized links
+it reserves up to 16 KiB (at most one eighth of the remaining allowance)
+for alignment on the final attempt. If no selection fits, the
 compressed baseline is used. The build prints the selected and candidate
 counts and final byte size. All modules remain executable, including those
 absent from training.
+
+### Static priorities without training
+
+For example, build a CLI application with a total limit of 32 MiB.
+
+~~~sh
+target/release/phpc standalone --embedded --binary-budget=33554432 \
+  examples/inventory/main.php "$out/automatic" stock.php
+~~~
+
+With no trace, every compressible module competes for space. The builder
+starts at the entry point with weight 64. Recognized literal includes,
+Composer eager files and class declarations that require parents,
+interfaces or traits carry their caller's weight. A named `new` or `::`
+reference reduces it by a factor of four, to 16 for the first such hop and
+4 for the second. Deeper or unmatched modules receive weight 1. The strongest
+path wins, even with cycles. These weights are heuristics. For example, an
+include inside a conditional may never run.
+
+Explicit module lists use rooted includes within the supplied inventory.
+Composer builds also use [class maps and PSR-4](composer-reachability.md).
+Analysis reads tokens without running PHP application code. The separate
+`--trust-laravel` step still boots the staged application to compile views.
+A real trace replaces these estimates with observed counts. Prefer a trace
+for applications that select classes or files dynamically.
 
 ## Select extensions per application
 

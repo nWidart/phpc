@@ -30,12 +30,18 @@ files outside the trace.
 
 The scanner reads tokens without loading the application. It follows simple
 literal paths rooted at `__DIR__` or `dirname(__DIR__)`, and looks up named
-references from `new`, `::`, `extends` and the first `implements` name in
+references from `new`, `::`, `extends`, `implements` lists and trait uses in
 conventional Composer class maps and PSR-4 directories. It handles simple
 imports and aliases. Group imports, custom loaders, PSR-0 without a class map,
 reflection and framework dispatch can produce missed or incorrect matches.
 References in uncalled methods and conditional branches also count.
 
 This report describes possible file dependencies. It cannot establish runtime
-execution or native compilation eligibility. It makes no changes to packaging,
-Zend execution or fallback. Omit the flag for the original manifest.
+execution or native compilation eligibility. The report itself makes no changes to
+packaging, Zend execution or fallback. Omit the flag for the original manifest.
+
+When you use [a binary budget without a trace](embedded.md#static-priorities-without-training),
+the builder uses the same scanner for storage decisions. The report follows
+the full graph. The builder limits speculative class references to two hops
+and also considers eager files declared in package metadata. Both retain
+the full inventory.

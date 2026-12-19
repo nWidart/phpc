@@ -18,7 +18,8 @@ fn rank<'a>(images: &[Image<'a>], storage: &Storage) -> Vec<Candidate<'a>> {
         if image.resource || image.len == image.stored {
             continue;
         }
-        let hits = match storage {
+        let weight = match storage {
+            Storage::Automatic(priorities) => priorities.get(image.name).copied().unwrap_or(1),
             Storage::Selected(trace) => match trace.get(image.name) {
                 Some(&hits) => hits,
                 None => continue,
@@ -30,7 +31,7 @@ fn rank<'a>(images: &[Image<'a>], storage: &Storage) -> Vec<Candidate<'a>> {
         ranked.push(Candidate {
             name: image.name,
             cost: (image.len - image.stored) as u64,
-            benefit: image.len as u64 * u64::from(hits),
+            benefit: image.len as u64 * u64::from(weight),
         });
     }
     ranked.sort_unstable_by(|a, b| {
@@ -92,7 +93,7 @@ pub(super) fn fit<'a>(
     let ranked = rank(images, storage);
     // Section alignment and code signatures are linker-dependent. Correct
     // the estimate with observed excess, with a bounded number of links.
-    for _ in 0..3 {
+    for attempt in 0..3 {
         let (names, growth) = select(&ranked, allowance);
         if names.is_empty() {
             break;
@@ -108,6 +109,11 @@ pub(super) fn fit<'a>(
             });
         }
         allowance = growth.saturating_sub(actual - limit);
+        // Several smaller payloads can link to the same padded size. On
+        // the final retry leave room for alignment, bounded for small caps.
+        if attempt == 1 {
+            allowance -= (allowance / 8).min(16 * 1024);
+        }
     }
     Ok(Plan {
         output: baseline,
@@ -200,6 +206,9 @@ mod tests {
             ["dense", "x", "y", "z"]
         );
         assert_eq!(select(&ranked, 6), (BTreeSet::from(["dense", "y"]), 6));
+        let inferred = Storage::Automatic([("z".into(), 16)].into());
+        let ranked = rank(&images, &inferred);
+        assert_eq!(select(&ranked, 6), (BTreeSet::from(["dense", "z"]), 6));
         let trace = Storage::Selected([("z".into(), 5), ("dense".into(), 1)].into());
         let ranked = rank(&images, &trace);
         assert_eq!(ranked.len(), 2);
@@ -213,6 +222,25 @@ mod tests {
             select(&rank(&images, &Storage::Compressed), 10),
             (BTreeSet::from(["big"]), 10)
         );
+    }
+
+    #[test]
+    fn last_retry_crosses_a_linker_padding_boundary() {
+        let images = [
+            module("a", 160, 80),
+            module("b", 32, 16),
+            module("c", 6, 3),
+            module("d", 2, 1),
+        ];
+        let mut counts = Vec::new();
+        let plan = fit(200, binary(100), &images, &Storage::Compressed, |names| {
+            counts.push(names.len());
+            Ok(binary(if names.contains("b") { 201 } else { 185 }))
+        })
+        .unwrap();
+        assert_eq!(counts, [4, 3, 3]);
+        assert_eq!(plan.growth, 84);
+        assert_eq!(plan.output.metadata().unwrap().len(), 185);
     }
 
     #[test]
