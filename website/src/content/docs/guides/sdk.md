@@ -32,7 +32,7 @@ export PATH="$HOME/.local/bin:$PATH"
 phpc doctor
 ```
 
-Starting with v0.2.0, the installer attached to each [release](https://github.com/nWidart/phpc/releases) defaults to that release. The repository copy targets an already published SDK. To select a version explicitly, use `sh install-sdk.sh --tag v0.2.0`. Public downloads require no account. The installer selects the host target, verifies SHA-256 before extraction and checks the compiler version. Only use trusted releases. A checksum detects damage but cannot establish who supplied both files.
+Starting with v0.2.0, the installer attached to each [release](https://github.com/nWidart/phpc/releases) defaults to that release. The repository copy targets an already published SDK. To select a version explicitly, use `sh install-sdk.sh --tag v0.2.1`. Public downloads require no account. The installer selects the host target, verifies SHA-256 before extraction and checks the compiler version. Only use trusted releases. A checksum detects damage but cannot establish who supplied both files.
 
 The installer keeps the SDK and its archive under `~/.local/share/phpc`. It links only `phpc` into `~/.local/bin`. It refuses to overwrite an existing command. Set `PHPC_PREFIX` to another absolute prefix without whitespace or colons for a separate installation. Add that prefix's `bin` directory to PATH.
 

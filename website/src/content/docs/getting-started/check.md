@@ -33,18 +33,15 @@ Reinstall the SDK with the [method you used](../install/#3-install-the-sdk), the
 
 ### Homebrew on macOS with phpc 0.2.0
 
-On macOS, Homebrew rewrites `opcache.so` when it installs phpc 0.2.0. `phpc run` passes and `phpc compile` fails with the checksum error. `brew reinstall` repeats the change. Restore the file from the archive Homebrew downloaded.
+On macOS, Homebrew rewrites `opcache.so` when it installs phpc 0.2.0. `phpc run` passes and `phpc compile` fails with the checksum error. `brew reinstall` repeats the change. Upgrade to phpc 0.2.1, which ships an `opcache.so` that Homebrew leaves unchanged.
 
 ```sh
-tar -xzf "$(brew --cache nwidart/tap/phpc)" --strip-components=1 \
-  -C "$(brew --prefix nwidart/tap/phpc)/libexec" \
-  '*/lib/php/extensions/no-debug-non-zts-20240924/opcache.so'
+brew update
+brew upgrade nwidart/tap/phpc
 phpc doctor
 ```
 
-Expect three `OK` lines. If Homebrew has removed the download, run `brew fetch nwidart/tap/phpc` first. Alternatively, run `brew uninstall nwidart/tap/phpc` and use the [installer script](../install/#installer-script).
-
-Releases after 0.2.0 ship an `opcache.so` that Homebrew leaves unchanged.
+Expect three `OK` lines.
 
 ## Repair the host toolchain
 
