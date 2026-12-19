@@ -110,18 +110,40 @@ class RegisteredSelectionTests(unittest.TestCase):
         self.assertEqual(sum(map(len, self.manifests.values())) - len(self.pins), 8)
 
     def test_reviewed_php_84_selections_require_complete_reports(self):
-        for name, scope in (("zend-calls", "Zend/tests/"),
-                            ("standard-array", "ext/standard/tests/array/"),
-                            ("standard-strings", "ext/standard/tests/strings/"),
-                            ("zend-objects", "Zend/tests/")):
+        policies = {
+            "zend-calls": (100, ("Zend/tests/",)),
+            "standard-array": (100, ("ext/standard/tests/array/",)),
+            "standard-strings": (100, ("ext/standard/tests/strings/",)),
+            "zend-objects": (100, ("Zend/tests/",)),
+            "date-values": (86, ("ext/date/tests/",)),
+            "language-classes": (149, ("tests/lang/", "tests/classes/")),
+            "reflection-symbols": (103, ("ext/reflection/tests/",)),
+            "spl-collections": (150, ("ext/spl/tests/",)),
+            "standard-math": (57, ("ext/standard/tests/math/",)),
+            "bcmath-values": (117, ("ext/bcmath/tests/",)),
+        }
+        self.assertEqual(policies.keys(), self.manifests.keys() - evidence.LEGACY)
+        for name, (size, scopes) in policies.items():
             policy = evidence.SELECTIONS[name]
-            self.assertEqual((policy.size, policy.scope, policy.jobs, policy.timeout),
-                             (100, scope, (1,), 30))
+            self.assertEqual((policy.size, policy.scopes, policy.jobs, policy.timeout),
+                             (size, scopes, (1,), 30))
             rows = self.rows(name)
             for bad in (rows[:-1], [dict(rows[0], sha256=COMPILER), *rows[1:]]):
                 with self.subTest(name=name, size=len(bad)), self.assertRaisesRegex(
                         ValueError, "complete reviewed selection"):
                     evidence.census(VERSION, ".", REVISION, {name: encode(report(name, bad))})
+
+    def test_language_scope_excludes_sibling_directories_even_with_valid_pins(self):
+        policy = evidence.SELECTIONS["language-classes"]
+        for path in ("tests/basic/test.phpt", "tests/language/test.phpt", "tests/classes2/test.phpt"):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                manifest = Path(tmp) / "pins"
+                raw = f"{COMPILER}  {path}\n".encode()
+                manifest.write_bytes(raw)
+                altered = policy._replace(manifest=manifest, size=1, sha256=hashlib.sha256(raw).hexdigest())
+                with patch.dict(evidence.SELECTIONS, {"language-classes": altered}):
+                    with self.assertRaisesRegex(ValueError, "out-of-scope"):
+                        evidence.reviewed("language-classes", VERSION, {path: COMPILER})
 
     def test_objects_cannot_claim_calls_even_without_a_calls_report(self):
         calls = evidence.SELECTIONS["zend-calls"]
@@ -197,7 +219,7 @@ class EvidenceTests(unittest.TestCase):
     def run_import(self, **reports):
         return evidence.census(VERSION, ".", REVISION, {k: encode(v) for k, v in reports.items()})
 
-    def register(self, name, *paths, scope="Zend/tests/"):
+    def register(self, name, *paths, scopes=("Zend/tests/",)):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         manifest = Path(tmp.name) / "php-8.4.29.sha256"
@@ -206,7 +228,7 @@ class EvidenceTests(unittest.TestCase):
         raw = "".join(f"{self.pins[path]}  {path}\n" for path in paths).encode()
         manifest.write_bytes(raw)
         evidence.SELECTIONS[name] = evidence.Selection(
-            manifest, len(paths), 30, (1,), hashlib.sha256(raw).hexdigest(), scope)
+            manifest, len(paths), 30, (1,), hashlib.sha256(raw).hexdigest(), scopes)
         return report(name, [dict(test=path, sha256=self.pins[path], status="PASS", stock_exit=0,
                                   run="PASS", vm="PASS", embedded="PASS") for path in paths])
 
@@ -231,7 +253,7 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.run_import(new=bad)
         policy = evidence.SELECTIONS["new"]
-        for edit in (dict(size=3), dict(scope="Zend/test/"), dict(scope="")):
+        for edit in (dict(size=3), dict(scopes=("Zend/tests",)), dict(scopes=())):
             evidence.SELECTIONS["new"] = policy._replace(**edit)
             with self.assertRaises(ValueError):
                 self.run_import(new=data)

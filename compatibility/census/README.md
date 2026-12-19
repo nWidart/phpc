@@ -55,8 +55,9 @@ The only profile here is `sdk-full`. Use raw JSON from one or more reviewed
 selections for the same release. The [90-case selection](../upstream/README.md),
 [Zend calls](../shards/zend-calls/README.md),
 [standard arrays](../shards/standard-array/README.md),
-[standard strings](../shards/standard-strings/README.md) and
-[Zend objects](../shards/zend-objects/README.md) require 8.4.29.
+[standard strings](../shards/standard-strings/README.md),
+[Zend objects](../shards/zend-objects/README.md) and the six additions in
+the [twelve-report snapshot](#twelve-report-snapshot) require 8.4.29.
 The [64-case selection](../stdlib/README.md#compare-runtime-baselines)
 supports both releases. All require the SDK CLI baseline, full v2 registry,
 relocatable VM and linked embedded execution. Keep raw reports, provenance
@@ -120,8 +121,8 @@ reports remain the operator's responsibility.
 stock exits and runtime fingerprints. The importer additionally requires
 complete reviewed selections with matching release paths and hashes. The
 90-case wrapper uses one or two workers and a 30-second timeout. The 64-case
-wrapper uses one worker and 45 seconds. Each 100-case selection requires one
-worker and 30 seconds. All reports must share the same compiler digest,
+wrapper uses one worker and 45 seconds. Each selection under `shards/` requires
+one worker and 30 seconds. All reports must share the same compiler digest,
 revision and complete SDK fingerprint, including the stock runtime. The
 eight paths shared by upstream and stdlib count once. Conflicting rows,
 missing identities, duplicate JSON keys and incomplete comparisons invalidate
@@ -150,6 +151,59 @@ failures from harness errors. The `sdk-full` profile measures agreement
 across run, VM execution and linked embedded execution on one SDK.
 
 ## PHP 8.4.29 frozen result
+
+### Twelve-report snapshot
+
+On 2026-12-19 the frozen macOS arm64 build reached **1,129 strict matches
+out of 21,720 release paths (5.197974% verified coverage)**. This exceeds
+the 5% target of 1,086 by 43 matches. Tested agreement was
+**1,129 of 1,139 (99.122037%)**. Another 20,512 paths remain unmeasured.
+
+| Selection | Distinct paths | Strict passes | Expectation only | Failed before VM and embedded execution |
+| --- | ---: | ---: | ---: | ---: |
+| [First six reports](#six-report-snapshot) | 546 | 506 | 8 | 32 |
+| [Date values](../shards/date-values/README.md) | 86 | 86 | 0 | 0 |
+| [Language and classes](../shards/language-classes/README.md) | 149 | 112 | 1 | 36 |
+| [Reflection symbols](../shards/reflection-symbols/README.md) | 103 | 102 | 1 | 0 |
+| [SPL collections](../shards/spl-collections/README.md) | 150 | 150 | 0 | 0 |
+| [Standard math](../shards/standard-math/README.md) | 57 | 57 | 0 | 0 |
+| [BCMath values](../shards/bcmath-values/README.md) | 117 | 116 | 0 | 1 |
+| All twelve reports | 1,208 | 1,129 | 10 | 69 |
+
+All 1,216 rows matched the pinned paths and hashes. The eight paths shared
+by upstream and stdlib had identical rows. The new selections added 662
+distinct paths and 623 strict passes. The [ledger](../ledger/README.md)
+reproduced the census with no ownership conflicts. All four imports used
+the [same build](#reproduce-the-frozen-import), with external provenance
+for the two original reports.
+
+`phpc run` matched all 1,208 paths. VM and embedded each completed 1,139
+comparisons. All ten differences satisfied the upstream expectations.
+The 69 pack and link failures count as `harness_error` and stay outside
+tested agreement. There were no skips, unsupported cases or other failures.
+
+#### Focused checks on the six additions
+
+The 36 [class cases](../shards/language-classes/README.md#compile-rejections)
+and BCMath's `number/class_extends_error.phpt` were checked again offline.
+For each pinned FILE section, stock PHP met EXPECTF and exited 255. Lint
+rejected the same source with the same diagnostic and its parsing summary.
+Run, pack and embedded link each matched the full stock exit, stdout and
+stderr. The two parse errors were `constants_error_006` and
+`constants_error_007`. The other 35 were fatal errors. Neither pack nor
+link produced an artifact.
+
+For `tests/classes/constants_basic_001.phpt` and
+`ext/reflection/tests/ReflectionFunction_getFileName.002.phpt`, the controls
+used two temporary directories of different lengths, one with spaces.
+Physical VM execution matched stock at both locations. Both virtual targets
+printed 33 bytes for the class filename and 48 for the Reflection filename
+under `/__phpc__/`. Rendering each EXPECTF with the
+actual path, byte count and fixed line numbers reproduced the complete
+output in each mode. The class case exited 255 and Reflection exited 0.
+Both remain strict failures. These focused checks add no rows or credit.
+
+### Six-report snapshot
 
 On 2026-12-19, six reports gave **506 strict passes in 21,720 release
 paths (2.329650% verified coverage)**. Tested agreement was **506 of 514
@@ -227,6 +281,7 @@ earlier sidecar intact.
 | `census-verification/provenance.json` | `upstream`, `stdlib` |
 | `combined-provenance.json` | Both above plus `zend-calls`, `standard-array` |
 | `six-provenance.json` | All four above plus `standard-strings`, `zend-objects` |
+| `twelve-provenance.json` | All six above plus `date-values`, `language-classes`, `reflection-symbols`, `spl-collections`, `standard-math`, `bcmath-values` |
 
 Run the following in Bash with `repo` and `private` set as above. The
 ledger checks identity against the original result and recomputes strict
@@ -259,10 +314,15 @@ for name in zend-calls standard-array standard-strings zend-objects; do
     fi
 done
 check_snapshot six-provenance.json
+for name in date-values language-classes reflection-symbols spl-collections standard-math bcmath-values; do
+    reports+=(--report "$name" "$private/$name.json")
+    claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
+done
+check_snapshot twelve-provenance.json
 ~~~
 
 Compare each ledger summary with the preceding census counts, verified
-coverage and tested agreement. The three imports use the same release
+coverage and tested agreement. The four imports use the same release
 and SDK identity. Keep Linux results separate from this macOS snapshot.
 
 ## Register a reviewed selection
@@ -271,7 +331,7 @@ The census reads reports offline. It never searches for new manifests or
 executes tests. A shard in the release inventory is a unit of indexing.
 A selection is a set of reviewed tests that may span several inventory shards.
 
-1. Reserve new PHP 8.4.29 paths under one upstream directory. Review each
+1. Reserve new PHP 8.4.29 paths under explicit upstream directories. Review each
    complete PHPT and its prerequisites. Use only self-contained cases covered
    by the current driver schema. External fixtures and XFAIL need separate
    support. Save the SHA-256 manifest under
@@ -281,8 +341,9 @@ A selection is a set of reviewed tests that may span several inventory shards.
    the selection and its driver settings before adding the name to
    `SELECTIONS` in [evidence.py](evidence.py). Use a `Selection` containing
    the repository manifest path, exact case count, timeout in seconds,
-   permitted worker counts, SHA-256 of the entire manifest file and upstream
-   directory prefix ending in `/`. Compute the digest with
+   permitted worker counts, SHA-256 of the entire manifest file and a tuple
+   of directory prefixes ending in `/`. For example, `language-classes`
+   permits only `tests/lang/` and `tests/classes/`. Compute the digest with
    `shasum -a 256 "$manifest"`. Never derive this policy from the report.
 3. Run the tests below. Import with an extra `--report NAME FILE` pair.
    Include every submitted report in the provenance sidecar when required.

@@ -4,7 +4,7 @@ The [manifest](php-8.4.29.sha256) reserves 103 distinct paths at php-src
 tag `php-8.4.29` (`7d70f887545452179c543abf44c97d643498f62d`). Each
 SHA-256 covers the complete PHPT and matches both the [release
 inventory](../../census/README.md#verify-the-inventory) and the checkout.
-Census registration and CI changes await independent review in #193.
+See the [twelve-report census](../../census/README.md#twelve-report-snapshot).
 
 ## Frozen SDK result
 
@@ -44,7 +44,7 @@ native execution or coverage of reflection as a whole.
 
 The rule and manifest were frozen before execution. Of 453 PHPTs directly
 under `ext/reflection/tests/`, take the three case-sensitive filename
-prefixes below. Remove paths in the six registered selections, then limit
+prefixes below. Remove paths in the six earlier selections, then limit
 manual review to whole files of at most 2,048 bytes including expectations.
 Keep every remaining path in inventory order except the six deferrals below.
 

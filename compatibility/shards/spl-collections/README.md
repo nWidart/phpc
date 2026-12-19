@@ -4,7 +4,8 @@ The [manifest](php-8.4.29.sha256) reserves 150 distinct paths directly in
 `ext/spl/tests/` at php-src tag `php-8.4.29`
 (`7d70f887545452179c543abf44c97d643498f62d`). Each SHA-256 covers the
 whole PHPT. All pins matched the [release inventory](../../census/README.md#verify-the-inventory)
-and the checkout. Census and CI registration await independent review.
+and the checkout.
+See the [twelve-report census](../../census/README.md#twelve-report-snapshot).
 
 ## Frozen SDK result
 
