@@ -6,7 +6,7 @@
 
 ## Reproduce
 
-Use the [macOS prerequisites](https://nwidart.github.io/phpc/guides/standalone/) and [fixture setup](../examples/frameworks/README.md). Provide a directory of trusted baseline executables named `console`, `artisan` and `http` from the [previous benchmark](frameworks.md) at `cba4697`. Keep the PHP toolchain and Composer locks identical. Set `COMPOSER_DISABLE_NETWORK=1` for cached installs.
+Use the [macOS prerequisites](https://nwidart.github.io/phpc/guides/executable/#macos-launcher) and [fixture setup](../examples/frameworks/README.md). Provide a directory of trusted baseline executables named `console`, `artisan` and `http` from the [previous benchmark](frameworks.md) at `cba4697`. Keep the PHP toolchain and Composer locks identical. Set `COMPOSER_DISABLE_NETWORK=1` for cached installs.
 
 ~~~sh
 cargo build --release --locked

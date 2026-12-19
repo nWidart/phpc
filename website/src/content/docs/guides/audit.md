@@ -41,7 +41,7 @@ target/release/phpc standalone --composer-vm --no-source /path/to/console.php ta
 PHPC_TRACE=1 PHPC_VM_TRACE=1 target/my-command quote
 ```
 
-The [framework setup](https://github.com/nWidart/phpc/blob/main/examples/frameworks/README.md) provides a Symfony Console entry with a quote command. The executable needs a compatible Mac and a writable private temporary directory that permits execution. The existing [launcher](../standalone/) still extracts the runtime, native extension and resources, stages requested bytecode and runs the bundled CLI as a child. It creates a temporary error stub for the initial CLI open. The application and its dependencies are supplied as compiled modules. Never embed secrets. Bytecode, resources, debug metadata and native code can reveal strings and logic.
+The [framework setup](https://github.com/nWidart/phpc/blob/main/examples/frameworks/README.md) provides a Symfony Console entry with a quote command. The executable needs a compatible Mac and a writable private temporary directory that permits execution. The existing [launcher](../executable/#macos-launcher) still extracts the runtime, native extension and resources, stages requested bytecode and runs the bundled CLI as a child. It creates a temporary error stub for the initial CLI open. The application and its dependencies are supplied as compiled modules. Never embed secrets. Bytecode, resources, debug metadata and native code can reveal strings and logic.
 
 ### Inventory fields
 

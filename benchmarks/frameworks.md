@@ -8,7 +8,7 @@ Prioritize startup and larger units of work before expanding native coverage to 
 
 ## Reproduce
 
-Run on macOS with the [framework prerequisites](../examples/frameworks/README.md), the [standalone toolchain](https://nwidart.github.io/phpc/guides/standalone/) and Python 3.9+. Choose a new output directory. Set `COMPOSER_DISABLE_NETWORK=1` for a fully cached install.
+Run on macOS with the [framework prerequisites](../examples/frameworks/README.md), the [standalone toolchain](https://nwidart.github.io/phpc/guides/executable/#macos-launcher) and Python 3.9+. Choose a new output directory. Set `COMPOSER_DISABLE_NETWORK=1` for a fully cached install.
 
 ~~~sh
 python3 benchmarks/frameworks.py target/framework-bin --rounds 20 --requests 200 > /tmp/frameworks.json

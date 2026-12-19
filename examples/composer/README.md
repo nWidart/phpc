@@ -61,4 +61,4 @@ target/release/phpc standalone examples/composer/main.php target/calculator \
 PHPC_TRACE=1 ./target/calculator
 ```
 
-The [standalone executable](https://nwidart.github.io/phpc/guides/standalone/) embeds the runtime and all six PHP modules. The example runs without the original Composer tree.
+The [standalone executable](https://nwidart.github.io/phpc/guides/executable/#macos-launcher) embeds the runtime and all six PHP modules. The example runs without the original Composer tree.

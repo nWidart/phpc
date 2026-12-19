@@ -15,7 +15,7 @@ target/release/phpc standalone --embedded --composer path/to/console.php target/
 
 Use [automatic extension selection](../../guides/embedded/#select-extensions-per-application) to link the extensions detected in application code and Composer metadata. Omit the flag for the full SDK profile. For ordinary CLI, directory bundles and the macOS launcher, use [explicit shared modules](../../guides/explicit-extensions/). The [reviewed upstream suite](https://github.com/nWidart/phpc/blob/main/compatibility/upstream/README.md) adds 90 PHP 8.4.29 tests.
 
-**Build a standalone macOS executable (experimental).** The single file includes PHP, OPcache, the linked non-system libraries, native extension and compiled Zend modules. Copy the executable by itself to a compatible host. First launch extracts the runtime to a private cache. See [standalone usage and limits](../../guides/standalone/).
+**Build a standalone macOS executable (experimental).** The single file includes PHP, OPcache, the linked non-system libraries, native extension and compiled Zend modules. Copy the executable by itself to a compatible host. First launch extracts the runtime to a private cache. See [standalone usage and limits](../../guides/executable/#macos-launcher).
 
 ~~~sh
 target/release/phpc standalone examples/demo.php target/my-demo

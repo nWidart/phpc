@@ -99,7 +99,7 @@ Next, test larger dependency graphs and generated PHP. Evaluate alternatives to 
 
 The [Composer CLI](https://github.com/nWidart/phpc/blob/main/examples/composer/README.md) runs from compiled modules after removal of its sources and generated autoloader files. It uses an authoritative class map. Tests compare output and full exception traces with the virtual root substituted for the source directory.
 
-The [standalone macOS CLI](../../guides/standalone/) embeds the relocated PHP runtime, linked libraries, OPcache, extension and compiled modules in one executable. The demo and Composer example ran locally with an empty PATH and Homebrew access denied. [Measurements](../../benchmarks/reports/results/#standalone-startup) show that reusing verified native code improves repeat startup. First launch still extracts a full PHP distribution.
+The [standalone macOS CLI](../../guides/executable/#macos-launcher) embeds the relocated PHP runtime, linked libraries, OPcache, extension and compiled modules in one executable. The demo and Composer example ran locally with an empty PATH and Homebrew access denied. [Measurements](../../benchmarks/reports/results/#standalone-startup) show that reusing verified native code improves repeat startup. First launch still extracts a full PHP distribution.
 
 Next, test on a separate clean Mac without PHP or Composer, reduce runtime size and first-launch cost, and address distribution signing and third-party notices. Keep secrets and writable state outside the bundle.
 

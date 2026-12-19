@@ -8,7 +8,7 @@ The reference build (`both`) enables controller actions and session specializati
 
 ## Reproduce
 
-Use the [framework setup](../../examples/frameworks/README.md) with PHP 8.4, Python 3.9+ and the [macOS standalone tools](https://nwidart.github.io/phpc/guides/standalone/). Set `app` to the freshly installed Laravel directory. Run from the repository root. The socket worker is a test adapter for one connected socket with a fixed GET and two alternating clients.
+Use the [framework setup](../../examples/frameworks/README.md) with PHP 8.4, Python 3.9+ and the [macOS standalone tools](https://nwidart.github.io/phpc/guides/executable/#macos-launcher). Set `app` to the freshly installed Laravel directory. Run from the repository root. The socket worker is a test adapter for one connected socket with a fixed GET and two alternating clients.
 
 ~~~sh
 cargo build --release --locked

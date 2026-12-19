@@ -13,7 +13,7 @@ python3 benchmarks/checkout/batch.py > /tmp/checkout-batch.json
 python3 benchmarks/checkout/batch.py --sizes 1 32 --rounds 2
 ~~~
 
-To include the [macOS standalone](https://nwidart.github.io/phpc/guides/standalone/), supply a trusted
+To include the [macOS standalone](https://nwidart.github.io/phpc/guides/executable/#macos-launcher), supply a trusted
 build of the same checkout script. Use a fresh executable path.
 
 ~~~sh
