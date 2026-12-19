@@ -163,7 +163,7 @@ php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0
 
 ## Ship one executable
 
-`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console. For HTTP, use [a web build](#serve-a-compiled-page). Use the [web SDK](docs/web-sdk.md) or [build the pinned PHP 8.4.29 toolchain](docs/embedded.md).
+`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console. For HTTP, use [a web build](#serve-a-compiled-page). Use the [web SDK](docs/web-sdk.md) or [build the pinned PHP 8.4.29 toolchain](docs/embedded.md). Both CLI and web builds can [limit the final executable size](docs/embedded.md#limit-the-final-executable-size) with `--binary-budget=BYTES`.
 
 ```sh
 phpc standalone --embedded --composer bin/console ../build/my-command

@@ -1,11 +1,12 @@
 // VM bundles for the pinned, statically linked PHP toolchain.
+mod budget;
 mod extensions;
 mod sdk;
 mod serve;
 pub use serve::serve;
 mod web;
 use crate::{Result, digest, launch, vm};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -44,41 +45,79 @@ const MAX_NAME: usize = 1023 - "/__phpc__/".len();
 enum Storage {
     Compressed,
     Raw,
-    Selected(BTreeSet<String>),
+    Selected(BTreeMap<String, u32>),
 }
 
 impl Storage {
-    fn parse(args: &mut &[OsString]) -> Result<Self> {
-        let Some((flag, rest)) = args.split_first() else {
-            return Ok(Self::Compressed);
-        };
-        let storage = if flag == "--raw-modules" {
-            Self::Raw
-        } else if let Some(path) = flag.as_bytes().strip_prefix(b"--raw-modules=") {
-            if path.is_empty() {
-                return Err("--raw-modules= requires a module trace file".into());
+    fn parse(args: &mut &[OsString], web: bool) -> Result<(Self, Option<u64>)> {
+        let mode = if web { "--web" } else { "--embedded" };
+        let mut storage = Self::Compressed;
+        let mut budget = None;
+        while let Some((flag, rest)) = args.split_first() {
+            if let Some(value) = flag.as_bytes().strip_prefix(b"--binary-budget=") {
+                if budget.is_some() {
+                    return Err("use --binary-budget only once".into());
+                }
+                let value = std::str::from_utf8(value).unwrap_or_default();
+                budget = Some(
+                    value
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|n| *n > 0 && n.to_string() == value)
+                        .ok_or("--binary-budget requires a positive decimal byte count")?,
+                );
+            } else if matches!(storage, Self::Compressed) && flag == "--raw-modules" {
+                storage = Self::Raw;
+            } else if let Some(path) = flag.as_bytes().strip_prefix(b"--raw-modules=")
+                && matches!(storage, Self::Compressed)
+            {
+                if path.is_empty() {
+                    return Err("--raw-modules= requires a module trace file".into());
+                }
+                let path = Path::new(OsStr::from_bytes(path));
+                storage = Self::Selected(
+                    read_trace(path)
+                        .map_err(|e| format!("module trace {}: {e}", path.display()))?,
+                );
+            } else {
+                break;
             }
-            let path = Path::new(OsStr::from_bytes(path));
-            Self::Selected(
-                read_trace(path).map_err(|e| format!("module trace {}: {e}", path.display()))?,
+            *args = rest;
+        }
+        if args
+            .iter()
+            .any(|arg| arg == "--binary-budget" || arg.as_bytes().starts_with(b"--binary-budget="))
+        {
+            return Err(format!(
+                "use --binary-budget=BYTES once, immediately after {mode} with any module trace"
             )
-        } else {
-            return Ok(Self::Compressed);
-        };
-        *args = rest;
-        Ok(storage)
+            .into());
+        }
+        if args
+            .iter()
+            .any(|arg| arg == "--raw-modules" || arg.as_bytes().starts_with(b"--raw-modules="))
+        {
+            return Err(format!(
+                "use --raw-modules[=TRACE] once, immediately after {mode} with any budget"
+            )
+            .into());
+        }
+        if budget.is_some() && matches!(storage, Self::Raw) {
+            return Err("--binary-budget cannot force all modules raw, omit --raw-modules or provide a trace".into());
+        }
+        Ok((storage, budget))
     }
 
     fn compress(&self, name: &str) -> bool {
         match self {
             Self::Compressed => true,
             Self::Raw => false,
-            Self::Selected(names) => !names.contains(name),
+            Self::Selected(names) => !names.contains_key(name),
         }
     }
 }
 
-fn read_trace(path: &Path) -> Result<BTreeSet<String>> {
+fn read_trace(path: &Path) -> Result<BTreeMap<String, u32>> {
     const MAX_BYTES: usize = 8 * 1024 * 1024;
     const MAX_LINES: usize = 100_000;
     // Do not block on a FIFO. Bound the read even if the file grows.
@@ -94,7 +133,7 @@ fn read_trace(path: &Path) -> Result<BTreeSet<String>> {
     if trace.len() > MAX_BYTES {
         return Err("exceeds 8 MiB".into());
     }
-    let mut names = BTreeSet::new();
+    let mut names = BTreeMap::new();
     for (i, line) in trace.lines().enumerate() {
         if i >= MAX_LINES {
             return Err("exceeds 100000 records".into());
@@ -111,7 +150,7 @@ fn read_trace(path: &Path) -> Result<BTreeSet<String>> {
                         .all(|b| b.is_ascii_alphanumeric() || b"/_-.@".contains(&b))
             })
             .ok_or_else(|| format!("line {}: expected phpc_vm <relative module name>", i + 1))?;
-        names.insert(name.to_owned());
+        *names.entry(name.to_owned()).or_default() += 1;
     }
     if names.is_empty() {
         return Err("empty module trace".into());
@@ -119,25 +158,64 @@ fn read_trace(path: &Path) -> Result<BTreeSet<String>> {
     Ok(names)
 }
 
-fn images(
-    root: &Path,
-    app: &vm::Compiled,
-    resources: &[String],
-    storage: Storage,
-    assets: Option<&web::Assets>,
-) -> Result<()> {
-    // Trace names select storage only. Never open a path from the trace or
-    // remove an unobserved module from the compiled inventory.
-    if let Storage::Selected(names) = &storage
-        && let Some(missing) = names.iter().find(|name| !app.modules.contains_key(*name))
-    {
-        return Err(format!("unknown module in trace: {missing}").into());
+#[derive(Debug)]
+struct Image<'a> {
+    name: &'a str,
+    resource: bool,
+    len: usize,
+    stored: usize,
+}
+
+struct Writer {
+    data: fs::File,
+    header: std::io::BufWriter<fs::File>,
+    offset: usize,
+    integrity: Option<web::Integrity>,
+}
+
+impl Writer {
+    fn new(root: &Path, app: &vm::Compiled, web: bool) -> Result<Self> {
+        Ok(Self {
+            data: fs::File::create(root.join("images.bin"))?,
+            header: std::io::BufWriter::new(fs::File::create(root.join("images.h"))?),
+            offset: 0,
+            integrity: web.then(|| web::Integrity::new(&app.entry)),
+        })
     }
+
+    fn write(&mut self, image: &Image, stored: &[u8]) -> Result<()> {
+        // Resource names can include quotes, spaces and non-ASCII characters.
+        write!(self.header, "{{\"")?;
+        for byte in image.name.bytes() {
+            write!(self.header, "\\x{byte:02x}")?;
+        }
+        writeln!(
+            self.header,
+            "\", {}, {}, {}, {}}},",
+            self.offset,
+            stored.len(),
+            image.len,
+            u8::from(image.resource)
+        )?;
+        if let Some(integrity) = &mut self.integrity {
+            integrity.record(image.name, image.resource, image.len, stored);
+        }
+        self.data.write_all(stored)?;
+        self.offset += stored.len();
+        Ok(())
+    }
+}
+
+fn images<'a>(
+    root: &Path,
+    app: &'a vm::Compiled,
+    resources: &'a [String],
+    storage: &Storage,
+    assets: Option<&web::Assets>,
+) -> Result<Vec<Image<'a>>> {
     let cache = root.join(&app.system_id).join("__phpc__");
-    let mut data = fs::File::create(root.join("images.bin"))?;
-    let mut header = std::io::BufWriter::new(fs::File::create(root.join("images.h"))?);
-    let mut offset = 0usize;
-    let mut integrity = assets.map(|_| web::Integrity::new(&app.entry));
+    let mut writer = Writer::new(root, app, assets.is_some())?;
+    let mut layout = Vec::new();
     let mut files = std::collections::BTreeMap::new();
     for (name, hash) in &app.modules {
         files.insert(name, Some(hash));
@@ -173,34 +251,20 @@ fn images(
             None
         };
         let stored = compressed.as_deref().unwrap_or(&bytes);
-        // Resource names can include quotes, spaces and non-ASCII characters.
-        write!(header, "{{\"")?;
-        for byte in name.bytes() {
-            write!(header, "\\x{byte:02x}")?;
-        }
-        writeln!(
-            header,
-            "\", {offset}, {}, {}, {}}},",
-            stored.len(),
-            bytes.len(),
-            u8::from(hash.is_none())
-        )?;
-        if let Some(integrity) = &mut integrity {
-            integrity.record(name, hash.is_none(), bytes.len(), stored);
-        }
-        data.write_all(stored)?;
-        offset += stored.len();
+        let image = Image {
+            name,
+            resource: hash.is_none(),
+            len: bytes.len(),
+            stored: stored.len(),
+        };
+        writer.write(&image, stored)?;
+        layout.push(image);
     }
-    header.flush()?;
-    if let (Some(assets), Some(mut integrity)) = (assets, integrity) {
-        let public_size = assets.append(&mut data, &mut integrity)?;
-        integrity.finish(root, offset, public_size)?;
+    writer.header.flush()?;
+    if let (Some(assets), Some(mut integrity)) = (assets, writer.integrity) {
+        let public_size = assets.append(&mut writer.data, &mut integrity)?;
+        integrity.finish(root, writer.offset, public_size)?;
     }
-    println!(
-        "{} VM modules, {} resources ({offset} bytes stored)",
-        app.modules.len(),
-        resources.len()
-    );
     let assembly = if cfg!(target_os = "macos") {
         r#"
 .section __TEXT,__phpc,regular
@@ -219,7 +283,7 @@ phpc_images:
 "#
     };
     fs::write(root.join("images.s"), assembly)?;
-    Ok(())
+    Ok(layout)
 }
 
 // Settings are emitted into a C string literal. Accept only the numeric
@@ -252,14 +316,7 @@ pub fn build_web(args: &[OsString]) -> Result<()> {
 
 fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     let web = web_host.is_some();
-    let storage = Storage::parse(&mut args)?;
-    if args
-        .iter()
-        .any(|arg| arg == "--raw-modules" || arg.as_bytes().starts_with(b"--raw-modules="))
-    {
-        let mode = if web { "--web" } else { "--embedded" };
-        return Err(format!("use --raw-modules[=TRACE] once, immediately after {mode}").into());
-    }
+    let (storage, budget) = Storage::parse(&mut args, web)?;
     let auto = args.first().is_some_and(|s| s == "--auto-extensions");
     let mut manual = Vec::new();
     if auto {
@@ -434,7 +491,17 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     } else {
         web::Assets::default()
     };
-    images(&root, &app, &resources, storage, web.then_some(&assets))?;
+    if let Storage::Selected(names) = &storage
+        && let Some(missing) = names.keys().find(|name| !app.modules.contains_key(*name))
+    {
+        return Err(format!("unknown module in trace: {missing}").into());
+    }
+    let initial = if budget.is_some() {
+        &Storage::Compressed
+    } else {
+        &storage
+    };
+    let layout = images(&root, &app, &resources, initial, web.then_some(&assets))?;
     let mut ini = fs::File::create(root.join("settings.h"))?;
     for pair in settings {
         writeln!(ini, r#""-d", "{pair}","#)?;
@@ -444,7 +511,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let pending = tempfile::NamedTempFile::new_in(destination.canonicalize()?)?.into_temp_path();
+    let destination = destination.canonicalize()?;
     let mut cc = Command::new("cc");
     if laravel {
         fs::write(
@@ -462,8 +529,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     if auto {
         cc.arg("selected.c");
     }
-    cc.current_dir(&root)
-        .args(["-O2", "-DPHPC_EMBEDDED=1"])
+    cc.args(["-O2", "-DPHPC_EMBEDDED=1"])
         .arg(if cfg!(target_os = "macos") {
             "-Wl,-dead_strip"
         } else {
@@ -479,10 +545,43 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         cc.args(["-lrt", "-lutil"]);
     }
     extensions::link(&mut cc, &runtime)?;
-    let status = cc.arg("-o").arg(&pending).status()?;
-    if !status.success() {
-        return Err("cannot link embedded executable".into());
-    }
+    let link = || -> Result<tempfile::TempPath> {
+        let pending = tempfile::NamedTempFile::new_in(&destination)?.into_temp_path();
+        let status = Command::new(cc.get_program())
+            .current_dir(&root)
+            .args(cc.get_args())
+            .arg("-o")
+            .arg(&pending)
+            .status()?;
+        if !status.success() {
+            return Err("cannot link embedded executable".into());
+        }
+        Ok(pending)
+    };
+    let baseline = link()?;
+    let mut stored: u64 = layout.iter().map(|image| image.stored as u64).sum();
+    let pending = if let Some(limit) = budget {
+        fs::rename(root.join("images.bin"), root.join("packed.bin"))?;
+        let plan = budget::fit(limit, baseline, &layout, &storage, |names| {
+            budget::repack(&root, &app, web, &layout, names)?;
+            link()
+        })?;
+        stored += plan.growth;
+        println!(
+            "Module budget: selected {} of {} candidates, executable {} of {limit} bytes",
+            plan.selected,
+            plan.candidates,
+            plan.output.metadata()?.len()
+        );
+        plan.output
+    } else {
+        baseline
+    };
+    println!(
+        "{} VM modules, {} resources ({stored} bytes stored)",
+        app.modules.len(),
+        resources.len()
+    );
     pending.persist_noclobber(output)?;
     if server_build {
         println!("Built web executable {}", output.display());
@@ -526,7 +625,7 @@ fn trace_only_changes_storage_of_selected_images() {
         ),
         (Storage::Raw, &a, &b),
     ] {
-        images(root, &app, &["data".into()], mode, None).unwrap();
+        images(root, &app, &["data".into()], &mode, None).unwrap();
         assert_eq!(
             fs::read(root.join("images.bin")).unwrap(),
             [first, second, &resource].concat()

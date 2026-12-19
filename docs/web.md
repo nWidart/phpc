@@ -64,7 +64,7 @@ phpc build --web --composer public/front.php -o ../app
 phpc build --web --auto-extensions index.php lib/helper.php -o ../demo
 ```
 
-Build options follow the embedded CLI order. Use `--raw-modules[=TRACE]` immediately after `--web`, then [extension selection](embedded.md#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then optional `--public-root DIR` for Composer applications, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
+Build options follow the embedded CLI order. Place [`--binary-budget=BYTES`](embedded.md#limit-the-final-executable-size) and any `--raw-modules=TRACE` immediately after `--web`. Without a budget, `--raw-modules` can force all modules raw. Next come [extension selection](embedded.md#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then optional `--public-root DIR` for Composer applications, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
 
 ## Package public assets
 

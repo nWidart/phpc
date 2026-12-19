@@ -118,7 +118,7 @@ target/release/phpc standalone --embedded --raw-modules="$out/entry.trace" \
 
 To select every observed module, pass the clean trace directly. Each line
 must be `phpc_vm ` followed by an exact module name relative to the virtual
-root, up to 1,013 bytes. Repeated names count once for selection. The input
+root, up to 1,013 bytes. Without a budget, repeated names count once. The input
 must be a nonempty regular file of at most 8 MiB and 100,000 lines, including
 duplicates. Blank lines, application diagnostics, resources and unknown
 names fail the build before it publishes an executable. If the inventory
@@ -129,6 +129,48 @@ Resources stay read-only. Raw images contain compiled bytecode and can
 expose string literals. The reader still copies and checks each image
 before relocation. The executable needs neither the trace nor the original
 source tree at launch.
+
+## Limit the final executable size
+
+Use `--binary-budget=BYTES` to spend spare space on uncompressed VM images.
+The limit is the **total file size** in positive decimal bytes. It includes
+the linked runtime, native code, extensions, VM images, resources, public
+assets, linker padding and any signature generated during linking. Later
+signing or other packaging steps can change the size.
+
+For example, allow up to 64 KiB more than the packed inventory example above:
+
+~~~sh
+limit=$(( $(wc -c < "$out/packed") + 65536 ))
+target/release/phpc standalone --embedded --binary-budget="$limit" \
+  --raw-modules="$out/modules.trace" "$app" "$out/budgeted" stock.php
+test "$(wc -c < "$out/budgeted")" -le "$limit"
+"$out/budgeted"
+~~~
+
+The same options work immediately after `build --web`. Keep both storage
+options together, in either order, before extension options and settings.
+Omit the trace to consider every compressible module once. With a trace, only
+observed modules compete for space and repeated loads add weight. Keep the
+repetitions when combining traces from representative runs. The builder
+rejects a budget combined with bare `--raw-modules`, which forces every
+module to stay raw.
+
+The builder links a compressed baseline first. If it already exceeds the
+cap, the build reports its size and publishes nothing. Otherwise the builder
+ranks candidates by load count times uncompressed bytes divided by extra
+bytes required. It takes the highest ratios that fit and checks whether
+one large module alone would save more estimated work. This heuristic
+estimates bytes spared from decompression. Actual speed depends on the
+workload. Images that could not be compressed already count toward the
+baseline and stay raw.
+
+The builder checks the linked file after each selection and can reduce the
+allowance to account for linker overhead. It performs at most three extra
+links, reusing compiled modules and resources. If no selection fits, the
+compressed baseline is used. The build prints the selected and candidate
+counts and final byte size. All modules remain executable, including those
+absent from training.
 
 ## Select extensions per application
 
