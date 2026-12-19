@@ -4,7 +4,7 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0. Reference build at `10d158f`. Busy host.\
 **Status:** Current.
 
-The [transients option](https://nwidart.github.io/phpc/guides/composer-builds/#transient-services-and-middleware-termination) improves the warm quote route during both dispatch and termination. It extends an existing constructor plan to resolve one final dependency through the live container and adds a native check for applicable resolution callbacks after construction.
+The [transients option](https://nwidart.github.io/phpc/guides/composer/#transient-services-and-middleware-termination) improves the warm quote route during both dispatch and termination. It extends an existing constructor plan to resolve one final dependency through the live container and adds a native check for applicable resolution callbacks after construction.
 
 Laravel resolves 15 middleware entries at termination on this route. StartSession is already an instance. The other 14 are constructed again, including those without a terminate method. HandleCors also needs a fresh CorsService. In the first diagnostic run, timers around the 15 make calls accounted for about 32 µs of the 49 µs termination and reset phase. Instrumentation adds overhead. These exploratory figures motivated the optimization and are separate from the matched runs below.
 

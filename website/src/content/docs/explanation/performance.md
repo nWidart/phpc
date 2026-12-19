@@ -10,6 +10,6 @@ One CLI invocation includes process startup. A batch spreads that cost across ma
 
 ## Frameworks spend time elsewhere
 
-Most Laravel and Symfony code stays in Zend. Packaging alone rarely speeds up a typical app. The experimental Laravel flags target specific container and middleware operations on [reviewed framework revisions](../../guides/composer-builds/#supported-laravel-sources).
+Most Laravel and Symfony code stays in Zend. Packaging alone rarely speeds up a typical app. The experimental Laravel flags target specific container and middleware operations on [reviewed framework revisions](../../guides/composer/#supported-laravel-sources).
 
 Use the [benchmark graphs](../../reference/benchmarks/) to pick a comparable workload. Check traces first, then time a reusable build with tracing off. Keep the PHP version, JIT settings, inputs and process lifetime the same.

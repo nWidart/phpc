@@ -44,7 +44,7 @@ without publishing a profile. Choose a new filename for each collection.
 ## Composer applications
 
 Run these commands in a new directory with Composer 2. Use a trusted,
-installed [Composer project](../composer-builds/) for your own workload. Keep
+installed [Composer project](../composer/) for your own workload. Keep
 profiles and build outputs outside the discovered files.
 
 ```sh
@@ -75,7 +75,7 @@ Training prints `5`. The two held-out calls print `9` with a native trace
 and `7` with no trace. The autoloader resolves both methods normally.
 Training and building use the same discovery and cross-file analysis.
 Supply only the entry. Blade templates stay outside native selection.
-For [selected dependencies](../composer-builds/#native-dependency-selection), set
+For [selected dependencies](../composer/#native-dependency-selection), set
 `PHPC_NATIVE_VENDOR` to the same package names during training and building.
 These packages use scalar cost selection even when the application does
 not. Even with zero candidates, the build still produces

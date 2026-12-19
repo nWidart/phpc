@@ -21,7 +21,7 @@ The [framework setup](https://github.com/nWidart/phpc/blob/main/examples/framewo
 
 ## Audit and build
 
-The audit runs [Composer discovery](../composer-builds/#discovery) and PHP tokenization without loading the application. It prints a JSON inventory. An audit can succeed with blockers so callers can inspect all of them.
+The audit runs [Composer discovery](../composer/#discovery) and PHP tokenization without loading the application. It prints a JSON inventory. An audit can succeed with blockers so callers can inspect all of them.
 
 - `entry` and `warnings` identify the selected script and unresolved discovery assumptions.
 - `plan.modules` lists the entry, including an extensionless one, and discovered PHP, PHP-numbered, PHTML and INC files eligible for VM compilation. This includes the generated Composer loader, eager files, configuration, application code and vendor scripts outside the optimized class map.

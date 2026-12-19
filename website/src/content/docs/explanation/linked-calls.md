@@ -34,7 +34,7 @@ Both builds print `14`, `5`, `-1` and `0` on separate lines, matching stock PHP.
 
 ## How linking works
 
-Relocatable `pack`, explicit `standalone --embedded` and Composer builds analyze the supplied modules together. Composer native analysis covers eligible application files and [explicitly selected packages](../../guides/composer-builds/#native-dependency-selection). Blade sources remain excluded. A single-file `inspect` cannot predict which extra calls will link. The original-file runner and `pack --local` retain entry-only native compilation.
+Relocatable `pack`, explicit `standalone --embedded` and Composer builds analyze the supplied modules together. Composer native analysis covers eligible application files and [explicitly selected packages](../../guides/composer/#native-dependency-selection). Blade sources remain excluded. A single-file `inspect` cannot predict which extra calls will link. The original-file runner and `pack --local` retain entry-only native compilation.
 
 The linker starts with independently compilable functions. Each round can use loop-free scalar functions from previous rounds. This lets a caller use a helper whose own dependencies live in other files, regardless of module order. A chain can cross up to eight file boundaries. Same-file calls can add more steps within the existing 512-instruction and nesting limits. Beyond those limits Zend can still invoke a compiled inner function.
 

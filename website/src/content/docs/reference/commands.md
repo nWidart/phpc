@@ -25,7 +25,7 @@ Build commands need a new output path. The Docker starter can also restore missi
 | `phpc run <script.php> [args...]` | Compiles the script, then runs it with PHP. Compiles again on every launch. |
 | `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |
 | `phpc profile --composer <entry> <new-profile.json> [-- args...]` | Runs a trusted Composer entry and records [application call counts](../../guides/profile-guided/#composer-applications). |
-| `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](../../guides/composer-builds/). |
+| `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](../../guides/composer/). |
 | `phpc init --docker [--trust-laravel] [--images FILE\|--local]` | [Generate a Docker starter](../../guides/docker/#generate-the-same-files-with-phpc) for Composer or Laravel with Vite. |
 | `phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]` | [Preview an installed Composer project](../../guides/preview/) with a cached web build. |
 | `phpc build --web [--public-root DIR] [--composer\|--trust-laravel [--policy FILE]] [entry.php] -o FILE` | Builds a [web executable](../../guides/web-builds/) with a Rust HTTP server and embedded PHP. |
@@ -49,7 +49,7 @@ Build commands need a new output path. The Docker starter can also restore missi
 - `--laravel-http` includes `--laravel-di` and compiles common middleware lists.
 - `--laravel-http=a,b,...` adds named options: `actions`, `session`, `cookies`, `history`, `transients`, `pipeline`, `routes`, `wire`, `guards`, `factories`, `injected`, `gather`, `cors`, `dispatch`.
 
-Each option checks the exact Laravel source it rewrites and fails the build on a mismatch. See [Laravel options](../../guides/composer-builds/#experimental-laravel-dependency-injection).
+Each option checks the exact Laravel source it rewrites and fails the build on a mismatch. See [Laravel options](../../guides/composer/#experimental-laravel-dependency-injection).
 
 ## Environment variables
 
@@ -69,4 +69,4 @@ Set these when you run phpc or a built application.
 | `PHPC_STARTUP_TRACE=1` | Prints launcher startup intervals in microseconds (macOS launcher). |
 | `PHPC_CACHE_TRACE=1` | Prints which launcher caches were published, verified or used privately (macOS launcher). |
 
-Each Laravel option has its own trace variable, such as `PHPC_DI_TRACE`, `PHPC_ROUTE_TRACE` and `PHPC_WIRE_TRACE`. [Composer builds](../../guides/composer-builds/) lists them with their options.
+Each Laravel option has its own trace variable, such as `PHPC_DI_TRACE`, `PHPC_ROUTE_TRACE` and `PHPC_WIRE_TRACE`. [Composer builds](../../guides/composer/) lists them with their options.
