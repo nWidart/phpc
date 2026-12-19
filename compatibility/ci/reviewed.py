@@ -19,7 +19,28 @@ PATH_DUMPS = {
     "tests/classes/constants_basic_001.phpt": 255,
     "ext/reflection/tests/ReflectionFunction_getFileName.002.phpt": 0,
 }
+CLOSURE_SUFFIXES = {
+    "Zend/tests/type_declarations/callable_001.phpt": ":10}",
+    "Zend/tests/generators/generator_closure_collection.phpt": ":3}",
+}
+# Virtual byte count and start of the dumped value. A method description
+# can extend past the driver's 100-byte window after the first difference.
+VALUE_DUMPS = {
+    "ext/json/tests/json_encode_exceptions.phpt": (36, ""),
+    "Zend/tests/return_types/011.phpt": (17, ""),
+    "Zend/tests/return_types/012.phpt": (17, ""),
+    "Zend/tests/type_declarations/callable_001.phpt": (39, "{closure:"),
+    "Zend/tests/generators/generator_closure_collection.phpt": (54, "{closure:"),
+    "ext/reflection/tests/ReflectionMethod_basic4.phpt": (37, ""),
+    "ext/reflection/tests/ReflectionObject_FileInfo_basic.phpt": (45, ""),
+    "ext/reflection/tests/ReflectionMethod_basic2.phpt": (
+        111, "Method [ <user, inherits TestClass> public method foo ]"),
+    "ext/reflection/tests/ReflectionMethod_tentative_return_type.phpt": (
+        351, "Method [ <user, overwrites DateTimeZone, prototype DateTimeZone> static public method"),
+}
 DUMPS = {
+    **dict.fromkeys(VALUE_DUMPS, 0),
+    "Zend/tests/type_declarations/callable_001.phpt": 255,
     "ext/json/tests/json_decode_exceptions.phpt": 0,
     "ext/reflection/tests/ReflectionClass_FileInfo_basic.phpt": 0,
     "ext/standard/tests/array/bug26458.phpt": 0,
@@ -31,6 +52,7 @@ DUMPS = {
     **PATH_DUMPS,
 }
 PARSE_ERRORS = {
+    "Zend/tests/attributes/019_variable_attribute_name.phpt",
     "Zend/tests/type_declarations/typed_properties_025.phpt",
     "tests/classes/constants_error_006.phpt",
     "tests/classes/constants_error_007.phpt",
@@ -111,7 +133,109 @@ REJECTION_LINES = {
     "tests/classes/visibility_003b.phpt": 22,
     "ext/bcmath/tests/number/class_extends_error.phpt": 3,
 }
-REJECTIONS = ZEND_REJECTIONS | REJECTION_LINES.keys()
+# These diagnostics fit in both previews on the Linux runner.
+DIAGNOSTICS = {
+    "ext/xml/tests/bug78563_final.phpt": (
+        3, 'Class Dummy cannot extend final class XMLParser'),
+    "Zend/tests/attributes/008_wrong_attribution.phpt": (
+        4, 'Attribute "Attribute" cannot target function (allowed targets: class)'),
+    "Zend/tests/attributes/010_unsupported_const_expression.phpt": (
+        4, 'Constant expression contains invalid operations'),
+    "Zend/tests/attributes/018_fatal_error_in_argument.phpt": (
+        4, 'Dynamic class names are not allowed in compile-time class constant references'),
+    "Zend/tests/attributes/019_variable_attribute_name.phpt": (
+        3, 'syntax error, unexpected variable "$x"'),
+    "Zend/tests/attributes/024_internal_target_validation.phpt": (
+        4, 'Attribute "Attribute" cannot target function (allowed targets: class)'),
+    "Zend/tests/attributes/025_internal_repeatable_validation.phpt": (
+        5, 'Attribute "Attribute" must not be repeated'),
+    "Zend/tests/attributes/026_unpack_in_args.phpt": (
+        4, 'Cannot use unpacking in attribute argument list'),
+    "Zend/tests/enum/backed-int-case-without-value.phpt": (
+        4, 'Case Bar of backed enum Foo must have a value'),
+    "Zend/tests/enum/backed-int-const-invalid-expr.phpt": (
+        4, 'Constant expression contains invalid operations'),
+    "Zend/tests/enum/backed-invalid.phpt": (
+        3, 'Enum backing type must be int or string, Bar given'),
+    "Zend/tests/enum/backed-type-no-union.phpt": (
+        3, 'Enum backing type must be int or string, string|int given'),
+    "Zend/tests/enum/case-in-class.phpt": (
+        4, 'Case can only be used in enums'),
+    "Zend/tests/enum/no-name-property.phpt": (
+        4, 'Enum Foo cannot include properties'),
+    "Zend/tests/enum/no-properties.phpt": (
+        4, 'Enum Foo cannot include properties'),
+    "Zend/tests/enum/no-static-properties.phpt": (
+        4, 'Enum Foo cannot include properties'),
+    "Zend/tests/enum/no-unsed-value.phpt": (
+        7, 'Cannot use temporary expression in write context'),
+    "Zend/tests/enum/no-value-property.phpt": (
+        4, 'Enum Foo cannot include properties'),
+    "Zend/tests/enum/non-backed-enum-with-expr-value.phpt": (
+        4, 'Case Bar of non-backed enum Foo must not have a value'),
+    "Zend/tests/enum/non-backed-enum-with-int-value.phpt": (
+        4, 'Case Bar of non-backed enum Foo must not have a value'),
+    "Zend/tests/enum/non-backed-enum-with-invalid-value.phpt": (
+        4, 'Case Bar of non-backed enum Foo must not have a value'),
+    "Zend/tests/enum/non-backed-enum-with-string-value.phpt": (
+        4, 'Case Bar of non-backed enum Foo must not have a value'),
+    "Zend/tests/catch_static.phpt": (
+        8, 'Bad class name in the catch statement'),
+    "Zend/tests/this_in_catch.phpt": (
+        6, 'Cannot re-assign $this'),
+    "Zend/tests/try/finally_goto_001.phpt": (
+        3, 'jump into a finally block is disallowed'),
+    "Zend/tests/try/finally_goto_002.phpt": (
+        4, 'jump into a finally block is disallowed'),
+    "Zend/tests/try/finally_goto_004.phpt": (
+        7, 'jump into a finally block is disallowed'),
+    "Zend/tests/try/try_finally_004.phpt": (
+        3, 'Cannot use try without catch or finally'),
+    "Zend/tests/try/try_finally_005.phpt": (
+        5, 'jump out of a finally block is disallowed'),
+    "Zend/tests/try/try_finally_007.phpt": (
+        8, 'jump out of a finally block is disallowed'),
+    "Zend/tests/try/try_finally_008.phpt": (
+        7, 'jump out of a finally block is disallowed'),
+    "Zend/tests/try/try_finally_009.phpt": (
+        11, 'jump out of a finally block is disallowed'),
+    "Zend/tests/try/try_finally_011.phpt": (
+        4, "'break' not in the 'loop' or 'switch' context"),
+    "Zend/tests/generators/errors/generator_extend_error.phpt": (
+        3, 'Class ExtendedGenerator cannot extend final class Generator'),
+    "Zend/tests/generators/errors/yield_outside_function_error.phpt": (
+        3, 'The "yield" expression can only be used inside a function'),
+    "Zend/tests/generators/yield_from_by_reference.phpt": (
+        4, 'Cannot use "yield from" inside a by-reference generator'),
+}
+REJECTIONS = ZEND_REJECTIONS | REJECTION_LINES.keys() | DIAGNOSTICS.keys()
+
+
+# tempfile.TemporaryDirectory(prefix="phpt-") in the Linux container.
+WORK = r"/tmp/phpt-[a-z0-9_]{8}/work/"
+
+
+def value_length_difference(reason, path):
+    vm, _, embedded = reason.partition(" | ")
+    if embedded != vm.replace("vm ", "embedded ", 1):
+        return False
+    header, _, previews = vm.partition(", stock ")
+    stock, _, candidate = previews.partition(", got ")
+    if not re.fullmatch(r"vm stdout byte [0-9]+", header):
+        return False
+    virtual, prefix = VALUE_DUMPS[path]
+    entry = Path(path).with_suffix(".php")
+    root = f"/tmp/phpt-abcdefgh/work/{entry.parent}"
+    physical = virtual + len(root) - len("/__phpc__")
+    marker = f'string({physical}) "{prefix}'
+    if marker not in stock:
+        return False
+    if not prefix.startswith("Method "):
+        suffix = CLOSURE_SUFFIXES.get(path, "")
+        value = re.escape(marker) + WORK + re.escape(f'{entry}{suffix}"')
+        if not re.search(value, stock):
+            return False
+    return candidate == stock.replace(f"string({physical})", f"string({virtual})", 1)
 
 
 def path_length_difference(reason, path):
@@ -141,11 +265,23 @@ def accepted(row, outcome):
         return (outcome == "expectation_only"
                 and row.get("stock_exit") == DUMPS[path]
                 and row.get("expectations") == {"vm": "MATCH", "embedded": "MATCH"}
+                and (path not in VALUE_DUMPS or value_length_difference(row["reason"], path))
                 and (path not in PATH_DUMPS or path_length_difference(row["reason"], path)))
     if path in REJECTIONS and row.get("pack_diagnostic") == "MATCH":
         # The driver records the pack comparison and only a preview for link.
         # Require matching previews here. Neither target executed.
         kind = "Parse" if path in PARSE_ERRORS else "Fatal"
+        if path in DIAGNOSTICS:
+            line, message = DIAGNOSTICS[path]
+            entry = Path(path).with_suffix(".php")
+            # Format the exact bytes like the driver, including double quotes
+            # around the diagnostic containing literal apostrophes.
+            output = f"\n{kind} error: {message} in ROOT{entry} on line {line}\n".encode()
+            expected = re.escape(f"exit 255, stdout {output!r}, stderr b''").replace("ROOT", WORK)
+            pack, _, link = row["reason"].partition(" | ")
+            return (outcome == "harness_error" and row.get("stock_exit") == 255
+                    and re.fullmatch("vm pack " + expected, pack) is not None
+                    and link == pack.replace("vm pack ", "embedded link ", 1))
         if path in REJECTION_LINES:
             suffix = rf"/{Path(path).with_suffix('.php')} on line {REJECTION_LINES[path]}\n', stderr b''"
             if not row["reason"].endswith(suffix):

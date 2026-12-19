@@ -83,8 +83,9 @@ estimate. Individual tests vary in cost. The job still requires every report
 and keeps the per-test timeouts and container limits unchanged.
 
 Registration in the [census policy](../census/evidence.py)
-automatically expands CI. The twelve selections currently cover 1,208
-distinct paths after counting the eight shared cases once. The result
+automatically expands CI. The [26 selections](../census/README.md#twenty-six-report-snapshot)
+submit 3,140 rows covering 3,132 distinct paths. Upstream owns all eight
+cases shared with stdlib. The result
 depends on the tested build. Each submission must cover its complete selection
 with the same compiler, revision and SDK identity. Keep this Linux result
 separate from frozen macOS measurements and the manual x86-64 extension job.
@@ -95,13 +96,22 @@ unapproved rejections and changed failure shapes fail CI. The runner permits
 specific reviewed output differences only with matching expectations, and
 specific compile errors only with a matching stock pack diagnostic and
 identical pack and link previews. Neither receives strict credit. Link
-previews alone cannot prove full diagnostic equivalence. For the 37 new
+previews alone cannot prove full diagnostic equivalence. For the 37
 class and BCMath rejections the gate also checks the filename and line.
-For the two new filename dumps it checks both previews for the same
+For the two corresponding filename dumps it checks both previews for the same
 change from the staged byte count to the virtual count. See the
 [offline controls](../census/README.md#focused-checks-on-the-six-additions)
-for the full comparisons. Review the individual case before changing an
-exception.
+for the full comparisons.
+
+The next fourteen selections add 36 reviewed pack and link failures.
+Both previews must match the specific diagnostic, kind, staged filename,
+line and exit status, with empty stderr. For the nine additional dump
+differences both targets must show the same change in printed byte count
+for the reviewed filename, closure name or method description. The gate
+checks the Linux staging directory length and the virtual byte count.
+The previews can truncate a method description before its filename.
+They cannot establish equality beyond the preview. Review the individual
+case before changing an exception.
 
 ## Reproduce the matrix
 
