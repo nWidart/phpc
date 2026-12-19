@@ -460,6 +460,25 @@ class OfflineGate(unittest.TestCase):
         problems = run.check_suite("controls", {name: case(name, "FAIL", reason=reason)}, "8.4")
         self.assertIn(name, [p["test"] for p in problems])
 
+    def test_payload_controls_require_the_exact_refusal_and_the_safe_pass(self):
+        name = "controls/payload.phpt"
+        refusal = ("vm pack exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payload in "
+                   "{}/work/controls/payload.php: unproven `substr` on line 1 may read it, "
+                   "source-free builds omit the payload\\n'")
+        old = "vm pack exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\\n'"
+        for root, ok in (("/tmp/phpt-ab1_cd2e", True), ("/private/var/folders/x/T/phpt-ab1_cd2e", True),
+                         ("/tmp/other", False)):
+            row = case(name, "FAIL", stock_exit=0, run="PASS", reason=refusal.format(root))
+            self.assertEqual(name in [p["test"] for p in run.check_suite("controls", {name: row}, "8.4")],
+                             not ok)
+        for reason in (old, refusal.format("/tmp/phpt-ab1_cd2e") + " | extra",
+                       refusal.format("/tmp/phpt-ab1_cd2e").replace("substr", "readfile")):
+            row = case(name, "FAIL", stock_exit=0, run="PASS", reason=reason)
+            self.assertIn(name, [p["test"] for p in run.check_suite("controls", {name: row}, "8.4")])
+        safe = run.SAFE_PAYLOAD
+        self.assertEqual(run.check_suite("safe-payload", {safe: case(safe)}, "8.4"), [])
+        self.assertEqual(run.check_suite("safe-payload", {safe: case(safe, "FAIL")}, "8.4")[0]["test"], safe)
+
 
 if __name__ == "__main__":
     unittest.main()

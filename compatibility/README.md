@@ -379,6 +379,7 @@ paths can affect comparisons.
 ~~~sh
 python3 compatibility/test_phpt.py -v
 python3 compatibility/phpt.py --php-src compatibility/controls wrong.phpt payload.phpt
+python3 compatibility/phpt.py --php-src compatibility/controls payload-safe.phpt
 ~~~
 
 The first command should succeed. It uses real stock PHP and a test double
@@ -386,8 +387,13 @@ for phpc to inject changes to stdout, stderr and exit status, a pack failure
 and a timeout. It also checks selection boundaries, skip logic, denominator,
 matcher, INI isolation, cleanup and path rules. The second command uses the real compiler and
 **should exit 1 with two failures**. The intentionally wrong expectation
-fails stock. The embedded payload passes run and fails default VM packing.
-With `--local` or `--files`, the payload should pass both modes. These controls live outside the default fixtures.
+fails stock. The payload control reads its own payload through `$argv[0]`.
+It passes run, and default VM packing refuses it because
+[source-free builds omit payloads](https://nwidart.github.io/phpc/guides/bundles/#compiler-payloads).
+With `--local` or `--files`, it should pass both modes. The third command
+should pass. Its code before the halt only echoes a literal, so the default
+VM bundle omits the PHP-looking payload and matches stock. These controls
+live outside the default fixtures.
 
 The [runtime audit](runtime/README.md) checks the observable behavior behind
 the stable differences separately, keeping all strict failures in the report.

@@ -346,8 +346,139 @@ fn assert_rejected(file: &str, source: &str) {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn rejects_halt_compiler_without_publishing() {
-    assert_rejected("src/Payload.php", "<?php __halt_compiler();payload");
+fn rejects_unproven_code_before_halt_without_publishing() {
+    for reader in [
+        "echo substr(file_get_contents($argv[0]), -4);",
+        "$read = 'readfile'; $read($_SERVER['SCRIPT_FILENAME']);",
+        "include $argv[1];",
+        "echo __COMPILER_HALT_OFFSET__;",
+        "readfile(__FILE__);",
+        "Phar::mapPhar();",
+        "?>{<?php echo substr(file_get_contents($argv[0]), -4);",
+    ] {
+        assert_rejected(
+            "src/Payload.php",
+            &format!("<?php {reader} __halt_compiler();payload"),
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn source_free_composer_vm_omits_halt_payloads() {
+    check_halt(false);
+}
+
+#[test]
+fn embedded_composer_vm_omits_halt_payloads() {
+    if std::env::var_os("PHPC_EMBED_RUNTIME").is_none() {
+        eprintln!("skipping embedded halt test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    }
+    check_halt(true);
+}
+
+// Zend/tests/ns_080.phpt with benign "phar" text and payload keywords after the halt.
+const HALT: &str = r#"<?php
+namespace foo {
+echo "hi pharmacy\n";
+}
+__HALT_COMPILER();
+namespace unprocessed {
+file_put_contents('ran', 'x');
+echo "PAYLOAD_MARKER\n", __FILE__, __COMPILER_HALT_OFFSET__, $argv[0];
+}
+?>
+===DONE===
+"#;
+
+fn check_halt(embedded: bool) {
+    // A halt in the entry, then in a sibling loaded after Composer.
+    let sibling = r#"<?php
+require __DIR__ . '/vendor/autoload.php';
+require __DIR__ . '/config/halt.php';
+echo nextQuantity(41), "\n";
+"#;
+    for (main, extra, expected) in [
+        // Indirect self-reads must refuse the build.
+        (
+            "<?php echo substr(file_get_contents($argv[0]), -4); __halt_compiler();DATA",
+            None,
+            None,
+        ),
+        (
+            sibling,
+            Some(
+                "<?php $read = 'readfile'; $read($_SERVER['SCRIPT_FILENAME']); __halt_compiler();",
+            ),
+            None,
+        ),
+        (HALT, None, Some("hi pharmacy\n")),
+        (sibling, Some(HALT), Some("hi pharmacy\n42\n")),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fixture(&root);
+        write(&root, "original/main.php", main);
+        if let Some(source) = extra {
+            write(&root, "original/config/halt.php", source);
+        }
+        let stock = Command::new("php")
+            .current_dir(&root)
+            .args(["-n", "original/main.php"])
+            .output()
+            .unwrap();
+        assert!(
+            stock.status.success() && stock.stderr.is_empty(),
+            "{stock:?}"
+        );
+        if let Some(expected) = expected {
+            assert_eq!(String::from_utf8_lossy(&stock.stdout), expected);
+        }
+        let built = if embedded {
+            Command::new(env!("CARGO_BIN_EXE_phpc"))
+                .current_dir(&root)
+                .args([
+                    "standalone",
+                    "--embedded",
+                    "--composer",
+                    "original/main.php",
+                    "tool",
+                ])
+                .output()
+                .unwrap()
+        } else {
+            build(&root)
+        };
+        if expected.is_none() {
+            assert!(!built.status.success(), "{built:?}");
+            assert!(
+                String::from_utf8_lossy(&built.stderr).contains("__halt_compiler payload"),
+                "{built:?}"
+            );
+            assert!(!root.join("tool").exists());
+            continue;
+        }
+        assert!(built.status.success(), "{built:?}");
+        fs::remove_dir_all(root.join("original")).unwrap();
+        let moved = root.join("moved tool");
+        fs::rename(root.join("tool"), &moved).unwrap();
+        let binary = fs::read(&moved).unwrap();
+        assert!(!binary.windows(14).any(|w| w == b"PAYLOAD_MARKER"));
+        let scratch = tempfile::tempdir_in(&root).unwrap();
+        let run = Command::new(&moved)
+            .current_dir(&root)
+            .env_clear()
+            .env("TMPDIR", scratch.path())
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert_eq!(run.status, stock.status, "{run:?}");
+        assert_eq!(run.stdout, stock.stdout, "{run:?}");
+        assert!(run.stderr.is_empty(), "{run:?}");
+        assert!(!root.join("ran").exists());
+        assert_no_source(scratch.path());
+    }
 }
 
 #[cfg(target_os = "macos")]

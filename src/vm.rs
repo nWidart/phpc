@@ -178,6 +178,27 @@ fn cache_module(
     Ok(())
 }
 
+// Source-free bundles never ship the bytes after __halt_compiler(). Refuse a
+// file unless src/halt.php proves that its code cannot read them.
+pub(crate) const HALT_PROOF: &str = include_str!("halt.php");
+
+fn check_payload(source: &Path, file: &Path) -> Result<()> {
+    let script = format!(
+        "{}\necho phpc_halt_refusal(file_get_contents($argv[1])) ?? '';",
+        HALT_PROOF.strip_prefix("<?php").unwrap()
+    );
+    let refusal = capture(php().args(["-r", &script, "--"]).arg(source))?;
+    if refusal.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "cannot pack __halt_compiler() payload in {}: {refusal} may read it, \
+         source-free builds omit the payload",
+        file.display()
+    )
+    .into())
+}
+
 fn compile_entry(entry: &Path, diagnostic: &Path, root: &Path, physical: bool) -> Result<String> {
     let bytes = fs::read(entry)?;
     // PHP accepts binary strings and non-UTF-8 encodings. With a physical
@@ -200,7 +221,7 @@ fn compile_entry(entry: &Path, diagnostic: &Path, root: &Path, physical: bool) -
         Err(error) => return Err(error.into()),
     };
     if !physical && program.has_payload {
-        return Err("cannot pack __halt_compiler() payloads".into());
+        check_payload(entry, diagnostic)?;
     }
     let namespace = program.helper_namespace.clone();
     backend::emit(program, root, Target::Vm)?;
@@ -261,7 +282,7 @@ pub fn compile(
             let unit =
                 frontend::parse(fs::read_to_string(path)?).map_err(|e| module_error(path, e))?;
             if unit.has_payload() {
-                return Err("cannot pack __halt_compiler() payloads".into());
+                check_payload(path, &diagnostic_dir.join(module))?;
             }
             let dest = root.join(format!("unit-{}.php", units.len()));
             units.push((module, dest.clone(), unit));

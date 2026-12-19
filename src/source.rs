@@ -183,7 +183,9 @@ pub fn plan(project: &Project, root: &Path, policy_path: Option<&Path>) -> Resul
         excluded: policy.exclude,
         blocked: Default::default(),
     };
-    let inspect = include_str!("source.php").strip_prefix("<?php").unwrap();
+    let inspect = [crate::vm::HALT_PROOF, include_str!("source.php")]
+        .map(|php| php.strip_prefix("<?php").unwrap())
+        .concat();
     let selected: Vec<_> = project
         .files
         .iter()
@@ -209,7 +211,7 @@ pub fn plan(project: &Project, root: &Path, policy_path: Option<&Path>) -> Resul
                 "-d",
                 "display_errors=stderr",
                 "-r",
-                inspect,
+                &inspect,
                 "--",
                 &project.entry,
                 &flags,

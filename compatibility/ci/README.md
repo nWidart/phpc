@@ -213,6 +213,7 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | `local-paths.json` | Exception and reflection filenames and readable source match with the original files present |
 | `includes.json` and `local-includes.json` | Moved and local bundles defer compilation, catch or skip the invalid include and execute finally. The skipped branch exits 19 |
 | `controls.json` | Exactly three intentional failures as described below |
+| `safe-payload.json` | The [literal output control](../controls/payload-safe.phpt) passes run and VM with stock exit 0 |
 | `stdlib.json` | All 25 originals pass except the expected PHP 8.3 array search skip |
 | `stdlib-moved.json` | Same fixtures and skip after moving the bundle |
 | `stdlib-controls.json` | The stock expectation mismatch and matching compile rejection are both detected |
@@ -232,8 +233,10 @@ The gate checks test identities and stock exits, including 17 for shutdown
 and 255 for runtime diagnostics and the fixed memory limit. Review changes to the fixture list when
 adding or removing cases. A new skip, unsupported case, missing selection
 or failed comparison fails the gate. The negative suite must observe the
-wrong stock expectation, a successful run followed by the specific payload
-rejection, and a successful run followed by a matching compile diagnostic.
+wrong stock expectation, a successful run followed by the exact payload
+refusal, and a successful run followed by a matching compile diagnostic.
+The payload refusal must name the control's staged path and its first
+unproven token, `substr`. Only the driver's temporary directory may vary.
 That last case must remain a **VM failure** because no bundle executed.
 
 Each invocation replaces its reports in `target/compatibility/<minor>/`.

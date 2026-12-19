@@ -23,6 +23,9 @@ const REVIEWED_RESOURCES = [
         => '4811c301144dd763dca0cd9f8d0b4029c0a4ad1d84c73132c2531ec5f06ac340',
 ];
 
+// The compiler prepends src/halt.php. Tests run this file directly.
+if (!function_exists('phpc_halt_refusal')) require __DIR__.'/halt.php';
+
 // The archive index uses short whitespace-free module names. Treat unfamiliar
 // PHP-bearing resources as blockers instead of copying source into the binary.
 function classify(string $path, string $entry, string $mode, string $prepared): string
@@ -58,12 +61,19 @@ function classify(string $path, string $entry, string $mode, string $prepared): 
     try {
         foreach (@PhpToken::tokenize($bytes, TOKEN_PARSE) as $token) {
             if ($token->is([T_OPEN_TAG, T_OPEN_TAG_WITH_ECHO])) $php = true;
-            if ($token->id === T_HALT_COMPILER) return '__halt_compiler requires original bytes';
+            // Precompiled templates never carry a payload contract.
+            if ($token->id === T_HALT_COMPILER && $template) {
+                return '__halt_compiler requires original bytes';
+            }
         }
     } catch (ParseError $e) {
         return 'cannot parse with packaging PHP at line '.$e->getLine();
     }
     if ($template && !$php) return 'compiled template must contain PHP';
+    // Source-free builds omit the bytes after __halt_compiler().
+    if (($refusal = phpc_halt_refusal($bytes)) !== null) {
+        return "__halt_compiler payload requires original bytes: $refusal may read it";
+    }
     return 'module';
 }
 

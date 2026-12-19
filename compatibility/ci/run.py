@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -16,10 +17,15 @@ COMPAT = HERE.parent
 ROOT = COMPAT.parent
 CONTROLS = {
     "controls/wrong.phpt": (None, None, "stock EXPECT mismatch, expected b'yes', got b'no'"),
-    "controls/payload.phpt": (
-        0, None, "vm pack exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\\n'"),
+    # Only the driver's temporary work directory varies in this refusal.
+    "controls/payload.phpt": (0, None, re.compile(
+        re.escape("vm pack exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payload in ")
+        + r"/[^'|]*/phpt-[a-z0-9_]{8}/work/controls/payload\.php"
+        + re.escape(": unproven `substr` on line 1 may read it, source-free builds omit the payload\\n'"))),
     "ci/controls/compile-error.phpt": (255, "MATCH", "vm pack exit 255,"),
 }
+# Literal output before the halt cannot read the payload that VM bundles omit.
+SAFE_PAYLOAD = "controls/payload-safe.phpt"
 PATH_CASES = ["exception-file.phpt", "reflection-file.phpt", "source-read.phpt"]
 INCLUDE_CASES = ["late-include.phpt", "unused-include.phpt"]
 SUITES = {
@@ -31,6 +37,7 @@ SUITES = {
     "includes": ["--files", "--runtime-includes", "--php-src", COMPAT / "files", *INCLUDE_CASES],
     "local-includes": ["--local", "--runtime-includes", "--php-src", COMPAT / "files", *INCLUDE_CASES],
     "controls": ["--php-src", COMPAT, *CONTROLS],
+    "safe-payload": ["--php-src", COMPAT, SAFE_PAYLOAD],
 }
 SELECTIONS = {
     "stdlib": ["stdlib/check.py"],
@@ -66,6 +73,8 @@ def preflight(minor):
 def check_suite(suite, cases, minor):
     if suite == "controls":
         expected = set(CONTROLS)
+    elif suite == "safe-payload":
+        expected = {SAFE_PAYLOAD}
     elif suite == "files":
         expected = {"relocation.phpt", "server-gpc.phpt", *PATH_CASES}
     elif suite == "local-paths":
@@ -87,7 +96,9 @@ def check_suite(suite, cases, minor):
                     and row.get("pack_diagnostic") == diagnostic
                     and row.get("run") == ("PASS" if code is not None else None)
                     and not list(hazards(row))
-                    and (row["reason"].startswith(reason) if diagnostic else row["reason"] == reason)):
+                    and (reason.fullmatch(row["reason"]) if isinstance(reason, re.Pattern)
+                         else row["reason"].startswith(reason) if diagnostic
+                         else row["reason"] == reason)):
                 continue
             kind = "unexpected_control"
         elif minor == "8.3" and name == "property-hooks.phpt":

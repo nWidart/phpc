@@ -254,11 +254,15 @@ fn vm_only_pack_and_invalid_inputs() {
         run(cwd, &["pack", "app.php", "out", "app.php"]),
         "duplicate module",
     );
-    fs::write(cwd.join("payload.php"), "<?php __halt_compiler();data").unwrap();
+    fs::write(
+        cwd.join("payload.php"),
+        "<?php echo __COMPILER_HALT_OFFSET__; __halt_compiler();data",
+    )
+    .unwrap();
     rejected(run(cwd, &["pack", "payload.php", "out"]), "cannot pack");
     fs::write(
         cwd.join("payload.php"),
-        "header<?php __halt_compiler();data",
+        "header<?php Phar::mapPhar(); __halt_compiler();data",
     )
     .unwrap();
     rejected(
@@ -507,6 +511,163 @@ var_dump(get_included_files());
         bad["local_root"] = invalid.into();
         fs::write(&manifest, bad.to_string()).unwrap();
         rejected(run(&cwd, &["exec", "bundle"]), "invalid local root");
+    }
+}
+
+// Literal output, inline HTML, benign "phar" text and payload keywords after the halt.
+const HALT_MAIN: &str = r#"<?php
+namespace App;
+echo "main pharmacy\n", 42, "\n";
+?>
+<p>html</p>
+<?php __halt_compiler(); <?php file_put_contents('ran', 'x');
+echo "PAYLOAD_MARKER\n", __FILE__, __COMPILER_HALT_OFFSET__, Phar::running(); ?>
+PAYLOAD_MARKER
+"#;
+
+// Zend/tests/ns_080.phpt: the halt follows bracketed namespaces.
+const HALT_LIB: &str = r#"<?php
+namespace Lib {
+echo "hi\n";
+}
+__HALT_COMPILER();
+namespace unprocessed {
+readfile(__FILE__);
+echo "PAYLOAD_MARKER\n";
+}
+?>
+===DONE===
+"#;
+
+fn contains(dir: &Path, needle: &[u8]) -> bool {
+    fs::read_dir(dir).unwrap().any(|entry| {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            contains(&path, needle)
+        } else {
+            fs::read(&path)
+                .unwrap()
+                .windows(needle.len())
+                .any(|w| w == needle)
+        }
+    })
+}
+
+fn stock(cwd: &Path, entry: &str) -> Output {
+    Command::new("php")
+        .current_dir(cwd)
+        .args(["-n", entry])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn source_free_bundles_run_code_before_halt_without_shipping_payloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    // A halt in the entry, then in a sibling module.
+    for (files, args, expected) in [
+        (
+            &[("main.php", HALT_MAIN)][..],
+            &["main.php"][..],
+            "main pharmacy\n42\n<p>html</p>\n",
+        ),
+        (
+            &[
+                (
+                    "app.php",
+                    "<?php require __DIR__ . '/lib.inc'; echo \"main\\n\";",
+                ),
+                ("lib.inc", HALT_LIB),
+            ][..],
+            &["app.php", "lib.inc"][..],
+            "hi\nmain\n",
+        ),
+    ] {
+        for (name, source) in files {
+            fs::write(cwd.join(name), source).unwrap();
+        }
+        let stock = stock(&cwd, args[0]);
+        assert!(
+            stock.status.success() && stock.stderr.is_empty(),
+            "{stock:?}"
+        );
+        assert_eq!(String::from_utf8_lossy(&stock.stdout), expected);
+        let mut pack = vec!["pack", args[0], "bundle"];
+        pack.extend(&args[1..]);
+        let packed = run(&cwd, &pack);
+        assert!(packed.status.success(), "{packed:?}");
+        assert!(!contains(&cwd.join("bundle"), b"PAYLOAD_MARKER"));
+        for (name, _) in files {
+            fs::remove_file(cwd.join(name)).unwrap();
+        }
+        for name in ["bundle", "moved"] {
+            let out = run(&cwd, &["exec", name]);
+            assert_eq!(out.status, stock.status, "{out:?}");
+            assert_eq!(out.stdout, stock.stdout);
+            assert!(out.stderr.is_empty(), "{out:?}");
+            if name == "bundle" {
+                fs::rename(cwd.join(name), cwd.join("moved")).unwrap();
+            }
+        }
+        fs::remove_dir_all(cwd.join("moved")).unwrap();
+        assert!(!cwd.join("ran").exists());
+    }
+}
+
+#[test]
+fn source_free_bundles_refuse_unproven_code_before_halt() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    fs::write(cwd.join("app.php"), "<?php require __DIR__.'/lib.inc';").unwrap();
+    for script in [
+        // Indirect self-reads that name neither __FILE__ nor the offset.
+        "echo substr(file_get_contents($argv[0]), -4);",
+        "$read = 'readfile'; $read($_SERVER['SCRIPT_FILENAME']);",
+        "echo get_included_files()[0];",
+        "include $argv[1];",
+        "readfile(__FILE__);",
+        "echo __COMPILER_HALT_OFFSET__;",
+        "\\Phar::mapPhar('app.phar');",
+        "echo PHP_EOL;",
+        "echo \"$x\";",
+        // Inline HTML braces must not hide a read behind a guessed nesting depth.
+        "?>{<?php echo substr(file_get_contents($argv[0]), -4);",
+        "?>}<?php echo substr(file_get_contents($argv[0]), -4);",
+        "echo \"}\"; readfile($argv[0]);",
+    ] {
+        let source = format!("<?php namespace A; {script} __halt_compiler();DATA");
+        fs::write(cwd.join("lib.inc"), &source).unwrap();
+        fs::write(cwd.join("entry.php"), &source).unwrap();
+        rejected(run(&cwd, &["pack", "entry.php", "out"]), "may read it");
+        rejected(
+            run(&cwd, &["pack", "app.php", "out", "lib.inc"]),
+            "may read it",
+        );
+        assert!(!cwd.join("out").exists());
+        // Local bundles read the original payload, so the same files pack there.
+        let local = run(&cwd, &["pack", "--local", "entry.php", "local"]);
+        assert!(local.status.success(), "{local:?}");
+        if script.starts_with("echo substr") {
+            let stock = stock(&cwd, "entry.php");
+            assert_eq!(stock.stdout, b"DATA");
+            let out = run(&cwd, &["exec", "local"]);
+            assert_eq!((out.status, out.stdout), (stock.status, stock.stdout));
+        }
+        fs::remove_dir_all(cwd.join("local")).unwrap();
+    }
+    // Zend rejects a halt inside a block, so packing reports the stock diagnostic.
+    for script in [
+        "<?php namespace A { __halt_compiler(); }",
+        "<?php namespace A; if (1) { __halt_compiler(); }",
+    ] {
+        fs::write(cwd.join("entry.php"), script).unwrap();
+        let stock = stock(&cwd, "entry.php");
+        assert_eq!(stock.status.code(), Some(255), "{stock:?}");
+        let result = run(&cwd, &["pack", "entry.php", "out"]);
+        assert_eq!(result.status, stock.status, "{result:?}");
+        assert_eq!(result.stdout.trim_ascii(), stock.stdout.trim_ascii());
+        assert!(!cwd.join("out").exists());
     }
 }
 
