@@ -6,12 +6,37 @@ The [manifest](php-8.4.29.sha256) reserves 57 distinct PHPTs under
 whole file and matches both the [release inventory](../../census/README.md)
 and the working copy. Census registration and CI await independent review.
 
+## Frozen SDK result
+
+**All 57 tests passed all three comparisons.** Stock PHP 8.4.29 NTS met
+every expectation and exited 0 each time. `phpc run`, the relocatable VM
+and the linked embedded executable each matched stock exit status, stdout
+and stderr under the [driver's path rules](../../README.md#reading-results).
+The driver exited 0. There were no failures, skips, unsupported cases,
+timeouts, pack rejections or expectation-only matches.
+
+Thirteen tests expect deprecations for null arguments, loss of precision,
+invalid digits or raising zero to a negative power. Ten tests catch errors
+and print their messages, including both division by zero and division of
+`PHP_INT_MIN` by −1 in `intdiv.phpt`. In `pow_basic2.phpt`, a formatted
+expectation allows different renderings of an underflow result. All three
+modes still had to match the exact stock output.
+
+The offline run on 2026-12-19 used macOS 27.2.1 arm64, the [driver](../../phpt.py)
+at `99cd88808837bdf7e50a04a54257eb5d8bdcd5ac`, compiler
+`bca4c7776a4d53aad7eb1e2016a749a3db92c3ba` and the full
+`phpc-8.4.29-darwin-aarch64-v2` registry. The manifest, compiler and SDK
+archive hashes below matched before and after the run. The report's SDK
+fingerprint matched the [standard strings run](../standard-strings/README.md).
+These results cover observable behavior on this build. They do not prove
+native execution or cover the entire math directory.
+
 ## Selection and review
 
-Start with the 173 tracked PHPTs directly in the directory. Keep filenames
-beginning with one of the case-sensitive prefixes below. This limits the
-review to arithmetic, numeric classification, base conversion, rounding and
-formatting.
+The selection was frozen before execution. Start with the 173 tracked
+PHPTs directly in the directory. Keep filenames beginning with one of the
+case-sensitive prefixes below. This limits the review to arithmetic, numeric
+classification, base conversion, rounding and formatting.
 
 | Filename prefixes | Candidates | Already claimed | Deferred | Selected |
 | --- | ---: | ---: | ---: | ---: |
@@ -41,9 +66,9 @@ Manual review covered every section of the 67 candidates left after the
 size filter. All 57 selected files have `TEST` and `FILE`. Of these, 43 use
 literal `EXPECT` and 14 use formatted `EXPECTF`. The 18 `SKIPIF` programs
 only check for eight-byte integers. The 11 `INI` sections set only
-`precision=14`. The programs use bounded
-inputs and built-in PHP functionality. They need no external fixtures,
-cleanup, filesystem access, network, subprocesses, clock or randomness.
+`precision=14`. The programs use bounded inputs and built-in PHP
+functionality. They need no external fixtures, cleanup, filesystem access,
+network, subprocesses, clock or randomness.
 `round_modes_zeros` checks four representations of zero across eight modes
 and four precisions. `round_bug71201` passes the minimum signed 32-bit
 precision to one call and expects zero.
