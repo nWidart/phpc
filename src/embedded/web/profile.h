@@ -15,6 +15,18 @@ static void web_log(const char *message, int type)
     fprintf(stderr, "%s\n", message);
 }
 
+// The Zend system ID hashes every function name, so the producer must
+// register the same table. Each executable defines its own implementation.
+static PHP_FUNCTION(phpc_handle_request);
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_phpc_handle_request, 0, 1, _IS_BOOL, 0)
+    ZEND_ARG_TYPE_INFO(0, handler, IS_CALLABLE, 0)
+ZEND_END_ARG_INFO()
+
+static const zend_function_entry web_functions[] = {
+    ZEND_FE(phpc_handle_request, arginfo_phpc_handle_request)
+    ZEND_FE_END
+};
+
 static sapi_module_struct web_sapi = {
     .name = "cgi-fcgi",
     .pretty_name = "phpc embedded web worker",
@@ -22,6 +34,7 @@ static sapi_module_struct web_sapi = {
     .php_ini_ignore_cwd = 1,
     .sapi_error = php_error,
     .log_message = web_log,
+    .additional_functions = web_functions,
 };
 
 static zend_result web_start(const char *executable, struct php_ini_builder *ini,
