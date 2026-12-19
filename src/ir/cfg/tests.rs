@@ -3,7 +3,7 @@ use crate::ir::Body;
 use serde_json::{Value as Json, json};
 use std::process::Command;
 
-fn parse(source: &str) -> (IntegerBody, usize) {
+pub(super) fn parse(source: &str) -> (IntegerBody, usize) {
     let source = format!("<?php declare(strict_types=1); {source}");
     let kernels = crate::frontend::parse(source)
         .unwrap()
@@ -22,7 +22,7 @@ fn parse(source: &str) -> (IntegerBody, usize) {
 // Execute only the operations in the fixtures. A failing check must take
 // the graph's failure edge, even if the computed result is never used.
 #[derive(Default)]
-struct Machine {
+pub(super) struct Machine {
     slots: Vec<Option<i64>>,
     row: Option<i64>,
     cursor: usize,
@@ -63,7 +63,7 @@ impl Machine {
         Some(())
     }
 
-    fn run(graph: &Graph<'_>, slots: usize, args: &Json) -> Json {
+    pub(super) fn run(graph: &Graph<'_>, slots: usize, args: &Json) -> Json {
         let mut machine = Self {
             slots: args.as_array().unwrap().iter().map(Json::as_i64).collect(),
             ..Self::default()
@@ -129,9 +129,7 @@ impl Machine {
 
 // In these fixtures, PHP reports overflow through a strict integer return
 // or an intdiv argument. The graph must request replay before that error.
-fn compare(source: &str, cases: Json) {
-    let (body, parameters) = parse(source);
-    let graph = Graph::lower(&body, parameters).unwrap();
+pub(super) fn stock(source: &str, cases: &Json) -> Json {
     let script = format!(
         r#"declare(strict_types=1);
         {source}
@@ -146,7 +144,13 @@ fn compare(source: &str, cases: Json) {
         .output()
         .unwrap();
     assert!(php.status.success() && php.stderr.is_empty(), "{php:?}");
-    let expected: Json = serde_json::from_slice(&php.stdout).unwrap();
+    serde_json::from_slice(&php.stdout).unwrap()
+}
+
+fn compare(source: &str, cases: Json) {
+    let (body, parameters) = parse(source);
+    let graph = Graph::lower(&body, parameters).unwrap();
+    let expected = stock(source, &cases);
     let actual: Vec<_> = cases
         .as_array()
         .unwrap()

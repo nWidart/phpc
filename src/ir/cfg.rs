@@ -9,12 +9,15 @@
 //! safety still depend on the parser and the runtime guards.
 //! Row/key and output storage remain implicit as in Step. Nested loops, arbitrary
 //! jumps, exception handlers and JSON plans are outside this representation.
-//! Before selecting native subregions, build SSA from the live predecessors
-//! (including loop back edges), then track effects and state needed at each exit.
+//! The test-only SSA overlay names live values across joins and loop back
+//! edges. It neither proves ranges nor removes guards. Selecting native
+//! subregions still needs effect analysis and a model of observable state
+//! at each exit. Replay here always restarts the entire original body.
 
 use super::{Comparison, IntegerBody, Op, RegionResult, RowKind, Step, Value};
 use std::collections::BTreeMap;
 
+mod ssa;
 mod tests;
 mod verify;
 
@@ -87,6 +90,9 @@ enum Error {
     Unterminated(Id),
     BadSlot(usize),
     Undefined(usize),
+    InvalidEdge(Id, Id),
+    InvalidInputs(Id),
+    InvalidUse(Id),
 }
 
 type Result<T> = std::result::Result<T, Error>;
