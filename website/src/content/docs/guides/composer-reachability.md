@@ -2,7 +2,7 @@
 title: Trace Composer dependencies
 ---
 
-Run this after [Composer installation](../composer-builds/#discovery) to see which files
+Run this after [Composer installation](../composer/#discovery) to see which files
 phpc can connect to an entry point before building.
 
 ```sh

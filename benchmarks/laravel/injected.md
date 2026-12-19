@@ -1,6 +1,6 @@
 # Injected middleware and route gathering
 
-**Result:** The [optional compiler changes](https://nwidart.github.io/phpc/guides/composer-builds/#injected-middleware-and-route-gathering) reduced middleware construction and priority sorting costs: total server time fell from 274.40 to 247.55 µs per request. In the final eight-worker comparison, throughput rose from 14,975 to 15,424 requests/s. The median run p99 got worse, rising from 800 to 895 µs.\
+**Result:** The [optional compiler changes](https://nwidart.github.io/phpc/guides/composer/#injected-middleware-and-route-gathering) reduced middleware construction and priority sorting costs: total server time fell from 274.40 to 247.55 µs per request. In the final eight-worker comparison, throughput rose from 14,975 to 15,424 requests/s. The median run p99 got worse, rising from 800 to 895 µs.\
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0.\
 **Status:** Current.
 

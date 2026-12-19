@@ -10,7 +10,7 @@ phpc compiles parts of a PHP application to native code and runs everything else
 
 phpc compiles a function only when it can prove the native version behaves like PHP. Today that means functions in files with `declare(strict_types=1)` that do integer arithmetic, [read array keys](https://nwidart.github.io/phpc/explanation/function-discovery/#array-key-reads), loop over counters or arrays, [scan string bytes](https://nwidart.github.io/phpc/explanation/function-discovery/#string-lengths-and-byte-scans), or decode one checked JSON shape. Each native call checks its inputs and every overflow. When a check fails, phpc runs the original PHP code instead, so you get the same result and the same errors as stock PHP.
 
-Composer builds can also analyze [selected dependencies](https://nwidart.github.io/phpc/guides/composer-builds/#native-dependency-selection) with `PHPC_NATIVE_VENDOR`. The default keeps vendor code in Zend.
+Composer builds can also analyze [selected dependencies](https://nwidart.github.io/phpc/guides/composer/#native-dependency-selection) with `PHPC_NATIVE_VENDOR`. The default keeps vendor code in Zend.
 
 **A typical Laravel or Symfony app gets no speedup today.** Its code rarely matches these patterns, and framework code runs in Zend. The optional Laravel flags add guarded fast paths to Laravel's container and middleware handling. On the benchmark route they served 12% to 21% more requests per second than stock PHP. See [how it works](https://nwidart.github.io/phpc/explanation/how-it-works/) and [the tradeoffs](#tradeoffs).
 

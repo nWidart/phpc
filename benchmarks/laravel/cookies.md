@@ -4,7 +4,7 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, Carbon 3.15.2. Reference request builds from `ab41bf0`. Busy host.\
 **Status:** Current.
 
-The reference build (`both`) enables controller actions and session specialization. The candidate (`all`) adds the [encrypted envelope codec and history writes](https://nwidart.github.io/phpc/guides/composer-builds/#cookie-encoding-and-url-history). Both use the complete web middleware stack. Only the JSON processing around Laravel encryption runs in new native code. The history writes are generated PHP. No keys, cookie prefixes or encrypted responses are cached.
+The reference build (`both`) enables controller actions and session specialization. The candidate (`all`) adds the [encrypted envelope codec and history writes](https://nwidart.github.io/phpc/guides/composer/#cookie-encoding-and-url-history). Both use the complete web middleware stack. Only the JSON processing around Laravel encryption runs in new native code. The history writes are generated PHP. No keys, cookie prefixes or encrypted responses are cached.
 
 ## Reproduce
 

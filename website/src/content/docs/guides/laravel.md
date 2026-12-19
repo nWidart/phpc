@@ -134,7 +134,7 @@ php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0
 
 Most `php.ini` files set `variables_order=GPCS`, which hides environment variables from `$_ENV` and `$_SERVER`. `EGPCS` makes them visible to Laravel. This `build --composer` directory build copies only PHP files from `public/`, so serve CSS, JavaScript and images from somewhere else.
 
-To try the experimental Laravel flags, add `--laravel-http` after `--composer`. They support Laravel 13.46 and 13.48 only. See [Laravel options](../composer-builds/#experimental-laravel-http).
+To try the experimental Laravel flags, add `--laravel-http` after `--composer`. They support Laravel 13.46 and 13.48 only. See [Laravel options](../composer/#experimental-laravel-http).
 
 ## Tested scope
 

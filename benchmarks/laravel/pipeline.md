@@ -4,7 +4,7 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0. Reference transients build at `925fde0`.\
 **Status:** Current.
 
-The [pipeline option](https://nwidart.github.io/phpc/guides/composer-builds/#lazy-routing-pipeline) replaces Laravel's eager reduction for eligible class-name lists. A native guard checks the list. Generated PHP handles the first step inline and creates each downstream closure on demand. The full quote route builds 15 pipeline closures across its two lists, down from 19. An eight-step chain stopped at the first middleware builds one instead of ten. Counts refer to Laravel's reducer, middleware wrappers and destination wrapper. They exclude the destination supplied by the caller and any closures created inside middleware.
+The [pipeline option](https://nwidart.github.io/phpc/guides/composer/#lazy-routing-pipeline) replaces Laravel's eager reduction for eligible class-name lists. A native guard checks the list. Generated PHP handles the first step inline and creates each downstream closure on demand. The full quote route builds 15 pipeline closures across its two lists, down from 19. An eight-step chain stopped at the first middleware builds one instead of ten. Counts refer to Laravel's reducer, middleware wrappers and destination wrapper. They exclude the destination supplied by the caller and any closures created inside middleware.
 
 The reference is the [transients build](transients.md) at `925fde0`. The candidate adds `pipeline`. Both use PHP 8.4.29 NTS and Laravel 13.46.0 on macOS arm64 with 16 logical CPUs. These are warm measurements. Compare builds within each experiment. There is one worker, no database and an array session backend.
 
