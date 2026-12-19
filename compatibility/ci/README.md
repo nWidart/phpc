@@ -72,7 +72,9 @@ The [runner](reviewed.py) verifies the tag, complete inventory, registered
 manifests and staged test bytes. It runs only the registered selections with
 the full SDK baseline in run, VM and embedded modes. Two selections can run
 concurrently. Registration in the [census policy](../census/evidence.py)
-automatically expands CI. Each submission must cover its complete selection
+automatically expands CI. The twelve selections currently cover 1,208
+distinct paths after counting the eight shared cases once. The result
+depends on the tested build. Each submission must cover its complete selection
 with the same compiler, revision and SDK identity. Keep this Linux result
 separate from frozen macOS measurements and the manual x86-64 extension job.
 
@@ -82,13 +84,18 @@ unapproved rejections and changed failure shapes fail CI. The runner permits
 specific reviewed output differences only with matching expectations, and
 specific compile errors only with a matching stock pack diagnostic and
 identical pack and link previews. Neither receives strict credit. Link
-previews alone cannot prove full diagnostic equivalence. Review the
-individual case before changing an exception.
+previews alone cannot prove full diagnostic equivalence. For the 37 new
+class and BCMath rejections the gate also checks the filename and line.
+For the two new filename dumps it checks both previews for the same
+change from the staged byte count to the virtual count. See the
+[offline controls](../census/README.md#focused-checks-on-the-six-additions)
+for the full comparisons. Review the individual case before changing an
+exception.
 
 ## Reproduce the matrix
 
 Use Python 3.9+, Rust with edition 2024 support, a C compiler and the
-[VM prerequisites](../../docs/bundles.md). Cache dependencies once with
+[VM prerequisites](https://nwidart.github.io/phpc/guides/compiled-bundles/). Cache dependencies once with
 `cargo fetch --locked` if needed. From the repository root with both
 Homebrew versions installed on macOS, run the jobs in sequence.
 
@@ -129,7 +136,7 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | `extension-cases.json` | Six [pinned extension fixtures](../extensions/PHPT.md#reviewed-offline-fixtures) match the host CLI in run and VM |
 
 The same command runs the [offline application fixture](../applications/README.md)
-including a modified asset, and the [Rust extension tests](../../docs/extensions.md)
+including a modified asset, and the [Rust extension tests](https://nwidart.github.io/phpc/guides/explicit-extensions/)
 against the selected PHP. Platform-specific extension checks depend on the
 modules installed. The macOS shared module checks require a separate `intl.so`.
 The VM and standalone Rust integration tests run in the same gate.
@@ -159,7 +166,7 @@ report comparator.
 
 ## macOS standalone smoke check
 
-The [standalone smoke artifact](../../docs/extensions.md) uses the extracting
+The [standalone smoke artifact](https://nwidart.github.io/phpc/guides/explicit-extensions/) uses the extracting
 standalone launcher and `/usr/bin/sandbox-exec`, which exist only on macOS.
 For each PHP minor, the `smoke-macos` job installs Homebrew PHP on `macos-15`,
 builds the smoke artifact with a release-mode compiler and uploads the tool and

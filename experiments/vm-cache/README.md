@@ -34,7 +34,7 @@ file can be cached immediately. These settings apply only to the probe.
   or safe handling of untrusted artifacts.
 
 The stock CLI still needs an entry file. This experiment establishes disk
-reuse at a fixed path. The [experimental bundle loader](../../docs/bundles.md)
+reuse at a fixed path. The [experimental bundle loader](https://nwidart.github.io/phpc/guides/compiled-bundles/)
 builds on this result by supplying the same logical paths at compile and
 execution time. Run `cargo test --test vm` for the separate relocation,
 source removal and validation tests.

@@ -4,7 +4,8 @@
 expectations and `phpc run` matched stock every time. The relocatable VM
 and linked embedded executable each matched 112 cases, differed on one
 filename length and could not run 36 cases. The [manifest](php-8.4.29.sha256)
-retains all 149 paths. Census registration awaits independent review.
+retains all 149 paths.
+See the [twelve-report census](../../census/README.md#twelve-report-snapshot).
 
 ## Frozen SDK result
 
@@ -79,7 +80,7 @@ operator names. For classes, take only filenames beginning with
 `final`, `inheritance`, `interface`, `method_override`, `visibility_`,
 `assign_op_` or `incdec_`.
 
-Remove paths in the six registered manifests listed below. Bound manual
+Remove paths in the six original manifests listed below. Bound manual
 review to complete files of at most 2,048 bytes including expectations.
 Keep self-contained, deterministic cases supported by the driver on
 64-bit PHP, including expected errors. Defer cases needing external
@@ -127,7 +128,7 @@ without opening the file.
 Use Bash from the repository root on macOS with Python 3.9+, Git with
 `--no-lazy-fetch`, a C toolchain and `sandbox-exec`. Set `PHP_SRC` to a
 stable trusted php-src checkout, `PHPC` to the verified compiler,
-`PHPC_EMBED_RUNTIME` to the matching [full SDK](../../../docs/embedded.md)
+`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/embedded/)
 and `PRIVATE` to a private directory outside the repository. Use absolute
 paths. Verify the compiler build record before exporting its revision.
 Review all sections and dependencies again before changing any pins.

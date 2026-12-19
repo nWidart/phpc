@@ -18,7 +18,7 @@ Commit subjects are checked on all pull requests and pushes to `main`. Other wor
 
 - Compiler and Cargo changes run Rust tests on Linux, PHP compatibility checks and PR benchmarks.
 - Tests, examples, compatibility fixtures and benchmark scripts trigger the workflows that use them. Each workflow also checks changes to its own configuration.
-- Documentation changes skip compiler tests and benchmarks. Site sources and Markdown reports under `benchmarks/` trigger the [documentation build](website/README.md).
+- Documentation changes skip compiler tests, SDK builds and benchmarks. Site sources and Markdown reports under `benchmarks/` trigger the [documentation build](website/README.md).
 
 Run these checks locally before pushing code.
 
@@ -27,7 +27,7 @@ cargo fmt --check
 cargo test --locked
 ```
 
-Some tests need the embedded PHP toolchain and skip without it. To run them, build the toolchain and set `PHPC_EMBED_RUNTIME` as [the embedded runtime guide](docs/embedded.md) describes.
+Some tests need the embedded PHP toolchain and skip without it. To run them, build the toolchain and set `PHPC_EMBED_RUNTIME` as [the embedded runtime guide](website/src/content/docs/guides/embedded.md) describes.
 
 If your change affects what PHP code does, run the [PHP compatibility suite](compatibility/README.md):
 
@@ -109,7 +109,7 @@ bash docker/publish-trial.sh v0.2.0 "$RUN_ID"
 
 The workflow publishes the builder and runtime to GHCR. On first publication set both packages to public. The release job checks anonymous pulls, compares the Docker Hub image configurations with the two native archives, runs the trial and tests the web starters before creating the release. If publication or visibility is still pending, finish those steps and rerun the failed release job while the artifacts are available.
 
-The release workflow pins the attached installer to the tag. Once the archives are public, verify their checksums and test an install before updating the repository installer default, [package manager recipes](docs/packages.md#check-the-recipes) and tutorials. The single-script Docker builder is pinned independently to an already published image digest.
+The release workflow pins the attached installer to the tag. Once the archives are public, verify their checksums and test an install before updating the repository installer default, [package manager recipes](website/src/content/docs/guides/packages.md#check-the-recipes), the [installation guide](website/src/content/docs/getting-started/install.md) and tutorials. The single-script Docker builder is pinned independently to an already published image digest.
 
 ## License
 

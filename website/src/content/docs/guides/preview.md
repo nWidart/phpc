@@ -1,6 +1,8 @@
-# Preview a Composer application
+---
+title: Preview a Composer application
+---
 
-[Install a matching phpc SDK](sdk.md) or [prepare a source builder](web.md#prepare-the-builder). Use a trusted application with Composer 2 dependencies already installed. Inside the project, run
+[Install a matching phpc SDK](../sdk/) or [prepare a source builder](../web-builds/#prepare-the-builder). Use a trusted application with Composer 2 dependencies already installed. Inside the project, run
 
 ```sh
 phpc serve
@@ -28,7 +30,7 @@ In another terminal, `curl -i http://127.0.0.1:8080/` should return HTTP 200 and
 
 ## Preview Laravel
 
-Use the [Laravel layout and runtime configuration](laravel-web.md). Prepare your dependencies and built frontend first. Review the passive inventory from the application root.
+Use the [Laravel layout and runtime configuration](../laravel-web/). Prepare your dependencies and built frontend first. Review the passive inventory from the application root.
 
 ```sh
 phpc audit --laravel public/index.php
@@ -48,7 +50,7 @@ Keep the same state and key across restarts. phpc never imports `.env`, changes 
 
 ## Select inputs and export
 
-Preview uses the closest ancestor with `composer.json`, including the current directory. Paths for `--entry` and `--public-root` are relative to that root. The default entry is `public/index.php` or a lone `index.php`. If both exist, choose one explicitly. By default the entry directory supplies [public assets](web.md#package-public-assets). Use a dedicated, unlinked public directory inside the project. With just `--public-root DIR`, preview selects `DIR/index.php`. Laravel requires the standard layout.
+Preview uses the closest ancestor with `composer.json`, including the current directory. Paths for `--entry` and `--public-root` are relative to that root. The default entry is `public/index.php` or a lone `index.php`. If both exist, choose one explicitly. By default the entry directory supplies [public assets](../web-builds/#package-public-assets). Use a dedicated, unlinked public directory inside the project. With just `--public-root DIR`, preview selects `DIR/index.php`. Laravel requires the standard layout.
 
 Preview runs the same full-profile `phpc build --web` target used for export. For deployment, choose the matching command below from the project root and a fresh output name.
 
@@ -58,11 +60,11 @@ Preview runs the same full-profile `phpc build --web` target used for export. Fo
 | `phpc serve --trust-laravel` | `phpc build --web --trust-laravel -o ../site` |
 | `phpc serve --entry front.php --public-root static` | `phpc build --web --public-root static --composer front.php -o ../site` |
 
-For a root entry substitute `index.php`. Repeat any numeric [embedded settings](embedded.md) with `-d name=value` before `--public-root` or the Composer flag. Repeat any [reviewed policy](source-free.md) with `--policy FILE` immediately after `--composer` or `--trust-laravel`. Policy paths are relative to the working directory. Supply the same runtime environment, then launch `../site --port 8080 --workers 1`. See [deployment and server controls](web.md#run-the-executable).
+For a root entry substitute `index.php`. Repeat any numeric [embedded settings](../embedded/) with `-d name=value` before `--public-root` or the Composer flag. Repeat any [reviewed policy](../source-free/) with `--policy FILE` immediately after `--composer` or `--trust-laravel`. Policy paths are relative to the working directory. Supply the same runtime environment, then launch `../site --port 8080 --workers 1`. See [deployment and server controls](../web-builds/#run-the-executable).
 
 ## Resolve startup failures
 
-- **SDK or extension** — use the matching compiler, archive and runtime. Check [extension requirements](sdk.md#check-extension-requirements). A missing extension or unsupported PDO driver needs a compatible SDK.
+- **SDK or extension** — use the matching compiler, archive and runtime. Check [extension requirements](../sdk/#check-extension-requirements). A missing extension or unsupported PDO driver needs a compatible SDK.
 - **Dependencies or maps** — check the reported file or package. phpc reads the installed tree including transitive and installed development packages. With a development install it checks root development requirements and mappings too. Composer owns version resolution. Regenerate maps with `composer dump-autoload -o --no-plugins --no-scripts` in a clean checkout. For development tools that cannot be packaged, prepare a separate production checkout with `composer install --no-dev --classmap-authoritative --no-plugins --no-scripts`. Preview never runs Composer or edits vendor files.
 - **Templates or frontend** — review `phpc audit public/index.php` or the Laravel inventory. Prepare unsupported templates or supply a reviewed policy. For missing Laravel Vite output, run your trusted frontend build (usually `npm run build`) before retrying.
 - **State or binding** — check directory ownership and write access, or try `--port 0` for a port conflict. A failed startup prints no ready URL.
@@ -75,7 +77,7 @@ Only completed builds with unchanged inputs are published by directory rename. F
 
 ## Reproduce the checks
 
-With the builder configured, run `cargo test --locked --test serve`. The linked test needs both private builder variables. To test Composer and Laravel together, use a freshly prepared [Laravel test skeleton](laravel-web.md#reproduce-the-comparison) and run from the repository root
+With the builder configured, run `cargo test --locked --test serve`. The linked test needs both private builder variables. To test Composer and Laravel together, use a freshly prepared [Laravel test skeleton](../laravel-web/#reproduce-the-comparison) and run from the repository root
 
 ```sh
 python3 tests/fixtures/web/serve.py "$(command -v phpc)" "$fixture/app"

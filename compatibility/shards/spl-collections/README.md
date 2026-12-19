@@ -4,7 +4,8 @@ The [manifest](php-8.4.29.sha256) reserves 150 distinct paths directly in
 `ext/spl/tests/` at php-src tag `php-8.4.29`
 (`7d70f887545452179c543abf44c97d643498f62d`). Each SHA-256 covers the
 whole PHPT. All pins matched the [release inventory](../../census/README.md#verify-the-inventory)
-and the checkout. Census and CI registration await independent review.
+and the checkout.
+See the [twelve-report census](../../census/README.md#twelve-report-snapshot).
 
 ## Frozen SDK result
 
@@ -82,7 +83,7 @@ filesystem access, network access or subprocesses.
 Use the repository root on macOS with Python 3.9+, Git supporting
 `--no-lazy-fetch`, a C toolchain and `sandbox-exec`. Set `PHP_SRC` to a
 stable trusted php-src checkout, `PHPC` to the verified compiler executable,
-`PHPC_EMBED_RUNTIME` to the matching [full SDK](../../../docs/embedded.md)
+`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/embedded/)
 and `PRIVATE` to a private directory outside the repository. Use absolute
 paths. Verify the compiler build record before setting its revision.
 Review all sections again before changing any pin.

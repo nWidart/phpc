@@ -108,7 +108,7 @@ checkout, database server or network.
 
 Run from the repository root with the [driver prerequisites](../README.md).
 The host profile uses PHP on PATH. The other two require the
-[v2 SDK](../../docs/embedded.md) in `PHPC_EMBED_RUNTIME` and use its PHP
+[v2 SDK](https://nwidart.github.io/phpc/guides/embedded/) in `PHPC_EMBED_RUNTIME` and use its PHP
 for stock, run and VM as well as linking. Each invocation writes one raw
 [private report](../README.md#runtime-identity-and-sharing-results).
 

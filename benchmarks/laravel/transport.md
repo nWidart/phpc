@@ -4,7 +4,7 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, Symfony HttpFoundation 8.2.1.\
 **Status:** Current.
 
-The [wire option](../../docs/composer.md#http-headers) generates three native header helpers. The [driver](transport.py) varies the compiler flags independently from the way a client sends requests. Both builds enabled `actions,session,cookies,history,transients,routes`. Only the candidate added `wire`.
+The [wire option](https://nwidart.github.io/phpc/guides/composer-builds/#http-headers) generates three native header helpers. The [driver](transport.py) varies the compiler flags independently from the way a client sends requests. Both builds enabled `actions,session,cookies,history,transients,routes`. Only the candidate added `wire`.
 
 ## What changed
 

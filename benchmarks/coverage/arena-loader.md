@@ -1,6 +1,6 @@
 # Direct VM inflation at CLI startup
 
-**Result:** [Direct inflation](../../docs/embedded-arena.md) reduced median peak RSS from 23.73 to 22.13 MiB when loading a compressed 1.75 MiB literal three times. The repeat went from 23.75 to 22.13 MiB. Symfony Console and Laravel JSON saved less than 0.2 MiB each. Launch time showed no reliable gain. On compressed Laravel, median time went from 41.55 to 41.29 ms and then from 43.03 to 43.04 ms. All three compressed cases had higher p95 latency in both blocks.
+**Result:** [Direct inflation](https://nwidart.github.io/phpc/explanation/embedded-arena/) reduced median peak RSS from 23.73 to 22.13 MiB when loading a compressed 1.75 MiB literal three times. The repeat went from 23.75 to 22.13 MiB. Symfony Console and Laravel JSON saved less than 0.2 MiB each. Launch time showed no reliable gain. On compressed Laravel, median time went from 41.55 to 41.29 ms and then from 43.03 to 43.04 ms. All three compressed cases had higher p95 latency in both blocks.
 
 **Setup:** 2026-12-19, Apple M3 Max, 16 cores, 128 GiB, macOS 27.2.1 arm64. One release compiler at `f8b343a`, PHP 8.4.29 NTS, GCC HYBRID. Only the loader changed from `d109236` (parent) to `f8b343a` (direct). Six matched pairs, one first launch per executable, then two consecutive blocks of 40 pairs per case. One-minute host load ranged from 11.76 to 14.10.
 

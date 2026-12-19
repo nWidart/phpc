@@ -4,7 +4,8 @@ The [manifest](php-8.4.29.sha256) reserves 86 distinct PHPTs from php-src
 tag `php-8.4.29` at `7d70f887545452179c543abf44c97d643498f62d`. Each
 SHA-256 covers the complete file. All pins matched the tag through the
 [release inventory](../../census/README.md#verify-the-inventory) and the
-working files. Registration and CI await independent review.
+working files.
+See the [twelve-report census](../../census/README.md#twelve-report-snapshot).
 
 ## Frozen SDK result
 
@@ -35,7 +36,7 @@ before and after the run. The report's SDK fingerprint matched the
 
 The rule and manifest were fixed before measurement. Start with the 708
 PHPTs directly under `ext/date/tests/`. Match the case-sensitive filename
-prefixes below. Remove paths in the six registered selections at
+prefixes below. Remove paths in the six earlier selections at
 `99cd88808837bdf7e50a04a54257eb5d8bdcd5ac`, then files larger than
 1,536 bytes including expected output. This bounds the manual review.
 Sort the remaining paths lexicographically and apply the exclusions below.
@@ -101,7 +102,7 @@ time zone database.
 Use the repository root on macOS with Python 3.9+, Git supporting
 `--no-lazy-fetch`, a C toolchain and `sandbox-exec`. Set `PHP_SRC` to a
 stable trusted php-src checkout, `PHPC` to the verified compiler executable,
-`PHPC_EMBED_RUNTIME` to the matching [full SDK](../../../docs/embedded.md)
+`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/embedded/)
 and `PRIVATE` to a private directory outside the repository. Use absolute
 paths. Verify the compiler build record before setting its revision.
 Review all sections again before changing any pin.

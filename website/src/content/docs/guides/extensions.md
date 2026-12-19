@@ -26,4 +26,4 @@ To probe another directory, run
 phpc extensions --extension-dir /path/to/modules
 ```
 
-For directory builds, configure the PHP process that loads the build. For [embedded executables](../executable/), use the embedded toolchain’s extension profile. See [supported shared modules](https://github.com/nWidart/phpc/blob/main/docs/extensions.md).
+For directory builds, configure the PHP process that loads the build. For [embedded executables](../executable/), use the embedded toolchain’s extension profile. See [supported shared modules](../explicit-extensions/).

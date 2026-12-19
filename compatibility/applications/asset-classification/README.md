@@ -33,7 +33,7 @@ that a readable resource is free of source.
 
 **Short tags.** At `3a4be3c` the audit admitted `<? echo 42; ?>` in
 `short.js`. SDK PHP recognized it as code under `php -n`. The current
-[resource check](../../../docs/source-free.md#audit-and-build) blocks this
+[resource check](https://nwidart.github.io/phpc/guides/source-free/#audit-and-build) blocks this
 case with either short-tag setting. All five original WordPress files
 remain blocked, along with [97 additional paths](../wordpress/short-tag-assets.txt).
 The probe builds readable controls without any `<?` byte pair.
@@ -41,7 +41,7 @@ The probe builds readable controls without any `<?` byte pair.
 ## Run offline
 
 Use Python 3.9+, Composer 2.4+ on PATH (a PHP script or PHAR), a C toolchain,
-cached Cargo dependencies and an [embedded SDK](../../../docs/embedded.md).
+cached Cargo dependencies and an [embedded SDK](https://nwidart.github.io/phpc/guides/embedded/).
 From the repository root, set `PHPC_EMBED_RUNTIME` to the SDK installation.
 
 ~~~sh

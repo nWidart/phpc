@@ -3,8 +3,8 @@
 The [manifest](php-8.4.29.sha256) pins 117 whole PHPTs from php-src
 tag `php-8.4.29` (`7d70f887545452179c543abf44c97d643498f62d`).
 Each SHA-256 matched the tagged blob, the working file and the
-[release inventory](../../census/README.md). Census registration and CI
-await independent review.
+[release inventory](../../census/README.md).
+See the [twelve-report census](../../census/README.md#twelve-report-snapshot).
 
 ## Frozen SDK result
 
@@ -38,7 +38,7 @@ stock PHP matched the [frozen census](../../census/README.md).
 
 The rule and pins were fixed before measurement. Start with all 169 PHPTs
 under `ext/bcmath/tests/` in path order, including subdirectories.
-Exclude the six [registered selections](../../census/evidence.py) first.
+Exclude the [six earlier selections](../../census/README.md#six-report-snapshot) first.
 None of their 546 distinct paths belongs to BCMath. Apply these exclusions
 in order and keep every remaining path, regardless of outcome.
 
@@ -72,7 +72,7 @@ cleanup, network access, filesystem access or subprocesses.
 Use the repository root on macOS with Python 3.9+, Git supporting
 `--no-lazy-fetch`, a C toolchain and `sandbox-exec`. Set `PHP_SRC` to a
 stable trusted php-src checkout, `PHPC` to the verified compiler executable,
-`PHPC_EMBED_RUNTIME` to the matching [full SDK](../../../docs/embedded.md)
+`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/embedded/)
 and `PRIVATE` to a private directory outside the repository. Use absolute
 paths. Verify the compiler build record before setting its revision.
 Review all sections again before changing any pin.

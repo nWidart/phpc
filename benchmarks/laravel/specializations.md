@@ -4,7 +4,7 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, Carbon 3.15.2. Baseline HTTP build from `3c2908e`.\
 **Status:** Current.
 
-The [HTTP build](../../docs/composer.md#experimental-laravel-http) already specializes service construction and middleware lists. This experiment separates two further changes. The compiler generates an argument list for eligible controllers and lets the container supply both arguments. Session mode specializes two cookie expiry calculations and the empty flash-data case. These paths run under Zend. The middleware list helper and the two application arithmetic methods run in native code in every variant.
+The [HTTP build](https://nwidart.github.io/phpc/guides/composer-builds/#experimental-laravel-http) already specializes service construction and middleware lists. This experiment separates two further changes. The compiler generates an argument list for eligible controllers and lets the container supply both arguments. Session mode specializes two cookie expiry calculations and the empty flash-data case. These paths run under Zend. The middleware list helper and the two application arithmetic methods run in native code in every variant.
 
 ## Reproduce
 

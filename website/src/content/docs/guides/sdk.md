@@ -1,6 +1,10 @@
-# Install the phpc SDK
+---
+title: Manage the phpc SDK
+---
 
 Use one **experimental phpc SDK** per target. It contains phpc, the Rust server, PHP 8.4.29 NTS, OPcache, PHP headers and the link inputs for the full and selected profiles. A plain application build needs a C toolchain. It needs no Rust, PHP source checkout or separately installed PHP. Use Composer 2 to install a Composer application's dependencies.
+
+The earlier web SDK is now the phpc SDK. Existing v3 SDKs still work with their original compiler. Keep the old setup for those builds, including setting `PHPC_EMBED_RUNTIME` and putting the matching `bin` first on `PATH`.
 
 ## Choose a target
 
@@ -20,7 +24,7 @@ apt-get install -y --no-install-recommends build-essential libcurl4-openssl-dev 
 
 ## Download and verify
 
-Download and review the [current installer](../install-sdk.sh) from this repository. It needs `curl` for public releases. The older script attached to v0.1.0 still needs the GitHub CLI. With the current script, run the following from the download directory.
+Download and review the [current installer](https://github.com/nWidart/phpc/blob/main/install-sdk.sh) from this repository. It needs `curl` for public releases. The older script attached to v0.1.0 still needs the GitHub CLI. With the current script, run the following from the download directory.
 
 ```sh
 sh install-sdk.sh
@@ -47,9 +51,9 @@ phpc compile examples/demo.php -o demo
 PHPC_TRACE=1 ./demo
 ```
 
-Expect two native calls and one fallback. Copy only the executable to a compatible system with the [runtime libraries](#deploy-and-upgrade). For additional source files or Composer use [the embedded commands](embedded.md).
+Expect two native calls and one fallback. Copy only the executable to a compatible system with the [runtime libraries](#deploy-and-upgrade). For additional source files or Composer use [the embedded commands](../embedded/).
 
-[Build a page](web.md#try-a-page) or run these commands in the root of an installed Composer application.
+[Build a page](../web-builds/#try-a-page) or run these commands in the root of an installed Composer application.
 
 ```sh
 phpc build --web -o ../site
@@ -58,11 +62,11 @@ phpc build --web -o ../site
 
 ## Check extension requirements
 
-Both web profiles check production `ext-*` requirements from Composer discovery against the SDK's PHP. Providers and replacements count. Use Composer to check version constraints. A missing requirement names the extension and the package that needs it. The default profile links every module. `--auto-extensions` [scans the packaged code](embedded.md#select-extensions-per-application), adds dependencies and checks the linked bytecode producer's registry. A smaller profile can still require system libraries at link time.
+Both web profiles check production `ext-*` requirements from Composer discovery against the SDK's PHP. Providers and replacements count. Use Composer to check version constraints. A missing requirement names the extension and the package that needs it. The default profile links every module. `--auto-extensions` [scans the packaged code](../embedded/#select-extensions-per-application), adds dependencies and checks the linked bytecode producer's registry. A smaller profile can still require system libraries at link time.
 
 The SDK includes curl, PDO SQLite and PDO MySQL with mysqlnd. The scanner recognizes literal `mysql:` and `sqlite:` prefixes. Direct `new PDO(...)` and `PDO::connect(...)` calls with an unavailable literal driver such as `pgsql:` stop the build. With a variable DSN the diagnostic lists the available and selected drivers. Check your deployment configuration. A scan can miss aliases, generated calls and framework settings, or retain code from unused branches.
 
-For a [trusted Laravel app](laravel-web.md) using MySQL and curl, review the inventory before letting phpc boot the app to compile Blade. Pin both extensions when selecting modules.
+For a [trusted Laravel app](../laravel-web/) using MySQL and curl, review the inventory before letting phpc boot the app to compile Blade. Pin both extensions when selecting modules.
 
 ```sh
 phpc audit --laravel public/index.php
@@ -70,7 +74,7 @@ phpc build --web --auto-extensions --extension curl --extension pdo_mysql \
   --trust-laravel public/index.php -o ../mysql-site
 ```
 
-Pin every driver the deployed app can select or keep the full profile. An override cannot add an absent driver. A PostgreSQL, SQL Server, GD or intl requirement needs a different runtime. See [Laravel web builds](laravel-web.md) for resource policies and runtime state.
+Pin every driver the deployed app can select or keep the full profile. An override cannot add an absent driver. A PostgreSQL, SQL Server, GD or intl requirement needs a different runtime. See [Laravel web builds](../laravel-web/) for resource policies and runtime state.
 
 ## Deploy and upgrade
 
@@ -89,7 +93,7 @@ After switching, run `phpc doctor`, remove stale runtime overrides, reinstall co
 
 ## Reproduce the release checks
 
-Maintainers use the [private builder prerequisites](embedded.md#build-the-toolchain-once), plus `libcurl4-openssl-dev` on Debian. Run from a single phpc checkout with an unused output path. The [packager](../experiments/embedded/package.py) builds both locked Rust crates and uses the pinned PHP export. It normalizes archive metadata for a given payload. The toolchain, system packages and PHP build paths can affect the binaries.
+Maintainers use the [private builder prerequisites](../embedded/#build-the-toolchain-once), plus `libcurl4-openssl-dev` on Debian. Run from a single phpc checkout with an unused output path. The [packager](https://github.com/nWidart/phpc/blob/main/experiments/embedded/package.py) builds both locked Rust crates and uses the pinned PHP export. It normalizes archive metadata for a given payload. The toolchain, system packages and PHP build paths can affect the binaries.
 
 ```sh
 mkdir -p target
@@ -99,6 +103,6 @@ python3 -B experiments/embedded/smoke.py target/apps --build-from dist
 python3 -B experiments/embedded/smoke.py target/apps
 ```
 
-Use one archive per `dist` directory. The [release workflow](../.github/workflows/release.yml) requires [native package, consumer and relocation jobs](../.github/workflows/web-sdk.yml) on each target before publication. The [smoke check](../experiments/embedded/smoke.py) verifies the archive, moves the SDK, rejects mixed inputs, builds apps, then runs the moved executables with an empty PATH. It checks system libraries, a zero-native page, native dispatch and overflow replay, curl reading a local file, PDO MySQL reaching a missing socket and a CLI SQLite query.
+Use one archive per `dist` directory. The [release workflow](https://github.com/nWidart/phpc/blob/main/.github/workflows/release.yml) requires [native package, consumer and relocation jobs](https://github.com/nWidart/phpc/blob/main/.github/workflows/web-sdk.yml) on each target before publication. The [smoke check](https://github.com/nWidart/phpc/blob/main/experiments/embedded/smoke.py) verifies the archive, moves the SDK, rejects mixed inputs, builds apps, then runs the moved executables with an empty PATH. It checks system libraries, a zero-native page, native dispatch and overflow replay, curl reading a local file, PDO MySQL reaching a missing socket and a CLI SQLite query.
 
 Local verification covered **macOS 27.2.1 arm64** on the build Mac with Homebrew and /usr/local reads denied at runtime, and **Debian 12.15 arm64** in separate build, consumer and runtime containers. On that Mac, both full and selected builds of the Laravel 13.46 fixture returned JSON and Blade responses. A temporary route read a local file with curl and queried a disposable MySQL 8.4 server through Laravel. This did not test remote TLS or production deployment. A fresh Mac, Linux amd64 and musl were unverified locally. Consult the checks for the exact revision you download.

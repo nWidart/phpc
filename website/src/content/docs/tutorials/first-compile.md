@@ -37,21 +37,21 @@ docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-tr
 
 Expect `18` on stdout. The line `phpc_native_0 native` on stderr confirms that the loop ran natively. Try [overflow fallback](../fallback/) with the same image.
 
-If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](https://github.com/nWidart/phpc/blob/main/docs/docker.md#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.2.0`.
+If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](../../guides/docker-builds/#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.2.0`.
 
 ## Save a Linux executable with Docker
 
-With Docker running, install [phpc 0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) for your host. The smaller compiler archive is enough. You can also use `brew install nwidart/tap/phpc` or [install through Composer](https://github.com/nWidart/phpc/blob/main/docs/packages.md#composer-project) and substitute `vendor/bin/phpc` below. This [Docker build](https://github.com/nWidart/phpc/blob/main/docs/docker.md#compile-a-linux-executable) needs no local C compiler, PHP headers or extension setup.
+With Docker running, [install phpc](../../getting-started/install/#3-install-the-sdk) on your host. You can skip the C toolchain for this step. The smaller compiler archive from [release v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) is also enough. This [Docker build](../../guides/docker-builds/#compile-a-linux-executable) needs no local C compiler, PHP headers or extension setup.
 
 ```sh
 phpc compile --docker sum.php -o sum-linux
 ```
 
-Even on a Mac, this produces a **Linux** executable for your CPU architecture. Copy it to a [compatible Linux system](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#deploy-and-upgrade) and run `PHPC_TRACE=1 ./sum-linux 4`. Expect the same `18` and native trace. Use a trusted Docker context because the active daemon receives the script.
+Even on a Mac, this produces a **Linux** executable for your CPU architecture. Copy it to a [compatible Linux system](../../guides/sdk/#deploy-and-upgrade) and run `PHPC_TRACE=1 ./sum-linux 4`. Expect the same `18` and native trace. Use a trusted Docker context because the active daemon receives the script.
 
 ## Reuse the build
 
-To create an executable for your computer, [install the phpc SDK](https://github.com/nWidart/phpc/blob/main/docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It supplies PHP and its headers. You need the platform's C toolchain. The Docker trial above can be used independently.
+To create an executable for your computer, [install the phpc SDK and the C toolchain](../../getting-started/install/) on Apple Silicon or Linux amd64/arm64. The SDK supplies PHP and its headers. The Docker trial above can be used independently.
 
 From the directory containing `sum.php`, choose a fresh name for the executable.
 
@@ -60,6 +60,6 @@ phpc compile sum.php -o sum
 PHPC_TRACE=1 ./sum 4
 ```
 
-Expect the same result and trace. Run `./sum 4` again without compiling or loading any extension by hand. Rebuild after changing the source. The executable includes PHP and needs [compatible system libraries](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#deploy-and-upgrade).
+Expect the same result and trace. Run `./sum 4` again without compiling or loading any extension by hand. Rebuild after changing the source. The executable includes PHP and needs [compatible system libraries](../../guides/sdk/#deploy-and-upgrade).
 
 Use `phpc inspect sum.php` to see the function `total` and operation `checked_loop`. Use `PHPC_TRACE=1 phpc run sum.php 4` to compile and run in one step without saving an executable.

@@ -4,7 +4,7 @@
 **Setup:** Apple M3 Max, 16 logical CPUs, macOS 27.2.1 arm64. `phpc build --web` at `b94f892` with web SDK v0.1.0. Homebrew PHP 8.4.29 NTS `php -S` with OPcache. FrankenPHP 1.14.2. Measured 18 December 2026 on a busy host.\
 **Status:** Current.
 
-This is the first measurement of the [web executable](../../docs/web.md) and its worker pool. Each request opens a new loopback TCP connection, as the phpc listener serves one request per connection. There is no TLS, proxy, database or framework.
+This is the first measurement of the [web executable](https://nwidart.github.io/phpc/guides/web-builds/) and its worker pool. Each request opens a new loopback TCP connection, as the phpc listener serves one request per connection. There is no TLS, proxy, database or framework.
 
 ## Results
 
@@ -65,7 +65,7 @@ Before timing, the runner starts a separate one-worker phpc server with `PHPC_TR
 
 ## Reproduce
 
-Install the [web SDK](../../docs/web-sdk.md) for macOS arm64 and build the FrankenPHP static binary from the [checkout page](../frankenphp.md#reproduce-from-the-project-root-on-macos-arm64). Set `frankenphp` to that binary. Run from the repository root.
+Install the [web SDK](https://nwidart.github.io/phpc/guides/sdk/) for macOS arm64 and build the FrankenPHP static binary from the [checkout page](../frankenphp.md#reproduce-from-the-project-root-on-macos-arm64). Set `frankenphp` to that binary. Run from the repository root.
 
 ```sh
 set -e

@@ -1,6 +1,6 @@
 # Fresh middleware on authenticated requests
 
-**Result:** The [factories option](../../docs/composer.md#fresh-middleware-factories) reduced middleware resolution time in all six paired profiles, for example 22.53 to 20.46 µs during dispatch. With eight workers the standalone executable handled 16,212 authenticated requests/s vs 15,575 for the [guard-enabled baseline](guards.md). Single-worker profiles showed no consistent improvement in total request time.\
+**Result:** The [factories option](https://nwidart.github.io/phpc/guides/composer-builds/#fresh-middleware-factories) reduced middleware resolution time in all six paired profiles, for example 22.53 to 20.46 µs during dispatch. With eight workers the standalone executable handled 16,212 authenticated requests/s vs 15,575 for the [guard-enabled baseline](guards.md). Single-worker profiles showed no consistent improvement in total request time.\
 **Setup:** Shared macOS arm64 host, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0.\
 **Status:** Current.
 

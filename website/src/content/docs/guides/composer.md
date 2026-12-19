@@ -28,4 +28,4 @@ php -d "extension=$PWD/../build-cli/native.so" ../build-cli/app/console.php
 
 Use the same PHP build. Test from another directory with the source tree unavailable. Check templates, translations and any files loaded at runtime. Keep secrets and writable state outside the build.
 
-For one distributable file, [build an executable](../executable/). See the [discovery rules](https://github.com/nWidart/phpc/blob/main/docs/composer.md#discovery) for the full file list.
+For one distributable file, [build an executable](../executable/). See the [discovery rules](../composer-builds/#discovery) for the full file list.

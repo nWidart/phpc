@@ -4,11 +4,11 @@
 **Setup:** macOS arm64, 16 logical CPUs, PHP 8.4.29 NTS, Laravel 13.46.0, Carbon 3.15.2. Reference request builds from `ab41bf0`. Busy host.\
 **Status:** Current.
 
-The reference build (`both`) enables controller actions and session specialization. The candidate (`all`) adds the [encrypted envelope codec and history writes](../../docs/composer.md#cookie-encoding-and-url-history). Both use the complete web middleware stack. Only the JSON processing around Laravel encryption runs in new native code. The history writes are generated PHP. No keys, cookie prefixes or encrypted responses are cached.
+The reference build (`both`) enables controller actions and session specialization. The candidate (`all`) adds the [encrypted envelope codec and history writes](https://nwidart.github.io/phpc/guides/composer-builds/#cookie-encoding-and-url-history). Both use the complete web middleware stack. Only the JSON processing around Laravel encryption runs in new native code. The history writes are generated PHP. No keys, cookie prefixes or encrypted responses are cached.
 
 ## Reproduce
 
-Use the [framework setup](../../examples/frameworks/README.md) with PHP 8.4, Python 3.9+ and the [macOS standalone tools](../../docs/standalone.md). Set `app` to the freshly installed Laravel directory. Run from the repository root. The socket worker is a test adapter for one connected socket with a fixed GET and two alternating clients.
+Use the [framework setup](../../examples/frameworks/README.md) with PHP 8.4, Python 3.9+ and the [macOS standalone tools](https://nwidart.github.io/phpc/guides/standalone/). Set `app` to the freshly installed Laravel directory. Run from the repository root. The socket worker is a test adapter for one connected socket with a fixed GET and two alternating clients.
 
 ~~~sh
 cargo build --release --locked

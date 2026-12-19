@@ -1,4 +1,6 @@
-# A counted reduction inside PHP
+---
+title: A counted reduction inside PHP
+---
 
 Set `PHPC_BOUNDED_REDUCTION=1` when invoking the compiler to try this
 experimental lowering. It is off by default. Save this example as `fold.php`.
@@ -33,8 +35,8 @@ once. The switch is needed at build time only.
 
 ## Eligibility
 
-The [parser](../src/parser/reduction.rs) recognizes the complete example
-shape in a strict file under the normal [discovery rules](function-discovery.md).
+The [parser](https://github.com/nWidart/phpc/blob/main/src/parser/reduction.rs) recognizes the complete example
+shape in a strict file under the normal [discovery rules](../function-discovery/).
 A named free function takes two by-value parameters in bound and seed order.
 Each may be untyped, `mixed` or `int`. The return declaration may be omitted
 or `array`. Names can vary. Both locals must be fresh, distinct from each
@@ -54,7 +56,7 @@ The helper accepts only two integer values and at most 65,536 trips. A
 nonpositive integer bound makes zero trips. The cap limits native work only.
 PHP retains its original behavior above the cap.
 
-The [graph verifier](cfg-replay.md) checks definite assignment and replay
+The [graph verifier](../cfg-replay/) checks definite assignment and replay
 safety for this loop after the input guards. Checked addition and interrupt
 polls can exit with private state. The helper checks for a pending VM interrupt
 at entry, every 1,024 iterations starting at zero, and before returning. It

@@ -3,18 +3,17 @@ title: Serve your first page
 description: Build one executable that renders PHP and serves a stylesheet from any directory.
 ---
 
-We'll build a page, put the executable in a separate directory and open it in a browser. You'll need the [phpc SDK and a C toolchain](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#choose-a-target) on Apple Silicon or Linux amd64 or arm64. The SDK includes PHP and the Rust HTTP server.
+We'll build a page, put the executable in a separate directory and open it in a browser. You'll need the phpc SDK and a C toolchain on Apple Silicon or Linux amd64 or arm64. The SDK includes PHP and the Rust HTTP server.
 
 ## Check the SDK
 
-If you already have the SDK, skip to `phpc doctor`. Otherwise, download and review the [current installer](https://github.com/nWidart/phpc/blob/main/install-sdk.sh), then run these commands from the download directory. This installer uses curl to fetch the public SDK without a GitHub account.
+First, [install phpc](../../getting-started/install/). Then run the built-in check.
 
 ```sh
-sh install-sdk.sh --tag v0.2.0
-export PATH="$HOME/.local/bin:$PATH"
+phpc doctor
 ```
 
-Run `phpc doctor`. Look for both `OK  phpc run` and `OK  phpc compile`. If the second check says `SKIP`, [install the full SDK](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#download-and-verify) before continuing.
+Look for both `OK  phpc run` and `OK  phpc compile`. If the second check says `SKIP`, the command on your PATH is the compiler alone. Install the full SDK before continuing.
 
 ## Build the page
 

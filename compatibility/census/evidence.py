@@ -21,7 +21,7 @@ class Selection(NamedTuple):
     timeout: int
     jobs: tuple[int, ...]
     sha256: str
-    scope: str = ""
+    scopes: tuple[str, ...] = ()
 
 
 # This trusted list is independent of the reports. Never discover selections by
@@ -33,18 +33,40 @@ SELECTIONS = {
                         "114ebcd8daca1f33a3aea9daa8c4e147346bf78d5da849572f6e5f32c3c15135"),
     "zend-calls": Selection(
         HERE.parent / "shards/zend-calls/php-8.4.29.sha256", 100, 30, (1,),
-        "ea421befb694dfbd413e2b54c6f639e53d446e9f295c44c22dae4fcf30ef8866", "Zend/tests/"),
+        "ea421befb694dfbd413e2b54c6f639e53d446e9f295c44c22dae4fcf30ef8866", ("Zend/tests/",)),
     "standard-array": Selection(
         HERE.parent / "shards/standard-array/php-8.4.29.sha256", 100, 30, (1,),
         "24bf3246db1bd66da5f1fc6294a5f25c72dfd00a16a9d0f802741736e6f06b9f",
-        "ext/standard/tests/array/"),
+        ("ext/standard/tests/array/",)),
     "standard-strings": Selection(
         HERE.parent / "shards/standard-strings/php-8.4.29.sha256", 100, 30, (1,),
         "dd5554f88f0f45bd84355e2cec299654fbdbf3617c418bd464e46cb3667dbc03",
-        "ext/standard/tests/strings/"),
+        ("ext/standard/tests/strings/",)),
     "zend-objects": Selection(
         HERE.parent / "shards/zend-objects/php-8.4.29.sha256", 100, 30, (1,),
-        "17c6533344b78507b27918c89a206dcc558198e8e47a7102963d946a0858d5a3", "Zend/tests/"),
+        "17c6533344b78507b27918c89a206dcc558198e8e47a7102963d946a0858d5a3", ("Zend/tests/",)),
+    "date-values": Selection(
+        HERE.parent / "shards/date-values/php-8.4.29.sha256", 86, 30, (1,),
+        "fde106e844e1c3433e414740efa526452d688f9d55917179cb5fb9b1626eda35", ("ext/date/tests/",)),
+    "language-classes": Selection(
+        HERE.parent / "shards/language-classes/php-8.4.29.sha256", 149, 30, (1,),
+        "53171ebc0579b97707785a539ae1dcff95dea809af7e6c5281db57252c58b04f",
+        ("tests/lang/", "tests/classes/")),
+    "reflection-symbols": Selection(
+        HERE.parent / "shards/reflection-symbols/php-8.4.29.sha256", 103, 30, (1,),
+        "f19f03e7b23eebba0bbbcc5548399e656d36b1ab13f6f83ac93fe6a14b265781",
+        ("ext/reflection/tests/",)),
+    "spl-collections": Selection(
+        HERE.parent / "shards/spl-collections/php-8.4.29.sha256", 150, 30, (1,),
+        "10d8adf58be17d1718af3a6704606f124a92a3abec32af0517679f4c2e6d8b4b", ("ext/spl/tests/",)),
+    "standard-math": Selection(
+        HERE.parent / "shards/standard-math/php-8.4.29.sha256", 57, 30, (1,),
+        "2a52a3b699984b55ea62d2d84cc978740216a27f07ab26013a2969ac82a71497",
+        ("ext/standard/tests/math/",)),
+    "bcmath-values": Selection(
+        HERE.parent / "shards/bcmath-values/php-8.4.29.sha256", 117, 30, (1,),
+        "b9bd8cc171d45155be03c4417c6cc44255c86ac5fd004b17645fb959f343ee3f",
+        ("ext/bcmath/tests/",)),
 }
 LEGACY = {"upstream", "stdlib"}
 MODES = ("run", "vm", "embedded")
@@ -79,7 +101,8 @@ def reviewed(name, version, pins):
         digest, path = line.split("  ", 1)
         require(path not in expected and pins.get(path) == digest, "invalid reviewed pin")
         if name not in LEGACY:
-            require(policy.scope.endswith("/") and path.startswith(policy.scope),
+            require(all(prefix.endswith("/") for prefix in policy.scopes)
+                    and path.startswith(policy.scopes),
                     f"out-of-scope pin for {name}: {path}")
         expected[path] = digest
     require(len(expected) == policy.size > 0, "incomplete reviewed manifest")

@@ -14,7 +14,7 @@ implement every header syntax or test an integration with WordPress.
 ## Reproduce
 
 Run from the repository root with Python 3.9+, a C toolchain, Rust and
-the [embedded SDK](../../../docs/embedded.md). The first check needs
+the [embedded SDK](https://nwidart.github.io/phpc/guides/embedded/). The first check needs
 only Python. The rest can run offline with cached Cargo dependencies.
 
 ~~~sh
@@ -59,7 +59,7 @@ inactive `Hello`. Failure must leave no activation file.
 
 On macOS arm64 with PHP 8.4.29, I ran the probe with phpc at `3a4be3c`
 and an SDK built before #135, then at `d84c134` with the
-[arena loader](../../../docs/embedded-arena.md) SDK. Each build contained
+[arena loader](https://nwidart.github.io/phpc/explanation/embedded-arena/) SDK. Each build contained
 11 VM modules and zero resources. Both runs produced the same diagnostics
 and state. Stock and moved metadata agreed on all nine candidates.
 The table shows fresh activation.
@@ -94,6 +94,6 @@ file. The prefix can include executable code, partial lines and unrelated
 strings, even an entire small plugin. Returning a reconstructed comment
 would change offsets, length and contents for other readers. Arbitrary
 reads, seeks and source inspection require the original bytes. Shipping
-them would violate the [source-free contract](../../../docs/source-free.md#logical-paths).
+them would violate the [source-free contract](https://nwidart.github.io/phpc/guides/source-free/#logical-paths).
 Compiled modules remain includable, and their strings and bytecode can
 still be inspected. This experiment provides no secrecy guarantee.

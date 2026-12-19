@@ -1,8 +1,10 @@
-# Binding guards in generated C
+---
+title: Binding guards in generated C
+---
 
 A linked file can be present in a bundle before PHP executes its declarations.
 When a kernel inlines a call that needs a runtime binding check, the
-[backend](../src/backend.rs) records the check as it emits the call site.
+[backend](https://github.com/nWidart/phpc/blob/main/src/backend.rs) records the check as it emits the call site.
 It combines those requirements across all selected kernels in the module.
 
 - A function lookup adds `phpc_bound`.
@@ -20,6 +22,6 @@ the original PHP body runs, including any error or autoload side effect.
 JSON readers, Laravel features and VM loaders keep their own selection rules.
 
 Run `cargo test --locked --bin phpc build_emits_only_the_binding_guards`
-to check all four combinations. The [test](../src/backend/tests.rs) compiles
+to check all four combinations. The [test](https://github.com/nWidart/phpc/blob/main/src/backend/tests.rs) compiles
 each generated module, compares output with stock PHP and checks the trace
 before and after loading the dependency.

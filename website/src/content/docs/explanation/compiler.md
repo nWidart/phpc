@@ -20,7 +20,7 @@ An empty JSON array means Zend handles everything. Check stderr for skipped func
 
 A compiled loop may encounter a missing field or overflow halfway through. It can discard its private state and let Zend run the original body from the beginning. That preserves PHP’s warnings and errors. A late fallback can cost nearly two passes.
 
-[Trigger an overflow](../../tutorials/fallback/) or explore [function discovery](https://github.com/nWidart/phpc/blob/main/docs/function-discovery.md), [cross-file calls](https://github.com/nWidart/phpc/blob/main/docs/linked-calls.md) and [integer reductions](https://github.com/nWidart/phpc/blob/main/docs/integer-reductions.md).
+[Trigger an overflow](../../tutorials/fallback/) or explore [function discovery](../function-discovery/), [cross-file calls](../linked-calls/) and [integer reductions](../integer-reductions/).
 
 ## How is compatibility tested?
 

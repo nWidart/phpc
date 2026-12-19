@@ -4,7 +4,7 @@
 **Setup:** Shared macOS arm64 host, 16 logical CPUs, PHP 8.4.29, Laravel 13.46.0. Previous build `324f730`.\
 **Status:** Current.
 
-The [dispatch option](../../docs/composer.md#callable-dispatch-and-request-patterns) specializes plain callable dependencies and single-pattern requests. The [authentication fixture](auth.php) independently combines read, write and search permission checks with POSIX access. Each request still clears the path cache, calls lstat and checks directory type, owner, mode and the original device and inode. A missing posix_access falls back to the three individual checks. No access result is cached.
+The [dispatch option](https://nwidart.github.io/phpc/guides/composer-builds/#callable-dispatch-and-request-patterns) specializes plain callable dependencies and single-pattern requests. The [authentication fixture](auth.php) independently combines read, write and search permission checks with POSIX access. Each request still clears the path cache, calls lstat and checks directory type, owner, mode and the original device and inode. A missing posix_access falls back to the three individual checks. No access result is cached.
 
 ## Single worker
 

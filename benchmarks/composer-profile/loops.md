@@ -12,7 +12,7 @@ The [earlier run](README.md) trained on a domestic quote for three parcels.
 The profile recorded one call to `Shipping\domestic` and none to
 `Shipping\express`. The previous compiler left the express calculation in
 PHP. The new compiler keeps it because the body iterates over the input.
-This applies to [other eligible loops](../../docs/profile-guided.md#read-the-decisions)
+This applies to [other eligible loops](https://nwidart.github.io/phpc/guides/profile-guided/#read-the-decisions)
 too. Call counts alone cannot predict how long the next loop will run.
 
 The [driver](run.py) used the same staged Composer app and domestic training
