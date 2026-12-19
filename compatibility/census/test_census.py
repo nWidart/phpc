@@ -1,0 +1,224 @@
+"""Synthetic Git inputs and driver reports. No PHP installation or execution."""
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import evidence
+import inventory
+from verdicts import totals, verdict
+
+
+VERSION = "8.4.29"
+REVISION = "a" * 40
+COMPILER = "b" * 64
+
+
+class InventoryTests(unittest.TestCase):
+    def test_git_object_identity_and_count(self):
+        blob = b"synthetic\0\n"
+        oid = hashlib.sha1(b"blob %d\0" % len(blob) + blob).hexdigest().encode()
+        record = b"100755 blob " + oid + b"\tsapi/cli/a.phpt\0"
+        tree = record + record.replace(b"sapi/cli", b"ext/json") + b"ignore.php\0"
+        batch = (oid + b" blob %d\n" % len(blob) + blob + b"\n") * 2
+        tag = REVISION.encode()
+        with patch.dict(inventory.RELEASES, {VERSION: (REVISION, 2)}):
+            with patch.object(inventory, "git", side_effect=[tag, tree, batch]):
+                pins = inventory.scan(".", VERSION)
+                digest = hashlib.sha256(blob).hexdigest()
+                self.assertEqual(pins, {"sapi/cli/a.phpt": digest, "ext/json/a.phpt": digest})
+            for bad in ([b"0" * 40], [tag, record], [tag, record * 2],
+                        [tag, tree.replace(b"100755", b"120000")],
+                        [tag, tree, batch.replace(blob, b"X" * len(blob))],
+                        [tag, tree, batch[:-1]]):
+                with patch.object(inventory, "git", side_effect=bad), self.assertRaises(ValueError):
+                    inventory.scan(".", VERSION)
+
+    def test_shards_are_stable_complete_and_bound_to_paths(self):
+        paths = ["sapi/fpm/x.phpt", "ext/a/a.phpt", "ext/b/a.phpt", "Zend/z.phpt"]
+        paths.extend(f"tests/{i:03}.phpt" for i in range(257))
+        pins = dict.fromkeys(paths, COMPILER)
+        shards = dict(inventory.shards(pins))
+        self.assertEqual(list(shards), ["Zend/001", "ext/a/001", "ext/b/001",
+                                       "sapi/fpm/001", "tests/001", "tests/002"])
+        self.assertEqual(len(shards["tests/001"].splitlines()), 256)
+        self.assertEqual(shards["tests/002"], f"{COMPILER}  tests/256.phpt\n".encode())
+        self.assertEqual(shards, dict(inventory.shards(dict(reversed(list(pins.items()))))))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(inventory, "HERE", Path(tmp)):
+            (Path(tmp) / f"php-{VERSION}.shards").write_bytes(inventory.manifest(VERSION, pins))
+            with patch.object(inventory, "scan", return_value=pins):
+                self.assertEqual(inventory.inventory(".", VERSION), pins)
+                pins["tests/other.phpt"] = pins.pop("tests/256.phpt")
+                with self.assertRaisesRegex(ValueError, "frozen"):
+                    inventory.inventory(".", VERSION)
+
+    def test_frozen_release_totals(self):
+        for version, (commit, count) in inventory.RELEASES.items():
+            header, *lines = (inventory.HERE / f"php-{version}.shards").read_text().splitlines()
+            self.assertEqual(header, f"php-{version} {commit} {count}")
+            self.assertEqual(sum(int(line.split()[1]) for line in lines), count)
+            self.assertEqual(len({line.split()[2] for line in lines}), len(lines))
+
+
+def report(name, rows):
+    def counts(field, *keys):
+        return {key: sum(r.get(field) == key for r in rows) for key in keys}
+
+    runtime = dict(version=VERSION, os="Linux", machine="x86_64", int_size=8, zts=False,
+                   debug=False, modules={"core": VERSION}, libraries={"pcre": "10", "timezone": "1"},
+                   php_sha256="1" * 64, php_config_sha256="2" * 64, opcache_sha256="3" * 64)
+    sdk = dict(version=f"phpc-{VERSION}-linux-x86_64-v2", runtime=runtime,
+               libphpc_sha256="4" * 64, registry_sha256="5" * 64, producer_sha256="6" * 64)
+    return dict(php="/private/php", phpc="/private/phpc", root="/private/src", version=VERSION,
+                phpc_sha256=COMPILER, compiler_revision=REVISION, runtime=runtime, sdk=sdk,
+                local=False, files=False, baseline="sdk", auto_extensions=False,
+                jobs=1, timeout=30 if name == "upstream" else 45, allow_unlimited_memory=False,
+                results=[dict(row, verdict=verdict(row)) for row in rows], verdicts=totals(rows),
+                modes={m: counts(m, "PASS", "FAIL") for m in evidence.MODES},
+                pack_diagnostics=counts("pack_diagnostic", "MATCH", "DIFFER"),
+                summary=dict(selected=len(rows), **counts("status", "PASS", "FAIL", "SKIP", "UNSUPPORTED")))
+
+
+def encode(data):
+    return json.dumps(data).encode()
+
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.pins = {"sapi/cli/unmeasured.phpt": COMPILER}
+        self.rows = {}
+        for name, (path, *_) in evidence.SELECTIONS.items():
+            rows = []
+            for line in path.read_text().splitlines():
+                digest, test = line.split("  ", 1)
+                self.pins[test] = digest
+                rows.append(dict(test=test, sha256=digest, status="PASS", stock_exit=0,
+                                 run="PASS", vm="PASS", embedded="PASS"))
+            self.rows[name] = rows
+        stub = patch.object(evidence, "inventory", return_value=self.pins)
+        stub.start()
+        self.addCleanup(stub.stop)
+
+    def run_import(self, **reports):
+        return evidence.census(VERSION, ".", REVISION, {k: encode(v) for k, v in reports.items()})
+
+    def test_exact_overlap_is_idempotent_conflicts_fail(self):
+        upstream = report("upstream", self.rows["upstream"])
+        stdlib = report("stdlib", self.rows["stdlib"])
+        result = self.run_import(upstream=upstream, stdlib=stdlib)
+        self.assertEqual(result["counts"]["pass"], 146)
+        self.assertEqual(result["counts"]["unmeasured"], 1)
+        self.assertNotIn("/private", json.dumps(result))
+        self.assertEqual(self.run_import(stdlib=stdlib, upstream=upstream), result)
+        overlap = {r["test"] for r in upstream["results"]}
+        next(r for r in stdlib["results"] if r["test"] in overlap)["stock_exit"] = 255
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            self.run_import(upstream=upstream, stdlib=stdlib)
+
+    def test_partition_and_denominators(self):
+        rows = self.rows["stdlib"]
+        rows[0].update(status="FAIL", embedded="FAIL", reason="embedded exit 1 (stock 0)")
+        rows[1].update(status="FAIL", vm="FAIL", stock_exit=255, pack_diagnostic="MATCH",
+                       reason="vm pack exit 255, stdout ...")
+        rows[2].update(status="FAIL", vm="FAIL", expectations={"vm": "MATCH"},
+                       reason="vm stdout byte 3, stock ...")
+        for i, status in enumerate(("SKIP", "UNSUPPORTED", "FAIL"), 3):
+            rows[i] = dict(test=rows[i]["test"], sha256=rows[i]["sha256"], status=status,
+                           reason="stock EXPECT mismatch" if status == "FAIL" else "unavailable")
+        rows[6].update(status="FAIL", vm="FAIL", reason="vm exec timed out after 45s")
+        rows[7].update(stock_exit=255)  # A verified nonzero exit is still strict agreement.
+        result = self.run_import(stdlib=report("stdlib", rows))
+        self.assertEqual(result["counts"], {
+            "pass": 57, "comparison_failure": 1, "matching_rejection": 1, "expectation_only": 1,
+            "skip": 1, "unsupported": 1, "harness_error": 2, "unmeasured": 83})
+        self.assertEqual(result["verified_coverage"]["total"], 147)
+        self.assertEqual(result["tested_agreement"]["total"], 59)
+        self.assertEqual(result["tested_agreement"]["matches"], 57)
+        self.assertIsNone(evidence.ratio(0, 0)["percent"])
+
+    def test_incomplete_or_contradictory_evidence(self):
+        data = report("stdlib", self.rows["stdlib"])
+        for key in ("run", "vm", "embedded", "stock_exit", "verdict", "sha256", "test"):
+            bad = deepcopy(data)
+            del bad["results"][0][key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.run_import(stdlib=bad)
+        for edit in (dict(vm="FAIL"), dict(stock_exit=True), dict(test="../bad.phpt"),
+                     dict(sha256=COMPILER), dict(reason="vm pack exit 255"), dict(pack="PASS"),
+                     dict(fixtures={}), dict(stock_expectation="DIFFER"), dict(expectations={})):
+            bad = deepcopy(data)
+            bad["results"][0].update(edit)
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                self.run_import(stdlib=bad)
+        rows = self.rows["stdlib"]
+        for invalid in (rows[:-1], [rows[1], *rows[1:]], [*rows, self.rows["upstream"][0]]):
+            with self.assertRaises(ValueError):
+                self.run_import(stdlib=report("stdlib", invalid))
+        with self.assertRaises(ValueError):
+            evidence.decode(b'{"results":[{"vm":"FAIL","vm":"PASS"}]}')
+
+    def test_packing_cannot_substitute_for_execution(self):
+        rows = self.rows["stdlib"]
+        rows[0].pop("vm")
+        rows[0]["pack"] = "PASS"
+        with self.assertRaises(ValueError):
+            self.run_import(stdlib=report("stdlib", rows))
+        rows[0].pop("pack")
+        rows[0].update(vm="FAIL", status="FAIL", reason="vm pack exit 1, stdout ...")
+        result = self.run_import(stdlib=report("stdlib", rows))
+        self.assertEqual(result["counts"]["harness_error"], 1)
+        self.assertEqual(result["tested_agreement"]["total"], 63)
+
+    def test_no_completed_comparisons(self):
+        rows = [dict(test=r["test"], sha256=r["sha256"], status="SKIP", reason="skip")
+                for r in self.rows["stdlib"]]
+        result = self.run_import(stdlib=report("stdlib", rows))
+        self.assertEqual(result["verified_coverage"], dict(matches=0, total=147, percent=0))
+        self.assertEqual(result["tested_agreement"], dict(matches=0, total=0, percent=None))
+
+    def test_identity_and_fingerprint_guards(self):
+        upstream = report("upstream", self.rows["upstream"])
+        data = report("stdlib", self.rows["stdlib"])
+        for key in ("runtime", "sdk", "phpc_sha256", "compiler_revision", "modes", "summary", "verdicts"):
+            bad = deepcopy(data)
+            del bad[key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.run_import(stdlib=bad)
+        for edit in (dict(baseline="host"), dict(timeout=30), dict(jobs=2), dict(version="8.3.38"),
+                     dict(auto_extensions=True), dict(compiler_revision="c" * 40),
+                     dict(phpc_sha256="d" * 64), dict(sdk=dict(data["sdk"], registry_sha256="e" * 64)),
+                     dict(summary=dict(data["summary"], FAIL=False)), dict(resource_env={})):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                self.run_import(upstream=upstream, stdlib=dict(data, **edit))
+        data["runtime"]["libraries"]["pcre"] = "11"
+        with self.assertRaisesRegex(ValueError, "mixed"):
+            self.run_import(upstream=upstream, stdlib=data)
+        data["sdk"]["version"] = f"phpc-{VERSION}-darwin-aarch64-v2"
+        with self.assertRaisesRegex(ValueError, "SDK identity"):
+            self.run_import(stdlib=data)
+
+    def test_null_revision_requires_bound_external_provenance(self):
+        data = report("stdlib", self.rows["stdlib"])
+        data["compiler_revision"] = None
+        raw = encode(data)
+        provenance = dict(compiler_revision=REVISION, phpc_sha256=COMPILER, source="build log",
+                          reports={"stdlib": hashlib.sha256(raw).hexdigest()})
+        args = VERSION, ".", REVISION, {"stdlib": raw}
+        self.assertEqual(evidence.census(*args, provenance)["provenance"], "external")
+        for bad in (None, {}, dict(provenance, source=" "), dict(provenance, reports={}),
+                    dict(provenance, compiler_revision="b" * 40), dict(provenance, phpc_sha256="c" * 64)):
+            with self.assertRaises(ValueError):
+                evidence.census(*args, bad)
+        with self.assertRaises(ValueError):
+            evidence.census(VERSION, ".", REVISION, {"stdlib": raw + b" "}, provenance)
+        other = encode(dict(data, compiler_revision="d" * 40))
+        provenance["reports"]["stdlib"] = hashlib.sha256(other).hexdigest()
+        with self.assertRaisesRegex(ValueError, "revision mismatch"):
+            evidence.census(VERSION, ".", REVISION, {"stdlib": other}, provenance)
+
+
+if __name__ == "__main__":
+    unittest.main()
