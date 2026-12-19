@@ -136,7 +136,7 @@ The helper uses one worker and a 45-second deadline per subprocess.
 | `extension-cases.json` | Six [pinned extension fixtures](../extensions/PHPT.md#reviewed-offline-fixtures) match the host CLI in run and VM |
 
 The same command runs the [offline application fixture](../applications/README.md)
-including a modified asset, and the [Rust extension tests](https://nwidart.github.io/phpc/guides/explicit-extensions/)
+including a modified asset, and the [Rust extension tests](https://nwidart.github.io/phpc/guides/extensions/)
 against the selected PHP. Platform-specific extension checks depend on the
 modules installed. The macOS shared module checks require a separate `intl.so`.
 The VM and standalone Rust integration tests run in the same gate.
@@ -166,7 +166,7 @@ report comparator.
 
 ## macOS standalone smoke check
 
-The [standalone smoke artifact](https://nwidart.github.io/phpc/guides/explicit-extensions/) uses the extracting
+The [standalone smoke artifact](https://nwidart.github.io/phpc/guides/extensions/) uses the extracting
 standalone launcher and `/usr/bin/sandbox-exec`, which exist only on macOS.
 For each PHP minor, the `smoke-macos` job installs Homebrew PHP on `macos-15`,
 builds the smoke artifact with a release-mode compiler and uploads the tool and

@@ -35,7 +35,7 @@ Build commands need a new output path. The Docker starter can also restore missi
 | `phpc standalone [--composer\|--composer-vm] ... <script.php> <new-executable>` | Builds an executable with the macOS extracting launcher. See [standalone](../../guides/executable/#macos-launcher). |
 | `phpc pack [--local\|--files] <script.php> <new-directory> [modules...]` | Packs compiled Zend modules into a bundle directory. See [bundles](../../guides/bundles/). |
 | `phpc exec <directory> [args...]` | Runs a bundle made by `pack`. |
-| `phpc extensions [--extension-dir DIR]` | Prints the PHP extensions available to phpc, as JSON. See [extensions](../../guides/explicit-extensions/). |
+| `phpc extensions [--extension-dir DIR]` | Prints the PHP extensions available to phpc, as JSON. See [extensions](../../guides/extensions/). |
 
 `run`, `discover`, `pack` and `standalone` also accept `--extensions name[,name...]` and `--extension-dir DIR` before their other arguments.
 
