@@ -292,8 +292,11 @@ is unchanged.
   PHP trim whitespace removed and CRLF converted to LF. For stock exit
   codes 129 through 159 the oracle appends the upstream `Termsig` line.
   This changes only the expectation check. The differential uses raw output
-  and status. EXPECTF supports `%% %e %s %S %a %A %w %i %d %x %f %c`,
-  embedded NUL via `%0` and paired `%r…%r` raw regex regions. EXPECTREGEX
+  and status. EXPECTF supports `%e %s %S %a %A %w %i %d %x %f %c`,
+  embedded NUL via `%0` and paired `%r…%r` raw regex regions. As in PHP 8.4.29,
+  `%%` matches two percent signs and `%%d` matches a percent sign followed
+  by digits. Placeholders also expand inside raw regions, where literal
+  slashes must be escaped as `\/`. EXPECTREGEX
   takes a PCRE body. Both use a separate time-limited PHP matcher anchored
   to the entire trimmed string with dot matching LF. Stderr is compared
   independently across modes. Merged transcripts and other SAPIs are outside

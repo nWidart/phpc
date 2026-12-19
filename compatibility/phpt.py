@@ -108,7 +108,7 @@ def parse(data, path=None, *, extra=frozenset()):
     parts = sections.get("EXPECTF", b"").split(b"%r")
     if len(parts) % 2 == 0:
         raise Unsupported("unclosed EXPECTF %r")
-    if any(re.search(rb"%(?![eisSdxfcaAw0])(?=[A-Za-z0-9])", part.replace(b"%%", b"")) for part in parts[::2]):
+    if any(re.search(rb"%(?![eisSdxfcaAw0])(?=[A-Za-z0-9])", part) for part in parts[::2]):
         raise Unsupported("unknown EXPECTF placeholder")
     return sections
 

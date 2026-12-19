@@ -361,6 +361,7 @@ Print the entry path
 
     def test_unsupported_syntax(self):
         for text in [CASE + "--FILE--\n", CASE + "--EXPECT--\n", CASE.replace("%d", "%r.*"),
+                     CASE.replace("%d", "%%q"),
                      CASE.replace("--FILE--", "--FILE_EXTERNAL--"), "garbage"]:
             with self.assertRaises(phpt.Unsupported):
                 phpt.parse(text.encode())
@@ -368,7 +369,7 @@ Print the entry path
     def test_oracle_formats(self):
         for fmt, expected, actual in [
             ("EXPECT", b"1\n2", b"1\r\n2\n"),
-            ("EXPECTF", b"%s/%d: %i %f %% [%x]", b"p/42: -2 1.2e+3 % [ab]"),
+            ("EXPECTF", b"%s/%d: %i %f %% [%x]", b"p/42: -2 1.2e+3 %% [ab]"),
             ("EXPECTREGEX", rb"yes|no", b"yes"),
         ]:
             phpt.check_expectation({fmt: expected}, actual, self.root, 3)
@@ -624,6 +625,22 @@ for fd in (1, 2):
         (self.root / "x").symlink_to(self.base, target_is_directory=True)
         with self.assertRaisesRegex(phpt.Unsupported, "symlinked include directory"):
             phpt.fixtures(self.root / "x.phpt", b"<?php set_include_path(__DIR__.'/x');")
+
+    def test_expectf_literal_bytes_and_token_boundaries(self):
+        for pattern, actual, wrong in [
+            (b"%%", b"%%", b"%"),
+            (b"%%e", b"%" + os.fsencode(os.sep), b"%e"),
+            (b"%%d", b"%42", b"%d"),
+            (b"%%%d", b"%%42", b"%42"),
+            (b"%%r[A-Z]+%r%%", b"%AB%%", b"%AB%"),
+            (b"a/\x01%d", b"a/\x0142", b"a/\x0242"),
+            (b"%r\x01+%%\\/%d%r", b"\x01\x01%%/42", b"\x01%/42"),
+        ]:
+            with self.subTest(pattern=pattern):
+                sections = phpt.parse(CASE.encode().replace(b"answer=%d", pattern))
+                phpt.check_expectation(sections, actual, self.root, 3)
+                with self.assertRaises(phpt.ExpectationMismatch):
+                    phpt.check_expectation(sections, wrong, self.root, 3)
 
     def test_expectf_raw_regions_and_nul(self):
         fmt = {"EXPECTF": rb"literal. %r[A-Z]{2}%r%0%d"}
