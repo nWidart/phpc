@@ -209,6 +209,16 @@
     "note": "Domestic-only training left the express calculation in PHP. Two-rate quotes took 10.4% longer than default and lost all 30 pairs. The domestic route and four controls showed no clear gain."
   },
   {
+    "source": "coverage/composer-dispatch",
+    "published": "2026-12-19T20:42:28+01:00",
+    "commit": "8e925c2",
+    "group": "native",
+    "outcome": "baseline",
+    "metric": "Historical native calls per CLI invocation · higher means more calls completed natively",
+    "rows": [["Monolog", 2], ["PHP-Parser", 4], ["PSR-7", 3]],
+    "note": "Nine of 1,199 observed calls completed natively. All nine came from application code. The separate opt-in request-target workload is excluded from this total."
+  },
+  {
     "source": "coverage/static-calls",
     "published": "2026-12-18T19:03:07+01:00",
     "measured": "2026-12-18",
