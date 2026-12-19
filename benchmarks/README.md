@@ -8,11 +8,12 @@ The [same-class method comparison](coverage/method-calls.md) measures direct get
 
 ## Where phpc stands
 
-The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` in one session. The linked pages hold earlier runs and their detailed experiments.
+The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` in one session, except where the Page column names another report. The linked pages hold earlier runs and their detailed experiments.
 
 | Workload | Result | Page |
 |---|---|---|
 | Integer loop compiled as a whole | 0.568 ns vs 21.61 ns per iteration in plain PHP (38×). With tracing JIT, tied with hand-inlined PHP. | [re-run](rerun-2026-12-18.md#removing-calls-from-the-inner-loop) |
+| One short native call | Regression: 20.57 ns vs 14.61 ns per warm call to `clamp()` in plain PHP, 5.19 vs 3.88 ns with tracing JIT. Ordinary PHP calls in a build cost the same as stock. Measured at `9cd82b1`. | [single call](single-call/2026-12-19.md) |
 | Loop over an empty order | Stock PHP wins: 17.99 ns vs 25.45 ns. Native medians win from one line per order. | [re-run](rerun-2026-12-18.md#order-size) |
 | Two one-line arrow functions per iteration | Regression: 2.98 ms vs 1.85 ms per warm batch for stock PHP. `PHPC_COST_MODEL=1` keeps them in Zend. | [re-run](rerun-2026-12-18.md#default-runner-and-dynamic-control) |
 | 150,000 JSON orders in one process | 99 ms, vs 217 ms for `php -n` and 269 ms for FrankenPHP. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
@@ -27,6 +28,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [Single-call overhead](single-call/2026-12-19.md) | Cold process, first call and warm cost of one native hit, one guard fallback and one ordinary PHP call against stock PHP, with Homebrew and SDK PHP. |
 | [Embedded CLI build cost](embedded-link.md) | Separate compiler and linker time across independent builds of three PHPTs. |
 | [Native time in ten CLI fixtures](coverage/attribution/results.md) | Successful and failed handler time, remaining entry time and observer overhead under default and cost-model selection. |
 | [Laravel HTTP under a binary size cap](web/module-budget.md) | Compare automatic and JSON-trained module selection with 4 MiB of headroom on JSON and Blade. |
