@@ -126,9 +126,21 @@ pub fn producer(
     }
     let producer = root.join("producer");
     let mut cc = Command::new("cc");
-    cc.current_dir(root).args(crate::backend::includes()?);
+    let includes = crate::backend::includes()?;
+    cc.current_dir(root).args(&includes);
     if selected.is_some() {
-        cc.arg("selected.c");
+        // Both links need the exact same registry. Compile it once in the
+        // private build directory, never across invocations or SDKs.
+        if !crate::backend::run_cc(Command::new("cc").current_dir(root).args(&includes).args([
+            "-O2",
+            "-c",
+            "selected.c",
+            "-o",
+            "selected.o",
+        ]))? {
+            return Err("cannot compile embedded PHP extension registry".into());
+        }
+        cc.arg("selected.o");
     }
     if web {
         fs::write(root.join("profile.h"), include_str!("web/profile.h"))?;
