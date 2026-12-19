@@ -4,6 +4,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import reviewed
 from reviewed import evidence, require
 
 ROOT = Path(__file__).resolve().parents[2]
+REGISTRY = {p.manifest.relative_to(ROOT).as_posix(): name for name, p in evidence.SELECTIONS.items()}
 SMOKE = ("Zend/tests/add_002.phpt", "Zend/tests/arg_unpack/string_keys.phpt",
          "Zend/tests/array_unpack/ref1.phpt", "Zend/tests/arrow_functions/004.phpt")
 # Only narrow paths with a known owner. Shared compiler and SDK inputs fan out.
@@ -29,7 +31,8 @@ FOCUS = {
     "zend-calls zend-types": ("tests/deep_calls.rs", "tests/linked_calls.rs", "tests/closures.rs"),
     "upstream stdlib json-filter": ("src/json.c", "src/parser/json.rs", "tests/json.rs"),
 }
-VM = {"src/vm.c", "src/vm.rs", "src/vm/files.rs", "src/project_vm.c", "tests/vm.rs"}
+VM = {"tests/vm.rs"}  # The actual VM loaders are shared with embedded applications.
+NEW_SHARD = re.compile(r"compatibility/shards/([a-z0-9]+(?:-[a-z0-9]+)*)/php-8\.4\.29\.sha256")
 
 
 def changes(revision, repo=ROOT):
@@ -45,14 +48,50 @@ def changes(revision, repo=ROOT):
     return base, head, [p.decode(errors="surrogateescape") for p in raw.split(b"\0") if p]
 
 
-def select(paths, manifests):
-    registry = {p.manifest.relative_to(ROOT).as_posix(): name
-                for name, p in evidence.SELECTIONS.items()}
+def awaiting_registration(paths, base, revision, repo, manifests, root=ROOT):
+    """Allow only additions. Never stage unregistered cases for execution."""
+    candidates = [p for p in paths if NEW_SHARD.fullmatch(p)]
+    if not candidates:
+        return {}
+    added = subprocess.check_output(["git", "-C", root, "diff", "--no-renames", "--diff-filter=A",
+                                     "--name-only", "-z", base, revision, "--", *candidates])
+    additions = set(added.split(b"\0"))
+    pending = sorted(p for p in candidates if p.encode() in additions)
+    if not pending:
+        return {}
+    inventory = evidence.inventory(repo, reviewed.VERSION)
+    claimed = {p for group in manifests.values() for p in group}
+    # Earlier pin-only PRs also own their cases before registration.
+    for file in (root / "compatibility/shards").glob("*/php-8.4.29.sha256"):
+        require(file.resolve(strict=True) == file and file.is_file(), "unsafe shard path")
+        if file.relative_to(root).as_posix() not in pending:
+            claimed.update(line.split("  ", 1)[1] for line in file.read_text().splitlines())
+    result = {}
+    for path in pending:
+        file = root / path
+        require(file.resolve(strict=True) == file and file.is_file(), "unsafe new shard")
+        raw = file.read_bytes().decode()
+        require(raw.endswith("\n"), "expected nonempty LF-terminated pins")
+        lines = raw[:-1].split("\n")
+        for line in lines:
+            digest, sep, test = line.partition("  ")
+            require(sep and inventory.get(test) == digest, f"invalid PHP release pin in {path}")
+            require(test not in claimed, f"duplicate or overlapping pin in {path}: {test}")
+            claimed.add(test)
+        result[path] = len(lines)
+    return result
+
+
+def select(paths, manifests, pending=None):
+    pending = pending or {}
+
     focused, pins, broad, vm, invalid = set(), set(), [], [], []
     json_change = bool(set(paths).intersection(FOCUS["upstream stdlib json-filter"]))
     for path in sorted(set(paths)):
-        if path in registry:
-            pins.add(registry[path])
+        if path in pending:
+            broad.append(path)
+        elif path in REGISTRY:
+            pins.add(REGISTRY[path])
         elif path.startswith("compatibility/") and path.endswith((".sha256", ".shards")):
             invalid.append(path)
         elif path in VM:
@@ -61,7 +100,7 @@ def select(paths, manifests):
             continue
         else:
             group = next((names for names, files in FOCUS.items() if path in files), None)
-            owner = next((name for prefix, name in registry.items()
+            owner = next((name for prefix, name in REGISTRY.items()
                           if path.startswith(prefix.rsplit("/", 1)[0] + "/")), None)
             if owner:
                 focused.add(owner)
@@ -116,6 +155,9 @@ def select(paths, manifests):
         owned = [c for c in cases.values() if c["selection"] == item["selection"]]
         item["planned"] = dict(run=len(owned), vm=len(owned),
                                embedded=sum(c["embedded"] for c in owned))
+    for path, count in pending.items():
+        skipped.append(dict(selection=NEW_SHARD.fullmatch(path)[1], reason="awaiting registration",
+                            excluded=count))
     return dict(selected=selected, skipped=skipped, invalid_pins=invalid,
                 broad_inputs=broad, vm_inputs=vm), cases
 
@@ -184,7 +226,9 @@ def execute(data, repo, directory, image):
     data.update(changed=paths, reason="manifest or PHP inventory verification failed")
     manifests = reviewed.stage_cases(repo.resolve(strict=True), directory)
     directory.chmod(0o755)
-    plan, cases = select(paths, manifests)
+    data["reason"] = "new shard pin validation failed"
+    pending = awaiting_registration(set(paths) - REGISTRY.keys(), data["base"], revision, repo, manifests)
+    plan, cases = select(paths, manifests, pending)
     data.update(plan)
     data["reason"] = "unsupported or unregistered pins"
     data["counts"]["selected"] = len(cases)

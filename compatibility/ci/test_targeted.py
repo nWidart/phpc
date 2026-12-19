@@ -86,8 +86,8 @@ class TargetedTests(unittest.TestCase):
             self.assertLess(len(cases), sum(map(len, self.manifests.values())) // 2)
             self.assertTrue(all(any(cases[p]["embedded"] for p in group if p in cases)
                                 for group in self.manifests.values()))
-        _, vm = self.plan("src/vm.c")
-        _, shared = self.plan("src/vm.c", "src/lib.rs")
+        _, vm = self.plan("tests/vm.rs")
+        _, shared = self.plan("src/vm.c")
         self.assertLess(sum(c["embedded"] for c in vm.values()), sum(c["embedded"] for c in shared.values()))
         for path, case in vm.items():
             if path in reviewed.REJECTIONS or path in reviewed.DUMPS:
@@ -105,6 +105,42 @@ class TargetedTests(unittest.TestCase):
         for path in ["compatibility/shards/new/php-8.4.29.sha256", "compatibility/runtime/upstream.sha256",
                      "compatibility/census/php-8.3.38.shards"]:
             self.assertEqual(self.plan(path, "src/lib.rs")[0]["invalid_pins"], [path])
+
+    def test_only_new_disjoint_release_pins_may_await_registration(self):
+        path = "compatibility/shards/new/php-8.4.29.sha256"
+        test = "Zend/tests/new.phpt"
+        digest = "f" * 64
+        line = f"{digest}  {test}\n"
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(subprocess, "check_output", return_value=path.encode() + b"\0") as diff, \
+                patch.object(evidence, "inventory", return_value={test: digest}):
+            root = Path(tmp).resolve()
+            file = root / path
+            file.parent.mkdir(parents=True)
+
+            def validate():
+                return targeted.awaiting_registration([path], "base", REVISION, root, self.manifests, root)
+
+            file.write_text(line)
+            pending = validate()
+            plan, cases = targeted.select([path], self.manifests, pending)
+            self.assertEqual(len(plan["selected"]), len(self.manifests))
+            self.assertEqual(plan["skipped"], [dict(selection="new", reason="awaiting registration", excluded=1)])
+            self.assertNotIn(test, cases)
+            self.assertFalse(plan["invalid_pins"])
+            for bad in ("", line.rstrip(), line.replace("  ", " "), line + line, "0" + line[1:]):
+                file.write_text(bad)
+                with self.assertRaises(ValueError):
+                    validate()
+            file.write_text(line)
+            earlier = file.parent.parent / "earlier" / file.name
+            earlier.parent.mkdir()
+            earlier.write_text(line)
+            with self.assertRaisesRegex(ValueError, "overlapping"):
+                validate()
+            diff.return_value = b""
+            self.assertEqual(validate(), {})
+            self.assertEqual(self.plan(path)[0]["invalid_pins"], [path])
 
     def driver(self, batch, paths, *args):
         rows = [dict(test=p, sha256=self.cases[p]["sha256"], status="PASS", stock_exit=0,

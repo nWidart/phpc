@@ -12,8 +12,13 @@ the job.
 
 The [selector](targeted.py) uses the current [reviewed registry](../census/evidence.py).
 It verifies the PHP 8.4.29 tag, inventory, manifest digests, scopes, overlaps
-and staged bytes with the same checks as the census. Unregistered or unsupported
-changes to compatibility SHA-256 manifests and inventory pins fail the job.
+and staged bytes with the same checks as the census. New files at
+`compatibility/shards/<name>/php-8.4.29.sha256` can precede registration.
+The job checks each LF-terminated digest and path against the pinned release
+and rejects duplicates and overlaps with registered or pending selections.
+It marks valid additions as awaiting registration and runs the broad sample
+without staging the new cases. Edits or deletions of unregistered pins and
+unsupported changes to compatibility manifests or inventory pins fail the job.
 Deleting or corrupting a registered manifest also fails verification.
 
 1. Four fixed upstream cases cover addition, argument unpacking, array
@@ -23,7 +28,8 @@ Deleting or corrupting a registered manifest also fails verification.
    JSON changes also include all JSON cases from the two legacy manifests.
    Files under a registered selection directory target that selection.
    A changed registered manifest requests all its cases in all modes.
-3. VM paths add four cases per selection in run and VM modes. Shared inputs,
+3. The VM test file adds four cases per selection in run and VM modes.
+   Shared inputs, including VM loaders,
    unknown paths and an empty diff add four per selection with at least one
    embedded case per selection. Focused samples also include at least one
    embedded case. Markdown alone adds nothing to the smoke sample.
