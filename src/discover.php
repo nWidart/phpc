@@ -61,6 +61,27 @@ function addCode(string $file): void {
     $requiredCode[relative($file)] = true;
 }
 
+// Policy paths name one existing file each, spelled exactly as on disk, that
+// automatic discovery missed. Never expand a directory, pattern or alias.
+function addExplicit(string $file): void {
+    global $files;
+    if ($file === '' || relative($file) !== $file || strpbrk($file, "*?[]{}") !== false) {
+        throw new RuntimeException("expected an exact project-relative file: $file");
+    }
+    if (isset($files[$file])) {
+        throw new RuntimeException("already discovered, remove it from include: $file");
+    }
+    checkPath($file);
+    $dir = '.';
+    foreach (explode('/', $file) as $part) {
+        if (!in_array($part, scandir($dir), true)) {
+            throw new RuntimeException("spelling differs from the file on disk: $file");
+        }
+        $dir .= "/$part";
+    }
+    addFile($file);
+}
+
 function tree(string $dir, bool $assets, bool $views = false): void {
     $dir = relative($dir);
     checkPath($dir);
@@ -135,6 +156,7 @@ try {
         exit;
     }
     $budget = ($argv[3] ?? '') === 'budget';
+    $included = array_slice($argv, 4);
     $files = $queue = $warnings = $packages = $providers = [];
     $requiredCode = $extensions = $declaredEager = [];
     // Only authorize real package roots that pass the install-path checks below.
@@ -288,6 +310,19 @@ try {
         if (is_dir($dir)) tree($dir, false, true);
     }
     while ($queue) includes(array_pop($queue));
+    // Apply the reviewed additions after automatic discovery so a conflict
+    // with any discovered path fails, then follow their literal includes.
+    if (count($included) !== count(array_unique($included))) {
+        throw new RuntimeException('duplicate include path in resource policy');
+    }
+    foreach ($included as $file) {
+        try {
+            addExplicit($file);
+        } catch (Throwable $e) {
+            throw new RuntimeException('resource policy include: ' . $e->getMessage());
+        }
+    }
+    while ($queue) includes(array_pop($queue));
     foreach ($native as $name) {
         if (!in_array($name, $installedPackages, true)) {
             throw new RuntimeException("PHPC_NATIVE_VENDOR expected an installed package, got '$name'");
@@ -296,7 +331,8 @@ try {
     ksort($files);
     sort($packages);
     sort($warnings);
-    $report = ['entry'=>$entry, 'packages'=>$packages, 'native_packages'=>$native, 'files'=>array_keys($files),
+    sort($included);
+    $report = ['entry'=>$entry, 'included'=>$included, 'packages'=>$packages, 'native_packages'=>$native, 'files'=>array_keys($files),
                       'required_code'=>array_keys($requiredCode), 'extensions'=>(object)$extensions,
                       'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
                       'warnings'=>$warnings];

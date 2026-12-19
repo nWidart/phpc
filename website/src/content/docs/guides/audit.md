@@ -51,6 +51,7 @@ The audit runs [Composer discovery](../composer/#discovery) and PHP tokenization
 - `plan.modules` lists the entry, including an extensionless one, and discovered PHP, PHP-numbered, PHTML and INC files eligible for VM compilation. This includes the generated Composer loader, eager files, configuration, application code and vendor scripts outside the optimized class map.
 - `plan.templates` lists the subset of modules prepared by a [trusted external template compiler](https://github.com/nWidart/phpc/blob/main/examples/templates/README.md). Their logical paths remain unchanged.
 - `plan.resources` lists the original resource bytes that would remain readable.
+- `plan.included` lists the paths a resource policy [added to discovery](#add-files-that-discovery-missed). Without a policy it is empty.
 - `plan.excluded` lists the paths deliberately omitted by a resource policy. Without a policy it is empty.
 - `plan.blocked` maps each rejected file to its reason. Unprepared Blade, TPL and Twig templates, embedded compiler payloads, unparseable modules, unsupported paths and possible PHP opening tags in unclassified resources stop the strict build.
 
@@ -94,6 +95,33 @@ target/release/phpc standalone --composer-vm --no-source --policy policy.json pa
 - Unknown fields, glob patterns, repeated paths, paths outside the inventory and conflicts are errors. Omitted resources are absent from both the executable payload and its virtual directory index.
 
 The [offline exercise](https://github.com/nWidart/phpc/blob/main/tests/resource_policy.rs) removes the build tree and checks the moved executable, including both file visibility and the compiled command. Test your own application with the same policy and without access to the build tree.
+
+## Add files that discovery missed
+
+Discovery packages only PHP files from the conventional root directories and follows only literal includes. It does not see a data file read by path, such as `config/labels.ini`, or a PHP file included from a computed path, such as `include __DIR__."/partials/{$part}.php"`. Without the file, the moved executable fails where stock PHP succeeds. Discovery reports the computed include as an `unresolved include expression` warning. It reports nothing for a missed data file.
+
+List each missing file in `include`. Discovery adds only these exact paths and still never runs the project. It accepts no directories or patterns.
+
+```json
+{
+  "include": ["config/labels.ini", "partials/footer.php"]
+}
+```
+
+```sh
+target/release/phpc audit --policy policy.json path/to/main.php
+target/release/phpc standalone --composer-vm --no-source --policy policy.json path/to/main.php target/my-command
+target/release/phpc standalone --embedded --composer --policy policy.json path/to/main.php target/my-command
+```
+
+- `plan.included` repeats the list. Each file is then classified like any discovered file. A PHP, PHTML or INC file becomes a module, and discovery follows its literal includes. Any other file is a resource and is blocked if it contains `<?`. To compile an included extensionless script, also list it in `modules`.
+- Write each path relative to the Composer root, as one existing regular file, spelled exactly as on disk. Absolute paths, `.` or `..` segments, repeated slashes, glob characters, different letter case, symlinks anywhere in the path and directories are errors.
+- Discovery's exclusion list still applies. Environment files, version control directories, `auth.json`, keys and certificates, SQLite databases, logs, `storage`, `bootstrap/cache` and `node_modules` cannot be included.
+- A path that discovery already found, a repeated path and a path in both `include` and `exclude` are errors. This keeps the list limited to files discovery missed, so review it again when discovery changes.
+- The unresolved include warning remains, because discovery still cannot evaluate the expression. Without `include`, discovery and the default policy are unchanged.
+- `phpc serve` and `build --web --composer` accept the same field. Laravel preparation rejects it. Move such files into a scanned location instead.
+
+The [offline exercise](https://github.com/nWidart/phpc/blob/main/tests/policy_include.rs) compares stock PHP with moved VM and embedded executables after deleting the project. It checks exit status, stdout and stderr, and that the default policy still omits both files.
 
 ## Compile templates
 

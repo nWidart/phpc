@@ -137,7 +137,9 @@ pub fn composer(
     strict: bool,
     policy: Option<&Path>,
 ) -> Result<()> {
-    let project = crate::project::discover_with(entry, extensions)?;
+    // Only the source-free build accepts a policy, so only it adds paths.
+    let include = crate::source::policy_include(policy)?;
+    let project = crate::project::discover_with(entry, extensions, &include)?;
     executable(output, |root| {
         let target = if project_vm {
             Target::Vm
