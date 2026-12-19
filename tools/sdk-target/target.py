@@ -190,8 +190,7 @@ def build(work, sdk, info):
                 sdk_dependencies=dependencies)
 
 
-def deploy(path, sdk):
-    evidence = inspect(path, sdk["platform"], sdk["arch"])
+def execute(path, sdk):
     output = run([path], path.parent, {"PATH": ""}, "relocated executable failed")
     value, version, zts, debug, loaded = json.loads(output)
     require(value == 42 and version == sdk["php_abi"].split("-")[0]
@@ -204,10 +203,16 @@ def deploy(path, sdk):
         require(set(extensions) == available, "incomplete full registry")
     else:
         require("sqlite3" in extensions, "missing Composer extension")
+    return extensions
+
+
+def deploy(path, sdk):
+    evidence = inspect(path, sdk["platform"], sdk["arch"])
+    extensions = execute(path, sdk)
     return dict(**evidence, sha256=digest(path), extensions=extensions, relocated_empty_path=True)
 
 
-def report(source, artifacts):
+def report(source, artifacts, *, export=None):
     system, arch = host()
     require(source.is_dir() and (source / "sdk.json").is_file(), "expected SDK root with sdk.json")
     for tool in ("cc", "composer", INSPECTOR[system]):
@@ -233,6 +238,10 @@ def report(source, artifacts):
             (work / app).rename(root / app)
         shutil.rmtree(work)
         deployment = {app: deploy(root / app, info) for app in ("simple", "composer")}
+        if export is not None:
+            export.mkdir()
+            for app in deployment:
+                shutil.copyfile(root / app, export / app)
     return dict(schema_version=1, sdk=info, build=build_info, deployment=deployment,
                 external_data=dict(ca_roots=None, openssl_providers=None, application_state=None),
                 transitive_libraries=None, unbound_artifacts=unbound)
