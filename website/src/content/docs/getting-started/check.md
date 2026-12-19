@@ -21,7 +21,7 @@ sdk=/path/to/sdk
 env -u PHPC_EMBED_RUNTIME "$sdk/bin/phpc" doctor
 ```
 
-Only set `PHPC_EMBED_RUNTIME` for a [private embedded build](../../guides/executable/#build-the-toolchain-once). Point it at the installation root containing `embedded.version`, not its `bin` directory. Quote paths containing spaces. Project and temporary directories can contain spaces. The v3 SDK itself still requires a whitespace-free installation path.
+Only set `PHPC_EMBED_RUNTIME` for a [private embedded build](../../guides/toolchain/#build-the-toolchain-once). Point it at the installation root containing `embedded.version`, not its `bin` directory. Quote paths containing spaces. Project and temporary directories can contain spaces. The v3 SDK itself still requires a whitespace-free installation path.
 
 Without the SDK, use PHP 8.3 or 8.4 NTS with tokenizer available under `php -n`. For missing PHP headers or a module API mismatch, check `php -n -v`, `php-config --version` and `php-config --includes`. Put both tools from the same installation first on PATH. Matching version strings alone do not prove the module can load.
 

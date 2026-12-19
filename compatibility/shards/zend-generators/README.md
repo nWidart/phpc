@@ -111,7 +111,7 @@ memory safety or absence of leaks.
 Use Bash at the repository root with Python 3.9+, Git supporting
 `--no-lazy-fetch`, a C toolchain and macOS `sandbox-exec`. Set absolute
 paths for `PHP_SRC` (trusted, stable release checkout), `PHPC` (verified
-compiler), `PHPC_EMBED_RUNTIME` (matching [full SDK](../../../website/src/content/docs/guides/executable.md))
+compiler), `PHPC_EMBED_RUNTIME` (matching [full SDK](../../../website/src/content/docs/guides/toolchain.md))
 and `PRIVATE` (private directory outside the repository). Verify compiler
 provenance before setting its revision. Review any changed inputs again.
 

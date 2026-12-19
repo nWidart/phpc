@@ -63,7 +63,7 @@ Each case gets an untimed trace preflight. Warm construction expects 220 native 
 
 ## Reproduce
 
-Use the [embedded SDK prerequisites](https://nwidart.github.io/phpc/guides/executable/) on Apple Silicon with Xcode, Apple Clang, GNU GCC 16, PHP 8.4.29 NTS and Composer 2. Set `PHP_SRC` to a trusted php-src checkout containing `7d70f887545452179c543abf44c97d643498f62d`. Use fresh output directories and retain the configure logs. The GCC builds use the same compiler executable with the macOS SDK as sysroot. Both use the standard SDK flags including `-O2 -g0`. The generated helpers and final executable use the system `cc` in each case.
+Use the [embedded SDK prerequisites](https://nwidart.github.io/phpc/guides/toolchain/) on Apple Silicon with Xcode, Apple Clang, GNU GCC 16, PHP 8.4.29 NTS and Composer 2. Set `PHP_SRC` to a trusted php-src checkout containing `7d70f887545452179c543abf44c97d643498f62d`. Use fresh output directories and retain the configure logs. The GCC builds use the same compiler executable with the macOS SDK as sysroot. Both use the standard SDK flags including `-O2 -g0`. The generated helpers and final executable use the system `cc` in each case.
 
 ~~~sh
 set -eu

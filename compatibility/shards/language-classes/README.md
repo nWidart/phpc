@@ -128,7 +128,7 @@ without opening the file.
 Use Bash from the repository root on macOS with Python 3.9+, Git with
 `--no-lazy-fetch`, a C toolchain and `sandbox-exec`. Set `PHP_SRC` to a
 stable trusted php-src checkout, `PHPC` to the verified compiler,
-`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/executable/)
+`PHPC_EMBED_RUNTIME` to the matching [full SDK](https://nwidart.github.io/phpc/guides/toolchain/)
 and `PRIVATE` to a private directory outside the repository. Use absolute
 paths. Verify the compiler build record before exporting its revision.
 Review all sections and dependencies again before changing any pins.

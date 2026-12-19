@@ -70,7 +70,7 @@ Run `./site` with the [executable options](../../reference/web/#executable-optio
 
 See [readiness and shutdown](../../reference/web/#readiness-and-shutdown) for what the probe requires and reports, and for the response to SIGTERM and Ctrl-C.
 
-For Linux containers, use the [Docker builder and runtime pair](../docker/). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](../executable/#runtime-profile). Review licenses before redistributing the embedded runtime.
+For Linux containers, use the [Docker builder and runtime pair](../docker/). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](../toolchain/#runtime-profile). Review licenses before redistributing the embedded runtime.
 
 This server is experimental. Use it for local testing and keep it off the public internet. Check [server settings and limits](../../reference/web/) before testing beyond loopback. Terminate TLS separately.
 
@@ -159,7 +159,7 @@ phpc build --web --auto-extensions index.php lib/helper.php -o ../demo
 
 ### Build option order
 
-Build options follow the embedded CLI order. Place [`--binary-budget=BYTES`](../executable/#limit-the-final-executable-size) and any `--raw-modules=TRACE` immediately after `--web`. Without a budget, `--raw-modules` can force all modules raw. Next come [extension selection](../executable/#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then optional `--public-root DIR` for Composer applications, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
+Build options follow the embedded CLI order. Place [`--binary-budget=BYTES`](../module-storage/#limit-the-final-executable-size) and any `--raw-modules=TRACE` immediately after `--web`. Without a budget, `--raw-modules` can force all modules raw. Next come [extension selection](../executable/#select-extensions-per-application) (`--auto-extensions` and optional repeated `--extension NAME`), then supported `-d name=value` settings, then optional `--public-root DIR` for Composer applications, then `--composer` or `--trust-laravel` with an optional `--policy FILE` when needed. Put `-o FILE` last. Omitting `--auto-extensions` links the full SDK profile. Ordinary CLI executables keep forwarding all arguments, including `serve`, to the script.
 
 ## Package public assets
 
@@ -177,7 +177,7 @@ See [routing](../../reference/web/#routing-and-limits) for how the server matche
 
 [Download and verify the matching phpc SDK](../sdk/) for macOS arm64 or Linux amd64/arm64. The packaged compiler finds its own runtime. Then [try a page](#try-a-page).
 
-For development from source, build the [embedded PHP 8.4.29 NTS toolchain](../executable/#build-the-toolchain-once) for your target and export `PHPC_EMBED_RUNTIME` as shown there. Use a current v2 SDK. Add `--web` to the builder for curl and PDO MySQL. From the same phpc checkout, build the compiler and Rust server library together.
+For development from source, build the [embedded PHP 8.4.29 NTS toolchain](../toolchain/#build-the-toolchain-once) for your target and export `PHPC_EMBED_RUNTIME` as shown there. Use a current v2 SDK. Add `--web` to the builder for curl and PDO MySQL. From the same phpc checkout, build the compiler and Rust server library together.
 
 ```sh
 cargo build --release --locked

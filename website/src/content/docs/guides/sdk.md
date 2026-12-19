@@ -93,7 +93,7 @@ After switching, run `phpc doctor`, remove stale runtime overrides, reinstall co
 
 ## Reproduce the release checks
 
-Maintainers use the [private builder prerequisites](../executable/#build-the-toolchain-once), plus `libcurl4-openssl-dev` on Debian. Run from a single phpc checkout with an unused output path. The [packager](https://github.com/nWidart/phpc/blob/main/experiments/embedded/package.py) builds both locked Rust crates and uses the pinned PHP export. It normalizes archive metadata for a given payload. The toolchain, system packages and PHP build paths can affect the binaries.
+Maintainers use the [private builder prerequisites](../toolchain/#build-the-toolchain-once), plus `libcurl4-openssl-dev` on Debian. Run from a single phpc checkout with an unused output path. The [packager](https://github.com/nWidart/phpc/blob/main/experiments/embedded/package.py) builds both locked Rust crates and uses the pinned PHP export. It normalizes archive metadata for a given payload. The toolchain, system packages and PHP build paths can affect the binaries.
 
 ```sh
 mkdir -p target

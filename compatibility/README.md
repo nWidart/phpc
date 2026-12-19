@@ -25,7 +25,7 @@ Run the 31 original CLI cases from the repository root. The driver uses Python
 `php-config`, C toolchain, tokenizer and OPcache as [VM bundles](https://nwidart.github.io/phpc/guides/bundles/).
 With Cargo dependencies cached, the whole check runs offline.
 
-With the [embedded runtime](https://nwidart.github.io/phpc/guides/executable/) built and PHPC_EMBED_RUNTIME
+With the [embedded runtime](https://nwidart.github.io/phpc/guides/toolchain/) built and PHPC_EMBED_RUNTIME
 exported, run `python3 -B compatibility/phpt.py --embedded --jobs 3` on macOS
 or Linux with PHP 8.4.29. This adds an independent linked executable result to
 each case. The driver deletes the entry and listed virtual modules before

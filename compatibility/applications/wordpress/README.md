@@ -11,7 +11,7 @@ as parity.
 ## Acquire the pinned inputs
 
 Run from the repository root with Python 3.9+ including SQLite, curl, a C
-toolchain, Rust and the [embedded SDK](https://nwidart.github.io/phpc/guides/executable/). Use a
+toolchain, Rust and the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/). Use a
 trusted SDK with PDO and PDO SQLite available under `php -n`. No server,
 MySQL, WordPress installation or existing database is needed.
 

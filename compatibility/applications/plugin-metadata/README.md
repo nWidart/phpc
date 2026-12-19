@@ -14,7 +14,7 @@ implement every header syntax or test an integration with WordPress.
 ## Reproduce
 
 Run from the repository root with Python 3.9+, a C toolchain, Rust and
-the [embedded SDK](https://nwidart.github.io/phpc/guides/executable/). The first check needs
+the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/). The first check needs
 only Python. The rest can run offline with cached Cargo dependencies.
 
 ~~~sh

@@ -15,7 +15,7 @@ target/release/phpc pack examples/inventory/main.php target/inventory.vm stock.p
 PHPC_TRACE=1 target/release/phpc exec target/inventory.vm
 ~~~
 
-For a single executable, first [prepare the embedded toolchain](../../guides/executable/).
+For a single executable, first [prepare the embedded toolchain](../../guides/toolchain/).
 
 ~~~sh
 target/release/phpc standalone --embedded --auto-extensions \

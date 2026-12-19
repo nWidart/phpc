@@ -98,7 +98,7 @@ Keep runs with other fingerprints separate.
 
 Use a trusted local `PHP_SRC` checkout with the `php-8.4.29` tag and Git
 support for `--no-lazy-fetch`. Set `PHPC` to the compiler and
-`PHPC_EMBED_RUNTIME` to the matching full [SDK](https://nwidart.github.io/phpc/guides/executable/).
+`PHPC_EMBED_RUNTIME` to the matching full [SDK](https://nwidart.github.io/phpc/guides/toolchain/).
 From the repository root, run offline on macOS with Python 3.9 or later.
 
 ~~~sh

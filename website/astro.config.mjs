@@ -17,7 +17,8 @@ export default defineConfig({
         'guides/composer', 'guides/symfony',
         'guides/executable', 'guides/bundles', 'guides/extensions', 'guides/audit',
         { label: 'In depth', collapsed: true, items: ['guides/quickstart', 'guides/web-operations',
-          'guides/composer-reachability', 'guides/profile-guided', 'guides/sdk', 'guides/packages'] }] },
+          'guides/composer-reachability', 'guides/profile-guided', 'guides/module-storage',
+          'guides/sdk', 'guides/packages', 'guides/toolchain'] }] },
       { label: 'Reference', items: ['reference/commands', 'reference/web', 'reference/builds'] },
       { label: 'Benchmarks', items: [
         { slug: 'reference/benchmarks', label: 'Overview' },
@@ -27,7 +28,7 @@ export default defineConfig({
         'benchmarks/methodology',
       ] },
       { label: 'Explanation', items: ['explanation/performance',
-        'explanation/how-it-works',
+        'explanation/how-it-works', 'explanation/embedded-runtime',
         { label: 'Compiler internals', collapsed: true, items: ['explanation/function-discovery',
           'explanation/linked-calls', 'explanation/guarded-unions', 'explanation/integer-reductions',
           'explanation/binding-guards', 'explanation/cfg-replay', 'explanation/bounded-reduction',

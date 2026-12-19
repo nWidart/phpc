@@ -89,7 +89,7 @@ leaves no profile, and a mismatched build leaves no output directory.
 
 ## Explicit embedded modules
 
-Set up the [embedded SDK](../executable/) and export `PHPC_EMBED_RUNTIME`.
+Set up the [embedded SDK](../toolchain/) and export `PHPC_EMBED_RUNTIME`.
 For an entry that loads `lib.php` relative to its own directory, use the
 same explicit module set in both commands.
 
