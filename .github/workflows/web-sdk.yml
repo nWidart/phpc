@@ -26,6 +26,7 @@ on:
       - 'src/embedded.c'
       - 'server/src/**'
       - 'server/Cargo.*'
+      - '!**/*.md'
 
 permissions:
   contents: read

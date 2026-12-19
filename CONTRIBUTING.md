@@ -18,7 +18,7 @@ Commit subjects are checked on all pull requests and pushes to `main`. Other wor
 
 - Compiler and Cargo changes run Rust tests on Linux, PHP compatibility checks and PR benchmarks.
 - Tests, examples, compatibility fixtures and benchmark scripts trigger the workflows that use them. Each workflow also checks changes to its own configuration.
-- Documentation changes skip compiler tests and benchmarks. Site sources and Markdown reports under `benchmarks/` trigger the [documentation build](website/README.md).
+- Documentation changes skip compiler tests, SDK builds and benchmarks. Site sources and Markdown reports under `benchmarks/` trigger the [documentation build](website/README.md).
 
 Run these checks locally before pushing code.
 

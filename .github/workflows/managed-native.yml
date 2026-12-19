@@ -6,6 +6,7 @@ on:
       - '.github/workflows/managed-native.yml'
       - 'tools/managed-native/**'
       - 'examples/demo.php'
+      - '!**/*.md'
   workflow_dispatch:
 
 permissions:
