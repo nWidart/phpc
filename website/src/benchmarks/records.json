@@ -220,6 +220,16 @@
     "note": "The loop checks the helper once per basket. Empty and one-trip baskets regressed. Two trips beat the previous build but still trailed stock PHP."
   },
   {
+    "source": "bindings",
+    "published": "2026-12-19T20:36:43+01:00",
+    "commit": "45aae18",
+    "group": "native",
+    "outcome": "mixed",
+    "metric": "Historical one-item calls · median ns per outer call · lower is better",
+    "rows": [["One helper, previous", 56.33], ["One helper, prehashed", 52.89], ["Eight helpers, previous", 141.38], ["Eight helpers, prehashed", 101.66]],
+    "note": "Eight live checks benefited most. With one check the median fell but p95 rose from 58.99 to 63.85 ns. These are historical batch averages."
+  },
+  {
     "source": "coverage/free-calls",
     "published": "2026-12-18T18:53:40+01:00",
     "measured": "2026-12-18",
