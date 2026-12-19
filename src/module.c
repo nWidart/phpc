@@ -1,6 +1,7 @@
 #include <php.h>
 #include <stdlib.h>
 #if PHP_VERSION_ID >= 80400
+#include <Zend/zend_frameless_function.h>
 #include <Zend/zend_lazy_objects.h>
 #endif
 
@@ -83,9 +84,8 @@ static inline const HashTable *phpc_properties(zval *row) {
 
 // A child may redeclare a public or protected table in the same slot.
 // Never apply that relaxation when a method body was inlined.
-static inline zend_object *phpc_receiver(zend_execute_data *helper, zend_string *expected,
+static inline zend_object *phpc_receiver(zend_execute_data *caller, zend_string *expected,
                                           bool allow_child) {
-    zend_execute_data *caller = helper->prev_execute_data;
     if (!caller || !caller->func || caller->func->type != ZEND_USER_FUNCTION ||
         Z_TYPE(caller->This) != IS_OBJECT) return NULL;
     zend_object *obj = Z_OBJ(caller->This);
