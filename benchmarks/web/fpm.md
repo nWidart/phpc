@@ -90,7 +90,7 @@ Persistent shell observers read cgroup v2 counters before and after each window 
 
 ## Reproduce
 
-Use Python 3.10+ with assertions enabled, Git, a local Linux Docker Engine with BuildKit and cgroup v2, and a trusted [web SDK](../../docs/web-sdk.md) for the Docker architecture. Run from the repository root on an otherwise quiet host. The example uses the measured Actions artifact while retained. If it expires, build that revision and record the new archive digest. The driver removes its containers and private image tag. Base images and build cache can remain.
+Use Python 3.10+ with assertions enabled, Git, a local Linux Docker Engine with BuildKit and cgroup v2, and a trusted [web SDK](https://nwidart.github.io/phpc/guides/sdk/) for the Docker architecture. Run from the repository root on an otherwise quiet host. The example uses the measured Actions artifact while retained. If it expires, build that revision and record the new archive digest. The driver removes its containers and private image tag. Base images and build cache can remain.
 
 ```sh
 set -eu

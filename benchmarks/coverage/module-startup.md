@@ -90,7 +90,7 @@ All sizes are whole-file bytes. Each capped cell shows bytes and the number of c
 
 The [driver](module_startup.py) uses the SDK CLI with `-n` for the source reference. The other four variants use `standalone --embedded --composer` with the full SDK extension set. The default compresses modules. The other three add `--binary-budget` at 4 MiB above compressed for Laravel, 512 KiB for Symfony and 128 KiB for each library workload.
 
-Size only gives every audited module one synthetic hit with `--raw-modules=TRACE`. This holds the compiler, alignment retries and candidate pool constant against [static inference](../../docs/embedded.md#static-priorities-without-training), which omits the trace. Trained uses the VM trace from one compressed launch per app. Only seen modules compete. The driver validates candidate counts and actual file sizes. Both runs reused the same 16 relocated executables. I checked their hashes and signatures, and confirmed HYBRID dispatch in the SDK CLI and each static build.
+Size only gives every audited module one synthetic hit with `--raw-modules=TRACE`. This holds the compiler, alignment retries and candidate pool constant against [static inference](https://nwidart.github.io/phpc/guides/embedded/#static-priorities-without-training), which omits the trace. Trained uses the VM trace from one compressed launch per app. Only seen modules compete. The driver validates candidate counts and actual file sizes. Both runs reused the same 16 relocated executables. I checked their hashes and signatures, and confirmed HYBRID dispatch in the SDK CLI and each static build.
 
 ## Workloads and checks
 

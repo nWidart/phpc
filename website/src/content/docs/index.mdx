@@ -6,12 +6,15 @@ hero:
   title: 'Compile PHP.<br/><span>Serve your app.</span>'
   tagline: Package your app, public assets, a Rust HTTP server and PHP in one executable. phpc compiles eligible functions to native code. Zend runs the rest.
   actions:
+    - text: Install phpc
+      link: ./getting-started/install/
+      icon: right-arrow
     - text: Serve your first page
       link: ./tutorials/first-page/
-      icon: right-arrow
+      variant: secondary
     - text: Compile your first script
       link: ./tutorials/first-compile/
-      variant: secondary
+      variant: minimal
   image:
     html: |
       <div class="terminal">
@@ -29,6 +32,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 **Experimental** · The web SDK includes PHP 8.4.29 NTS for Apple Silicon and Linux amd64 or arm64. Avoid production use.
 
 <CardGrid>
+  <LinkCard title="Install phpc" description="Use Homebrew, the installer script or Composer, then run phpc doctor." href="./getting-started/install/" />
   <LinkCard title="Serve a Composer app" description="Preview your project with phpc serve, then export it." href="./guides/web/" />
   <LinkCard title="Run Laravel" description="Prepare Blade and Vite and keep sessions across restarts." href="./guides/laravel/" />
   <LinkCard title="Deploy with Docker" description="Build and run your app using only Docker Compose." href="./guides/docker/" />

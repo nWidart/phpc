@@ -21,7 +21,7 @@ fall back to the original PHP. Test both paths for every new compiler pattern.
 - See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and contribution rules.
   Update the docs alongside behavior changes.
 - For code changes run `cargo fmt --check` and `cargo test --locked`.
-  Embedded tests can skip without [PHPC_EMBED_RUNTIME](docs/embedded.md).
+  Embedded tests can skip without [PHPC_EMBED_RUNTIME](website/src/content/docs/guides/embedded.md).
 - For PHP behavior changes also run `python3 compatibility/phpt.py`.
   See the [compatibility guide](compatibility/README.md) for prerequisites.
 - For performance claims, document the setup, gains, and losses in

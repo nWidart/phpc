@@ -6,7 +6,7 @@ and runs them after moving them away from the build tree. It writes one JSON
 document to stdout on success. A failed check exits nonzero with a short
 diagnostic on stderr and no partial report.
 
-Use a **trusted, already verified** [SDK v3](../../docs/sdk.md) on its native
+Use a **trusted, already verified** [SDK v3](https://nwidart.github.io/phpc/guides/sdk/) on its native
 target. The tool executes copied SDK programs, the host toolchain, Composer and
 its own probes. Verify the archive and its origin before using it. The manifest
 and file hashes identify the bytes tested. They cannot establish trust.
@@ -33,7 +33,7 @@ private builds.
 | Native target | Additional build and inspection requirements | Verification here |
 | --- | --- | --- |
 | macOS Apple Silicon | Xcode Command Line Tools, macOS SDK and `otool` | Both probes on macOS 27.2.1 arm64 with networking denied |
-| Debian 12 amd64 and arm64 | [SDK development packages](../../docs/sdk.md#choose-a-target) and GNU `readelf` from binutils | Both probes on Debian 12 arm64 with a separate runtime container, plus synthetic ELF checks |
+| Debian 12 amd64 and arm64 | [SDK development packages](https://nwidart.github.io/phpc/guides/sdk/#choose-a-target) and GNU `readelf` from binutils | Both probes on Debian 12 arm64 with a separate runtime container, plus synthetic ELF checks |
 
 No downloads, system installs or changes to the caller's toolchain are needed
 during inspection. The tool copies the SDK to a private directory, checks
@@ -54,7 +54,7 @@ python3 -B tools/sdk-target/relocate.py probes --build-from "$SDK"
 ```
 
 Copy `probes/`, `target.py` and `relocate.py` to a trusted machine with
-Python 3.9+ and the [runtime libraries](../../docs/sdk.md#deploy-and-upgrade).
+Python 3.9+ and the [runtime libraries](https://nwidart.github.io/phpc/guides/sdk/#deploy-and-upgrade).
 Use an ordinary user account. Run from the directory containing those files.
 
 ```sh

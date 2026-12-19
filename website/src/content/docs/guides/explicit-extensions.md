@@ -1,4 +1,10 @@
-# Explicit PHP extensions
+---
+title: Explicit PHP extensions
+---
+
+:::note
+Commands on this page run from a clone of the repository and call `target/release/phpc`. If you installed phpc, call `phpc` instead.
+:::
 
 Use a trusted PHP CLI installation and matching `php-config` on PATH. The compiler runs PHP with `-n` so locally configured INI files do not select modules. Without an explicit selection the previous commands and bundle formats are unchanged.
 
@@ -32,10 +38,10 @@ mkdir "$work/cache"
 TMPDIR="$work/cache" PATH= "$work/renamed"
 ```
 
-Each run should print `42 CAFÉ ok offline é 12,345`. The [fixture](../tests/fixtures/extensions.php) executes SQL in both in-memory APIs, uppercases UTF-8, encrypts and decrypts with OpenSSL, reads a local file through curl and uses ICU normalization and number formatting. It uses no network services.
+Each run should print `42 CAFÉ ok offline é 12,345`. The [fixture](https://github.com/nWidart/phpc/blob/main/tests/fixtures/extensions.php) executes SQL in both in-memory APIs, uppercases UTF-8, encrypts and decrypts with OpenSSL, reads a local file through curl and uses ICU normalization and number formatting. It uses no network services.
 
-- [Directory bundles](bundles.md) still require phpc and the original PHP and OPcache builds. Formats 4, 5 and 6 correspond to the existing virtual, local and file-backed layouts with explicit requirements. The manifest records ordered requirements, the shared subset and SHA-256 digests of the packaged modules and libraries. Built-ins add no files. The loader checks the host and copies only verified content to a private directory before probing or loading packaged code. The same modules participate in compilation, file-backed relocation and execution. As with other bundles, the manifest detects damage and supplies no proof of origin.
-- [Standalone executables](standalone.md) embed the PHP executable and its dependencies. Shared modules and their linked non-system libraries join the same relocated, signed and verified runtime cache. The build reuses common libraries across the PHP and extension dependency graphs. Cache damage triggers private extraction. A startup check in the generated native module stops the application if PHP failed to register a selected shared extension.
+- [Directory bundles](../compiled-bundles/) still require phpc and the original PHP and OPcache builds. Formats 4, 5 and 6 correspond to the existing virtual, local and file-backed layouts with explicit requirements. The manifest records ordered requirements, the shared subset and SHA-256 digests of the packaged modules and libraries. Built-ins add no files. The loader checks the host and copies only verified content to a private directory before probing or loading packaged code. The same modules participate in compilation, file-backed relocation and execution. As with other bundles, the manifest detects damage and supplies no proof of origin.
+- [Standalone executables](../standalone/) embed the PHP executable and its dependencies. Shared modules and their linked non-system libraries join the same relocated, signed and verified runtime cache. The build reuses common libraries across the PHP and extension dependency graphs. Cache damage triggers private extraction. A startup check in the generated native module stops the application if PHP failed to register a selected shared extension.
 
 ## Verified scope and reproduction
 
@@ -54,11 +60,11 @@ PATH="/opt/homebrew/opt/php@8.4/bin:$PATH" "$phpc" pack --extensions intl --exte
   tests/fixtures/extensions.php "$work/incompatible"
 ```
 
-The final command should fail before producing output. Packaging shared modules currently requires single-architecture macOS Mach-O inputs and the Apple tools described in the [standalone guide](standalone.md). Other operating systems, universal binaries and shared variants of the original six local built-ins remain unverified. Only linked libraries are followed. Runtime-loaded plugins, certificates, external configuration and databases remain application or host responsibilities. These tests establish offline operation only.
+The final command should fail before producing output. Packaging shared modules currently requires single-architecture macOS Mach-O inputs and the Apple tools described in the [standalone guide](../standalone/). Other operating systems, universal binaries and shared variants of the original six local built-ins remain unverified. Only linked libraries are followed. Runtime-loaded plugins, certificates, external configuration and databases remain application or host responsibilities. These tests establish offline operation only.
 
 ## Standalone check on a second Mac
 
-Use Python 3.9+ and the release compiler built above. Set `RUNNER_TEMP` to a temporary directory if running locally. The default [smoke fixture](../compatibility/extensions/smoke.php) requires BCMath, Calendar and intl. It checks decimal carry beyond native integer precision, leap-year arithmetic, native dispatch, an argument with a space and ICU normalization.
+Use Python 3.9+ and the release compiler built above. Set `RUNNER_TEMP` to a temporary directory if running locally. The default [smoke fixture](https://github.com/nWidart/phpc/blob/main/compatibility/extensions/smoke.php) requires BCMath, Calendar and intl. It checks decimal carry beyond native integer precision, leap-year arithmetic, native dispatch, an argument with a space and ICU normalization.
 
 ```sh
 # Build job, with PHP and matching php-config on PATH
@@ -68,7 +74,7 @@ python3 -B compatibility/extensions/smoke.py build "$RUNNER_TEMP/smoke"
 python3 -B compatibility/extensions/smoke.py check "$RUNNER_TEMP/smoke"
 ```
 
-Use a new directory for the build. Transfer both files from the same trusted run to a compatible macOS runner of the same architecture. Run the [checker](../compatibility/extensions/smoke.py) from the same revision. It uses Python's standard library and /usr/bin/sandbox-exec. The check job needs no PHP, Rust or compiler installation. The SHA-256 digest detects damage in transit. Anyone who can replace the artifact can replace the digest too.
+Use a new directory for the build. Transfer both files from the same trusted run to a compatible macOS runner of the same architecture. Run the [checker](https://github.com/nWidart/phpc/blob/main/compatibility/extensions/smoke.py) from the same revision. It uses Python's standard library and /usr/bin/sandbox-exec. The check job needs no PHP, Rust or compiler installation. The SHA-256 digest detects damage in transit. Anyone who can replace the artifact can replace the digest too.
 
 The checker restores execute permission on a private renamed copy. It clears the child environment, sets an empty PATH, uses a fresh temporary directory and enables native and cache tracing. The sandbox denies network access and reads from Homebrew, /usr/local, the repository, the artifact directory, the original PHP binary and its module directory. The checker verifies exact output, cache publication and reuse, and the set of extracted modules. It flips a byte in each shared module separately and requires a successful launch with private extraction. A successful command prints a JSON report. Check `shared` for actual dynamic coverage, as built-ins require no separate files.
 

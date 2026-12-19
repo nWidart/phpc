@@ -30,7 +30,7 @@ LD_LIBRARY_PATH="$prefix/sysroot/usr/lib/$(uname -m)-linux-gnu" PHPC_TRACE=1 ./d
 
 Expect two answers of 42, then an overflow error handled by Zend. The trace
 contains both `native` and `fallback`. To deploy, copy just the executable
-to a compatible host with the [runtime libraries](../../docs/sdk.md#deploy-and-upgrade).
+to a compatible host with the [runtime libraries](https://nwidart.github.io/phpc/guides/sdk/#deploy-and-upgrade).
 On that host run `PHPC_TRACE=1 ./demo` without any build environment variables.
 The executable still uses the host loader and shared libraries.
 

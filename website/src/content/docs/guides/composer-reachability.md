@@ -1,6 +1,8 @@
-# Trace Composer dependencies
+---
+title: Trace Composer dependencies
+---
 
-Run this after [Composer installation](composer.md#discovery) to see which files
+Run this after [Composer installation](../composer-builds/#discovery) to see which files
 phpc can connect to an entry point before building.
 
 ```sh
@@ -40,7 +42,7 @@ This report describes possible file dependencies. It cannot establish runtime
 execution or native compilation eligibility. The report itself makes no changes to
 packaging, Zend execution or fallback. Omit the flag for the original manifest.
 
-When you use [a binary budget without a trace](embedded.md#static-priorities-without-training),
+When you use [a binary budget without a trace](../embedded/#static-priorities-without-training),
 the builder uses the same scanner for storage decisions. The report follows
 the full graph. The builder limits speculative class references to two hops
 and also considers eager files declared in package metadata. Both retain
