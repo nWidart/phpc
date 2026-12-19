@@ -101,7 +101,7 @@ Plain PHP and PHTML views use the normal module compiler. For other engines use 
 
 ## Logical paths
 
-The path index presents modules and resources under `/__phpc__/`. It builds directories from the packaged names and leaves unloaded code in the archive. The same lookup works for explicit [VM bundles](../compiled-bundles/) and their standalone form. The mixed vendor-only mode keeps its previous physical tree.
+The path index presents modules and resources under `/__phpc__/`. It builds directories from the packaged names and leaves unloaded code in the archive. The same lookup works for explicit [VM bundles](../bundles/) and their standalone form. The mixed vendor-only mode keeps its previous physical tree.
 
 - Use paths relative to `__DIR__`. File constants, included paths and reflection use logical names. A bare sibling include can resolve against the executing module after PHP's normal lookup misses. Dot-relative names still address the working directory.
 - `file_exists`, `is_file`, `is_dir`, string `realpath` calls, `scandir`, directory iterators and `SplFileInfo::getRealPath()` can see virtual paths. Normal nonvirtual paths still use the host filesystem. Resources support read streams.

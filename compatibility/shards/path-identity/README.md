@@ -12,7 +12,7 @@ or count them as additional coverage.
 
 `phpc run` and the local VM use the physical entry. With `--files`, the
 driver runs stock at the eventual `moved/files/` location, deletes that tree
-and moves the bundle there before execution. The [virtual filesystem](https://nwidart.github.io/phpc/guides/compiled-bundles/#virtual-paths-and-autoloading)
+and moves the bundle there before execution. The [virtual filesystem](https://nwidart.github.io/phpc/guides/bundles/#virtual-paths-and-autoloading)
 exposes `/__phpc__/<entry>.php` after source removal for these single-file
 programs. The [driver](../../README.md#reading-results) translates the root
 for comparison. The printed decimal count still describes the original
@@ -108,7 +108,7 @@ copies with unchanged PHPT bytes and a shorter directory layout.
 From the repository root, use a trusted PHP source checkout, a matching
 [full SDK](https://nwidart.github.io/phpc/guides/executable/) and compiler. Set `PHP_SRC`, `PHPC_EMBED_RUNTIME`
 and `PHPC` to absolute paths. Use a temporary parent accepted by the
-[file-backed modes](https://nwidart.github.io/phpc/guides/compiled-bundles/#keep-the-original-paths).
+[file-backed modes](https://nwidart.github.io/phpc/guides/bundles/#keep-the-original-paths).
 Keep raw JSON private. The probe verifies the existing
 [stdlib](../../stdlib/upstream.sha256) and [Zend](../zend-calls/php-8.4.29.sha256)
 hashes before executing the matrix serially.
