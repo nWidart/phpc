@@ -102,8 +102,13 @@ exit(23);
     let caches: Vec<_> = fs::read_dir(&scratch)
         .unwrap()
         .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_none())
         .collect();
     assert_eq!(caches.len(), 2);
+    // The second launch verified both trees in full and sealed them.
+    for cache in &caches {
+        assert!(cache.with_extension("seal").is_file());
+    }
     let cache = caches.iter().find(|p| p.join("php").is_file()).unwrap();
     assert!(cache.join("opcache.so").is_file());
     let native = caches
@@ -148,5 +153,10 @@ exit(23);
     symlink("/nonexistent", &php).unwrap();
     invoke();
     assert!(php.is_symlink());
-    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 2);
+    let names: Vec<_> = fs::read_dir(&scratch)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+    assert_eq!(names.iter().filter(|n| n.ends_with(".seal")).count(), 2);
 }

@@ -104,6 +104,102 @@ fn unpack(root: &Path, files: &[FileData]) -> io::Result<()> {
     Ok(())
 }
 
+// Identifies one unchanged file: device, inode, size and status change time.
+// Writing, truncating, renaming or relinking a file, or changing its mode,
+// owner or extended attributes, sets its change time to the current clock.
+// Only root can set the clock back or choose a change time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp([i64; 5]);
+
+fn stamp(meta: &fs::Metadata) -> Stamp {
+    Stamp([
+        meta.dev() as i64,
+        meta.ino() as i64,
+        meta.size() as i64,
+        meta.ctime(),
+        meta.ctime_nsec(),
+    ])
+}
+
+type Seal = BTreeMap<String, Stamp>;
+type Stamps = Vec<(String, Stamp)>;
+
+// A seal lists the files whose bytes a launcher fully checked against the
+// embedded digests, by stamp. A file whose current stamp still matches
+// skips rereading. Anything else is read and checked in full. The seal is
+// a private sibling of its cache. Only the owner can write either, and the
+// launcher never isolates the cache from its owner's own processes.
+fn read_seal(cache: &Path, owner: u32) -> Seal {
+    let path = cache.with_extension("seal");
+    let private =
+        |meta: &fs::Metadata| meta.is_file() && meta.uid() == owner && meta.mode() & 0o077 == 0;
+    let mut data = Vec::new();
+    let Ok(link) = fs::symlink_metadata(&path) else {
+        return Seal::new();
+    };
+    let Ok(mut file) = fs::File::open(&path) else {
+        return Seal::new();
+    };
+    // Refuse a seal replaced between the two lookups, including a symlink.
+    match file.metadata() {
+        Ok(meta) if private(&link) && private(&meta) && stamp(&meta) == stamp(&link) => {}
+        _ => return Seal::new(),
+    }
+    if file.read_to_end(&mut data).is_err() {
+        return Seal::new();
+    }
+    let mut seal = Seal::new();
+    for record in data.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+        let Ok(record) = std::str::from_utf8(record) else {
+            return Seal::new();
+        };
+        let mut fields = record.splitn(6, ' ');
+        let mut values = [0i64; 5];
+        for value in &mut values {
+            match fields.next().and_then(|f| f.parse().ok()) {
+                Some(v) => *value = v,
+                None => return Seal::new(),
+            }
+        }
+        let Some(name) = fields.next() else {
+            return Seal::new();
+        };
+        seal.insert(name.to_owned(), Stamp(values));
+    }
+    seal
+}
+
+// Replace the seal by rename so readers never see a partial list. Failure
+// only costs a full check on the next launch.
+fn write_seal(cache: &Path, seal: &Seal, stamps: &Stamps) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    if stamps.len() == seal.len() && stamps.iter().all(|(name, s)| seal.get(name) == Some(s)) {
+        return;
+    }
+    let mut data = Vec::new();
+    for (name, Stamp(v)) in stamps {
+        let _ = write!(
+            data,
+            "{} {} {} {} {} {name}\0",
+            v[0], v[1], v[2], v[3], v[4]
+        );
+    }
+    let nonce = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    let temporary = cache.with_extension(format!("seal-{}-{nonce:016x}", std::process::id()));
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)
+        .and_then(|mut file| file.write_all(&data));
+    if written.is_err() || fs::rename(&temporary, cache.with_extension("seal")).is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+}
+
 // The runtime is large and identical across applications. Trust only a private
 // cache with exactly the files and bytes embedded in this executable.
 fn matches_cache(dir: &Path, owner: u32, files: &[FileData]) -> io::Result<bool> {
@@ -122,76 +218,122 @@ fn matches_cache(dir: &Path, owner: u32, files: &[FileData]) -> io::Result<bool>
             path = parent;
         }
     }
-    for (relative, count) in directories {
-        let path = if relative.as_os_str().is_empty() {
+    let directories: Vec<_> = directories.into_iter().collect();
+    let seal = read_seal(dir, owner);
+    let seal = &seal;
+    let size = directories
+        .len()
+        .div_ceil(directories.len().div_ceil(64).min(4));
+    let Some(mut stamps) = in_parallel(&directories, size, |batch| {
+        matches_directories(dir, owner, batch, seal)
+    })?
+    else {
+        return Ok(false);
+    };
+    // Split large trees across at most four workers. Check the runtime's
+    // large CLI binary (last in sorted order) separately from its libraries.
+    let size = if files.last().is_some_and(|f| f.0 == "php") && files.len() > 1 {
+        files.len() - 1
+    } else {
+        files.len().div_ceil(files.len().div_ceil(512).clamp(1, 4))
+    };
+    let Some(found) = in_parallel(files, size, |batch| matches_files(dir, owner, batch, seal))?
+    else {
+        return Ok(false);
+    };
+    stamps.extend(found);
+    write_seal(dir, seal, &stamps);
+    Ok(true)
+}
+
+// Check batches of items on scoped workers. When workers are unavailable the
+// same checks run on the calling thread.
+fn in_parallel<T: Sync>(
+    items: &[T],
+    size: usize,
+    check: impl Fn(&[T]) -> io::Result<Option<Stamps>> + Sync,
+) -> io::Result<Option<Stamps>> {
+    if items.len() <= size {
+        return check(items);
+    }
+    let (first, rest) = items.split_at(size);
+    let check = &check;
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        let mut results = Vec::new();
+        for batch in rest.chunks(size) {
+            match std::thread::Builder::new().spawn_scoped(scope, move || check(batch)) {
+                Ok(handle) => handles.push(handle),
+                Err(_) => results.push(check(batch)?),
+            }
+        }
+        results.push(check(first)?);
+        for handle in handles {
+            results.push(handle.join().unwrap()?);
+        }
+        Ok(results.into_iter().try_fold(Vec::new(), |mut all, batch| {
+            all.extend(batch?);
+            Some(all)
+        }))
+    })
+}
+
+// A directory's change time also moves when an entry is added, removed or
+// renamed. A sealed, unchanged directory keeps its checked entry count.
+fn matches_directories(
+    dir: &Path,
+    owner: u32,
+    directories: &[(&Path, usize)],
+    seal: &Seal,
+) -> io::Result<Option<Stamps>> {
+    let mut stamps = Vec::with_capacity(directories.len());
+    for &(relative, count) in directories {
+        let root = relative.as_os_str().is_empty();
+        let path = if root {
             dir.to_owned()
         } else {
             dir.join(relative)
         };
         let meta = fs::symlink_metadata(&path)?;
-        let mask = if relative.as_os_str().is_empty() {
-            0o077
-        } else {
-            0o022
-        };
-        if !meta.is_dir()
-            || meta.uid() != owner
-            || meta.mode() & mask != 0
-            || fs::read_dir(path)?.count() != count
-        {
-            return Ok(false);
+        let mask = if root { 0o077 } else { 0o022 };
+        if !meta.is_dir() || meta.uid() != owner || meta.mode() & mask != 0 {
+            return Ok(None);
         }
+        // File names never end with a slash, so directory keys stay distinct.
+        let key = format!("{}/", relative.to_str().unwrap());
+        let found = stamp(&meta);
+        if seal.get(&key) != Some(&found) && fs::read_dir(path)?.count() != count {
+            return Ok(None);
+        }
+        stamps.push((key, found));
     }
-    // Split large trees across at most four workers. Check the runtime's
-    // large CLI binary (last in sorted order) separately from its libraries.
-    let runtime = files.last().is_some_and(|f| f.0 == "php") && files.len() > 1;
-    let workers = if runtime {
-        2
-    } else {
-        files.len().div_ceil(512).min(4)
-    };
-    if workers < 2 {
-        return matches_files(dir, owner, files);
-    }
-    let batch_size = if runtime {
-        files.len() - 1
-    } else {
-        files.len().div_ceil(workers)
-    };
-    let (first, rest) = files.split_at(batch_size);
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        let mut valid = true;
-        for batch in rest.chunks(batch_size) {
-            let check = move || matches_files(dir, owner, batch);
-            match std::thread::Builder::new().spawn_scoped(scope, check) {
-                Ok(handle) => handles.push(handle),
-                Err(_) => valid &= check()?,
-            }
-        }
-        valid &= matches_files(dir, owner, first)?;
-        for handle in handles {
-            valid &= handle.join().unwrap()?;
-        }
-        Ok(valid)
-    })
+    Ok(Some(stamps))
 }
 
-fn matches_files(dir: &Path, owner: u32, files: &[FileData]) -> io::Result<bool> {
+fn matches_files(
+    dir: &Path,
+    owner: u32,
+    files: &[FileData],
+    seal: &Seal,
+) -> io::Result<Option<Stamps>> {
     let mut buffer = vec![0; BLOCK];
+    let mut stamps = Vec::with_capacity(files.len());
     for &(name, bytes, original) in files {
         let path = dir.join(name);
-        if !matches_file(
+        let Some(stamp) = matches_file(
             &path,
             owner,
             original.map_or(Expected::Raw(bytes), Expected::Hash),
             name == "php",
             &mut buffer,
-        )? {
-            return Ok(false);
-        }
+            seal.get(name).copied(),
+        )?
+        else {
+            return Ok(None);
+        };
+        stamps.push((name.to_owned(), stamp));
     }
-    Ok(true)
+    Ok(Some(stamps))
 }
 
 #[derive(Clone, Copy)]
@@ -200,51 +342,78 @@ enum Expected {
     Hash(Fingerprint),
 }
 
+impl Expected {
+    fn size(self) -> usize {
+        match self {
+            Expected::Raw(bytes) => bytes.len(),
+            Expected::Hash((size, _)) => size,
+        }
+    }
+}
+
+// Check a cache file's type, owner, permissions and length without following
+// a symlink.
+fn file_metadata(
+    path: &Path,
+    owner: u32,
+    expected: Expected,
+    executable: bool,
+) -> io::Result<Option<fs::Metadata>> {
+    let file = fs::symlink_metadata(path)?;
+    Ok((file.is_file()
+        && file.uid() == owner
+        && file.mode() & 0o022 == 0
+        && file.len() == expected.size() as u64
+        && (!executable || file.mode() & 0o100 != 0))
+        .then_some(file))
+}
+
+// Return the file's stamp when its metadata and bytes are as expected. A
+// file sealed with its current stamp was already read and checked in full.
 fn matches_file(
     path: &Path,
     owner: u32,
     expected: Expected,
     executable: bool,
     buffer: &mut [u8],
-) -> io::Result<bool> {
-    let size = match expected {
-        Expected::Raw(bytes) => bytes.len(),
-        Expected::Hash((size, _)) => size,
+    sealed: Option<Stamp>,
+) -> io::Result<Option<Stamp>> {
+    let Some(file) = file_metadata(path, owner, expected, executable)? else {
+        return Ok(None);
     };
-    let file = fs::symlink_metadata(path)?;
-    if !file.is_file()
-        || file.uid() != owner
-        || file.mode() & 0o022 != 0
-        || file.len() != size as u64
-        || (executable && file.mode() & 0o100 == 0)
-    {
-        return Ok(false);
+    let found = stamp(&file);
+    if sealed == Some(found) {
+        return Ok(Some(found));
     }
+    // Stamp only the inode that was read, and only if it did not change
+    // while it was read.
     let mut input = fs::File::open(path)?;
+    if stamp(&input.metadata()?) != found {
+        return Ok(None);
+    }
     match expected {
         Expected::Raw(bytes) => {
             for chunk in bytes.chunks(buffer.len()) {
                 input.read_exact(&mut buffer[..chunk.len()])?;
                 if &buffer[..chunk.len()] != chunk {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
-            Ok(true)
         }
         Expected::Hash((size, digest)) => {
             if digest.len() != size.div_ceil(BLOCK) * 32 {
-                return Ok(false);
+                return Ok(None);
             }
             for (index, hash) in digest.chunks_exact(32).enumerate() {
                 let block = &mut buffer[..(size - index * BLOCK).min(BLOCK)];
                 input.read_exact(block)?;
                 if !verified_block(block, hash) {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
-            Ok(true)
         }
     }
+    Ok((stamp(&input.metadata()?) == found).then_some(found))
 }
 
 // Only a subset of the archive has been requested so far. Check every
@@ -280,20 +449,88 @@ fn module_cache(parent: &Path, owner: u32, id: &str) -> io::Result<(PathBuf, fs:
         );
     }
     assert!(hashes.is_empty());
-    let mut dirs = vec![dir.clone()];
+    let seal = read_seal(&dir, owner);
+    let stamps = match sealed_modules(&dir, owner, &expected, &seal) {
+        Some(stamps) => stamps,
+        None => walk_modules(&dir, owner, &expected, &seal, stamp(&meta))?.ok_or_else(invalid)?,
+    };
+    write_seal(&dir, &seal, &stamps);
+    Ok((dir, lock))
+}
+
+// Every new entry changes its parent directory's change time. When the
+// sealed root and every sealed directory are unchanged, the tree holds
+// exactly the sealed entries, so only their stamps need checking.
+fn sealed_modules(
+    dir: &Path,
+    owner: u32,
+    expected: &BTreeMap<String, Expected>,
+    seal: &Seal,
+) -> Option<Stamps> {
+    seal.get("/")?;
+    let (directories, files): (Vec<_>, Vec<_>) =
+        seal.iter().partition(|(key, _)| key.ends_with('/'));
+    let size = directories.len().div_ceil(4).max(64);
+    let checked = in_parallel(&directories, size, |batch| {
+        let mut stamps = Vec::with_capacity(batch.len());
+        for &(key, sealed) in batch {
+            let root = key == "/";
+            let meta = fs::symlink_metadata(dir.join(key.trim_end_matches('/')))?;
+            let mask = if root { 0o077 } else { 0o022 };
+            if !meta.is_dir()
+                || meta.uid() != owner
+                || meta.mode() & mask != 0
+                || stamp(&meta) != *sealed
+            {
+                return Ok(None);
+            }
+            stamps.push((key.clone(), *sealed));
+        }
+        Ok(Some(stamps))
+    });
+    let mut stamps = checked.ok()??;
+    let size = files.len().div_ceil(4).max(128);
+    let checked = in_parallel(&files, size, |batch| {
+        let mut stamps = Vec::with_capacity(batch.len());
+        for &(name, sealed) in batch {
+            let Some(&contents) = expected.get(name) else {
+                return Ok(None);
+            };
+            match file_metadata(&dir.join(name), owner, contents, false)? {
+                Some(meta) if stamp(&meta) == *sealed => {}
+                _ => return Ok(None),
+            }
+            stamps.push((name.clone(), *sealed));
+        }
+        Ok(Some(stamps))
+    });
+    stamps.extend(checked.ok()??);
+    Some(stamps)
+}
+
+fn walk_modules(
+    dir: &Path,
+    owner: u32,
+    expected: &BTreeMap<String, Expected>,
+    seal: &Seal,
+    root: Stamp,
+) -> io::Result<Option<Stamps>> {
+    let mut stamps = vec![("/".to_owned(), root)];
+    let mut dirs = vec![dir.to_owned()];
     let mut buffer = vec![0; BLOCK];
     while let Some(subdir) = dirs.pop() {
         for entry in fs::read_dir(subdir)? {
             let path = entry?.path();
-            let relative = path
-                .strip_prefix(&dir)
-                .unwrap()
-                .to_str()
-                .ok_or_else(invalid)?;
+            let Some(relative) = path.strip_prefix(dir).unwrap().to_str() else {
+                return Ok(None);
+            };
             if let Some(&contents) = expected.get(relative) {
-                if !matches_file(&path, owner, contents, false, &mut buffer)? {
-                    return Err(invalid());
-                }
+                let sealed = seal.get(relative).copied();
+                let Some(found) = matches_file(&path, owner, contents, false, &mut buffer, sealed)?
+                else {
+                    return Ok(None);
+                };
+                stamps.push((relative.to_owned(), found));
             } else {
                 let prefix = format!("{relative}/");
                 let meta = fs::symlink_metadata(&path)?;
@@ -305,13 +542,14 @@ fn module_cache(parent: &Path, owner: u32, id: &str) -> io::Result<(PathBuf, fs:
                         .next()
                         .is_some_and(|(key, _)| key.starts_with(&prefix))
                 {
-                    return Err(invalid());
+                    return Ok(None);
                 }
+                stamps.push((prefix, stamp(&meta)));
                 dirs.push(path);
             }
         }
     }
-    Ok((dir, lock))
+    Ok(Some(stamps))
 }
 
 // Creating a sibling directory elects one publisher for a missing tree.
