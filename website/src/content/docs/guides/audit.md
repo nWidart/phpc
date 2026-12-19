@@ -14,7 +14,7 @@ phpc audit bin/console
 2. Resolve every item in `plan.blocked`. For Blade views, [precompile the templates](https://github.com/nWidart/phpc/tree/main/examples/templates).
 3. Check `plan.modules` for scripts and `plan.resources` for files that remain readable. Remove secrets.
 
-If you use a [resource policy](https://github.com/nWidart/phpc/blob/main/docs/source-free.md), pass the same policy to both commands. For example, on macOS with the [launcher prerequisites](../executable/#macos-launcher), run
+If you use a [resource policy](../source-free/), pass the same policy to both commands. For example, on macOS with the [launcher prerequisites](../executable/#macos-launcher), run
 
 ```sh
 phpc audit --policy policy.json bin/console

@@ -6,7 +6,7 @@ Run from the phpc root with Python 3.10+, tar, network access and a temporary di
 
 Select a [release](https://github.com/nWidart/phpc/releases) containing the phpc SDK and both Docker starters. Run each check separately. A failure exits nonzero. Record the command, revision, target, archive digests, load, phase output and any manual intervention. Leave out credentials.
 
-For the CLI use [the target's prerequisites](../../docs/sdk.md#choose-a-target), Composer 2, Node 24 and npm. Set `tag` including the leading v and `target` to the SDK triple.
+For the CLI use [the target's prerequisites](https://nwidart.github.io/phpc/guides/sdk/#choose-a-target), Composer 2, Node 24 and npm. Set `tag` including the leading v and `target` to the SDK triple.
 
 ```sh
 downloads=$(mktemp -d)
@@ -41,13 +41,13 @@ Each fresh app uses the locked dependencies and a private state directory or vol
 - Fetch the page and its linked CSS and JavaScript. Check asset bodies and media types, a missing route, distinct CSRF tokens, a rejected cross-client POST, two successful multipart uploads, redirects and exact per-user JSON read back from session and disk.
 - Preview again with a cache hit, edit the view, restart and verify the new page. Export, move the executable, remove sources, SDK and cache, clear PATH and check new and returning users.
 - For each container path restart, build a visible change, replace the container, write more data and switch back to the saved image. Verify both generations of sessions and files on the same volume. Only disposable test projects and volumes are removed. Docker may retain build cache.
-- Reject a missing Laravel key before readiness, check the diagnostic and confirm the original key still opens the sessions. See [recovery steps](../../docs/first-page.md#check-the-page).
+- Reject a missing Laravel key before readiness, check the diagnostic and confirm the original key still opens the sessions. See [recovery steps](https://nwidart.github.io/phpc/guides/quickstart/#check-the-page).
 
 See the [baseline](../../benchmarks/web/first-page.md) for timer boundaries and evidence limits. These are HTTP assertions. They do not execute JavaScript or measure browser rendering.
 
 ## Exercise the deployment image
 
-Use a trusted [Linux SDK pair](../../docs/docker.md#build-a-local-pair) from the revision under test, Docker with BuildKit and cgroup v2, and Python 3.10+ with assertions enabled. Network access is needed for base images, Nginx and the locked Composer dependency. Run from the checkout root.
+Use a trusted [Linux SDK pair](https://nwidart.github.io/phpc/guides/docker-builds/#build-a-local-pair) from the revision under test, Docker with BuildKit and cgroup v2, and Python 3.10+ with assertions enabled. Network access is needed for base images, Nginx and the locked Composer dependency. Run from the checkout root.
 
 ```sh
 python3 -Bu docker/smoke.py dist --operations
@@ -63,4 +63,4 @@ A passing run requires all of the following.
 - Verify 503 on overflow and queue expiry without dispatch, 502 on worker death without replay, 504 on dispatch timeout, readiness loss and recovery, successful draining and forced cancellation before Docker's stop deadline.
 - Send six batches of 80 requests with 256 KiB bodies through two clients. Read cgroup anonymous memory after each batch, require a spread below 32 MiB and zero OOM kills, and verify both original workers were replaced with `--max-requests 100`. The output includes all six samples. This is a bounded regression check. It cannot establish a leak-free lifetime or a safe capacity for another app.
 
-On 2026-12-19 the check passed on Linux arm64 under Docker Desktop (Engine 29.10.1, Apple Silicon) with Debian 12 and embedded PHP 8.4.29 NTS. The local SDK used the verified PHP payload from the #105 build at `d76e1c3` with the compiler and server rebuilt from this change. The [phpc SDK jobs](../../.github/workflows/web-sdk.yml) build from source on both Linux architectures. Local coverage excludes amd64, real TLS, multiple hosts, kernel OOM termination and long soaks. The proxy fixture asserts HTTPS metadata over cleartext. Validate those deployment-specific paths and [shared storage and recovery](../../docs/web-operations.md) before rollout. Laravel's first-page checks remain separate.
+On 2026-12-19 the check passed on Linux arm64 under Docker Desktop (Engine 29.10.1, Apple Silicon) with Debian 12 and embedded PHP 8.4.29 NTS. The local SDK used the verified PHP payload from the #105 build at `d76e1c3` with the compiler and server rebuilt from this change. The [phpc SDK jobs](../../.github/workflows/web-sdk.yml) build from source on both Linux architectures. Local coverage excludes amd64, real TLS, multiple hosts, kernel OOM termination and long soaks. The proxy fixture asserts HTTPS metadata over cleartext. Validate those deployment-specific paths and [shared storage and recovery](https://nwidart.github.io/phpc/guides/web-operations/) before rollout. Laravel's first-page checks remain separate.

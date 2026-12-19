@@ -11,7 +11,7 @@ description: Listener and worker defaults, HTTP limits, routing, readiness and s
 
 `--entry` and `--public-root` resolve from the project root. Preview requires an explicit choice when both `public/index.php` and `index.php` exist. With only `--public-root DIR` it uses `DIR/index.php`. An export with no entry prefers `public/index.php`.
 
-The [preview cache](https://github.com/nWidart/phpc/blob/main/docs/serve.md#local-cache) holds executables under `$XDG_CACHE_HOME/phpc-serve` or `$HOME/.cache/phpc-serve`. Changed build inputs invalidate the cache. A failed rebuild stops startup.
+The [preview cache](../../guides/preview/#local-cache) holds executables under `$XDG_CACHE_HOME/phpc-serve` or `$HOME/.cache/phpc-serve`. Changed build inputs invalidate the cache. A failed rebuild stops startup.
 
 ## Executable options
 
@@ -29,11 +29,11 @@ Command-line flags override the environment. Timeouts use positive integer milli
 | `--max-requests N` | — | Unlimited | Retire each worker after N completed exchanges |
 | `--trusted-proxy IP` | — | None | One trusted peer for forwarded origin and client address |
 
-The listener strips forwarding headers before PHP. A trusted proxy must supply a single valid `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Missing or malformed values from that peer cause HTTP 400. See [proxy configuration](https://github.com/nWidart/phpc/blob/main/docs/web-operations.md#establish-the-public-origin).
+The listener strips forwarding headers before PHP. A trusted proxy must supply a single valid `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Missing or malformed values from that peer cause HTTP 400. See [proxy configuration](../../guides/web-operations/#establish-the-public-origin).
 
 ## Routing and limits
 
-Rust serves exact `GET` and `HEAD` matches for packaged CSS, JavaScript, images and fonts. The entry directory is the default public root. [Asset selection](https://github.com/nWidart/phpc/blob/main/docs/web.md#package-public-assets) excludes hidden paths, symlinks, PHP files and uploads. Vite manifests stay private. All other requests go to the same PHP entry, including missing assets. The app decides which routes return 404.
+Rust serves exact `GET` and `HEAD` matches for packaged CSS, JavaScript, images and fonts. The entry directory is the default public root. [Asset selection](../../guides/web-builds/#package-public-assets) excludes hidden paths, symlinks, PHP files and uploads. Vite manifests stay private. All other requests go to the same PHP entry, including missing assets. The app decides which routes return 404.
 
 Dynamic requests buffer up to 8 MiB of decoded input and stream up to 64 MiB of output. PHP upload and POST limits also apply. Workers need writable temporary space.
 

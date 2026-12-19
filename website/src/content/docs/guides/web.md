@@ -15,7 +15,7 @@ Use the [Laravel guide](../laravel/) for Blade and Vite. To build without instal
 
 ## Prepare a fresh checkout
 
-[Install the full SDK and the C toolchain](../../getting-started/install/). Composer 2 needs PHP on your PATH. Check the [extension requirements](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#check-extension-requirements) for your application.
+[Install the full SDK and the C toolchain](../../getting-started/install/). Composer 2 needs PHP on your PATH. Check the [extension requirements](../sdk/#check-extension-requirements) for your application.
 
 In a trusted checkout with `composer.lock`, install production dependencies and inspect the files phpc will package.
 
@@ -30,7 +30,7 @@ Review [packaging blockers](../audit/) and unresolved includes. Prepare any gene
 
 Run `phpc serve` again after stopping with Ctrl-C. It reuses unchanged builds and checks for changes at startup. Restart after editing PHP, templates or assets. If the port is busy, use `phpc serve --port 0` and open the URL it prints.
 
-Check a route that uses your database, then check a stylesheet and a form submission. A ready server can still return an application error. See [startup failures](https://github.com/nWidart/phpc/blob/main/docs/serve.md#resolve-startup-failures) for missing dependencies, extensions or assets.
+Check a route that uses your database, then check a stylesheet and a form submission. A ready server can still return an application error. See [startup failures](../preview/#resolve-startup-failures) for missing dependencies, extensions or assets.
 
 ## Export one executable
 
@@ -43,6 +43,6 @@ phpc build --web --composer public/index.php -o ../site
 
 For a custom entry at `front.php` and assets in `static/`, use `phpc serve --entry front.php --public-root static` for preview and `phpc build --web --public-root static --composer front.php -o ../site` for export.
 
-Copy just `site` to a host with the same OS, CPU architecture and [compatible system libraries](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#deploy-and-upgrade). Supply the same runtime configuration and external storage. The host can run `./site` without PHP, phpc, Composer or the checkout.
+Copy just `site` to a host with the same OS, CPU architecture and [compatible system libraries](../sdk/#deploy-and-upgrade). Supply the same runtime configuration and external storage. The host can run `./site` without PHP, phpc, Composer or the checkout.
 
 Check [server settings and limits](../../reference/web/) before testing beyond loopback. Keep this experimental server off the public internet.

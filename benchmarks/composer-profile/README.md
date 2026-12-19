@@ -32,7 +32,7 @@ triggered fallback or replay in preflight.
 All controls were available. The first three had no candidates on this
 revision. Eligibility can change with compiler support for functions such as
 `strlen`. The request-target fixture exercises a separate
-[profiler limitation](../../docs/profile-guided.md#read-the-decisions).
+[profiler limitation](https://nwidart.github.io/phpc/guides/profile-guided/#read-the-decisions).
 Its arrow function ran during training but the collector could not attribute
 it. The profile reported zero calls. Only the named shipping functions
 demonstrate selection based on which paths ran.

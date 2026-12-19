@@ -13,7 +13,7 @@ phpc compile examples/demo.php -o demo
 PHPC_TRACE=1 ./demo
 ```
 
-Expect two native calls and one fallback. Copy only the executable to a compatible host and repeat the test. Linux still requires compatible system libraries. Check [available extensions and system dependencies](https://github.com/nWidart/phpc/blob/main/docs/embedded.md#runtime-profile).
+Expect two native calls and one fallback. Copy only the executable to a compatible host and repeat the test. Linux still requires compatible system libraries. Check [available extensions and system dependencies](../embedded/#runtime-profile).
 
 For an installed Composer project, [check the audit](../audit/) first. Replace the entry path below.
 
@@ -21,7 +21,7 @@ For an installed Composer project, [check the audit](../audit/) first. Replace t
 phpc standalone --embedded --composer /path/to/bin/console console
 ```
 
-To [limit the final file size](https://github.com/nWidart/phpc/blob/main/docs/embedded.md#limit-the-final-executable-size), put `--binary-budget=BYTES` immediately after `--embedded` or `--web`. Add `--raw-modules=TRACE` alongside it to prioritize modules loaded by a representative run. Every module remains available.
+To [limit the final file size](../embedded/#limit-the-final-executable-size), put `--binary-budget=BYTES` immediately after `--embedded` or `--web`. Add `--raw-modules=TRACE` alongside it to prioritize modules loaded by a representative run. Every module remains available.
 
 ## macOS launcher
 
@@ -32,4 +32,4 @@ phpc standalone examples/demo.php target/demo-mac
 ./target/demo-mac
 ```
 
-First launch extracts PHP to a private cache and starts a child process. Allow execution in the temporary directory. Review [cache behavior](https://github.com/nWidart/phpc/blob/main/docs/standalone.md) and runtime licenses before distribution.
+First launch extracts PHP to a private cache and starts a child process. Allow execution in the temporary directory. Review [cache behavior](../standalone/) and runtime licenses before distribution.

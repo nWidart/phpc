@@ -28,7 +28,7 @@ Compare `Dockerfile`, `compose.yaml`, `.dockerignore` and `.env.docker.example` 
 
 ## Configure the app
 
-Review the Dockerfile and `.dockerignore`. Keep private files out of the build context. The Laravel build runs frontend scripts and boots providers to compile Blade. Use trusted code and [build secrets for private dependencies](https://github.com/nWidart/phpc/blob/main/docs/docker.md#build-credentials-and-trust).
+Review the Dockerfile and `.dockerignore`. Keep private files out of the build context. The Laravel build runs frontend scripts and boots providers to compile Blade. Use trusted code and [build secrets for private dependencies](../docker-builds/#build-credentials-and-trust).
 
 Add `/.env.docker` to `.gitignore`. Run `git check-ignore -v .env.docker` and confirm that the file is untracked before adding credentials. Keep your existing runtime file. To create a new one in the app root, run
 
@@ -59,4 +59,4 @@ Run `docker compose up --build --wait` after code changes. Revisit the page with
 
 Use `docker compose down` to stop. **Avoid `down -v`** because it removes the state volume.
 
-For a private test deployment, [connect a reverse proxy](https://github.com/nWidart/phpc/blob/main/docs/docker.md#configure-and-start) and review [TLS, shared storage, draining and rollback](https://github.com/nWidart/phpc/blob/main/docs/web-operations.md). The server is experimental.
+For a private test deployment, [connect a reverse proxy](../docker-builds/#configure-and-start) and review [TLS, shared storage, draining and rollback](../web-operations/). The server is experimental.

@@ -1,4 +1,6 @@
-# Integer reductions with foreach
+---
+title: Integer reductions with foreach
+---
 
 A strict PHP function can reduce an array of integers in one native call. Save this example as `total.php`.
 
@@ -164,7 +166,7 @@ can run zero times, so its row and new temporaries cannot be read after it.
   literal form of `ord` accepts one single-quoted ASCII byte. The helper
   checks builtin availability and namespace overrides.
 
-The [PHP-Parser probe](../benchmarks/coverage/apps/README.md#check-the-token-maps)
+The [PHP-Parser probe](https://github.com/nWidart/phpc/blob/main/benchmarks/coverage/apps/README.md#check-the-token-maps)
 checks an unmodified method that combines all three loops.
 
 ## Replay in PHP
@@ -175,7 +177,7 @@ A subsequent `declare` directive, including `declare(ticks=1)`, stops function d
 
 ## Measure warm execution
 
-Run the [paired comparison](../benchmarks/reductions.py) from the repository root with the usual PHP, Rust and C toolchain.
+Run the [paired comparison](https://github.com/nWidart/phpc/blob/main/benchmarks/reductions.py) from the repository root with the usual PHP, Rust and C toolchain.
 
 ~~~sh
 for mode in plain opcache jit; do
@@ -183,7 +185,7 @@ for mode in plain opcache jit; do
 done
 ~~~
 
-The [fixture](../benchmarks/reductions.php) multiplies each integer by three and sums the products. It constructs the input once before timing. Each PHP process runs two untimed batches followed by one measured batch. Each of 20 rounds runs both stock PHP and a reusable hybrid build, alternating which goes first. Timings include the PHP caller, wrapper and any replay. They exclude process startup, array construction and output. The JIT mode uses PHP's tracing JIT in both processes. Activation does not establish whether PHP compiled a particular function.
+The [fixture](https://github.com/nWidart/phpc/blob/main/benchmarks/reductions.php) multiplies each integer by three and sums the products. It constructs the input once before timing. Each PHP process runs two untimed batches followed by one measured batch. Each of 20 rounds runs both stock PHP and a reusable hybrid build, alternating which goes first. Timings include the PHP caller, wrapper and any replay. They exclude process startup, array construction and output. The JIT mode uses PHP's tracing JIT in both processes. Activation does not establish whether PHP compiled a particular function.
 
 The driver checks the actual PHP mode, error output, exit status, checksum and an untimed dispatch trace. For a late miss, the same array ends in a numeric string. It yields the same checksum but must trigger fallback. Timing failures are counted and cause a nonzero exit. The JSON reports raw batch times in nanoseconds, nearest-rank percentiles, maximum, wins, paired median savings per call and host load. Divide batch times by `calls` for the mean per call in each batch. These distributions cannot estimate the tail latency of individual calls.
 

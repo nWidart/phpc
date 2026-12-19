@@ -8,7 +8,7 @@ All runs used local inherited TCP connections, array sessions and in-memory cach
 
 ## Concurrent startup
 
-Previously eight processes starting together could each expand the same archive and run from different copies. The [launcher](../../src/launcher.rs) now coordinates publication of each missing runtime, project and extension. The [cache rules](../../docs/standalone.md) still require independent verification on every hit. A separate cold trace showed one publication and seven verified hits for each tree. The writable OPcache directory keeps its independent lock.
+Previously eight processes starting together could each expand the same archive and run from different copies. The [launcher](../../src/launcher.rs) now coordinates publication of each missing runtime, project and extension. The [cache rules](https://nwidart.github.io/phpc/guides/standalone/) still require independent verification on every hit. A separate cold trace showed one publication and seven verified hits for each tree. The writable OPcache directory keeps its independent lock.
 
 The [launch driver](launch.py) ran four alternating pairs with the previous launcher from `31b41fb` and the coordinated build. Both packaged the same pool fixture and options. Each pair used an empty private directory per build, then a second pool sharing that directory. The timer includes launching eight processes and completing 40 validated warmup requests per process. Each launch also checked 20 further returning requests per worker outside that timer. VM and native dispatch were checked after both launches. All runs passed. One-minute load moved from 9.86 to 23.66. File and OS caches outside the application directory remained live.
 

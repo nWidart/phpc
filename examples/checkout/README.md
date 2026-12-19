@@ -134,4 +134,4 @@ PHPC_TRACE=1 ./target/my-checkout < examples/checkout/order.json
 ./target/my-checkout --batch < examples/checkout/orders.ndjson
 ~~~
 
-The executable reads JSON on stdin and includes the runtime, compiled PHP code and native extension. See [standalone requirements and first-run extraction](../../docs/standalone.md). Single orders, empty batches and mixed streams with malformed and oversized records were verified against PHP 8.4.29 with an empty PATH and sandbox rules blocking Homebrew directories. A separate clean Mac remains untested.
+The executable reads JSON on stdin and includes the runtime, compiled PHP code and native extension. See [standalone requirements and first-run extraction](https://nwidart.github.io/phpc/guides/standalone/). Single orders, empty batches and mixed streams with malformed and oversized records were verified against PHP 8.4.29 with an empty PATH and sandbox rules blocking Homebrew directories. A separate clean Mac remains untested.

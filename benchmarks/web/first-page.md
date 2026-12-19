@@ -45,7 +45,7 @@ During setup, packaging rejected a PHP example in psr/log's README. The final pl
 
 16-core M3 Max, 128 GiB, macOS 27.2.1, Python 3.15.3, packaged PHP 8.4.29 NTS, Composer 2.10.3, Node 26.15.1 and npm 11.21.3. Docker Desktop 4.102.0 with four CPUs and about 15 GiB, Engine 29.10.1, Compose 5.8.1, Debian 12.15 arm64, packaged PHP 8.4.29, Composer 2.11.3 and the starter's pinned Node 24 image. The Docker driver ran with only tar, Docker and its credential helpers on PATH.
 
-Run from the driver revision with the [CLI and Docker prerequisites](../../docs/first-page.md). The two original SDK archive SHA-256 values were `d5a63b9a13ed4679f0e1ce97699e8f62693e7af57b399476e0388ddf770c2068` (Mac) and `06f245ef9e88749db30f8d5f191f6ea3157d94baf0c3929b768d9f51834e77f0` (Linux). If the CI artifacts have expired, use the [packager](../../docs/web-sdk.md#reproduce-the-release-checks) at the tested SDK revision on each target and record new hashes.
+Run from the driver revision with the [CLI and Docker prerequisites](https://nwidart.github.io/phpc/guides/quickstart/). The two original SDK archive SHA-256 values were `d5a63b9a13ed4679f0e1ce97699e8f62693e7af57b399476e0388ddf770c2068` (Mac) and `06f245ef9e88749db30f8d5f191f6ea3157d94baf0c3929b768d9f51834e77f0` (Linux). If the CI artifacts have expired, use the [packager](https://nwidart.github.io/phpc/guides/sdk/#reproduce-the-release-checks) at the tested SDK revision on each target and record new hashes.
 
 ```sh
 set -eu

@@ -94,7 +94,7 @@ done
 Use the same reviewed checkout for every mode. `--virtual` selects virtual
 paths without linking. `--embedded` includes the virtual VM comparison.
 With PHP 8.4.29 on PATH, set `PHP_SRC` to the matching checkout and
-`PHPC_EMBED_RUNTIME` to the [v2 SDK](../../docs/embedded.md). Set
+`PHPC_EMBED_RUNTIME` to the [v2 SDK](https://nwidart.github.io/phpc/guides/embedded/). Set
 [compiler provenance](../README.md#runtime-identity-and-sharing-results)
 before running. Use `--phpc PATH` for a separate compiler.
 

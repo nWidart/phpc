@@ -83,7 +83,7 @@ Wall time spans the first thread leaving the barrier through the last read, incl
 
 ## Reproduce
 
-Use the [web SDK prerequisites](../../docs/web-sdk.md#reproduce-the-release-checks), Xcode, GCC 16, stock PHP 8.4.29 and a populated Composer cache on Apple Silicon. Set `PHP_SRC` to a trusted php-src checkout and `GCC16` to the absolute path of a working GCC 16 driver. Start with fresh directories. The GCC driver used here passes the same macOS SDK as `-isysroot` that `xcrun` reports to configure. Mixing Command Line Tools include paths with an Xcode sysroot caused an initial GCC build to fail at `__builtin_flt_rounds`. Both GCC exports were rebuilt from scratch with matching paths.
+Use the [web SDK prerequisites](https://nwidart.github.io/phpc/guides/sdk/#reproduce-the-release-checks), Xcode, GCC 16, stock PHP 8.4.29 and a populated Composer cache on Apple Silicon. Set `PHP_SRC` to a trusted php-src checkout and `GCC16` to the absolute path of a working GCC 16 driver. Start with fresh directories. The GCC driver used here passes the same macOS SDK as `-isysroot` that `xcrun` reports to configure. Mixing Command Line Tools include paths with an Xcode sysroot caused an initial GCC build to fail at `__builtin_flt_rounds`. Both GCC exports were rebuilt from scratch with matching paths.
 
 ~~~sh
 set -eu

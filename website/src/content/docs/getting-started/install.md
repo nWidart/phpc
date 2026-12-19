@@ -52,7 +52,7 @@ Choose one method. The current release is [v0.2.0](https://github.com/nWidart/ph
 brew install nwidart/tap/phpc
 ```
 
-Homebrew verifies the SDK archive and links only `phpc` into its `bin` directory. If Homebrew reports an untrusted tap, follow the [Homebrew notes](https://github.com/nWidart/phpc/blob/main/docs/packages.md#homebrew).
+Homebrew verifies the SDK archive and links only `phpc` into its `bin` directory. If Homebrew reports an untrusted tap, follow the [Homebrew notes](../../guides/packages/#homebrew).
 
 ### Installer script
 
@@ -71,7 +71,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 The installer checks the SDK's SHA-256 before it extracts the archive. It keeps the SDK under `~/.local/share/phpc` and links `phpc` into `~/.local/bin`. Add the `export` line to your shell profile, such as `~/.zshrc` or `~/.bashrc`, to keep `phpc` on your PATH in new terminals.
 
-To install offline, to another prefix or from a CI run, see the [SDK installer options](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#download-and-verify).
+To install offline, to another prefix or from a CI run, see the [SDK installer options](../../guides/sdk/#download-and-verify).
 
 ### Composer
 
@@ -85,7 +85,7 @@ vendor/bin/phpc --install-sdk
 
 Composer installs a launcher at `vendor/bin/phpc`. The last command downloads the SDK into a cache that all your projects share. It needs curl. From the project root, type `vendor/bin/phpc` wherever these docs say `phpc`.
 
-To install offline or move the cache, see the [Composer notes](https://github.com/nWidart/phpc/blob/main/docs/packages.md#composer-project).
+To install offline or move the cache, see the [Composer notes](../../guides/packages/#composer-project).
 
 ## 4. Check the installation
 
@@ -107,12 +107,12 @@ OK  phpc compile
 
 `OK  phpc run` means phpc compiled a function and PHP loaded it. `OK  phpc compile` means phpc also built and ran a standalone executable.
 
-`SKIP  phpc compile` means the `phpc` that ran has no SDK. For that line or any failure, [repair the installation](https://github.com/nWidart/phpc/blob/main/docs/installation.md).
+`SKIP  phpc compile` means the `phpc` that ran has no SDK. For that line or any failure, [repair the installation](../check/).
 
 ## Upgrade or remove phpc
 
 - **Homebrew.** Run `brew update`, then `brew upgrade nwidart/tap/phpc`. Remove with `brew uninstall nwidart/tap/phpc`.
-- **Installer script.** Download `install-sdk.sh` from the new release, then run `sh install-sdk.sh --switch --tag vX.Y.Z` with that release's tag. Remove by deleting `~/.local/bin/phpc` and `~/.local/share/phpc`. See [upgrade and rollback](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#deploy-and-upgrade).
+- **Installer script.** Download `install-sdk.sh` from the new release, then run `sh install-sdk.sh --switch --tag vX.Y.Z` with that release's tag. Remove by deleting `~/.local/bin/phpc` and `~/.local/share/phpc`. See [upgrade and rollback](../../guides/sdk/#deploy-and-upgrade).
 - **Composer.** Run `composer require --dev 'nwidart/phpc:^X.Y.Z'` with the new version, then run `vendor/bin/phpc --install-sdk` again. Remove with `composer remove --dev nwidart/phpc`. The SDK cache stays in `~/.cache/phpc` unless you set `XDG_CACHE_HOME`.
 
 After an upgrade, run `phpc doctor` and rebuild your executables.

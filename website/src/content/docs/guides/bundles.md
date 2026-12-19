@@ -27,4 +27,4 @@ Look for `Direct call: 42` and `Dynamic call: 13`. For your own script, list eac
 phpc pack app/main.php app.vm lib/math.php lib/messages.php
 ```
 
-The default uses virtual paths under `/__phpc__`. Add `--local` after `pack` to keep the original paths, or `--files` to move readable PHP sources and selected assets with the bundle. See [resource selection and integrity checks](https://github.com/nWidart/phpc/blob/main/docs/bundles.md).
+The default uses virtual paths under `/__phpc__`. Add `--local` after `pack` to keep the original paths, or `--files` to move readable PHP sources and selected assets with the bundle. See [resource selection and integrity checks](../compiled-bundles/).

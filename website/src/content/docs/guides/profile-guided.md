@@ -1,4 +1,6 @@
-# Choose native wrappers from a CLI run
+---
+title: Choose native wrappers from a CLI run
+---
 
 Use `phpc profile` on a **trusted** workload to count calls to declarations
 that phpc can compile. Then pass the JSON file to a build. The compiler
@@ -8,7 +10,7 @@ Counts describe one execution and say nothing about the time saved or spent.
 
 ## Try a reusable build
 
-Use the [normal toolchain](../CONTRIBUTING.md#set-up) with the same phpc,
+Use the [normal toolchain](https://github.com/nWidart/phpc/blob/main/CONTRIBUTING.md#set-up) with the same phpc,
 PHP CLI and matching php-config throughout. In a fresh directory, with
 `phpc` on PATH and `PHPC_COST_MODEL` unset, run the following.
 
@@ -42,7 +44,7 @@ without publishing a profile. Choose a new filename for each collection.
 ## Composer applications
 
 Run these commands in a new directory with Composer 2. Use a trusted,
-installed [Composer project](composer.md) for your own workload. Keep
+installed [Composer project](../composer-builds/) for your own workload. Keep
 profiles and build outputs outside the discovered files.
 
 ```sh
@@ -73,7 +75,7 @@ Training prints `5`. The two held-out calls print `9` with a native trace
 and `7` with no trace. The autoloader resolves both methods normally.
 Training and building use the same discovery and cross-file analysis.
 Supply only the entry. Blade templates stay outside native selection.
-For [selected dependencies](composer.md#native-dependency-selection), set
+For [selected dependencies](../composer-builds/#native-dependency-selection), set
 `PHPC_NATIVE_VENDOR` to the same package names during training and building.
 These packages use scalar cost selection even when the application does
 not. Even with zero candidates, the build still produces
@@ -87,7 +89,7 @@ leaves no profile, and a mismatched build leaves no output directory.
 
 ## Explicit embedded modules
 
-Set up the [embedded SDK](embedded.md) and export `PHPC_EMBED_RUNTIME`.
+Set up the [embedded SDK](../embedded/) and export `PHPC_EMBED_RUNTIME`.
 For an entry that loads `lib.php` relative to its own directory, use the
 same explicit module set in both commands.
 
@@ -114,7 +116,7 @@ Each decision gives `module`, `function`, `line`, `calls`, `emit` and `reason`.
 - `unobserved_loop` keeps a zero-count wrapper containing a counted loop,
   a `foreach` reduction or a fused JSON operation over rows.
 - `unobserved` leaves other zero-count entries in PHP unless required below.
-- `inline_only` applies the optional [scalar entry rule](function-discovery.md#scalar-entry-costs)
+- `inline_only` applies the optional [scalar entry rule](../../explanation/function-discovery/#scalar-entry-costs)
   when `PHPC_COST_MODEL=1`. Even a frequently called method such as
   `return $limit - strlen($target);` stays in PHP for direct calls.
   A higher call count cannot override this decision.
@@ -130,7 +132,7 @@ trades some generated code and possible overhead on short inputs for native
 execution on that path. This rule applies to all three profile modes,
 including with `PHPC_COST_MODEL=1`. A linked guard or JSON dependency
 takes precedence in the report. No trip counts are collected. See the
-[shipping comparison](../benchmarks/composer-profile/loops.md) for the tradeoffs.
+[shipping comparison](../../benchmarks/reports/composer-profile-loops/) for the tradeoffs.
 
 Selection runs after inlining. A removed entry can still contribute its
 body to another kernel. All original native checks and PHP replay paths

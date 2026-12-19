@@ -1,4 +1,6 @@
-# Guarded integer unions
+---
+title: Guarded integer unions
+---
 
 In a strict PHP file, phpc can compile a named function with an `int|string`
 or `string|int` parameter when an explicit `is_int` test proves the value is

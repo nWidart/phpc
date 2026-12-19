@@ -1,6 +1,6 @@
 # Offline Composer example
 
-With the autoloader generated, `phpc discover main.php` lists the automatically selected files. Use `phpc standalone --composer main.php output` for a physical project tree. The explicit VM commands below demonstrate a different format with compiled modules. See [Composer mode](../../docs/composer.md).
+With the autoloader generated, `phpc discover main.php` lists the automatically selected files. Use `phpc standalone --composer main.php output` for a physical project tree. The explicit VM commands below demonstrate a different format with compiled modules. See [Composer mode](https://nwidart.github.io/phpc/guides/composer-builds/).
 
 From the repository root, run `cargo test --test composer`. The test copies
 the example into a temporary directory, generates a PSR-4 loader with Composer 2
@@ -48,7 +48,7 @@ target/release/phpc pack examples/composer/main.php calculator.vm \
 PHPC_TRACE=1 target/release/phpc exec calculator.vm
 ```
 
-The test repeats this in a private directory, deletes the entire source tree and checks the compiled run against stock PHP. Paths in reflection and exceptions start with `/__phpc__/`. The specific generated modules above were tested with Composer 2.10.3. The [bundle limits](../../docs/bundles.md) apply.
+The test repeats this in a private directory, deletes the entire source tree and checks the compiled run against stock PHP. Paths in reflection and exceptions start with `/__phpc__/`. The specific generated modules above were tested with Composer 2.10.3. The [bundle limits](https://nwidart.github.io/phpc/guides/compiled-bundles/) apply.
 
 ## Build a standalone CLI on macOS
 
@@ -61,4 +61,4 @@ target/release/phpc standalone examples/composer/main.php target/calculator \
 PHPC_TRACE=1 ./target/calculator
 ```
 
-The [standalone executable](../../docs/standalone.md) embeds the runtime and all six PHP modules. The example runs without the original Composer tree.
+The [standalone executable](https://nwidart.github.io/phpc/guides/standalone/) embeds the runtime and all six PHP modules. The example runs without the original Composer tree.

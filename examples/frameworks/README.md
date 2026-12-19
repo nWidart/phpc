@@ -83,7 +83,7 @@ PHPC_TRACE=1 "$out/http" json
 The JSON and Blade paths each emit `phpc_native_1 native` for the injected service
 then `phpc_native_0 native` for the controller adjustment when tracing is enabled.
 Symfony emits `phpc_native_0 native`. Artisan listing exercises the framework
-without calling either method. See [discovery and packaging limits](../../docs/composer.md).
+without calling either method. See [discovery and packaging limits](https://nwidart.github.io/phpc/guides/composer-builds/).
 
 For a compiled vendor build, use `--composer-vm` with a fresh output name.
 The VM trace should include Laravel's `Illuminate/Foundation/Application.php`.

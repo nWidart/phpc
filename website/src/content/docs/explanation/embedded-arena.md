@@ -1,7 +1,9 @@
-# Loading compressed VM images
+---
+title: Loading compressed VM images
+---
 
-Rebuild the [private embedded runtime](embedded.md#build-the-toolchain-once)
-and relink applications to use the [reader](../experiments/embedded/load.inc).
+Rebuild the [private embedded runtime](../../guides/embedded/#build-the-toolchain-once)
+and relink applications to use the [reader](https://github.com/nWidart/phpc/blob/main/experiments/embedded/load.inc).
 Existing executables and SDK archives keep their original loader. The image
 format, compression policy, raw module selection and PHP settings are unchanged.
 
@@ -19,7 +21,7 @@ mode, the OPcache magic and the runtime's Zend system ID. That ID also reflects
 the extension build ID, type sizes, alignment, hooks and module registry.
 
 For compressed images the reader inflates the fixed header into a local
-variable. It checks the [packer's](../src/packaging.rs) 32-bit size bound
+variable. It checks the [packer's](https://github.com/nWidart/phpc/blob/main/src/packaging.rs) 32-bit size bound
 before narrowing either zlib length. Both storage modes check the script and
 string regions against the remaining bytes, including alignment, the complete
 persistent script at its offset and the 32-bit checksum length.
@@ -53,17 +55,17 @@ cargo test --locked --test embedded_loader --test embedded --test embedded_stora
 cargo test --locked --bin phpc embedded::web::tests::web_worker -- --exact
 ```
 
-The [C harness](../tests/fixtures/embedded_loader.c) uses real zlib with a
+The [C harness](https://github.com/nWidart/phpc/blob/main/tests/fixtures/embedded_loader.c) uses real zlib with a
 bounded stand-in for Zend. It checks the output address, arena reservation,
 explicit copies, stream cleanup and rollback while retaining an earlier
 image. This counts loader operations only. A timing probe wrapping only
 `uncompress` will miss the two `inflate` calls.
 
-The [linked CLI test](../tests/embedded_loader.rs) requires the same module
+The [linked CLI test](https://github.com/nWidart/phpc/blob/main/tests/embedded_loader.rs) requires the same module
 three times and reads its returned strings during shutdown. Stock PHP, raw
 and compressed executables must agree at an 8 MiB request limit. Both linked
 modes must still report memory exhaustion at 4 MiB. Registering the shutdown
 callback before the loop isolates module loading from a later arena expansion
-for the closure itself. The [web worker test](../src/embedded/web/tests.rs)
+for the closure itself. The [web worker test](https://github.com/nWidart/phpc/blob/main/src/embedded/web/tests.rs)
 checks nine requests per extension profile, including recovery after an
 exception and an explicit exit.

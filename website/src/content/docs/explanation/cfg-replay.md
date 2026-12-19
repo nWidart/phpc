@@ -1,11 +1,13 @@
-# When a graph can restart PHP
+---
+title: When a graph can restart PHP
+---
 
-The [graph](../src/ir/cfg.rs) starts after the wrapper guards for one
+The [graph](https://github.com/nWidart/phpc/blob/main/src/ir/cfg.rs) starts after the wrapper guards for one
 integer or array builder body. Restarting means discarding the private state
 and running the original body from the beginning with its original arguments.
 Replay is safe only while every path to the exit has been silent.
 
-For the opt-in [bounded reduction](bounded-reduction.md) the graph covers
+For the opt-in [bounded reduction](../bounded-reduction/) the graph covers
 only the loop. Its two inputs are live values at loop entry. This lowering
 requires graph verification before emitting the helper. Other lowerings use
 the graph in tests only.
@@ -21,7 +23,7 @@ the graph in tests only.
 | Interrupt poll | Test the pending flag. Leave delivery and possible callbacks to PHP. |
 | Keyed and indexed stores, table rollover and checked append | The result and intermediate array stay private. Failure discards both, including earlier iterations. Only return publishes a result. |
 
-The [verifier](../src/ir/cfg/effects.rs) checks which instructions must end
+The [verifier](https://github.com/nWidart/phpc/blob/main/src/ir/cfg/effects.rs) checks which instructions must end
 a block with a failure edge. It records a reason on each edge that may follow
 a visible action. A single such predecessor blocks restart after a join.
 The worklist follows back edges too, so a callback inside a loop can block
@@ -40,7 +42,7 @@ on both success and failure and are rejected even on return-only paths.
 No source operation lowers to a barrier.
 
 Run `cargo test --locked --bin phpc ir::cfg::effects` for the
-[controls](../src/ir/cfg/effects/tests.rs). They compare graph execution
+[controls](https://github.com/nWidart/phpc/blob/main/src/ir/cfg/effects/tests.rs). They compare graph execution
 with stock PHP for array construction and byte reads. A late division by
 zero exposes the discarded buffer in the test machine. PHP handles negative
 offsets and can reenter the reader through a warning handler on invalid

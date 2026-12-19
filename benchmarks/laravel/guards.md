@@ -10,7 +10,7 @@ The result depends on how often the application creates and forgets guards and h
 
 Laravel's session driver registers a callback that calls `setRequest` on its guard whenever the application replaces the current request. The container keeps a strong reference to that target. Clearing the manager and the cached driver still leaves the callback and its guard alive. The fixture creates a guard on 17 of every 18 requests and rebinds the request twice per request. At 3,600 measured requests after one warmup scenario, the previous build still called 3,418 callbacks on the second rebind.
 
-The [optional guards specialization](../../docs/composer.md#session-guard-lifetime) changes only the built-in session guard registration. On the optimized build the second rebind had two callbacks, with at most three on either rebind. A callback for a discarded guard removes itself at the next rebind. Objects still owned by application code keep receiving updates. The worker continues to reset both authentication caches. Authorization, CSRF, encryption and session persistence all run as before.
+The [optional guards specialization](https://nwidart.github.io/phpc/guides/composer-builds/#session-guard-lifetime) changes only the built-in session guard registration. On the optimized build the second rebind had two callbacks, with at most three on either rebind. A callback for a discarded guard removes itself at the next rebind. Objects still owned by application code keep receiving updates. The worker continues to reset both authentication caches. Authorization, CSRF, encryption and session persistence all run as before.
 
 ### Single-worker diagnostics
 
