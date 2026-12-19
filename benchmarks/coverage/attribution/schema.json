@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "phpc CLI application attribution v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "php", "compiler_sha256", "lock_sha256", "rounds", "batch_iterations", "cases"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "php": {"type": "string", "minLength": 1},
+    "compiler_sha256": {"$ref": "#/$defs/hash"},
+    "lock_sha256": {"$ref": "#/$defs/hash"},
+    "rounds": {"$ref": "#/$defs/positive"},
+    "batch_iterations": {"const": 257},
+    "cases": {
+      "type": "array", "minItems": 10, "maxItems": 10,
+      "items": {"$ref": "#/$defs/case"}
+    }
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "positive": {"type": "integer", "minimum": 1},
+    "count": {"type": "integer", "minimum": 0},
+    "share": {"type": "number", "minimum": 0, "maximum": 1},
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entry", "source_sha256", "stdout_sha256", "builds"],
+      "properties": {
+        "entry": {
+          "enum": ["arithmetic.php", "dynamic.php", "loop.php", "zero.php", "control.php",
+                   "replay.php", "monolog.php", "php-parser.php", "psr7.php", "targets.php"]
+        },
+        "source_sha256": {"$ref": "#/$defs/hash"},
+        "stdout_sha256": {"$ref": "#/$defs/hash"},
+        "builds": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"$ref": "#/$defs/build"},
+          "prefixItems": [
+            {"allOf": [{"$ref": "#/$defs/build"}, {"properties": {"policy": {"const": "default"}}}]},
+            {"allOf": [{"$ref": "#/$defs/build"}, {"properties": {"policy": {"const": "cost_model"}}}]}
+          ]
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy", "symbols", "trace_sha256", "samples"],
+      "properties": {
+        "policy": {"enum": ["default", "cost_model"]},
+        "symbols": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "trace_sha256": {"$ref": "#/$defs/hash"},
+        "samples": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/sample"}}
+      }
+    },
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "probe_first", "uninstrumented_wall_ns", "instrumented_wall_ns", "observer_delta_ns",
+        "calibration", "outside_window_ns", "window_ns", "native_ns", "native_share",
+        "failed_attempt_ns", "failed_attempt_share", "remainder_ns", "remainder_share",
+        "native_calls", "failed_attempts", "replays", "guard_only_ns", "php_fallback_ns", "helpers"
+      ],
+      "properties": {
+        "probe_first": {"type": "boolean"},
+        "uninstrumented_wall_ns": {"$ref": "#/$defs/positive"},
+        "instrumented_wall_ns": {"$ref": "#/$defs/positive"},
+        "observer_delta_ns": {"type": "integer"},
+        "calibration": {
+          "type": "object", "additionalProperties": false,
+          "required": ["samples", "empty_mean_ns", "pair_loop_mean_ns"],
+          "properties": {
+            "samples": {"const": 10000},
+            "empty_mean_ns": {"type": "number", "minimum": 0},
+            "pair_loop_mean_ns": {"type": "number", "exclusiveMinimum": 0}
+          }
+        },
+        "outside_window_ns": {"$ref": "#/$defs/count"},
+        "window_ns": {"$ref": "#/$defs/positive"},
+        "native_ns": {"$ref": "#/$defs/count"},
+        "native_share": {"$ref": "#/$defs/share"},
+        "failed_attempt_ns": {"$ref": "#/$defs/count"},
+        "failed_attempt_share": {"$ref": "#/$defs/share"},
+        "remainder_ns": {"$ref": "#/$defs/count"},
+        "remainder_share": {"$ref": "#/$defs/share"},
+        "native_calls": {"$ref": "#/$defs/count"},
+        "failed_attempts": {"$ref": "#/$defs/count"},
+        "replays": {"$ref": "#/$defs/count"},
+        "guard_only_ns": {"type": "null"},
+        "php_fallback_ns": {"type": "null"},
+        "helpers": {"type": "array", "items": {"$ref": "#/$defs/helper"}}
+      }
+    },
+    "helper": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "native_calls", "native_ns", "failed_attempts", "failed_attempt_ns", "replays"],
+      "properties": {
+        "id": {"$ref": "#/$defs/count"},
+        "native_calls": {"$ref": "#/$defs/count"},
+        "native_ns": {"$ref": "#/$defs/count"},
+        "failed_attempts": {"$ref": "#/$defs/count"},
+        "failed_attempt_ns": {"$ref": "#/$defs/count"},
+        "replays": {"$ref": "#/$defs/count"}
+      }
+    }
+  }
+}
