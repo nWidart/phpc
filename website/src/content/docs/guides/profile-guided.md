@@ -12,9 +12,13 @@ Counts describe one execution and say nothing about the time saved or spent.
 
 Use the [normal toolchain](https://github.com/nWidart/phpc/blob/main/CONTRIBUTING.md#set-up) with the same phpc,
 PHP CLI and matching php-config throughout. In a fresh directory, with
-`phpc` on PATH and `PHPC_COST_MODEL` unset, run the following.
+`phpc` on PATH, run the following. These examples use one-line functions,
+which the default [scalar entry rule](../../explanation/function-discovery/#scalar-entry-costs)
+keeps in Zend. `PHPC_COST_MODEL=0` turns that rule off so that the profile
+alone decides.
 
 ```sh
+export PHPC_COST_MODEL=0
 cat > main.php <<'PHP'
 <?php declare(strict_types=1);
 function cold(int $n): int { return $n - 1; }
@@ -116,8 +120,8 @@ Each decision gives `module`, `function`, `line`, `calls`, `emit` and `reason`.
 - `unobserved_loop` keeps a zero-count wrapper containing a counted loop,
   a `foreach` reduction or a fused JSON operation over rows.
 - `unobserved` leaves other zero-count entries in PHP unless required below.
-- `inline_only` applies the optional [scalar entry rule](../../explanation/function-discovery/#scalar-entry-costs)
-  when `PHPC_COST_MODEL=1`. Even a frequently called method such as
+- `inline_only` applies the default [scalar entry rule](../../explanation/function-discovery/#scalar-entry-costs)
+  unless `PHPC_COST_MODEL=0`. Even a frequently called method such as
   `return $limit - strlen($target);` stays in PHP for direct calls.
   A higher call count cannot override this decision.
 - `binding` preserves targets needed by linked call guards, even when
@@ -130,7 +134,7 @@ For example, training a shipping app on domestic quotes can miss an
 express rate that later processes thousands of parcels. Keeping the loop
 trades some generated code and possible overhead on short inputs for native
 execution on that path. This rule applies to all three profile modes,
-including with `PHPC_COST_MODEL=1`. A linked guard or JSON dependency
+including under the default scalar entry rule. A linked guard or JSON dependency
 takes precedence in the report. No trip counts are collected. See the
 [shipping comparison](../../benchmarks/reports/composer-profile-loops/) for the tradeoffs.
 

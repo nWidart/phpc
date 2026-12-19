@@ -2,6 +2,14 @@
 
 use std::process::Command;
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 #[test]
 fn web_build_rejects_bad_inputs_before_linking() {
     let dir = tempfile::tempdir().unwrap();
@@ -19,7 +27,7 @@ fn web_build_rejects_bad_inputs_before_linking() {
         ),
         (vec!["index.php", "-o", "site"], "set PHPC_EMBED_RUNTIME"),
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        let out = phpc()
             .current_dir(dir.path())
             .env_remove("PHPC_EMBED_RUNTIME")
             .args(["build", "--web"])
@@ -44,6 +52,7 @@ fn relocated_web_executables() {
     assert!(
         Command::new("python3")
             .args(["tests/fixtures/web/verify.py", env!("CARGO_BIN_EXE_phpc")])
+            .env("PHPC_COST_MODEL", "0")
             .status()
             .unwrap()
             .success()

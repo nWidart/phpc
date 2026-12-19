@@ -10,7 +10,7 @@ fn compiler(dir: &Path) -> Command {
     cmd.current_dir(dir)
         .env_remove("PHPC_NATIVE_VENDOR")
         .env_remove("PHPC_INSPECT_SKIPS")
-        .env_remove("PHPC_COST_MODEL");
+        .env("PHPC_COST_MODEL", "0");
     cmd
 }
 

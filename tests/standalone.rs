@@ -4,6 +4,14 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Command;
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 #[test]
 fn moved_executable_needs_only_system_libraries_and_handles_cache_damage() {
     let dir = tempfile::tempdir().unwrap();
@@ -45,7 +53,7 @@ exit(23);
     )
     .unwrap();
 
-    let mut build = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    let mut build = phpc();
     build
         .current_dir(&root)
         .args(["standalone", "source/main.php", "tool", "math.php"]);

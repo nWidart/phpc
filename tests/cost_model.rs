@@ -16,13 +16,24 @@ fn compare(source: &str, trace: &str) {
         .current_dir(tmp.path())
         .args(["-n", "main.php"]));
     assert!(stock.stderr.is_empty());
-    let out = run(Command::new(PHPC)
-        .current_dir(tmp.path())
-        .env("PHPC_COST_MODEL", "1")
-        .env("PHPC_TRACE", "1")
-        .args(["run", "main.php"]));
-    assert_eq!(out.stdout, stock.stdout);
-    assert_eq!(String::from_utf8_lossy(&out.stderr), trace);
+    // The rule is the default; PHPC_COST_MODEL=1 still names it explicitly.
+    for cost in [None, Some("1")] {
+        let mut cmd = Command::new(PHPC);
+        cmd.current_dir(tmp.path())
+            .env_remove("PHPC_COST_MODEL")
+            .env("PHPC_TRACE", "1")
+            .args(["run", "main.php"]);
+        if let Some(cost) = cost {
+            cmd.env("PHPC_COST_MODEL", cost);
+        }
+        let out = run(&mut cmd);
+        assert_eq!(out.stdout, stock.stdout, "cost model {cost:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            trace,
+            "cost model {cost:?}"
+        );
+    }
 }
 
 const SOURCE: &str = r#"<?php declare(strict_types=1);
@@ -55,15 +66,19 @@ fn direct_calls_stay_in_php_while_outer_regions_inline_and_replay() {
         .current_dir(tmp.path())
         .args(["inspect", "main.php"])
         .env("PHPC_INSPECT_SKIPS", "1");
-    let full = run(inspect.env_remove("PHPC_COST_MODEL"));
-    let selected = run(inspect.env("PHPC_COST_MODEL", "1"));
+    let full = run(inspect.env("PHPC_COST_MODEL", "0"));
+    let explicit = run(inspect.env("PHPC_COST_MODEL", "1"));
+    let selected = run(inspect.env_remove("PHPC_COST_MODEL"));
     let json = |bytes: &[u8]| serde_json::from_slice::<Vec<serde_json::Value>>(bytes).unwrap();
     assert_eq!(json(&full.stdout).len(), 4);
+    assert_eq!(json(&full.stderr), Vec::<serde_json::Value>::new());
     assert_eq!(json(&selected.stdout).len(), 3);
     assert_eq!(
         json(&selected.stderr),
         [serde_json::json!({"line":2,"function":"scale","reason":"inline_only"}),]
     );
+    assert_eq!(explicit.stdout, selected.stdout);
+    assert_eq!(explicit.stderr, selected.stderr);
 }
 
 #[test]
@@ -132,7 +147,7 @@ function fee(int $n): int { return $n + 1; }
     assert!(stock.stderr.is_empty());
     run(Command::new(PHPC)
         .current_dir(dir)
-        .env("PHPC_COST_MODEL", "1")
+        .env_remove("PHPC_COST_MODEL")
         .args(["pack", "main.php", "bundle", "lib.php"]));
     fs::remove_file(dir.join("lib.php")).unwrap();
     let out = run(Command::new(PHPC)
@@ -144,4 +159,51 @@ function fee(int $n): int { return $n + 1; }
         String::from_utf8_lossy(&out.stderr),
         "phpc_native_0 fallback\nphpc_native_0 native\nphpc_native_1 native\n"
     );
+}
+
+// The default keeps one-operation arrows in Zend; PHPC_COST_MODEL=0 restores
+// native entries with their overflow replay.
+#[test]
+fn default_keeps_dynamic_arrows_in_zend_and_opt_out_restores_native_entries() {
+    let source = r#"<?php declare(strict_types=1);
+$add = fn(int $a, int $b): int => $a + $b;
+$mul = fn(int $a, int $b): int => $a * $b;
+$ops = ['add' => $add, 'mul' => $mul];
+var_dump($ops['add'](40, 2), $ops['mul'](6, 7));
+try { $ops['add'](PHP_INT_MAX, 1); }
+catch (TypeError $e) { var_dump($e->getMessage(), $e->getLine()); }
+"#;
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("main.php"), source).unwrap();
+    let stock = run(Command::new("php")
+        .current_dir(tmp.path())
+        .args(["-n", "main.php"]));
+    assert!(stock.stderr.is_empty());
+    for (cost, plan, trace) in [
+        (None, 0, ""),
+        (
+            Some("0"),
+            2,
+            "phpc_native_0 native\nphpc_native_1 native\nphpc_native_0 fallback\n",
+        ),
+    ] {
+        let phpc = || {
+            let mut cmd = Command::new(PHPC);
+            cmd.current_dir(tmp.path()).env_remove("PHPC_COST_MODEL");
+            if let Some(cost) = cost {
+                cmd.env("PHPC_COST_MODEL", cost);
+            }
+            cmd
+        };
+        let inspect = run(phpc().args(["inspect", "main.php"]));
+        let selected = serde_json::from_slice::<Vec<serde_json::Value>>(&inspect.stdout).unwrap();
+        assert_eq!(selected.len(), plan, "cost model {cost:?}");
+        let out = run(phpc().env("PHPC_TRACE", "1").args(["run", "main.php"]));
+        assert_eq!(out.stdout, stock.stdout, "cost model {cost:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            trace,
+            "cost model {cost:?}"
+        );
+    }
 }

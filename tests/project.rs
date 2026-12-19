@@ -79,8 +79,12 @@ if (getenv('DEMO_INCLUDE')) require getenv('DEMO_INCLUDE');
     }
 }
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
 fn phpc() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
 }
 
 #[test]

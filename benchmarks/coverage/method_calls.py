@@ -118,7 +118,8 @@ def main():
         commands = {"php": [*extensions(), source]}
         for name, compiler in [("reference", args.reference), ("candidate", args.phpc)]:
             out = Path(tmp).resolve() / name
-            options = {"PHPC_COST_MODEL": "1"} if args.scalar or (args.free and name == "candidate") else {}
+            cost = args.scalar or (args.free and name == "candidate")
+            options = {"PHPC_COST_MODEL": "1" if cost else "0"}
             check_clean(run([compiler, "build", source, out], **options))
             commands[name] = [*extensions(out / "native.so"), out / "main.php"]
         sample(commands["php"], 1, cases=cases, expected=expected)

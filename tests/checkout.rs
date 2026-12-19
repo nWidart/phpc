@@ -1,6 +1,14 @@
 use std::fs;
 use std::process::Command;
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn compare(source: &str, expected_trace: &str) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("entry.php"), source).unwrap();
@@ -14,7 +22,7 @@ fn compare(source: &str, expected_trace: &str) {
         "{stock:?}\n{source}"
     );
 
-    let run = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let run = phpc()
         .current_dir(dir.path())
         .env("PHPC_TRACE", "1")
         .args(["run", "entry.php"])
@@ -404,7 +412,7 @@ try { var_dump(splitCost(-13, 3)); } catch (\Error $e) { echo $e->getMessage(); 
     let entry = dir.path().join("entry.php");
     let build = dir.path().join("build");
     fs::write(&entry, source).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let result = phpc()
         .arg("build")
         .arg(&entry)
         .arg(&build)
@@ -487,7 +495,7 @@ fn checkout_cli_validates_native_json_and_replays_invalid_carts() {
     let entry = dir.path().join("checkout.php");
     fs::write(&entry, include_bytes!("../examples/checkout/checkout.php")).unwrap();
     let build = dir.path().join("build");
-    let result = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let result = phpc()
         .arg("build")
         .arg(&entry)
         .arg(&build)

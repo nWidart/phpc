@@ -13,12 +13,12 @@ import measure
 
 class Attribution(unittest.TestCase):
     def test_vendor_opt_in_is_limited_to_psr7_entries(self):
-        default = {"default": {}, "cost_model": {"PHPC_COST_MODEL": "1"}}
+        default = {"default": {"PHPC_COST_MODEL": "0"}, "cost_model": {"PHPC_COST_MODEL": "1"}}
         for entry in ("control.php", *measure.ENTRIES):
             self.assertEqual(dict(measure.policies(entry, False)), default)
             expected = default.copy()
             if entry in ("targets.php", "psr7.php"):
-                expected["guzzle"] = {"PHPC_NATIVE_VENDOR": "guzzlehttp/psr7"}
+                expected["guzzle"] = {"PHPC_COST_MODEL": "0", "PHPC_NATIVE_VENDOR": "guzzlehttp/psr7"}
             self.assertEqual(dict(measure.policies(entry, True)), expected)
 
     def setUp(self):

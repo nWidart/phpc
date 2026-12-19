@@ -4,6 +4,14 @@ use tempfile::tempdir;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn run(cmd: &mut Command) -> Output {
     let output = cmd.output().unwrap();
     assert!(output.status.success(), "{cmd:?}: {output:?}");
@@ -18,7 +26,7 @@ fn compare(source: &str, trace: &str) {
         .current_dir(dir)
         .args(["-n", "main.php"]));
     assert!(stock.stderr.is_empty(), "{stock:?}");
-    let out = run(Command::new(PHPC)
+    let out = run(phpc()
         .current_dir(dir)
         .env("PHPC_TRACE", "1")
         .args(["run", "main.php"]));
@@ -178,11 +186,11 @@ function score(string $text, int $index): int {
         .current_dir(dir)
         .args(["-n", "src/main.php"]));
     assert!(stock.stderr.is_empty(), "{stock:?}");
-    run(Command::new(PHPC)
+    run(phpc()
         .current_dir(dir)
         .args(["pack", "src/main.php", "bundle", "score.php"]));
     fs::remove_dir_all(src).unwrap();
-    let out = run(Command::new(PHPC)
+    let out = run(phpc()
         .current_dir(dir)
         .env("PHPC_TRACE", "1")
         .args(["exec", "bundle"]));
@@ -277,9 +285,7 @@ require $argv[1];
 "#,
     )
     .unwrap();
-    run(Command::new(PHPC)
-        .current_dir(dir)
-        .args(["build", "main.php", "out"]));
+    run(phpc().current_dir(dir).args(["build", "main.php", "out"]));
     let traces = ["", "strlen", "ord"].map(|disabled| {
         let invoke = |compiled: bool| {
             let mut php = Command::new("php");
@@ -428,16 +434,13 @@ if ($argc > 2) { var_dump($cold(4)); }
 "#,
     )
     .unwrap();
-    run(Command::new(PHPC)
+    run(phpc()
         .current_dir(dir)
         .args(["profile", "main.php", "counts", "--", "0"]));
-    let build = run(Command::new(PHPC).current_dir(dir).args([
-        "build",
-        "--profile",
-        "counts",
-        "main.php",
-        "out",
-    ]));
+    let build =
+        run(phpc()
+            .current_dir(dir)
+            .args(["build", "--profile", "counts", "main.php", "out"]));
     let decisions: Vec<serde_json::Value> = String::from_utf8(build.stderr)
         .unwrap()
         .lines()

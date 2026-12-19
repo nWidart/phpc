@@ -3,6 +3,14 @@ use std::process::Command;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn compare(source: &str, expected_trace: &str) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("entry.php"), source).unwrap();
@@ -15,7 +23,7 @@ fn compare(source: &str, expected_trace: &str) {
         stock.status.success() && stock.stderr.is_empty(),
         "{stock:?}"
     );
-    let run = Command::new(PHPC)
+    let run = phpc()
         .current_dir(dir.path())
         .env("PHPC_TRACE", "1")
         .args(["run", "entry.php"])
@@ -274,7 +282,7 @@ $callbacks = [fn(int $x): int => $x + 1, fn(int $x): int => ((($x * 3 + 4) & 7) 
     let file = dir.path().join("entry.php");
     fs::write(&file, source).unwrap();
     let inspect = |cost| {
-        let out = Command::new(PHPC)
+        let out = phpc()
             .env("PHPC_COST_MODEL", cost)
             .arg("inspect")
             .arg(&file)

@@ -27,7 +27,8 @@ COPY --from=sdk /sdk/install /sdk/install
 COPY --from=compiler /work/target/release/phpc target/release/phpc
 ENV PHPC_EMBED_RUNTIME=/sdk/install
 COPY examples/demo.php examples/demo.php
-RUN --network=none target/release/phpc standalone --embedded --auto-extensions examples/demo.php /demo && chmod 555 /demo
+# The demo wrappers are native only without the default scalar cost rule.
+RUN --network=none PHPC_COST_MODEL=0 target/release/phpc standalone --embedded --auto-extensions examples/demo.php /demo && chmod 555 /demo
 COPY compatibility/*.py compatibility/match.php compatibility/
 COPY compatibility/upstream/ compatibility/upstream/
 USER 65534:65534

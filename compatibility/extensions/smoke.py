@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -36,9 +37,11 @@ def build(out, shared_pair):
 
     out.mkdir(parents=True)
     binary = out / "tool"
+    # The one-line add() proves native dispatch only without the scalar cost rule.
     subprocess.run([phpc, "standalone", "--extensions", ",".join(required),
                     Path(__file__).with_name("smoke.php"), binary],
-                   stdout=sys.stderr, check=True, timeout=300)
+                   stdout=sys.stderr, check=True, timeout=300,
+                   env=dict(os.environ, PHPC_COST_MODEL="0"))
     manifest = {
         "arch": platform.machine(), "php": inventory["version"],
         "binary": inventory["php"], "extension_dir": inventory["extension_dir"],

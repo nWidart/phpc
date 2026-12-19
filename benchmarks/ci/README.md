@@ -38,6 +38,14 @@ default.
    requests per process. Fixtures come from
    [setup.sh](../../examples/frameworks/setup.sh).
 
+The arithmetic wrappers and both Laravel builds set `PHPC_COST_MODEL=0`.
+Their one-line wrappers measure the native entry or prove that the extension
+loaded, and the default
+[cost rule](https://nwidart.github.io/phpc/explanation/function-discovery/#scalar-entry-costs)
+would leave them in Zend. Compilers older than that default select them
+anyway. The dynamic fixture and checkout batches use default settings, so
+their rows show what the default selects.
+
 Standalone, `--composer-vm`, Go and Rust variants are left out. The standalone
 launcher and compiled vendor modules are macOS-only, and the peers need extra
 toolchains.

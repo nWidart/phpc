@@ -205,8 +205,10 @@ pub fn linked<'a>(units: impl Iterator<Item = &'a Unit> + Clone, report: bool) -
         .collect()
 }
 
+// Short scalar entries stay in Zend unless PHPC_COST_MODEL=0 asks for every
+// eligible wrapper, for example to measure the native call boundary itself.
 pub fn cost_model() -> bool {
-    std::env::var_os("PHPC_COST_MODEL").as_deref() == Some("1".as_ref())
+    std::env::var_os("PHPC_COST_MODEL").as_deref() != Some("0".as_ref())
 }
 
 pub fn select<'a>(

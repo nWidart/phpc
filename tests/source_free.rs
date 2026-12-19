@@ -5,6 +5,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn write(app: &Path, file: &str, source: &str) {
     let path = app.join(file);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -120,7 +128,7 @@ echo json_encode([
 }
 
 fn build(root: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_phpc"))
+    phpc()
         .current_dir(root)
         .args([
             "standalone",
@@ -162,8 +170,7 @@ fn moved_composer_vm_runs_without_readable_php() {
 #[cfg(target_os = "macos")]
 #[test]
 fn moved_source_free_project_loads_selected_shared_extension() {
-    let phpc = env!("CARGO_BIN_EXE_phpc");
-    let inventory = Command::new(phpc).arg("extensions").output().unwrap();
+    let inventory = phpc().arg("extensions").output().unwrap();
     assert!(inventory.status.success(), "{inventory:?}");
     let report: serde_json::Value = serde_json::from_slice(&inventory.stdout).unwrap();
     match report["modules"]["intl"]["kind"].as_str() {
@@ -183,7 +190,7 @@ require __DIR__ . '/vendor/autoload.php';
 echo Normalizer::normalize("e\u{301}"), ' ', nextQuantity(41), PHP_EOL;
 "#,
     );
-    let build = Command::new(phpc)
+    let build = phpc()
         .current_dir(&root)
         .args([
             "standalone",
@@ -253,7 +260,7 @@ fn check_moved(embedded: bool) {
         let runtime = Path::new(&std::env::var_os("PHPC_EMBED_RUNTIME").unwrap())
             .canonicalize()
             .unwrap();
-        Command::new(env!("CARGO_BIN_EXE_phpc"))
+        phpc()
             .env("PHPC_EMBED_RUNTIME", runtime)
             .current_dir(&root)
             .args([
@@ -508,7 +515,7 @@ fn audit_lists_modules_resources_and_source_blockers_without_execution() {
         "resources/views/order.blade.php",
         "Total: {{ $total }}",
     );
-    let report = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let report = phpc()
         .current_dir(root)
         .args(["audit", "original/main.php"])
         .output()
@@ -637,7 +644,7 @@ fn locked_framework_resources_require_exact_paths_and_bytes() {
     assert!(setup.status.success(), "{setup:?}");
     let symfony = dir.path().join("symfony");
     let laravel = dir.path().join("laravel");
-    let audit = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let audit = phpc()
         .arg("audit")
         .arg(symfony.join("console.php"))
         .output()
@@ -768,7 +775,7 @@ echo $db->query('SELECT 6 * 7')->fetchColumn(), PHP_EOL;
     );
     write(root, "policy.json", r#"{"exclude":["lang/excluded.md"]}"#);
     let build = || {
-        Command::new(env!("CARGO_BIN_EXE_phpc"))
+        phpc()
             .env("PHPC_EMBED_RUNTIME", &runtime)
             .args(["standalone", "--embedded", "--composer", "--policy"])
             .arg(root.join("policy.json"))

@@ -140,13 +140,18 @@ fn web_worker() {
         return;
     };
     // Avoid toolchain() re-execing the entire test runner when PATH differs.
+    // The one-line fixture helper needs PHPC_COST_MODEL=0 to get a native
+    // entry, and the build reads it in this process.
     let bin = Path::new(&runtime).canonicalize().unwrap().join("bin");
     let path = env::var_os("PATH").unwrap_or_default();
-    if env::split_paths(&path).next().as_ref() != Some(&bin) {
+    if env::split_paths(&path).next().as_ref() != Some(&bin)
+        || env::var_os("PHPC_COST_MODEL").as_deref() != Some("0".as_ref())
+    {
         let path = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap();
         let status = Command::new(env::current_exe().unwrap())
             .args(["--exact", std::thread::current().name().unwrap()])
             .env("PATH", path)
+            .env("PHPC_COST_MODEL", "0")
             .status()
             .unwrap();
         assert!(status.success());

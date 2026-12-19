@@ -140,7 +140,8 @@ def verify_binary(path):
 
 
 def link(sdk, work, live, v, app, storage=()):
-    env = dict(PATH="/usr/bin:/bin", PHPC_EMBED_RUNTIME=str(sdk))
+    # validate_trace expects the fixtures' one-line wrappers to stay native.
+    env = dict(PATH="/usr/bin:/bin", PHPC_EMBED_RUNTIME=str(sdk), PHPC_COST_MODEL="0")
     flags = [*storage, "--trust-laravel"] if app == "laravel" else []
     plan = run([sdk / "bin/phpc", "build", "--web", *flags, "-o", "../site"],
                cwd=work / app, env=env)

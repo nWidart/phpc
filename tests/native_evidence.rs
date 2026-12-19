@@ -57,7 +57,7 @@ fn compiler(src: &Path) -> Command {
     cmd.current_dir(src)
         .env_remove("PHPC_TRACE")
         .env_remove("PHPC_VM_TRACE")
-        .env_remove("PHPC_COST_MODEL");
+        .env("PHPC_COST_MODEL", "0");
     cmd
 }
 

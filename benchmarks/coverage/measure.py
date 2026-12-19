@@ -213,10 +213,11 @@ def measure(compiler, observer, entry, oracle, stock, out, options, check_embedd
 
 
 def policies(entry, vendor):
-    yield "default", {}
+    # "default" keeps the measurements from before the cost rule became the default.
+    yield "default", {"PHPC_COST_MODEL": "0"}
     yield "cost_model", {"PHPC_COST_MODEL": "1"}
     if vendor and entry in ("targets.php", "psr7.php"):
-        yield "guzzle", {"PHPC_NATIVE_VENDOR": "guzzlehttp/psr7"}
+        yield "guzzle", {"PHPC_COST_MODEL": "0", "PHPC_NATIVE_VENDOR": "guzzlehttp/psr7"}
 
 
 def compare(compiler, observer, entry, base, check_embedded, vendor=False):

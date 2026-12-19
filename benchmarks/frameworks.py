@@ -52,7 +52,9 @@ def run(cmd, cwd, env, expected=None, trace=None, units=0):
 
 
 def bench(args, tmp, results):
-    env = {"PATH": os.environ["PATH"], "APP_KEY": "base64:" + base64.b64encode(os.urandom(32)).decode()}
+    # TRACES expects the Laravel fixture's one-line Pricing wrappers to stay native.
+    env = {"PATH": os.environ["PATH"], "APP_KEY": "base64:" + base64.b64encode(os.urandom(32)).decode(),
+           "PHPC_COST_MODEL": "0"}
     commands = {"stock": {}, "hybrid": {}, "standalone": {}}
     environments = {}
     outputs = {}

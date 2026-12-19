@@ -1,6 +1,14 @@
 use std::fs;
 use std::process::Command;
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 const RESPONSE: &str = r#"
 function orderResponse(string $json): string {
     return json_encode(['total_cents' => priceOrder($json)], JSON_THROW_ON_ERROR) . "\n";
@@ -23,11 +31,7 @@ fn inspect(source: &str) -> Vec<serde_json::Value> {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("entry.php");
     fs::write(&script, source).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_phpc"))
-        .arg("inspect")
-        .arg(script)
-        .output()
-        .unwrap();
+    let output = phpc().arg("inspect").arg(script).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     serde_json::from_slice(&output.stdout).unwrap()
 }
@@ -35,7 +39,7 @@ fn inspect(source: &str) -> Vec<serde_json::Value> {
 fn build(source: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("entry.php"), source).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let output = phpc()
         .current_dir(dir.path())
         .args(["build", "entry.php", "build"])
         .output()

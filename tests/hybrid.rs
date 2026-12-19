@@ -4,6 +4,14 @@ use std::process::Command;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn compare(source: &str, expected_trace: &str) {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("input.php");
@@ -20,7 +28,7 @@ fn compare_run(cwd: &Path, args: &[&str], exit: i32, expected_trace: &str) {
         .unwrap();
     assert_eq!(baseline.status.code(), Some(exit), "{baseline:?}");
     assert!(baseline.stderr.is_empty(), "{baseline:?}");
-    let result = Command::new(PHPC)
+    let result = phpc()
         .current_dir(cwd)
         .env("PHPC_TRACE", "1")
         .arg("run")
@@ -166,7 +174,7 @@ fn reusable_build_and_no_overwrite() {
     let out = dir.path().join("build");
     let demo = include_str!("../examples/demo.php");
     fs::write(&script, format!("{demo}\necho __FILE__, PHP_EOL;")).unwrap();
-    let mut build = Command::new(PHPC);
+    let mut build = phpc();
     build.arg("build").arg(&script).arg(&out);
     let result = build.output().unwrap();
     assert!(result.status.success(), "{result:?}");
@@ -202,12 +210,7 @@ fn syntax_error_rejected_before_output() {
     let script = dir.path().join("broken.php");
     fs::write(&script, "<?php function {").unwrap();
     let out = dir.path().join("out");
-    let result = Command::new(PHPC)
-        .arg("build")
-        .arg(&script)
-        .arg(&out)
-        .output()
-        .unwrap();
+    let result = phpc().arg("build").arg(&script).arg(&out).output().unwrap();
     assert!(!result.status.success());
     assert!(!out.exists());
 }
@@ -302,11 +305,7 @@ function later(int $a, int $b): int {return $a+$b;}
 "#;
     let script = dir.path().join("inspect.php");
     fs::write(&script, source).unwrap();
-    let result = Command::new(PHPC)
-        .arg("inspect")
-        .arg(&script)
-        .output()
-        .unwrap();
+    let result = phpc().arg("inspect").arg(&script).output().unwrap();
     assert!(result.status.success(), "{result:?}");
     let start = source.find("$b /*").unwrap();
     let end = source.find(";}").unwrap();
@@ -483,7 +482,7 @@ function accepted(int $x): int { return $x * 2; }
 "#,
     )
     .unwrap();
-    let mut inspect = Command::new(PHPC);
+    let mut inspect = phpc();
     inspect
         .arg("inspect")
         .arg(&script)
