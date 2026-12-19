@@ -18,15 +18,17 @@ skipped, unsupported by the driver, timed out or rejected during packing.
 ## Diagnostics
 
 `tests/output/bug46897` and `tests/output/ob_start_basic_unerasable_005`
-behaved the same way. Each buffers a notice from `ob_flush()` and then
+failed in the same way. Each buffers a notice from `ob_flush()` and then
 dumps the buffer with `var_dump(ob_get_contents())`. The notice text
-includes the script path. Its length changes the printed `string(N)`
-length, and the driver's path rules do not normalize that number. Stock
-printed `string(217)` and `string(238)`. The VM and embedded program
-printed `string(160)` and `string(181)` for their shorter script paths.
-All other bytes matched, and the EXPECTF patterns accepted both outputs.
-These counts are path artifacts, not engine differences, but the verdict
-rules give them no strict credit.
+includes the script path. The report keeps only a preview at the first
+differing byte for each target. Those previews show stock printing
+`string(217)` and `string(238)`, while the VM and embedded program printed
+`string(160)` and `string(181)`. The 57-byte differences are consistent
+with shorter script paths in the notice, which the driver's path rules
+cannot normalize inside a `string(N)` length. I did not capture or compare
+full transcripts, so the previews do not establish the cause or rule out
+later differences. The EXPECTF patterns accepted every output, but the
+verdict rules give these cases no strict credit.
 
 The nine strict passes with exit 255 reproduced fatal errors during
 execution. They cover a `TypeError` from a typed `array_walk()` callback
@@ -50,9 +52,10 @@ held across the run. The commands below include the input and SDK
 metadata hashes. The raw report stays private.
 
 This is local evidence only. Registration and Linux validation await
-independent review. The published census is unchanged. The 20% target
-requires 4,344 strict matches among 21,720 paths. These comparisons do
-not measure native dispatch.
+independent review. The published census is unchanged. The 30% target
+in [#349](https://github.com/nWidart/phpc/issues/349) requires 6,516
+strict matches among 21,720 paths. These comparisons do not measure
+native dispatch.
 
 ## Selection and manual review
 
