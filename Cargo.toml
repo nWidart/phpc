@@ -1,6 +1,6 @@
 [package]
 name = "phpc"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Compile eligible PHP to checked native code and package PHP applications, with fallback to Zend"
 license = "MIT"
