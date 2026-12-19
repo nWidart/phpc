@@ -61,7 +61,7 @@ phpc never generates a key, migrates a database or switches drivers. The skeleto
 
 Verified on macOS arm64 and Debian 12 arm64 with Laravel skeleton 13.11.0, framework 13.46.0 and the full PHP 8.4.29 NTS SDK. A separate read-only Debian container using the base private build served the unmodified skeleton as a non-root user with the executable, `libonig5`, `libsqlite3-0`, `libssl3`, `libxml2` and a writable state mount. Other platforms remain unverified.
 
-Keep the full profile for this example, including OpenSSL, mbstring, ctype, DOM/XML, fileinfo, session, tokenizer, PDO and pdo_sqlite. Check the [runtime profile](embedded.md#runtime-profile) against your dependencies. The [web SDK](web-sdk.md#check-extension-requirements) adds curl and PDO MySQL to the base private build. PDO PostgreSQL requires a different runtime. The tests below use SQLite.
+Keep the full profile for this example, including OpenSSL, mbstring, ctype, DOM/XML, fileinfo, session, tokenizer, PDO and pdo_sqlite. Check the [runtime profile](embedded.md#runtime-profile) against your dependencies. The [phpc SDK](sdk.md#check-extension-requirements) adds curl and PDO MySQL to the base private build. PDO PostgreSQL requires a different runtime. The tests below use SQLite.
 
 Custom bootstraps that depend on the exact bootstrap filename, providers needing build-time secrets or services, custom Vite paths, dynamic asset references, third-party template engines, generated PHP and arbitrary filesystem reads need separate support or verification. The audit cannot prove every runtime lookup or detect secrets in source literals, generated views and frontend assets. Use production settings with debugging off.
 

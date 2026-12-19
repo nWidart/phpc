@@ -1,6 +1,6 @@
 # Launch modes
 
-phpc can run a script from source, build a reusable directory, pack compiled Zend modules, or produce a single executable. This page compares them. Commands run from a clone and use `target/release/phpc`.
+phpc can run a script from source, build a reusable directory, pack compiled Zend modules, or produce a single executable. This page compares them. With the [phpc SDK](sdk.md), run `phpc compile script.php -o app` for one CLI script. The source-build examples below use `target/release/phpc`.
 
 **Serve a page on macOS or Linux.** [Build a web executable](web.md) with `phpc build --web -o ./site`. Run `./site` to start the Rust HTTP listener and a pool of reusable PHP workers.
 

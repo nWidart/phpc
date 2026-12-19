@@ -1,6 +1,6 @@
 # Preview a Composer application
 
-[Install a matching web SDK](web-sdk.md) or [prepare a source builder](web.md#prepare-the-builder). Use a trusted application with Composer 2 dependencies already installed. Inside the project, run
+[Install a matching phpc SDK](sdk.md) or [prepare a source builder](web.md#prepare-the-builder). Use a trusted application with Composer 2 dependencies already installed. Inside the project, run
 
 ```sh
 phpc serve
@@ -62,7 +62,7 @@ For a root entry substitute `index.php`. Repeat any numeric [embedded settings](
 
 ## Resolve startup failures
 
-- **SDK or extension** — use the matching compiler, archive and runtime. Check [extension requirements](web-sdk.md#check-extension-requirements). A missing extension or unsupported PDO driver needs a compatible SDK.
+- **SDK or extension** — use the matching compiler, archive and runtime. Check [extension requirements](sdk.md#check-extension-requirements). A missing extension or unsupported PDO driver needs a compatible SDK.
 - **Dependencies or maps** — check the reported file or package. phpc reads the installed tree including transitive and installed development packages. With a development install it checks root development requirements and mappings too. Composer owns version resolution. Regenerate maps with `composer dump-autoload -o --no-plugins --no-scripts` in a clean checkout. For development tools that cannot be packaged, prepare a separate production checkout with `composer install --no-dev --classmap-authoritative --no-plugins --no-scripts`. Preview never runs Composer or edits vendor files.
 - **Templates or frontend** — review `phpc audit public/index.php` or the Laravel inventory. Prepare unsupported templates or supply a reviewed policy. For missing Laravel Vite output, run your trusted frontend build (usually `npm run build`) before retrying.
 - **State or binding** — check directory ownership and write access, or try `--port 0` for a port conflict. A failed startup prints no ready URL.

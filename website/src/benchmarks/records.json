@@ -11,6 +11,17 @@
     "note": "Uncompressed bytecode improved phpc throughput in all five pairs and added 64 KiB. Combining small worker socket writes gave no consistent gain. Separate serial probes measured loading and worker handoffs."
   },
   {
+    "source": "web/module-budget",
+    "published": "2026-12-19T09:23:58+01:00",
+    "measured": "2026-12-19",
+    "commit": "0603018",
+    "group": "runtime",
+    "outcome": "gain",
+    "metric": "Laravel JSON · one worker · median requests/s · higher is better",
+    "rows": [["Default", 47.30], ["Automatic", 47.70], ["Capped trace", 66.14], ["Uncapped trace", 108.48]],
+    "note": "With 4 MiB of headroom, a JSON trace raised paired throughput by 40% on JSON and 36% on Blade. Automatic selection without training gained under 2%. The uncapped trace exceeded the limit by 6.87 MB."
+  },
+  {
     "source": "web/fpm",
     "published": "2026-12-19T09:12:02+01:00",
     "measured": "2026-12-19",

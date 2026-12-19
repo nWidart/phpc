@@ -29,7 +29,7 @@ def package(compiler, builder, runtime, dist):
 
 if __name__ == "__main__":
     sdk_dist, builder, runtime, dest = sys.argv[1:]
-    archive, = Path(sdk_dist).glob("phpc-web-sdk-*.tar.gz")
+    archive, = Path(sdk_dist).glob("phpc-sdk-*.tar.gz")
     with tempfile.TemporaryDirectory() as root:
         sdk = unpack(archive, Path(root).resolve())
         package(sdk / "bin/phpc", builder, runtime, Path(dest))

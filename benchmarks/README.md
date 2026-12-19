@@ -27,6 +27,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [Laravel HTTP under a binary size cap](web/module-budget.md) | Compare automatic and JSON-trained module selection with 4 MiB of headroom on JSON and Blade. |
 | [Laravel HTTP with uncompressed hot modules](web/module-storage.md) | Compare default storage with a shared module trace under GCC CALL and HYBRID dispatch. |
 | [Zend dispatch in the packaged web SDK](web/dispatch.md) | Matched CALL and HYBRID HTTP runs with Laravel JSON, Blade and a native compute control. |
 | [Zend dispatch across Composer applications](coverage/dispatch-apps.md) | Matched CALL and HYBRID builds of Laravel, Symfony Console, Monolog and Guzzle PSR-7. |

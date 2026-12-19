@@ -232,10 +232,50 @@ fn web_images_require_the_producer_id() {
             root,
             &app,
             &[],
-            super::super::Storage::Compressed,
+            &super::super::Storage::Compressed,
             Some(&super::Assets::default()),
         );
         assert_eq!(result.is_ok(), valid, "{result:?}");
         assert_eq!(root.join("integrity.h").exists(), valid);
     }
+}
+
+#[test]
+fn budget_relinks_reuse_the_original_resources_and_rebuild_integrity() {
+    use super::super::{Storage, budget, images};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let site = root.join("public");
+    fs::create_dir_all(site.join("build")).unwrap();
+    fs::write(site.join("build/manifest.json"), b"{}").unwrap();
+    fs::write(site.join("style.css"), vec![b'x'; 70000]).unwrap();
+    let id = "a".repeat(32);
+    let bytes = format!("OPCACHE\0{id}{}", "x".repeat(512));
+    let cache = root.join(&id).join("__phpc__");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("index.php.bin"), &bytes).unwrap();
+    let app = crate::vm::Compiled {
+        system_id: id,
+        entry: "index.php".into(),
+        modules: [("index.php".into(), crate::digest(bytes.as_bytes()))].into(),
+    };
+    let mut resources = Vec::new();
+    let assets =
+        super::Assets::discover(&site.join("index.php"), root, &app, &mut resources).unwrap();
+    assert_eq!(resources, ["build/manifest.json"]);
+    let snapshot =
+        || ["images.bin", "images.h", "integrity.h"].map(|file| fs::read(root.join(file)).unwrap());
+    images(root, &app, &resources, &Storage::Raw, Some(&assets)).unwrap();
+    let raw = snapshot();
+    assert!(raw[0].len() > 70000);
+    let layout = images(root, &app, &resources, &Storage::Compressed, Some(&assets)).unwrap();
+    let packed = snapshot();
+    assert_ne!(raw[2], packed[2]);
+    fs::rename(root.join("images.bin"), root.join("packed.bin")).unwrap();
+    fs::remove_dir_all(site).unwrap();
+    fs::remove_dir_all(root.join("app")).unwrap();
+    budget::repack(root, &app, true, &layout, &["index.php"].into()).unwrap();
+    assert_eq!(snapshot(), raw);
+    budget::repack(root, &app, true, &layout, &Default::default()).unwrap();
+    assert_eq!(snapshot(), packed);
 }

@@ -1,0 +1,10 @@
+**
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**
+!examples/demo.php
+!examples/templates/http.json
+!examples/templates/prepare.php
+!examples/templates/blade.php
+!examples/frameworks/laravel/bootstrap/compiled-views.php

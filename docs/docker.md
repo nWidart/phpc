@@ -2,9 +2,26 @@
 
 Use Docker with BuildKit and Linux containers. The experimental images target **linux/amd64** and **linux/arm64**. Use a native builder for the deployment platform. Docker runs Composer, PHP, phpc and the linker inside the builder. The app runs in a single container with a Rust listener and PHP workers.
 
+## Try a script
+
+The Docker Hub image includes PHP, a compiler and a demo. Docker picks the native Linux amd64 or arm64 image. To verify the exact release, use the `trial=` reference in `phpc-trial-image.txt` from [GitHub Releases](https://github.com/nWidart/phpc/releases) in place of the tag.
+
+```sh
+docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0
+```
+
+Expect two calls returning 42 and an overflow handled by Zend. Follow the [script tutorial](../website/src/content/docs/tutorials/first-compile.md) to mount your own code. The trial supports `run` and `inspect`. Use the SDK or the web builder for embedded executables.
+
+To try an unreleased revision, run these commands from a phpc checkout. Use `phpc-trial:local` in place of the published image in the tutorials.
+
+```sh
+docker build -f docker/cli.Dockerfile -t phpc-trial:local .
+docker run --rm --network none -e PHPC_TRACE=1 phpc-trial:local
+```
+
 ## Start an existing app with Compose
 
-Use a trusted checkout with `public/index.php`, `composer.json` and `composer.lock`. For [Laravel 13](laravel-web.md), also commit `package.json`, `package-lock.json` and the Vite sources. The Laravel starter expects `npm run build` to produce `public/build/manifest.json`. Check [extension requirements](web-sdk.md#check-extension-requirements) first. Use modern Docker Compose with raw env files and `--wait`.
+Use a trusted checkout with `public/index.php`, `composer.json` and `composer.lock`. For [Laravel 13](laravel-web.md), also commit `package.json`, `package-lock.json` and the Vite sources. The Laravel starter expects `npm run build` to produce `public/build/manifest.json`. Check [extension requirements](sdk.md#check-extension-requirements) first. Use modern Docker Compose with raw env files and `--wait`.
 
 ### Download the starter
 
@@ -103,7 +120,7 @@ After testing, distribute the same application image through your registry. Set 
 
 ## Pin both images
 
-Choose a trusted [release](https://github.com/nWidart/phpc/releases) that includes `phpc-web-images.txt`. Save that file outside your app directory and keep it with your deployment configuration. Use the `builder=` and `runtime=` entries together. These are immutable multi-platform references for `ghcr.io/nwidart/phpc-builder` and `ghcr.io/nwidart/phpc-runtime`. The four architecture-specific lines identify the underlying images. Each version tag matches the [web SDK](web-sdk.md) from that release.
+Choose a trusted [release](https://github.com/nWidart/phpc/releases) that includes `phpc-web-images.txt`. Save that file outside your app directory and keep it with your deployment configuration. Use the `builder=` and `runtime=` entries together. These are immutable multi-platform references for `ghcr.io/nwidart/phpc-builder` and `ghcr.io/nwidart/phpc-runtime`. The four architecture-specific lines identify the underlying images. Each version tag matches the [phpc SDK](sdk.md) from that release.
 
 If no release lists the file yet, [build a local pair](#build-a-local-pair). Set `builder` and `runtime` to those local names and skip the following assignments.
 
@@ -137,9 +154,9 @@ COPY --from=build --chmod=0555 /site /app/site
 docker build --build-arg BUILDER="$builder" --build-arg RUNTIME="$runtime" -t my-site:trial .
 ```
 
-The builder starts in `/build` with the SDK installed at `/opt/phpc`. Both images use Debian 12 and glibc. The runtime includes CA roots, the [full profile's shared libraries](web-sdk.md#deploy-and-upgrade) and SDK notices. Check your own application and dependency licenses before distributing it. Inspect the linked libraries with `docker run --rm --entrypoint ldd my-site:trial /app/site`.
+The builder starts in `/build` with the SDK installed at `/opt/phpc`. Both images use Debian 12 and glibc. The runtime includes CA roots, the [full profile's shared libraries](sdk.md#deploy-and-upgrade) and SDK notices. Check your own application and dependency licenses before distributing it. Inspect the linked libraries with `docker run --rm --entrypoint ldd my-site:trial /app/site`.
 
-For a Composer application, copy the manifests, lockfile and required source directories into the build stage. Run `composer install --no-dev --no-plugins --no-scripts --optimize-autoloader` there before compiling. Review any scripts or plugins you need to enable. For Laravel, follow the [audit and trusted build steps](laravel-web.md#build-and-run), copy built Vite assets from a separate frontend build and use `phpc build --web --trust-laravel -o /site`. Keep the full profile unless you have checked all [required extensions](web-sdk.md#check-extension-requirements).
+For a Composer application, copy the manifests, lockfile and required source directories into the build stage. Run `composer install --no-dev --no-plugins --no-scripts --optimize-autoloader` there before compiling. Review any scripts or plugins you need to enable. For Laravel, follow the [audit and trusted build steps](laravel-web.md#build-and-run), copy built Vite assets from a separate frontend build and use `phpc build --web --trust-laravel -o /site`. Keep the full profile unless you have checked all [required extensions](sdk.md#check-extension-requirements).
 
 Exclude secrets, local dependencies, caches, data and Git metadata from the build context with `.dockerignore`. Use BuildKit secret mounts for private downloads and keep production credentials out of build arguments and layers. Treat build caches as sensitive. Compiled strings, templates and public assets can still disclose values. Only copy the executable into the runtime.
 
@@ -165,7 +182,7 @@ To update, take **both** references from the new release, rebuild dependencies a
 
 ## Build a local pair
 
-From a phpc checkout matching the SDK, unpack the trusted [Web SDK artifact](web-sdk.md#download-and-verify) for your Linux architecture into `dist/`. Leave the inner archive and its checksum intact. Use a directory containing just those two files.
+From a phpc checkout matching the SDK, unpack the trusted [phpc SDK artifact](sdk.md#download-and-verify) for your Linux architecture into `dist/`. Leave the inner archive and its checksum intact. Use a directory containing just those two files.
 
 ```sh
 version=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

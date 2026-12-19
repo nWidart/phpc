@@ -181,7 +181,7 @@ try {
         if (isset($files[$platform]) &&
             preg_match('/PHP_VERSION_ID >= (\d+)/', file_get_contents($platform), $match) &&
             PHP_VERSION_ID < (int)$match[1]) {
-            throw new RuntimeException('installed packages require a newer PHP version than the web SDK');
+            throw new RuntimeException('installed packages require a newer PHP version than the phpc SDK');
         }
     }
     if (($argv[2] ?? '') === 'web' && ($installation['dev'] ?? false)) {

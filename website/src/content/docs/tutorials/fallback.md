@@ -2,7 +2,7 @@
 title: Watch Zend handle overflow
 ---
 
-After [installing phpc](../first-compile/), save this as `add.php`.
+In the [first tutorial’s test directory](../first-compile/), save this as `add.php`.
 
 ```php
 <?php
@@ -20,7 +20,14 @@ try {
 }
 ```
 
-Run both versions.
+With the Docker trial image, run both versions.
+
+```sh
+docker run --rm --network none -v "$PWD:/app:ro" --entrypoint php nwidart/phpc-trial:v0.1.0 -n add.php
+docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0 run add.php
+```
+
+With the phpc SDK, run the second command below. The first command is an optional comparison if you have PHP installed.
 
 ```sh
 php -n add.php

@@ -4,14 +4,14 @@ Run from the phpc root with Python 3.10+, tar, network access and a temporary di
 
 ## Test a published tag
 
-Select a [release](https://github.com/nWidart/phpc/releases) containing the web SDK and both Docker starters. Run each check separately. A failure exits nonzero. Record the command, revision, target, archive digests, load, phase output and any manual intervention. Leave out credentials.
+Select a [release](https://github.com/nWidart/phpc/releases) containing the phpc SDK and both Docker starters. Run each check separately. A failure exits nonzero. Record the command, revision, target, archive digests, load, phase output and any manual intervention. Leave out credentials.
 
-For the CLI use [the target's prerequisites](../../docs/web-sdk.md#choose-a-target), Composer 2, Node 24 and npm. Set `tag` including the leading v and `target` to the SDK triple.
+For the CLI use [the target's prerequisites](../../docs/sdk.md#choose-a-target), Composer 2, Node 24 and npm. Set `tag` including the leading v and `target` to the SDK triple.
 
 ```sh
 downloads=$(mktemp -d)
 gh release download "$tag" -R nWidart/phpc -D "$downloads" \
-  -p "phpc-web-sdk-$tag-$target.tar.gz*"
+  -p "phpc-sdk-$tag-$target.tar.gz*"
 python3 -Bu tests/web_release/check.py cli "$downloads"
 ```
 
@@ -26,7 +26,7 @@ python3 -Bu tests/web_release/check.py docker "$starters"
 
 ## Test before publication
 
-The [Web SDK workflow](../../.github/workflows/web-sdk.yml) exercises the packaged CLI on each SDK target. On both native Linux runners the following command builds the image pair, generates local starters with that packaged CLI and substitutes the job's unique tags for the two local image names. Supply one Linux archive and checksum in `dist`.
+The [phpc SDK workflow](../../.github/workflows/web-sdk.yml) exercises the packaged CLI on each SDK target. On both native Linux runners the following command builds the image pair, generates local starters with that packaged CLI and substitutes the job's unique tags for the two local image names. Supply one Linux archive and checksum in `dist`.
 
 ```sh
 python3 -B docker/smoke.py dist --first-page
@@ -63,4 +63,4 @@ A passing run requires all of the following.
 - Verify 503 on overflow and queue expiry without dispatch, 502 on worker death without replay, 504 on dispatch timeout, readiness loss and recovery, successful draining and forced cancellation before Docker's stop deadline.
 - Send six batches of 80 requests with 256 KiB bodies through two clients. Read cgroup anonymous memory after each batch, require a spread below 32 MiB and zero OOM kills, and verify both original workers were replaced with `--max-requests 100`. The output includes all six samples. This is a bounded regression check. It cannot establish a leak-free lifetime or a safe capacity for another app.
 
-On 2026-12-19 the check passed on Linux arm64 under Docker Desktop (Engine 29.10.1, Apple Silicon) with Debian 12 and embedded PHP 8.4.29 NTS. The local SDK used the verified PHP payload from the #105 build at `d76e1c3` with the compiler and server rebuilt from this change. The [Web SDK jobs](../../.github/workflows/web-sdk.yml) build from source on both Linux architectures. Local coverage excludes amd64, real TLS, multiple hosts, kernel OOM termination and long soaks. The proxy fixture asserts HTTPS metadata over cleartext. Validate those deployment-specific paths and [shared storage and recovery](../../docs/web-operations.md) before rollout. Laravel's first-page checks remain separate.
+On 2026-12-19 the check passed on Linux arm64 under Docker Desktop (Engine 29.10.1, Apple Silicon) with Debian 12 and embedded PHP 8.4.29 NTS. The local SDK used the verified PHP payload from the #105 build at `d76e1c3` with the compiler and server rebuilt from this change. The [phpc SDK jobs](../../.github/workflows/web-sdk.yml) build from source on both Linux architectures. Local coverage excludes amd64, real TLS, multiple hosts, kernel OOM termination and long soaks. The proxy fixture asserts HTTPS metadata over cleartext. Validate those deployment-specific paths and [shared storage and recovery](../../docs/web-operations.md) before rollout. Laravel's first-page checks remain separate.

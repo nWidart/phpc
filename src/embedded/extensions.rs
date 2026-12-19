@@ -43,17 +43,6 @@ pub fn link(cmd: &mut Command, runtime: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn includes() -> Result<Vec<String>> {
-    let output = Command::new("php-config").arg("--includes").output()?;
-    if !output.status.success() {
-        return Err("php-config --includes failed".into());
-    }
-    Ok(String::from_utf8(output.stdout)?
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect())
-}
-
 pub fn select(
     runtime: &Path,
     root: &Path,
@@ -137,7 +126,7 @@ pub fn producer(
     }
     let producer = root.join("producer");
     let mut cc = Command::new("cc");
-    cc.current_dir(root).args(includes()?);
+    cc.current_dir(root).args(crate::backend::includes()?);
     if selected.is_some() {
         cc.arg("selected.c");
     }
@@ -151,7 +140,7 @@ pub fn producer(
     #[cfg(target_os = "linux")]
     cc.arg("-rdynamic");
     link(&mut cc, runtime)?;
-    if !cc.arg("-o").arg(&producer).status()?.success() {
+    if !crate::backend::run_cc(cc.arg("-o").arg(&producer))? {
         return Err("cannot link embedded PHP producer".into());
     }
     let modules = loaded(&producer)?;

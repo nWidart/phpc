@@ -95,7 +95,7 @@ def finish(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--web", action="store_true", help="include curl and PDO MySQL for web SDKs")
+    parser.add_argument("--web", action="store_true", help="include curl and PDO MySQL for phpc SDKs")
     parser.add_argument("php_src", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()

@@ -2,38 +2,15 @@
 title: Compile your first script
 ---
 
-You’ll run a small loop in PHP, then check that phpc runs the same loop natively.
+Run a small loop and check that phpc executes it natively. Choose Docker to try it without installing PHP, Rust or a C compiler. Choose the phpc SDK to build a standalone executable.
 
 :::caution
-Use a test directory. phpc is experimental. Tests cover macOS arm64 with PHP 8.3 and 8.4, Debian 12 arm64 with PHP 8.4 and Linux x86-64 in the official PHP 8.4 Docker image. Windows is unsupported.
+phpc is experimental. Use a new directory without private files.
 :::
 
-## Check your tools
+## Save the script
 
-Use PHP 8.3 or 8.4 CLI **NTS** with matching headers, a C compiler and zlib headers. Run these checks in a shell.
-
-```sh
-php -n -v
-php-config --version
-php -n -m | grep tokenizer
-cc --version
-```
-
-Check for `NTS`, matching PHP versions and a line reading `tokenizer`. If that line is missing, use a PHP build with tokenizer built in. Homebrew PHP and the official `php:8.4-cli` image work. PHP 8.5 remains unsupported even if tokenizer is built in, as on Arch Linux. The default Debian and Ubuntu packages load tokenizer through an INI file that `-n` skips.
-
-## Install phpc
-
-If rustup has no default toolchain, run `rustup default stable` first. With stable Rust and Cargo installed, run
-
-```sh
-cargo install phpc --locked
-```
-
-You can also use a [release binary](https://github.com/nWidart/phpc/releases) on macOS arm64 or Linux with glibc 2.35 or newer. The release binaries themselves remain untested.
-
-## Run the loop
-
-Save this as `sum.php`:
+Save this as `sum.php` in your test directory.
 
 ```php
 <?php
@@ -50,35 +27,29 @@ function total(int $n): int {
 echo total((int) ($argv[1] ?? 1000000)), "\n";
 ```
 
-First run the script with plain PHP.
+## Try it with Docker
+
+Run this command from your test directory. Docker downloads the [trial image](https://hub.docker.com/r/nwidart/phpc-trial) for Linux amd64 or arm64 on the first run. The script runs with a read-only mount and no network access.
 
 ```sh
-php -n sum.php 4
+docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0 run sum.php 4
 ```
 
-You should see `18`. Now look for `total` and `checked_loop` in the inspection output.
+Expect `18` on stdout. The line `phpc_native_0 native` on stderr confirms that the loop ran natively. Try [overflow fallback](../fallback/) with the same image.
 
-```sh
-phpc inspect sum.php
-```
-
-Run it with tracing enabled.
-
-```sh
-PHPC_TRACE=1 phpc run sum.php 4
-```
-
-You should see `18` again. The line `phpc_native_0 native` on stderr confirms that the loop ran natively.
+If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](https://github.com/nWidart/phpc/blob/main/docs/docker.md#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.1.0`.
 
 ## Reuse the build
 
-`run` recompiles every time. Choose a directory name that doesn’t exist yet.
+To create an executable for your computer, [install the phpc SDK](https://github.com/nWidart/phpc/blob/main/docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It supplies PHP and its headers. You need the platform's C toolchain. The Docker trial above can be used independently.
+
+From the directory containing `sum.php`, choose a fresh name for the executable.
 
 ```sh
-phpc build sum.php dist
-php -n -d "extension=$PWD/dist/native.so" dist/main.php 4
+phpc compile sum.php -o sum
+PHPC_TRACE=1 ./sum 4
 ```
 
-The result is still `18`. Keep the same PHP minor version, NTS build, OS and CPU architecture when loading the extension.
+Expect the same result and trace. Run `./sum 4` again without compiling or loading any extension by hand. Rebuild after changing the source. The executable includes PHP and needs [compatible system libraries](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#deploy-and-upgrade).
 
-Next, [trigger a fallback](../fallback/) to see what happens when an integer overflows.
+Use `phpc inspect sum.php` to see the function `total` and operation `checked_loop`. Use `PHPC_TRACE=1 phpc run sum.php 4` to compile and run in one step without saving an executable.

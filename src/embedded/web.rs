@@ -25,7 +25,7 @@ impl Integrity {
         self.0.update(stored);
     }
 
-    fn update(&mut self, data: &[u8]) {
+    pub(super) fn update(&mut self, data: &[u8]) {
         self.0.update(data);
     }
 

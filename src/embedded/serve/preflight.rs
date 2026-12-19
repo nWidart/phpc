@@ -80,7 +80,7 @@ pub(super) fn check(app: &App, project: &Project, sdk: &Path) -> Result<()> {
         eprintln!("phpc: {warning}");
     }
     extensions::select(sdk, &app.root, &[], &requirements, &[], false)
-        .map_err(|e| format!("{e}. Use a web SDK with the required extensions"))?;
+        .map_err(|e| format!("{e}. Use a phpc SDK with the required extensions"))?;
     Ok(())
 }
 
@@ -102,6 +102,6 @@ pub(super) fn audit(app: &App, project: &Project, sdk: &Path) -> Result<()> {
         .map(|name| app.root.join(name))
         .collect::<Vec<_>>();
     extensions::select(sdk, scratch.path(), &files, &project.extensions, &[], false)
-        .map_err(|e| format!("{e}. Use a web SDK with the required extensions and PDO drivers"))?;
+        .map_err(|e| format!("{e}. Use a phpc SDK with the required extensions and PDO drivers"))?;
     Ok(())
 }
