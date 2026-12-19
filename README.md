@@ -24,9 +24,9 @@ docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.0
 
 Expect `Direct call: 42` on stdout and both `native` and `fallback` on stderr. [Run your own script](https://nwidart.github.io/phpc/tutorials/first-compile/) with a read-only mount. For web applications use the [Composer and Laravel starters](https://nwidart.github.io/phpc/guides/quickstart/#docker-quickstart).
 
-If the release is unavailable, [build the trial locally](https://nwidart.github.io/phpc/guides/docker-builds/#try-a-script).
+If the release is unavailable, [build the trial locally](https://nwidart.github.io/phpc/guides/docker/#try-a-script).
 
-To save a Linux executable without installing a C compiler, use [`phpc compile --docker`](https://nwidart.github.io/phpc/guides/docker-builds/#compile-a-linux-executable) with phpc 0.2.0 or later.
+To save a Linux executable without installing a C compiler, use [`phpc compile --docker`](https://nwidart.github.io/phpc/guides/docker/#compile-a-linux-executable) with phpc 0.2.0 or later.
 
 ## Install phpc
 
@@ -106,7 +106,7 @@ phpc build --web -o ./site
 ./site
 ```
 
-Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](https://nwidart.github.io/phpc/guides/web-builds/#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](https://nwidart.github.io/phpc/guides/web-builds/) for entry selection, limitations and the HTTP smoke test. To build and serve with only Docker installed, use the [Compose starter](https://nwidart.github.io/phpc/guides/docker-builds/#start-an-existing-app-with-compose) or [paired images](https://nwidart.github.io/phpc/guides/docker-builds/#pin-both-images).
+Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](https://nwidart.github.io/phpc/guides/web-builds/#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](https://nwidart.github.io/phpc/guides/web-builds/) for entry selection, limitations and the HTTP smoke test. To build and serve with only Docker installed, use the [Compose starter](https://nwidart.github.io/phpc/guides/docker/#start-an-existing-app-with-compose) or [paired images](https://nwidart.github.io/phpc/guides/docker/#pin-both-images).
 
 ## Package an application
 

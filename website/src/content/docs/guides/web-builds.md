@@ -111,7 +111,7 @@ The probe exits zero when the listener and all workers are ready. Busy workers c
 
 SIGTERM and Ctrl-C stop the listener and health checks. Waiting requests receive 503. Active responses have up to the drain timeout to finish, subject to their own deadlines. The supervisor kills and reaps remaining workers before exiting.
 
-For Linux containers, use the [Docker builder and runtime pair](../docker-builds/). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](../embedded/#runtime-profile). Review licenses before redistributing the embedded runtime.
+For Linux containers, use the [Docker builder and runtime pair](../docker/). It provides the matching SDK, system libraries, writable state setup and binary health check. For other Linux hosts check `ldd ./site` against the [runtime profile](../embedded/#runtime-profile). Review licenses before redistributing the embedded runtime.
 
 ## Request handling and limits
 

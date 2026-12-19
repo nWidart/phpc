@@ -20,13 +20,13 @@ Build commands need a new output path. The Docker starter can also restore missi
 |---|---|
 | `phpc doctor` | [Tests native execution](#check-the-installation) and, with the SDK, standalone compilation. |
 | `phpc compile <script.php> -o <new-executable>` | Packages one CLI script and the embedded PHP runtime. Equivalent to `phpc standalone --embedded <script.php> <new-executable>`. |
-| `phpc compile --docker [--offline] <script.php> -o <new-executable>` | [Builds a Linux executable using Docker](../../guides/docker-builds/#compile-a-linux-executable). Works without a local SDK, PHP or C compiler. |
+| `phpc compile --docker [--offline] <script.php> -o <new-executable>` | [Builds a Linux executable using Docker](../../guides/docker/#compile-a-linux-executable). Works without a local SDK, PHP or C compiler. |
 | `phpc inspect <script.php>` | Prints the functions phpc would compile, as JSON. An empty array means Zend runs everything. |
 | `phpc run <script.php> [args...]` | Compiles the script, then runs it with PHP. Compiles again on every launch. |
 | `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |
 | `phpc profile --composer <entry> <new-profile.json> [-- args...]` | Runs a trusted Composer entry and records [application call counts](../../guides/profile-guided/#composer-applications). |
 | `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](../../guides/composer-builds/). |
-| `phpc init --docker [--trust-laravel] [--images FILE\|--local]` | [Generate a Docker starter](../../guides/docker-builds/#generate-the-same-files-with-phpc) for Composer or Laravel with Vite. |
+| `phpc init --docker [--trust-laravel] [--images FILE\|--local]` | [Generate a Docker starter](../../guides/docker/#generate-the-same-files-with-phpc) for Composer or Laravel with Vite. |
 | `phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]` | [Preview an installed Composer project](../../guides/preview/) with a cached web build. |
 | `phpc build --web [--public-root DIR] [--composer\|--trust-laravel [--policy FILE]] [entry.php] -o FILE` | Builds a [web executable](../../guides/web-builds/) with a Rust HTTP server and embedded PHP. |
 | `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |

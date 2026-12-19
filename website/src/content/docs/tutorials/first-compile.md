@@ -37,11 +37,11 @@ docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-tr
 
 Expect `18` on stdout. The line `phpc_native_0 native` on stderr confirms that the loop ran natively. Try [overflow fallback](../fallback/) with the same image.
 
-If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](../../guides/docker-builds/#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.2.0`.
+If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](../../guides/docker/#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.2.0`.
 
 ## Save a Linux executable with Docker
 
-With Docker running, [install phpc](../../getting-started/install/#3-install-the-sdk) on your host. You can skip the C toolchain for this step. The smaller compiler archive from [release v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) is also enough. This [Docker build](../../guides/docker-builds/#compile-a-linux-executable) needs no local C compiler, PHP headers or extension setup.
+With Docker running, [install phpc](../../getting-started/install/#3-install-the-sdk) on your host. You can skip the C toolchain for this step. The smaller compiler archive from [release v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) is also enough. This [Docker build](../../guides/docker/#compile-a-linux-executable) needs no local C compiler, PHP headers or extension setup.
 
 ```sh
 phpc compile --docker sum.php -o sum-linux

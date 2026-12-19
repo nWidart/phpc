@@ -2,7 +2,7 @@
 title: Operate a web executable behind one proxy
 ---
 
-Start with the [Docker starter](../docker-builds/) and its private network override. Expose only the proxy. The executable speaks cleartext HTTP/1.1 with one request per connection. Terminate TLS at the proxy, validate the public host there and restrict backend access to that proxy. Protect the backend connection separately if it crosses a trust boundary. Configure certificates, renewal, HTTPS redirects and secure session cookies for the public origin.
+Start with the [Docker starter](../docker/) and its private network override. Expose only the proxy. The executable speaks cleartext HTTP/1.1 with one request per connection. Terminate TLS at the proxy, validate the public host there and restrict backend access to that proxy. Protect the backend connection separately if it crosses a trust boundary. Configure certificates, renewal, HTTPS redirects and secure session cookies for the public origin.
 
 ## Establish the public origin
 
