@@ -58,13 +58,14 @@ impl Template {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct Policy {
+    include: Vec<String>,
     exclude: Vec<String>,
     modules: Vec<String>,
     templates: Vec<Template>,
 }
 
 impl Policy {
-    fn read(path: Option<&Path>, project: &Project) -> Result<Self> {
+    fn parse(path: Option<&Path>) -> Result<Self> {
         let Some(path) = path else {
             return Ok(Self::default());
         };
@@ -73,7 +74,23 @@ impl Policy {
         if !bytes.trim_ascii_start().starts_with(b"{") {
             return Err("resource policy must be a JSON object".into());
         }
-        let mut policy: Self = serde_json::from_slice(&bytes)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    fn read(path: Option<&Path>, project: &Project) -> Result<Self> {
+        let mut policy = Self::parse(path)?;
+        // Discovery has already validated and added the include list. A
+        // different list means the policy changed or bypassed discovery.
+        let mut include = policy.include.clone();
+        include.sort();
+        if include != project.included {
+            return Err("resource policy include paths must be applied during Composer discovery; this command does not support include".into());
+        }
+        for name in &policy.include {
+            if policy.exclude.contains(name) {
+                return Err(format!("resource policy both includes and excludes {name}").into());
+            }
+        }
         let mut seen = BTreeSet::new();
         for name in policy
             .exclude
@@ -109,14 +126,26 @@ impl Policy {
             }
         }
         policy.templates.sort_by(|a, b| a.path.cmp(&b.path));
+        policy.include = include;
         policy.modules.sort();
         policy.exclude.sort();
         Ok(policy)
     }
 }
 
+// Read only the explicit additions, before discovery. The full policy is
+// checked again against the resulting inventory.
+pub fn policy_include(path: Option<&Path>) -> Result<crate::project::Additions> {
+    let policy = Policy::parse(path)?;
+    Ok(crate::project::Additions {
+        include: policy.include,
+        modules: policy.modules,
+    })
+}
+
 #[derive(Serialize)]
 pub struct Plan {
+    pub included: Vec<String>,
     pub modules: Vec<String>,
     pub resources: Vec<String>,
     pub templates: Vec<String>,
@@ -139,7 +168,8 @@ impl Plan {
 }
 
 pub fn audit(entry: &Path, policy: Option<&Path>) -> Result<()> {
-    let project = crate::project::discover(entry)?;
+    let include = policy_include(policy)?;
+    let project = crate::project::discover_with(entry, &Default::default(), &include)?;
     let report = plan(&project, &project.root, policy)?;
     println!(
         "{}",
@@ -176,6 +206,7 @@ pub fn plan(project: &Project, root: &Path, policy_path: Option<&Path>) -> Resul
         Some(scratch)
     };
     let mut plan = Plan {
+        included: policy.include,
         modules: Vec::new(),
         resources: Vec::new(),
         templates: policy.templates.into_iter().map(|t| t.path).collect(),

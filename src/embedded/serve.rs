@@ -130,7 +130,9 @@ impl App {
     }
 
     fn discover(&self) -> Result<Project> {
-        let project = crate::project::discover_web(&self.entry).map_err(|e| format!(
+        let project = crate::source::policy_include(self.options.policy.as_deref())
+            .and_then(|include| crate::project::discover_web(&self.entry, &include))
+            .map_err(|e| format!(
             "{e}. Check composer.json, run composer install in a separate clean checkout and regenerate maps with composer dump-autoload -o --no-plugins --no-scripts"
         ))?;
         if project.root != self.root {
