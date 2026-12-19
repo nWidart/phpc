@@ -35,6 +35,14 @@ If your change affects what PHP code does, run the [PHP compatibility suite](com
 python3 compatibility/phpt.py
 ```
 
+## PHP compatibility CI
+
+Relevant PRs run offline checks on both PHP minors and validate the census
+and reporting controls. Add the `full-census` label for a complete upstream
+comparison on a relevant PR. The [compatibility guide](compatibility/ci/README.md#when-checks-run)
+explains nightly verification, incident recovery and the separate PR and
+main results. Releases require a fresh full census at the tag.
+
 ## Mac CI
 
 The [macOS workflow](.github/workflows/macos.yml) runs on GitHub-hosted

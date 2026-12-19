@@ -17,6 +17,24 @@ class Reports(unittest.TestCase):
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps(data))
 
+    def test_pr_scope_separates_historical_coverage_and_skipped_or_missing_census(self):
+        scope = dict(revision="a" * 40, full=False, baseline=None)
+        path = 'compatibility-php-scope/scope.json'
+        self.write(path, scope)
+        page = render('compatibility', self.root, 'success')
+        self.assertIn('Full census skipped', page)
+        self.assertIn('No verified main result', page)
+        self.assertNotIn('Census unavailable', page)
+        scope.update(full=True, baseline=dict(version='8.4.29', revision='b' * 40,
+                     date='2026-12-19', matches=1129, paths=1208, total=21720, run=123))
+        self.write(path, scope)
+        page = render('compatibility', self.root, 'failure')
+        current, history = page.split('Latest verified nightly census on main')
+        self.assertIn('Census unavailable', current)
+        self.assertNotIn('5.198%', current)
+        for marker in ('5.198%', 'b' * 40, '2026-12-19', '1,208 distinct', 'run 123'):
+            self.assertIn(marker, history)
+
     def test_comparison(self):
         stats = dict(p50=20, p95=30)
         rows = [dict(name='stock', verdict='slower', base=dict(p50=10, p95=12),
