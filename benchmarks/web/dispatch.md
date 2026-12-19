@@ -58,7 +58,7 @@ The [round data](dispatch-samples.json) includes individual wall times, run orde
 | Laravel executable | 52,448,296 | 53,555,704 | 53,571,992 |
 | Plain executable | 25,104,360 | 26,195,144 | 26,227,960 |
 
-The [SDK smoke checks](../../experiments/embedded/smoke.py) passed for all three packages, including selected extensions, a missing MySQL socket, local curl, SQLite, native arithmetic and overflow replay. The relocated HYBRID SDK also passed all 31 bundled PHPT cases in run, VM and embedded modes against host PHP. The HTTP preflight loaded 466 compiled modules for JSON, 475 for Blade and one for the plain route. Those counts motivated a separate storage control.
+The [SDK smoke checks](../../experiments/embedded/smoke.py) passed for all three packages, including selected extensions, a missing MySQL socket, local curl, SQLite, native arithmetic and overflow replay. The relocated HYBRID SDK also passed all 31 bundled PHPT cases in run, VM and embedded modes against host PHP. The HTTP preflight loaded 466 compiled modules for JSON, 475 for Blade and one for the plain route. Those counts motivated a [separate storage control](module-storage.md).
 
 ## What ran
 
