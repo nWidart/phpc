@@ -19,7 +19,8 @@ function classify(string $path, string $entry, string $mode, string $prepared): 
         return 'explicit module must start with PHP code or a shebang followed by PHP';
     }
     if (!$template && !$explicit && $path !== $entry && !preg_match('/\.(?:php[0-9]*|phtml|inc)$/iD', $path)) {
-        if (stripos($bytes, '<?php') !== false || str_contains($bytes, '<?=')) {
+        // Any <? can open PHP with short_open_tag enabled, even in XML or binary data.
+        if (str_contains($bytes, '<?')) {
             return 'PHP tag in an unclassified resource';
         }
         return 'resource';

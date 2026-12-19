@@ -427,6 +427,48 @@ fn audit_lists_modules_resources_and_source_blockers_without_execution() {
 #[test]
 fn rejects_php_in_assets_without_publishing() {
     assert_rejected("lang/message.txt", "<?= 'Hello' ?>");
+    assert_rejected("lang/short.js", "<? echo 42; ?>");
+}
+
+#[test]
+fn resource_classification_is_independent_of_short_open_tag() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocked = "PHP tag in an unclassified resource";
+    let cases: &[(&str, &[u8], &str)] = &[
+        ("short.js", b"<? echo 42; ?>", blocked),
+        ("binary.woff2", b"\0\xff<?$value = 42;", blocked),
+        ("tail", b"data<?", blocked),
+        ("example.md", b"Example: <?PhP echo 1; ?>", blocked),
+        ("echo.html", b"<p><?= 42 ?></p>", blocked),
+        ("doc.xml", br#"<?xml version="1.0"?><doc/>"#, blocked),
+        ("style.svg", b"<svg><?style color?></svg>", blocked),
+        ("safe.bin", b"\xff\0< ?\r\n?>", "resource"),
+        ("safe.xml", b"<doc/>", "resource"),
+        ("code.php", b"<?php return 42;", "module"),
+        ("view.phtml", b"<p><?= 42 ?></p>", "module"),
+    ];
+    for (name, bytes, _) in cases {
+        fs::write(dir.path().join(name), bytes).unwrap();
+    }
+    let expected: Vec<_> = cases.iter().map(|case| case.2).collect();
+    for setting in ["short_open_tag=0", "short_open_tag=1"] {
+        let output = Command::new("php")
+            .current_dir(dir.path())
+            .args(["-n", "-d", setting])
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/src/source.php"))
+            .arg("main.php")
+            .arg("0".repeat(cases.len()))
+            .arg("")
+            .args(cases.iter().map(|case| case.0))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        let kinds: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(kinds, expected, "{setting}");
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -492,7 +534,6 @@ fn embedded_assets_are_seekable_and_distinct_from_code() {
     write(&app, "lang/a \"quote\".txt", "foo\0bar");
     write(&app, "lang/empty.txt", "");
     write(&app, "lang/excluded.md", "do not ship");
-    write(&app, "lang/unsafe.txt", "<?php echo 99;");
     write(
         &app,
         "main.php",
@@ -518,12 +559,16 @@ echo $db->query('SELECT 6 * 7')->fetchColumn(), PHP_EOL;
             .output()
             .unwrap()
     };
-    let rejected = build();
-    assert!(!rejected.status.success() && !root.join("tool").exists());
-    assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("lang/unsafe.txt"),
-        "{rejected:?}"
-    );
+    for source in ["<?php echo 99;", "<? echo 42; ?>", "<?style color?>"] {
+        write(&app, "lang/unsafe.txt", source);
+        let rejected = build();
+        assert!(!rejected.status.success() && !root.join("tool").try_exists().unwrap());
+        assert!(
+            String::from_utf8_lossy(&rejected.stderr)
+                .contains("lang/unsafe.txt: PHP tag in an unclassified resource"),
+            "{rejected:?}"
+        );
+    }
     fs::remove_file(app.join("lang/unsafe.txt")).unwrap();
     let built = build();
     assert!(built.status.success(), "{built:?}");
