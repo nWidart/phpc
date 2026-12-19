@@ -64,4 +64,46 @@ phpc build --web --composer public/worker.php -o ../site
 
 Run the executable with the same environment as the [Symfony guide](../symfony/). The entry was checked with Symfony 7.4 FrameworkBundle and Runtime in the harness fixture. A request that uses Symfony's native session storage changes `session.*` settings, so the worker retires after it. The fixture declares its routes and services in code. Attribute routes and directory-based service discovery read PHP source at runtime, which a web executable does not ship.
 
-Laravel needs a separate entry and has none yet. Its fresh lifecycle remains the supported path.
+## Run a Laravel application
+
+Copy [the Laravel entry](https://github.com/nWidart/phpc/blob/main/examples/workers/laravel.php) next to the front controller as `public/worker.php`. Then follow the [Laravel guide](../laravel/) with that file as the entry. A trusted Laravel build accepts any PHP file directly in `public/` as the entry and prepares Blade and the state directory as usual.
+
+```sh
+cp ../phpc/examples/workers/laravel.php public/worker.php
+phpc audit --laravel public/worker.php
+phpc build --web --trust-laravel public/worker.php -o ../site
+```
+
+The audit reports `public/worker.php:65 unresolved include expression` for the same optional maintenance file as `public/index.php`. The entry boots the application before the first request. Service providers see a placeholder request for `app.url`, as in Laravel Octane, instead of the first client's request. Each request then runs exactly as `Application::handleRequest()` does in `public/index.php`. After `terminate()` the entry resets the framework state that belongs to one request.
+
+| Reset | Why |
+|---|---|
+| Each session store is emptied and gets a new ID | The shared store merges the next client's stored session into its current attributes. A new ID also resets the database handler's record of an existing row. |
+| Auth guards and `auth.driver` are forgotten | A guard caches the authenticated user and the request. |
+| Queued cookies are flushed | They would be added to the next response. |
+| View shared data returns to its value after boot | `ShareErrorsFromSession` shares one client's validation errors. |
+| The URL generator's forced root, forced scheme and default parameters return to their values after boot | Middleware may set them per request, for example with `URL::defaults()`. `Kernel::handle()` already gives the generator each new request. |
+| Vite's preloaded assets are flushed | They become the next response's `Link` header. |
+| Array cache stores are flushed | A fresh lifecycle starts them empty, for example for the rate limiter. |
+| Database connections forget that they wrote | A write makes later reads use the write connection. |
+| `once()` results, scoped container instances and resolved facade instances are cleared | Laravel scopes these to one request. Facades would otherwise keep instances forgotten above. |
+
+Some changes cannot be undone safely, because long-lived objects may already depend on them. After such a request the entry completes the response and ends the lifecycle, so the next request boots the application again:
+
+- changed configuration, including `App::setLocale()` and a request authenticated through a guard other than the default one
+- a translator locale that no longer matches `app.locale`
+- a database transaction left open, which a fresh lifecycle rolls back
+- a reset that throws
+
+The [worker harness](https://github.com/nWidart/phpc/blob/main/benchmarks/web/workers/README.md) compared this entry with `public/index.php` on Laravel 13.46 using database and file sessions. The requests use two cookie jars and cover sessions, login and logout, validation errors and flash data, queued cookies, view shared data, URL defaults, an upload, 403, 404 and exception pages in HTML and JSON, a locale change and an open transaction.
+
+The entry does not reset state that the application or its packages keep elsewhere. Check your own providers and middleware for:
+
+- static properties and singletons that hold request data
+- event listeners, routes or view composers registered during a request
+- providers that read the request while they boot
+- log context added with `Log::withContext()`. Use the `Context` facade for request data, which is scoped and cleared.
+- the `array` session driver, which keeps its data for the life of the worker
+- `Route::current()` in global middleware, which returns the previous request's route until the router matches the new request
+
+Packages such as Livewire, Inertia, Scout and Socialite keep their own request state. Octane resets it with its own listeners. This entry does not.

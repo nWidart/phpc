@@ -5,5 +5,4 @@ Each entry boots an application once per web worker and handles many requests th
 | Entry | Framework | Checked with |
 |---|---|---|
 | [symfony.php](symfony.php) | Symfony Runtime applications, including FrameworkBundle kernels | Symfony 7.4 in the [worker harness](../../benchmarks/web/workers/README.md) |
-
-Laravel has no persistent entry yet.
+| [laravel.php](laravel.php) | Laravel 13 applications with the skeleton's `public/index.php` | Laravel 13.46 in the [worker harness](../../benchmarks/web/workers/README.md) |
