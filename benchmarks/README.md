@@ -40,6 +40,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | [Keeping loops missed by training](composer-profile/loops.md) | Warm two-rate quotes recovered to default speed. Cold results were mixed. |
 | [Held-out Composer call profiles (historical)](composer-profile/README.md) | Training on one shipping route slowed two-rate quotes by 10.4% versus default. Includes four locked controls. |
 | [Cross-class static calls](coverage/static-calls.md) | Live binding checks, short-loop cutoff and repeated pricing calls. |
+| [Linked function checks](bindings.md) | Historical cost of checking one to eight live bindings per call. |
 | [Free-function wrappers](coverage/free-calls.md) | Direct arithmetic, inlined helpers and the cost of entering native code. |
 | [Whole-loop results](loops.md) | Loops compiled as one native call, loop size crossover, CLI startup. |
 | [Integer reductions](https://nwidart.github.io/phpc/explanation/integer-reductions/#measure-warm-execution) | Native loops over prebuilt PHP arrays and a late fallback to PHP. |

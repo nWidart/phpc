@@ -38,6 +38,8 @@ Relocatable `pack`, explicit `standalone --embedded` and Composer builds analyze
 
 The linker starts with independently compilable functions. Each round can use loop-free scalar functions from previous rounds. This lets a caller use a helper whose own dependencies live in other files, regardless of module order. A chain can cross up to eight file boundaries. Same-file calls can add more steps within the existing 512-instruction and nesting limits. Beyond those limits Zend can still invoke a compiled inner function.
 
+The extension precomputes the hash of each linked function name at module startup. It checks the current Zend function and wrapper on every call.
+
 Only fully lowered integer bodies have an effect summary. A transitive summary collects every required external function, records builtin dependencies and distinguishes scalar helpers from loops and array readers. The latter can be native callers but cannot be inlined. Recursive cycles, unknown functions, writes with observable effects and dynamic calls prevent compilation of the enclosing body. A guarded mixed or nullable helper can accept an already proven integer. Its type test then has a known result, but the outer region still checks that `is_int` is internal. A disabled or user-replaced `intdiv` triggers replay when execution reaches the division.
 
 Use fully qualified names such as `\Inventory\available`. Bare names can link only in the initial global function prefix before imports and executable statements. Method bodies may call fully qualified free functions. A [cross-class loop](../function-discovery/#cross-class-static-calls) can also call a fully qualified public static helper. Zend still handles entry dispatch.
