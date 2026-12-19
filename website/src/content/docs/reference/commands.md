@@ -27,7 +27,7 @@ Build commands need a new output path. The Docker starter can also restore missi
 | `phpc profile --composer <entry> <new-profile.json> [-- args...]` | Runs a trusted Composer entry and records [application call counts](../../guides/profile-guided/#composer-applications). |
 | `phpc build --composer [--profile <profile.json>] <entry> <new-directory>` | Builds a Composer application into `<new-directory>/app` with one `native.so`. See [Composer builds](../../guides/composer/). |
 | `phpc init --docker [--trust-laravel] [--images FILE\|--local]` | [Generate a Docker starter](../../guides/docker/#generate-the-same-files-with-phpc) for Composer or Laravel with Vite. |
-| `phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]` | [Preview an installed Composer project](../../guides/preview/) with a cached web build. |
+| `phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]` | [Preview an installed Composer project](../../guides/web/) with a cached web build. |
 | `phpc build --web [--public-root DIR] [--composer\|--trust-laravel [--policy FILE]] [entry.php] -o FILE` | Builds a [web executable](../../guides/web-builds/) with a Rust HTTP server and embedded PHP. |
 | `phpc discover <entry>` | Prints the packages, files and warnings a Composer build would include, as JSON. |
 | `phpc audit [--laravel] [--policy FILE] <entry>` | Checks whether a Composer application can be built without PHP source. See [source-free builds](../../guides/audit/). |

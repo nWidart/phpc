@@ -11,7 +11,7 @@ description: Listener and worker defaults, HTTP limits, routing, readiness and s
 
 `--entry` and `--public-root` resolve from the project root. Preview requires an explicit choice when both `public/index.php` and `index.php` exist. With only `--public-root DIR` it uses `DIR/index.php`. An export with no entry prefers `public/index.php`.
 
-The [preview cache](../../guides/preview/#local-cache) holds executables under `$XDG_CACHE_HOME/phpc-serve` or `$HOME/.cache/phpc-serve`. Changed build inputs invalidate the cache. A failed rebuild stops startup.
+The [preview cache](../../guides/web/#local-cache) holds executables under `$XDG_CACHE_HOME/phpc-serve` or `$HOME/.cache/phpc-serve`. Changed build inputs invalidate the cache. A failed rebuild stops startup.
 
 ## Executable options
 

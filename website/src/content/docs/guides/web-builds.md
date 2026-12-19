@@ -45,7 +45,7 @@ Expect HTTP 200 for both requests, `Hello from PHP` in the HTML and a `text/css`
 
 ## Build an existing application
 
-For a local preview, [run `phpc serve`](../preview/) from an installed Composer application. It reuses unchanged builds and launches the compiled executable directly.
+For a local preview, [run `phpc serve`](../web/) from an installed Composer application. It reuses unchanged builds and launches the compiled executable directly.
 
 For Laravel, [review the inventory and prepare Blade](../laravel/) with `phpc audit --laravel public/index.php` and `phpc build --web --trust-laravel -o ../site`. Only the second command boots the application.
 

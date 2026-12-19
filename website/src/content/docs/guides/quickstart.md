@@ -66,6 +66,6 @@ Stop with `docker compose down` or `docker stop my-site && docker rm my-site`. K
 
 Open [your app](http://127.0.0.1:8000/). Check its CSS and JavaScript requests, submit a CSRF-protected form with a small upload and follow the redirect. In a private window confirm that the first user's data is absent. Revisit with both cookie jars after restarting. Health checks alone don't run PHP application code.
 
-If startup reports **APP_KEY**, restore the original key from your secret store. phpc never loads the project's .env. Export the key and rerun preview, or correct .env.docker and recreate the container. Check [other startup failures](../preview/#resolve-startup-failures) for dependency, asset or state errors.
+If startup reports **APP_KEY**, restore the original key from your secret store. phpc never loads the project's .env. Export the key and rerun preview, or correct .env.docker and recreate the container. Check [other startup failures](../web/#resolve-startup-failures) for dependency, asset or state errors.
 
 The server uses HTTP/1.1 and buffers up to 8 MiB per dynamic request. PHP upload limits also apply. See [runtime limits](../web-builds/#request-handling-and-limits). Review [proxy configuration, resource limits and rollback](../web-operations/) before testing a deployment. The [comparison with PHP-FPM behind Nginx](../../benchmarks/reports/web-fpm/) found lower throughput for mixed cart traffic and higher throughput for large quotes alone. Measure your own route mix.
