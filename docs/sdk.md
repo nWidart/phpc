@@ -20,19 +20,21 @@ apt-get install -y --no-install-recommends build-essential libcurl4-openssl-dev 
 
 ## Download and verify
 
-From a trusted [release](https://github.com/nWidart/phpc/releases), download and review [`install-sdk.sh`](../install-sdk.sh). Choose a tag that lists the phpc SDK and its companion checksum. The ordinary `phpc-<tag>-<target>` archive is the compiler alone. Sign in with the GitHub CLI, then run the following for v0.1.0.
+Download and review the [current installer](../install-sdk.sh) from this repository. It needs `curl` for public releases. The older script attached to v0.1.0 still needs the GitHub CLI. With the current script, run the following from the download directory.
 
 ```sh
-sh install-sdk.sh --tag v0.1.0
+sh install-sdk.sh
 export PATH="$HOME/.local/bin:$PATH"
 phpc doctor
 ```
 
-For an offline install, download the matching SDK archive and checksum together and run `sh install-sdk.sh --from /path/to/downloads`. A checksum detects damage but cannot establish who supplied both files.
+The default is pinned to [v0.1.0](https://github.com/nWidart/phpc/releases/tag/v0.1.0). To select a version explicitly, use `sh install-sdk.sh --tag v0.1.0`. Public downloads require no account. The installer selects the host target, verifies SHA-256 before extraction and checks the compiler version. Only use trusted releases. A checksum detects damage but cannot establish who supplied both files.
 
-For an unreleased revision, use a successful [phpc SDK run](https://github.com/nWidart/phpc/actions/workflows/web-sdk.yml) with artifacts named `phpc-sdk-*`. Review the revision, sign in with the GitHub CLI and pass the numeric run ID to `sh install-sdk.sh --run "$RUN_ID"`. For an offline install from CI, unpack the outer artifact zip first.
+The installer keeps the SDK and its archive under `~/.local/share/phpc`. It links only `phpc` into `~/.local/bin`. It refuses to overwrite an existing command. Set `PHPC_PREFIX` to another absolute prefix without whitespace or colons for a separate installation. Add that prefix's `bin` directory to PATH.
 
-The installer selects the host target, verifies SHA-256 before extraction and stores the complete SDK under `~/.local/share/phpc`. It links only `phpc` into `~/.local/bin`. It refuses to overwrite an existing command. Set `PHPC_PREFIX` to another absolute prefix without whitespace or colons to keep multiple installations. Add that prefix's `bin` directory to PATH.
+For offline installation, save one `phpc-sdk-<tag>-<target>.tar.gz` and its matching `.sha256` file together. Run `sh install-sdk.sh --from /path/to/downloads`. The smaller `phpc-<tag>-<target>` archive is the compiler alone.
+
+For a trusted [phpc SDK run](https://github.com/nWidart/phpc/actions/workflows/web-sdk.yml), sign in with the GitHub CLI and pass the numeric run ID to `sh install-sdk.sh --run "$RUN_ID"`. For an offline install from CI, unpack the outer artifact zip first.
 
 The compiler finds its own PHP and headers even through a symlink. Leave `PHPC_EMBED_RUNTIME` and `PHPC_SERVER_LIB` unset for normal SDK use. Your shell's PHP remains unchanged. If you also want Composer to use the SDK's PHP, temporarily put the SDK's own `bin` directory first on PATH. The packaged `php-config` supports phpc's queries only.
 
@@ -79,7 +81,11 @@ Copy the executable to a compatible system. Provide application state, credentia
 
 Keep the SDK's `licenses/` directory with redistributed binaries. It contains acknowledgments, PHP and Zend licenses, PHP's redistribution notes, bundled library notices, phpc and Rust dependency licenses, and the static macOS library licenses where applicable. Review those terms and the licenses for your application, Composer packages and any system libraries or data you redistribute.
 
-For upgrades, unpack the new archive alongside the old one. Switch the compiler on PATH, remove stale runtime overrides, reinstall compatible dependencies and rebuild into a fresh output. Test the moved app before switching traffic. Keep the previous executable and SDK for rollback. Never combine files across releases. Format v3 checks `sdk.json`, the target, compiler, PHP ABI, ordered registry, versioned server archive, private site entry point and SHA-256 digests before building. Private v1/v2 CLI installations retain their existing layouts.
+To upgrade a command managed by the current installer, run `sh install-sdk.sh --switch --tag "$TAG"` with a trusted release tag. The same flag works with `--from` and `--run`. Older installers used a different link layout. Use a separate `PHPC_PREFIX` for those installations.
+
+To roll back offline to a previously installed v0.1.0, run `sh install-sdk.sh --use v0.1.0`. This rechecks the cached archive and compares its contents with the installed tree before switching the private `current` link atomically. If multiple builds share a version, select the exact archive and checksum with `--switch --from DIRECTORY`. Leave the stored archives and SDKs intact. If a forced shutdown leaves a lock, confirm no installer is running before removing the empty `share/phpc/.lock` directory under the prefix.
+
+After switching, run `phpc doctor`, remove stale runtime overrides, reinstall compatible dependencies and rebuild into a fresh output. Test the moved app before switching traffic. Keep the previous executable and SDK for rollback. Never combine files across releases. Format v3 checks `sdk.json`, the target, compiler, PHP ABI, ordered registry, versioned server archive, private site entry point and SHA-256 digests before building. Private v1/v2 CLI installations retain their existing layouts.
 
 ## Reproduce the release checks
 
