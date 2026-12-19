@@ -333,3 +333,7 @@ pub struct Program {
     pub helper_namespace: String,
     pub native: Vec<Kernel>,
 }
+
+// Verify the structured IR independently before using a graph for code generation.
+#[cfg(test)]
+mod cfg;
