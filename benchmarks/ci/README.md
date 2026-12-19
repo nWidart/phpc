@@ -20,6 +20,12 @@ run compares the selected ref with its merge base on the `base` input
 [compare.py](compare.py) builds both compilers in one job, then runs the
 pull request's harness scripts and example sources against each through
 `PHPC_BINARY`. A harness or example change therefore applies to both sides.
+When `CARGO_TARGET_DIR` is set, as in CI, each side builds into its own
+`base` or `head` subdirectory. Cargo leaves the checkout path out of its
+fingerprint, so one shared directory would reuse the base binary for head.
+The reports record each compiler's SHA-256, and the summary warns when both
+sides are byte-identical. Before #378, every comparison reused the base
+compiler, so earlier comments show only harness and fixture changes.
 Runs alternate base, head, head, base and so on, four rounds per suite by
 default.
 

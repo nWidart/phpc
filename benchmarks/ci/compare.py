@@ -6,6 +6,7 @@ Writes base.json, head.json, raw/*.json and summary.md to --out. Exits nonzero
 only when a head run fails; base failures are reported and leave head-only rows.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -30,10 +31,16 @@ def compiler(spec, side, bin_dir):
     if path.is_file():
         return path, path.name
     cmd = ["cargo", "build", "--release", "--locked", "--message-format=json-render-diagnostics"]
+    shared = os.environ.get("CARGO_TARGET_DIR")
+    if shared:
+        # Cargo leaves the checkout path out of a workspace member's fingerprint,
+        # so a shared target directory would hand head the base binary. Give each
+        # side its own directory.
+        cmd += ["--target-dir", str(Path(shared) / side)]
     build = subprocess.run(cmd, cwd=path, stdout=subprocess.PIPE, check=True)
     exe = next(Path(item["executable"]) for item in map(json.loads, build.stdout.splitlines())
                if item.get("executable") and item["target"]["name"] == "phpc")
-    # Copy out of the target directory, which CI shares between both builds.
+    # Copy out of the target directory, which the next build may overwrite.
     copy = bin_dir / side / "phpc"
     copy.parent.mkdir(parents=True)
     shutil.copy2(exe, copy)
@@ -179,6 +186,10 @@ def markdown(results, meta, detailed=True):
            "> Shared CI runners are noisy. Treat changes inside the noise band as no change, and use the "
            "`stock` rows (identical PHP on both sides) as a drift check. These numbers are not comparable "
            "with the macOS results in `benchmarks/`. This report never fails the build.", ""]
+    digests = meta.get("compiler_sha256", {})
+    if digests and digests["base"] == digests["head"]:
+        out += ["> Base and head use byte-identical compilers, so only harness and fixture changes "
+                "can show up here.", ""]
     for name, suite in results.items():
         rows = suite["rows"]
         counts = {v: sum(r["verdict"] == v for r in rows) for v in ("faster", "slower", "no significant change", "head only")}
@@ -219,8 +230,9 @@ def main():
         for side in SIDES:
             args.phpc[side], labels[side] = compiler(getattr(args, side), side, work / "bin")
         php = subprocess.run(["php", "-n", "-v"], capture_output=True, text=True).stdout.splitlines()[0]
-        meta = dict(labels=labels, platform=platform.platform(), cpus=os.cpu_count(), php=php,
-                    rounds=args.rounds, load_before=os.getloadavg())
+        digests = {side: hashlib.sha256(args.phpc[side].read_bytes()).hexdigest() for side in SIDES}
+        meta = dict(labels=labels, compiler_sha256=digests, platform=platform.platform(),
+                    cpus=os.cpu_count(), php=php, rounds=args.rounds, load_before=os.getloadavg())
         samples = {side: {} for side in SIDES}
         results, head_failed = {}, False
         for suite in args.suites:
