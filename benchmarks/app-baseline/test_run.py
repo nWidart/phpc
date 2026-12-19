@@ -6,6 +6,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -22,8 +23,11 @@ mode = os.environ.get("FAKE", "")
 body = responses[sys.argv[2]]
 if mode == "differ":
     body = body.replace("91", "92")
-if mode == "trace" and os.environ.get("PHPC_TRACE"):
+if mode in ("trace", "vm") and os.environ.get("PHPC_TRACE"):
     sys.stderr.write("phpc_native_0 native\n")
+if mode == "vm" and os.environ.get("PHPC_VM_TRACE"):
+    sys.stderr.write("phpc_vm vendor/laravel/framework/src/Illuminate/Foundation/Application.php\n"
+                     "phpc_vm app/SeatPlan.php\n")
 if len(sys.argv) > 3 and os.environ.get("APP_BASELINE_SAMPLES"):
     count = int(sys.argv[3]) - 1 - (mode == "short")
     Path(os.environ["APP_BASELINE_SAMPLES"]).write_text("".join(f"{1000 + i}\n" for i in range(count)))
@@ -34,7 +38,7 @@ sys.stdout.write(body)
 class FakeApp(baseline.App):
     framework = "laravel"
 
-    def __init__(self, work, stock="", build=""):
+    def __init__(self, work, stock="", build="", vm=None):
         super().__init__(None, work)
         script = work / "fake.py"
         script.write_text(f"REQUESTS = {baseline.REQUESTS['laravel']!r}\n{FAKE}")
@@ -42,6 +46,8 @@ class FakeApp(baseline.App):
         self.env = {}
         self.variants = [baseline.Variant("stock", command, {"FAKE": stock}),
                          baseline.Variant("build", command, {"FAKE": build})]
+        if vm is not None:
+            self.variants.append(baseline.Variant("vm", command, {"FAKE": vm}, vm=True))
 
 
 def record():
@@ -95,7 +101,27 @@ class Checks(unittest.TestCase):
         app = FakeApp(self.work, build="trace")
         checks = app.check()
         self.assertEqual(set(checks), {"json", "html", "missing"})
-        self.assertEqual(checks["json"]["native_calls"], 1)
+        self.assertEqual(checks["json"]["build"], {"native_calls": 1})
+
+    def test_vm_trace_counts_vendor_modules(self):
+        checks = FakeApp(self.work, vm="vm").check()
+        self.assertEqual(checks["json"]["vm"], {"native_calls": 1, "vm_modules": 1})
+        self.assertEqual(checks["json"]["build"], {"native_calls": 0})
+
+    def test_vm_without_module_trace_fails(self):
+        with self.assertRaisesRegex(ValueError, "laravel vm json loaded no compiled vendor modules"):
+            FakeApp(self.work, vm="trace").check()
+
+    def test_vm_must_match_stock(self):
+        with self.assertRaisesRegex(ValueError, "laravel vm json"):
+            FakeApp(self.work, vm="differ").check()
+
+    def test_only_vm_probe_traces_modules(self):
+        build = baseline.Variant("build", ["x"], {"A": "1"}).traced()
+        vm = baseline.Variant("vm", ["x"], {"A": "1"}, vm=True).traced()
+        self.assertEqual(build.env, {"A": "1", "PHPC_TRACE": "1"})
+        self.assertEqual(vm.env, {"A": "1", "PHPC_TRACE": "1", "PHPC_VM_TRACE": "1"})
+        self.assertTrue(vm.vm)
 
     def test_stock_must_match_pin(self):
         with self.assertRaisesRegex(ValueError, "laravel stock json"):
@@ -126,6 +152,60 @@ class Checks(unittest.TestCase):
         app.variants[0].env["FAKE"] = "short"
         with self.assertRaisesRegex(ValueError, "warm json/stock failed"):
             baseline.measure_warm(app, 1, 4, 2, record())
+
+
+class VMBuild(unittest.TestCase):
+    """Command construction and failure handling for packaged VM executables."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.work = Path(self.directory.name)
+        (self.work / "app").mkdir()
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def app(self, cls, stderr="", status=1, laravel_http=False):
+        # A fake phpc that records its arguments and fails with the given message.
+        phpc = self.work / "phpc"
+        phpc.write_text(f"#!{sys.executable}\nimport sys, pathlib\n"
+                        f"pathlib.Path({str(self.work / 'args')!r}).write_text('\\n'.join(sys.argv[1:]))\n"
+                        f"sys.stderr.write({stderr!r})\nsys.exit({status})\n")
+        phpc.chmod(0o755)
+        app = cls(SimpleNamespace(phpc=phpc, laravel_http=laravel_http), self.work)
+        app.env, app.source = {}, self.work / "app"
+        return app
+
+    def test_command(self):
+        self.assertEqual(baseline.vm_command(Path("/p/phpc"), Path("/s/main.php"), Path("/w/vm"), ["--laravel-http"]),
+                         ["/p/phpc", "standalone", "--composer-vm", "--laravel-http", "/s/main.php", "/w/vm"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "VM variants are macOS only")
+    def test_builds_per_framework(self):
+        self.assertEqual(self.app(baseline.Laravel).vm_builds(), [("vm", [])])
+        self.assertEqual(self.app(baseline.Laravel, laravel_http=True).vm_builds(),
+                         [("vm", []), ("vm-http", ["--laravel-http"])])
+        self.assertEqual(self.app(baseline.Symfony, laravel_http=True).vm_builds(), [("vm", [])])
+
+    def test_success_returns_executable(self):
+        app = self.app(baseline.Symfony, status=0)
+        self.assertEqual(app.build_vm("vm", []), self.work / "vm")
+        self.assertEqual((self.work / "args").read_text().split("\n"),
+                         ["standalone", "--composer-vm", str(self.work / "app/main.php"), str(self.work / "vm")])
+
+    def test_known_wordpress_blocker_is_recorded(self):
+        message = f"phpc: main.php:48 unresolved include expression\nphpc: {baseline.WordPress.vm_blocker}\n"
+        app = self.app(baseline.WordPress, message)
+        self.assertIsNone(app.build_vm("vm", []))
+        self.assertEqual(app.unsupported, {
+            "wordpress vm": f"phpc standalone --composer-vm fails: {baseline.WordPress.vm_blocker}"})
+
+    def test_other_failures_stop_the_framework(self):
+        with self.assertRaisesRegex(ValueError, "exited 1: phpc: link failed"):
+            self.app(baseline.WordPress, "phpc: link failed\n").build_vm("vm", [])
+        # Laravel has no known blocker, so even the WordPress message is a failure.
+        with self.assertRaisesRegex(ValueError, "no eligible vendor classes"):
+            self.app(baseline.Laravel, f"phpc: {baseline.WordPress.vm_blocker}\n").build_vm("vm", [])
 
 
 class WordPressStock(unittest.TestCase):
