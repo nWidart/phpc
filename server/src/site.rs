@@ -1,6 +1,7 @@
 //! Entry point linked into a web executable only.
 mod bridge;
 mod options;
+pub(crate) mod proxy;
 
 use crate::{control, http};
 use std::env;

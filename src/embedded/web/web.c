@@ -317,6 +317,10 @@ int phpc_web_run(const char *executable, const phpc_callbacks *callbacks, void *
         NULL
     };
     for (size_t i = 0; settings[i]; i += 2) php_ini_builder_define(&ini, settings[i+1]);
+    // A worker can be killed before request shutdown. Give its supervisor
+    // ownership of multipart scratch space without relocating file sessions.
+    if (getenv("PHPC_UPLOAD_DIR"))
+        php_ini_builder_define(&ini, "upload_tmp_dir=${PHPC_UPLOAD_DIR}");
     if (web_start(executable, &ini, &phpc_module_entry) == FAILURE) return EXIT_FAILURE;
     int result = EXIT_FAILURE;
     int cwd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);

@@ -408,6 +408,8 @@ class Supervisor(ServerTest):
             ([], {"PHPC_WORKERS": "0"}, b"PHPC_WORKERS"),
             (["--workers", "65"], {}, b"--workers"),
             (["--workers", "1", "--workers", "2"], {}, b"duplicate"),
+            (["--trusted-proxy", "*"], {}, b"--trusted-proxy"),
+            (["--max-requests", "0"], {}, b"--max-requests"),
             (["--queue", "1025"], {}, b"--queue"),
             (["--timeout-ms", "0"], {}, b"--timeout-ms"),
             (["--queue-timeout-ms", "-1"], {}, b"--queue-timeout-ms"),
@@ -429,6 +431,34 @@ class Supervisor(ServerTest):
         self.proc.terminate()
         self.assertEqual(self.proc.wait(3), 0)
         self.assertFalse(self.ready())
+
+    def test_planned_recycle_after_complete_responses(self):
+        self.start("--workers", "1", "--max-requests", "2")
+        first, = self.workers()
+        self.assertEqual(self.get("/one")[2], b"/one")
+        self.assertEqual(self.workers(), [first])
+        self.assertEqual(self.get("/two")[2], b"/two")
+        self.assertTrue(gone(first))
+        self.assertEqual(self.get("/three")[2], b"/three")
+        self.assertEqual(len(self.workers()), 2)
+
+    def test_trusted_proxy_requires_one_complete_hop(self):
+        self.start("--trusted-proxy", "127.0.0.1")
+        fields = [b"X-Forwarded-Host: [::1]", b"X-Forwarded-Proto: https",
+                  b"X-Forwarded-For: 2001:db8::1"]
+
+        def status(headers):
+            raw = b"GET / HTTP/1.1\r\nHost: local\r\n" + b"\r\n".join(headers) + b"\r\n\r\n"
+            return self.exchange(raw)[0]
+
+        for index, suffix in enumerate([b":bad", b",http", b", 192.0.2.1"]):
+            self.assertEqual(status(fields[:index] + fields[index+1:]), 400)
+            self.assertEqual(status(fields + [fields[index]]), 400)
+            invalid = fields.copy()
+            invalid[index] += suffix
+            self.assertEqual(status(invalid), 400)
+        self.assertEqual(len(self.events()), 2)  # Only worker startup.
+        self.assertEqual(status(fields), 200)
 
     def test_concurrent_fast_and_slow(self):
         self.start("--queue", "0", PHPC_WORKERS="2")

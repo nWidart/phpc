@@ -20,7 +20,7 @@ on:
       - 'src/embedded.rs'
       - 'src/embedded/**'
       - 'src/embedded.c'
-      - 'server/src/site/**'
+      - 'server/src/**'
       - 'server/Cargo.*'
 
 permissions:
@@ -181,7 +181,7 @@ jobs:
         run: |
           args=()
           if [[ "$EXPORT_IMAGES" == true ]]; then args=(--export images); fi
-          python3 -B docker/smoke.py dist --first-page "${args[@]}"
+          python3 -B docker/smoke.py dist --first-page --operations "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: inputs.export-images
         with:

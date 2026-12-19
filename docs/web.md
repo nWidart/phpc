@@ -86,12 +86,16 @@ Other methods and unmatched paths, including missing images and dotted routes su
 | `--host IP` | `PHPC_HOST` | `127.0.0.1` |
 | `--port PORT` | `PORT` | `8000` |
 | `--workers N` | `PHPC_WORKERS` | 2 |
+| `--trusted-proxy IP` | — | No trusted peer |
+| `--max-requests N` | — | Unlimited |
 | `--queue N` | — | 16 |
 | `--timeout-ms N` | — | 30000 |
 | `--queue-timeout-ms N` | — | Connection timeout |
 | `--drain-timeout-ms N` | — | 5000 |
 
 Flags take precedence over the environment. Use a numeric IPv4 or IPv6 address and a port from 0 to 65535. Port 0 asks the OS for a free port. Choose 1–64 workers and 0–1024 extra queue slots. Each process has its own PHP runtime and memory usage. Timeouts take positive integer milliseconds. The startup deadline covers the entire pool. The connection deadline starts at accept and includes time spent in the queue.
+
+A positive `--max-requests` retires each worker after that many complete responses. Web executables strip forwarding headers before PHP. For a single trusted peer, set `--trusted-proxy` and [configure the proxy](web-operations.md) to supply the public origin and client address. Workers need a writable system temporary directory for multipart uploads.
 
 Read the actual address from stdout. Binding or worker startup failures exit with a diagnostic on stderr before announcing readiness. To check a running site, use the same executable, user, host and actual port. For example, run the second command in another terminal.
 

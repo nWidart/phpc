@@ -132,6 +132,7 @@ def main():
     parser.add_argument("dist", type=Path)
     parser.add_argument("--export", type=Path, help="save tested base images for the release job")
     parser.add_argument("--first-page", action="store_true", help="test both starters on a native Linux host")
+    parser.add_argument("--operations", action="store_true", help="exercise the deployed worker pool")
     args = parser.parse_args()
     version = "v" + re.search(r'^version = "([^"]+)"', (HERE.parent / "Cargo.toml").read_text(), re.M)[1]
     name = "phpc-web-" + uuid.uuid4().hex[:12]
@@ -150,10 +151,13 @@ def main():
         audit(app, runtime, work / "site.tar")
         volume = docker("volume", "create", name)
         cleanup.callback(clean, "volume", "rm", volume)
-        options = ["--read-only", "--tmpfs", "/tmp:mode=1777,size=64m", "--cap-drop=ALL",
-                   "--security-opt=no-new-privileges"]
+        options = ["--cpus=1", "--memory=192m", "--pids-limit=32", "--read-only",
+                   "--tmpfs", "/tmp:mode=1777,size=64m", "--cap-drop=ALL", "--security-opt=no-new-privileges"]
         serve(app, name, volume, options)
         check_shutdown(app, name, options)
+        if args.operations:
+            operations = HERE.parent / "tests/web_release/operations.py"
+            subprocess.run([sys.executable, "-Bu", operations, builder, runtime], check=True)
         if args.first_page:
             tests = HERE.parent / "tests/web_release"
             dist = work / "starters"

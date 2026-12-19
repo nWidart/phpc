@@ -7,10 +7,11 @@ from time import monotonic, sleep
 from urllib.parse import urljoin
 
 
-def request(port, path, jar, status=200, data=None):
+def request(port, path, jar, status=200, data=None, extra=None):
     headers = {"Cookie": "; ".join(f"{key}={value}" for key, value in jar.items())}
     if data:
         headers["Content-Type"] = "multipart/form-data; boundary=example"
+    headers.update(extra or {})
     client = HTTPConnection("127.0.0.1", port, timeout=15)
     try:
         client.request("POST" if data else "GET", path, data, headers)
@@ -51,14 +52,17 @@ def page(port, jar, version):
     return re.search(rb'name="_token" value="([^"]+)"', html)[1].decode()
 
 
-def submit(port, jar, token, name, status):
-    payload = (
+def multipart(token, name):
+    return (
         f'--example\r\nContent-Disposition: form-data; name="_token"\r\n\r\n{token}\r\n'
         f'--example\r\nContent-Disposition: form-data; name="name"\r\n\r\n{name}\r\n'
         '--example\r\nContent-Disposition: form-data; name="file"; filename="note.txt"\r\n'
         f'Content-Type: text/plain\r\n\r\nhello {name}\r\n--example--\r\n'
     ).encode()
-    headers, _ = request(port, "/save", jar, status, payload)
+
+
+def submit(port, jar, token, name, status):
+    headers, _ = request(port, "/save", jar, status, multipart(token, name))
     if status == 302:
         assert headers["Location"] in ("/result", f"http://127.0.0.1:{port}/result"), headers
 

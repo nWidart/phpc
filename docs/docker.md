@@ -66,6 +66,8 @@ networks:
     name: my-private-network
 ```
 
+Follow the [operations guide](web-operations.md) to configure forwarded headers, resource limits, shared storage, logging and recovery.
+
 ### Build credentials and trust
 
 The builder installs locked production packages without Composer scripts or plugins, then generates the optimized autoloader after copying sources. The Laravel variant installs locked frontend dependencies with install scripts disabled, runs the project's Vite build with vendor templates available, then copies the output before `phpc build --web --trust-laravel`. Review the lockfiles, scripts, providers, Blade code and [Laravel audit](laravel-web.md#build-and-run). The frontend can access the network. The final autoloader and compiler run offline. Use a disposable builder without production credentials. Review built assets for embedded configuration.

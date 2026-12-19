@@ -81,13 +81,14 @@ pub fn field(buf: &mut Vec<u8>, value: &[u8]) {
 pub fn request(
     method: &str,
     target: &str,
+    scheme: &str,
     local: SocketAddr,
     peer: SocketAddr,
     headers: &[httparse::Header<'_>],
 ) -> Vec<u8> {
     // All inputs come from the bounded HTTP head or the two TCP endpoints.
     let mut buf = Vec::new();
-    for value in [method, target, "HTTP/1.1", "http"] {
+    for value in [method, target, "HTTP/1.1", scheme] {
         field(&mut buf, value.as_bytes());
     }
     for endpoint in [local, peer] {
