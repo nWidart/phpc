@@ -55,18 +55,6 @@ class InventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "frozen"):
                     inventory.inventory(".", VERSION)
 
-    def test_registered_manifests_are_pinned_and_disjoint(self):
-        # Exercise the actual registry without requiring a local php-src clone.
-        # The real importer independently verifies every path against the Git tag.
-        pins = {}
-        for policy in evidence.SELECTIONS.values():
-            for line in policy.manifest.read_text().splitlines():
-                digest, path = line.split("  ", 1)
-                pins[path] = digest
-        manifests = evidence.reviewed_manifests(VERSION, pins, evidence.SELECTIONS)
-        self.assertEqual(set(manifests), set(evidence.SELECTIONS))
-        self.assertEqual(sum(map(len, manifests.values())) - len(pins), 8)
-
     def test_frozen_release_totals(self):
         for version, (commit, count) in inventory.RELEASES.items():
             header, *lines = (inventory.HERE / f"php-{version}.shards").read_text().splitlines()
@@ -96,6 +84,65 @@ def report(name, rows):
 
 def encode(data):
     return json.dumps(data).encode()
+
+
+class RegisteredSelectionTests(unittest.TestCase):
+    def setUp(self):
+        # Use the registered manifests with synthetic outcomes. Only the real
+        # import needs a local Git tag to verify the release bytes.
+        self.pins = {}
+        for policy in evidence.SELECTIONS.values():
+            for line in policy.manifest.read_text().splitlines():
+                digest, path = line.split("  ", 1)
+                self.pins[path] = digest
+        self.manifests = evidence.reviewed_manifests(VERSION, self.pins, evidence.SELECTIONS)
+        stub = patch.object(evidence, "inventory", return_value=self.pins)
+        stub.start()
+        self.addCleanup(stub.stop)
+
+    def rows(self, name):
+        return [dict(test=path, sha256=digest, status="PASS", stock_exit=0,
+                     run="PASS", vm="PASS", embedded="PASS")
+                for path, digest in self.manifests[name].items()]
+
+    def test_registered_manifests_are_pinned_and_disjoint(self):
+        self.assertEqual(set(self.manifests), set(evidence.SELECTIONS))
+        self.assertEqual(sum(map(len, self.manifests.values())) - len(self.pins), 8)
+
+    def test_reviewed_php_84_selections_require_complete_reports(self):
+        for name, scope in (("zend-calls", "Zend/tests/"),
+                            ("standard-array", "ext/standard/tests/array/")):
+            policy = evidence.SELECTIONS[name]
+            self.assertEqual((policy.size, policy.scope, policy.jobs, policy.timeout),
+                             (100, scope, (1,), 30))
+            rows = self.rows(name)
+            for bad in (rows[:-1], [dict(rows[0], sha256=COMPILER), *rows[1:]]):
+                with self.subTest(name=name, size=len(bad)), self.assertRaisesRegex(
+                        ValueError, "complete reviewed selection"):
+                    evidence.census(VERSION, ".", REVISION, {name: encode(report(name, bad))})
+
+    def test_four_reports_keep_compile_failures_out_of_tested_agreement(self):
+        reports = {}
+        for name in ("upstream", "stdlib", "zend-calls", "standard-array"):
+            rows = self.rows(name)
+            if name == "zend-calls":
+                rows[0].update(status="FAIL", stock_exit=255, vm="FAIL", embedded="FAIL",
+                               pack_diagnostic="MATCH",
+                               reason="vm pack exit 255, ... | embedded link exit 255, ...")
+            if name == "standard-array":
+                rows[0].update(status="FAIL", vm="FAIL", embedded="FAIL",
+                               expectations={"vm": "MATCH", "embedded": "MATCH"},
+                               reason="vm stdout byte 1, ... | embedded stdout byte 1, ...")
+            data = report(name, rows)
+            if name in evidence.LEGACY:
+                data["compiler_revision"] = None
+            reports[name] = encode(data)
+        provenance = dict(compiler_revision=REVISION, phpc_sha256=COMPILER, source="build log",
+                          reports={k: hashlib.sha256(v).hexdigest() for k, v in reports.items()})
+        result = evidence.census(VERSION, ".", REVISION, reports, provenance)
+        self.assertEqual(result["counts"]["harness_error"], 1)
+        self.assertEqual(result["counts"]["expectation_only"], 1)
+        self.assertEqual(result["tested_agreement"], evidence.ratio(344, 345))
 
 
 class EvidenceTests(unittest.TestCase):

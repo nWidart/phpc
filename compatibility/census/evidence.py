@@ -31,6 +31,13 @@ SELECTIONS = {
                           "562a0e9efaa11565cd21d24f42b31e5573789d5da5282c91981ba62c50cf9fe7"),
     "stdlib": Selection(HERE.parent / "stdlib/upstream.sha256", 64, 45, (1,),
                         "114ebcd8daca1f33a3aea9daa8c4e147346bf78d5da849572f6e5f32c3c15135"),
+    "zend-calls": Selection(
+        HERE.parent / "shards/zend-calls/php-8.4.29.sha256", 100, 30, (1,),
+        "ea421befb694dfbd413e2b54c6f639e53d446e9f295c44c22dae4fcf30ef8866", "Zend/tests/"),
+    "standard-array": Selection(
+        HERE.parent / "shards/standard-array/php-8.4.29.sha256", 100, 30, (1,),
+        "24bf3246db1bd66da5f1fc6294a5f25c72dfd00a16a9d0f802741736e6f06b9f",
+        "ext/standard/tests/array/"),
 }
 LEGACY = {"upstream", "stdlib"}
 MODES = ("run", "vm", "embedded")
