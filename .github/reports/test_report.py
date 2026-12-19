@@ -17,6 +17,24 @@ class Reports(unittest.TestCase):
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps(data))
 
+    def test_pr_scope_separates_historical_coverage_and_skipped_or_missing_census(self):
+        scope = dict(revision="a" * 40, full=False, baseline=None)
+        path = 'compatibility-php-scope/scope.json'
+        self.write(path, scope)
+        page = render('compatibility', self.root, 'success')
+        self.assertIn('Full census skipped', page)
+        self.assertIn('No verified main result', page)
+        self.assertNotIn('Census unavailable', page)
+        scope.update(full=True, baseline=dict(version='8.4.29', revision='b' * 40,
+                     date='2026-12-19', matches=1129, paths=1208, total=21720, run=123))
+        self.write(path, scope)
+        page = render('compatibility', self.root, 'failure')
+        current, history = page.split('Latest verified nightly census on main')
+        self.assertIn('Census unavailable', current)
+        self.assertNotIn('5.198%', current)
+        for marker in ('5.198%', 'b' * 40, '2026-12-19', '1,208 distinct', 'run 123'):
+            self.assertIn(marker, history)
+
     def test_comparison(self):
         stats = dict(p50=20, p95=30)
         rows = [dict(name='stock', verdict='slower', base=dict(p50=10, p95=12),
@@ -55,30 +73,41 @@ class Reports(unittest.TestCase):
                 ('zend-objects', 74, 0, 26), ('date-values', 86, 0, 0),
                 ('language-classes', 112, 1, 36), ('reflection-symbols', 102, 1, 0),
                 ('spl-collections', 150, 0, 0), ('standard-math', 57, 0, 0),
-                ('bcmath-values', 116, 0, 1)):
+                ('bcmath-values', 116, 0, 1), ('array-functions', 139, 0, 0),
+                ('dom-modern', 145, 0, 0), ('json-filter', 149, 1, 0),
+                ('object-serialization', 87, 0, 0), ('reflection-members', 121, 4, 0),
+                ('regular-expressions', 136, 0, 0), ('simple-xml', 139, 0, 1),
+                ('spl-interfaces', 120, 0, 0), ('string-functions', 153, 0, 0),
+                ('unicode-text', 146, 0, 0), ('zend-enums', 123, 0, 21),
+                ('zend-exceptions', 124, 0, 11), ('zend-generators', 152, 1, 3),
+                ('zend-types', 145, 3, 0)):
             for outcome, count in (('pass', passes), ('expectation_only', differences),
                                    ('harness_error', incomplete)):
                 mode = 'PASS' if outcome == 'pass' else 'FAIL'
                 for i in range(count):
                     rows.append(dict(test=f'{name}-{outcome}-{i}.phpt', selection=name,
                                      outcome=outcome, run='PASS', vm=mode, embedded=mode, unexpected=False))
-        self.census(rows, 1139, 1129)
-        self.write('compatibility-php-8.4/gate.json',
-                   dict(status='ok', suites=dict(local=dict(regressions=[])), checks={}))
-        self.write('compatibility-php-8.4/local.json', dict(summary={'PASS': 156},
-                   results=[dict(test=f'local-{i}.phpt', status='PASS') for i in range(156)]))
+        self.census(rows, 3027, 3008)
+        for version, count in (('8.3', 156), ('8.4', 161)):
+            self.write(f'compatibility-php-{version}/gate.json',
+                       dict(status='ok', suites=dict(local=dict(regressions=[])), checks={}))
+            self.write(f'compatibility-php-{version}/local.json', dict(summary={'PASS': count},
+                       results=[dict(test=f'local-{i}.phpt', status='PASS') for i in range(count)]))
         page = render('compatibility', self.root, 'success')
         census, offline = page.split('Offline checks · local suite executions')
-        for label in ('1,129 / 21,720', '5.198%', '1,129 / 1,139', '99.122%', '1,208 distinct reviewed',
-                      '20,512 unmeasured', 'Exceptions and regressions (79)', 'bcmath-values-harness_error-0.phpt',
+        for label in ('3,008 / 21,720', '13.849%', '3,008 / 3,027', '99.372%', '3,132 distinct reviewed',
+                      '18,588 unmeasured', 'Exceptions and regressions (124)', 'bcmath-values-harness_error-0.phpt',
                       'stdlib</td><td>56</td><td>54</td><td>2</td><td>0</td><td>0',
                       'language-classes</td><td>149</td><td>112</td><td>1</td><td>36</td><td>0',
+                      'zend-types</td><td>148</td><td>145</td><td>3</td><td>0</td><td>0',
+                      'zend-enums-harness_error-20.phpt', 'reflection-members-expectation_only-3.phpt',
                       'reflection-symbols</td><td>103</td><td>102</td><td>1</td><td>0</td><td>0',
                       'phpc-8.4.29-linux-aarch64-v2', 'a' * 40, 'b' * 40):
             self.assertIn(label, census)
         self.assertNotIn('upstream-pass-0.phpt', census)
-        self.assertNotIn('156 / 156', census)
-        self.assertIn('156 / 156', offline)
+        for label in ('156 / 156', '161 / 161'):
+            self.assertNotIn(label, census)
+            self.assertIn(label, offline)
         self.assertLess(len(page.encode()), 1_000_000)
 
     def test_census_escapes_results_and_omits_raw_diagnostics(self):

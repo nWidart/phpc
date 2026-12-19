@@ -1,0 +1,135 @@
+"""Offline checks for nightly scheduling, history, and release certificates."""
+from contextlib import redirect_stdout
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import certify
+from certify import evidence
+import history
+
+
+SHA = 'a' * 40
+REPO = 'example/phpc'
+
+
+class Certification(unittest.TestCase):
+    def setUp(self):
+        rows = [dict(test=path, selection=owner, outcome='pass', unexpected=False,
+                     run='PASS', vm='PASS', embedded='PASS') for path, owner in certify.owners().items()]
+        commit, total = evidence.RELEASES[certify.VERSION]
+        self.data = dict(compiler_revision=SHA, version=certify.VERSION, commit=commit,
+                         sdk='phpc-8.4.29-linux-aarch64-v2', profile='sdk-full',
+                         provenance='report', status='ok', phpc_sha256='b' * 64, sdk_fingerprint='c' * 64,
+                         selections=sorted(evidence.SELECTIONS), results=rows,
+                         **evidence.summarize(range(total), {r['test']: r['outcome'] for r in rows}))
+
+    def test_complete(self):
+        result = certify.certificate(self.data, SHA)
+        self.assertEqual(result['matches'], sum(s.size for s in evidence.SELECTIONS.values()) - 8)
+
+    def test_reviewed_exceptions_are_never_counted_as_matches(self):
+        rows = self.data["results"]
+        for row in rows:
+            if row["test"] in certify.reviewed.DUMPS:
+                row.update(outcome="expectation_only", vm="FAIL", embedded="FAIL")
+            if row["test"] in certify.reviewed.REJECTIONS:
+                row.update(outcome="harness_error", vm="FAIL", embedded="FAIL")
+        outcomes = {r["test"]: r["outcome"] for r in rows}
+        self.data.update(evidence.summarize(range(self.data["verified_coverage"]["total"]), outcomes))
+        result = certify.certificate(self.data, SHA)
+        self.assertLess(result["matches"], len(rows))
+        self.assertEqual(result["matches"], sum(v == "pass" for v in outcomes.values()))
+
+    def test_missing_duplicate_unexpected_or_wrong_build(self):
+        rows = self.data['results']
+        for values in (dict(compiler_revision='d' * 40), dict(status='regression'), dict(selections=[]),
+                       dict(results=rows[1:]), dict(results=rows + [rows[0]]), dict(counts={}),
+                       dict(provenance='external'), dict(sdk='macos'), dict(verified_coverage={})):
+            with self.assertRaises(ValueError):
+                certify.certificate(dict(self.data, **values), SHA)
+        for change in (dict(embedded=None), dict(unexpected=True), dict(selection='wrong'),
+                       dict(outcome='skip'), dict(outcome='harness_error', vm='FAIL', embedded='FAIL')):
+            with self.assertRaises(ValueError):
+                certify.certificate(dict(self.data, results=[dict(rows[0], **change), *rows[1:]]), SHA)
+
+
+@patch.dict(os.environ, GITHUB_REPOSITORY=REPO, GITHUB_SHA=SHA, GITHUB_SERVER_URL='https://github.com',
+            GITHUB_RUN_ID='123')
+class History(unittest.TestCase):
+    def test_only_a_verified_unchanged_schedule_skips(self):
+        base = dict(revision=SHA)
+        self.assertEqual(history.plan('schedule', SHA, base), (False, SHA))
+        self.assertTrue(history.plan('schedule', 'b' * 40, base)[0])
+        self.assertTrue(history.plan('schedule', SHA, None)[0])
+        self.assertTrue(history.plan('workflow_dispatch', SHA, base)[0])
+
+    @patch.object(history, "open_incidents")
+    @patch.object(history, "latest")
+    def test_schedule_retries_unreadable_history_and_failed_rechecks(self, latest, incidents):
+        with tempfile.NamedTemporaryFile(mode="r") as output, redirect_stdout(io.StringIO()):
+            with patch.dict(os.environ, GITHUB_EVENT_NAME="schedule", GITHUB_OUTPUT=output.name):
+                latest.side_effect = [ValueError(), dict(revision=SHA), dict(revision=SHA)]
+                incidents.side_effect = [["42"], []]
+                for _ in range(3):
+                    history.main("plan")
+            self.assertEqual(output.read().splitlines(), [
+                "run=true", "previous=", "run=true", f"previous={SHA}", "run=false", f"previous={SHA}"
+            ])
+
+    @patch.object(history, 'api')
+    def test_history_provenance(self, api):
+        item = dict(id=1, created_at='2026-12-19', expired=False,
+                    workflow_run=dict(id=2, head_branch='main', head_sha=SHA))
+        run = dict(path=history.WORKFLOW, id=2, head_branch='main', head_sha=SHA, event='schedule',
+                   conclusion='success', head_repository=dict(full_name=REPO))
+        items = json.dumps(dict(artifacts=[item]))
+        for change in (dict(event='pull_request'), dict(head_repository=dict(full_name='other/fork')),
+                       dict(path='unrelated'), dict(conclusion='failure'), dict(head_sha='b' * 40)):
+            api.side_effect = [items, json.dumps(dict(run, **change))]
+            self.assertIsNone(history.latest())
+        for sha in (SHA, 'b' * 40):
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, 'w') as archive:
+                archive.writestr('verified.json', json.dumps(dict(
+                    revision=sha, matches=100, paths=101, total=21720, version='8.4.29')))
+            api.side_effect = [items, json.dumps(run), stream.getvalue()]
+            if sha == SHA:
+                self.assertEqual(history.latest()['revision'], SHA)
+            else:
+                with self.assertRaises(ValueError):
+                    history.latest()
+
+    @patch.object(history, "open_incidents")
+    def test_release_requires_recovery(self, incidents):
+        incidents.return_value = ["42"]
+        with self.assertRaises(SystemExit):
+            history.main("release")
+        incidents.return_value = []
+        history.main("release")
+
+    @patch.object(history, 'api')
+    @patch.object(subprocess, 'check_output')
+    def test_incident_lifecycle(self, find, api):
+        find.return_value = ''
+        history.track('failure', 'b' * 40)
+        self.assertEqual(api.call_args.args[0], 'issues')
+        self.assertIn('compare/' + 'b' * 40 + '...' + SHA, api.call_args.args[-1])
+        find.return_value = '42\n'
+        history.track('failure', '')
+        self.assertEqual(api.call_args.args[0], 'issues/42/comments')
+        api.return_value = json.dumps(dict(object=dict(sha='d' * 40)))
+        history.track('success', '')
+        self.assertEqual(api.call_args.args, ('git/ref/heads/main',))
+        api.return_value = json.dumps(dict(object=dict(sha=SHA)))
+        history.track('success', '')
+        self.assertEqual(api.call_args.args, ('issues/42', '-X', 'PATCH', '-f', 'state=closed'))
+
+
+if __name__ == '__main__':
+    unittest.main()

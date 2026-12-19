@@ -2,6 +2,7 @@ name: PHP compatibility
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: &inputs
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -22,6 +23,9 @@ on:
       - '!**/*.md'
       - '!**/*.mdx'
       - '.github/workflows/compatibility.yml'
+      - '.github/workflows/census.yml'
+      - '.github/workflows/nightly-census.yml'
+      - '.github/workflows/release.yml'
       - '.github/workflows/report.yml'
       - '.github/reports/**'
   push:
@@ -32,8 +36,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: php-compatibility-${{ (github.event.action != 'labeled' || github.event.label.name == 'full-census') && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   offline:
+    if: &relevant github.event.action != 'labeled' || github.event.label.name == 'full-census'
     runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
@@ -83,14 +92,30 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  census:
+  controls:
+    if: *relevant
     runs-on: ubuntu-24.04-arm
-    # Includes the SDK build and every reviewed selection. See compatibility/ci/README.md.
-    timeout-minutes: 100
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Record PR scope and most recent verified main census
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-census') }}
+        run: python3 -B compatibility/ci/history.py scope
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: compatibility-php-scope
+          path: scope.json
+          retention-days: 30
+          if-no-files-found: error
       - name: Check census, ledger, shard controls and artifact rendering
         run: |
           python3 -B compatibility/census/test_census.py
@@ -98,31 +123,24 @@ jobs:
           for test in compatibility/shards/*/test_*.py; do python3 -B "$test"; done
           python3 -B compatibility/ci/test_reviewed.py
           python3 -B .github/reports/test_report.py
-      - name: Build candidate compiler and pinned PHP 8.4.29 SDK
-        run: |
-          git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility \
-            examples/templates examples/frameworks/laravel/bootstrap/compiled-views.php |
-            docker build --file experiments/embedded/linux.Dockerfile --tag phpc-census -
-      - name: Run all registered selections in isolated containers
-        run: |
-          git clone --quiet --depth=1 --branch php-8.4.29 https://github.com/php/php-src.git "$RUNNER_TEMP/php-src"
-          python3 -B compatibility/ci/reviewed.py "$RUNNER_TEMP/php-src" "$GITHUB_SHA" "$RUNNER_TEMP/census.json"
-      - name: Preserve path-free upstream results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: compatibility-php-census
-          path: ${{ runner.temp }}/census.json
-          retention-days: 30
-          if-no-files-found: error
+          python3 -B compatibility/ci/test_policy.py
+
+  census:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'full-census') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'full-census'))
+    uses: ./.github/workflows/census.yml
 
   report:
-    needs: [offline, census]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [offline, controls, census]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' && needs.controls.result != 'skipped' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: write
     uses: ./.github/workflows/report.yml
     with:
       report: compatibility
-      status: Linux offline ${{ needs.offline.result }} · PHP 8.4.29 census ${{ needs.census.result }}
+      status: Linux offline ${{ needs.offline.result }} · Controls ${{ needs.controls.result }} · PHP 8.4.29 census ${{ needs.census.result }}

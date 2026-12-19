@@ -121,6 +121,20 @@ class RegisteredSelectionTests(unittest.TestCase):
             "spl-collections": (150, ("ext/spl/tests/",)),
             "standard-math": (57, ("ext/standard/tests/math/",)),
             "bcmath-values": (117, ("ext/bcmath/tests/",)),
+            "array-functions": (139, ("ext/standard/tests/array/",)),
+            "dom-modern": (145, ("ext/dom/tests/modern/",)),
+            "json-filter": (150, ("ext/json/tests/", "ext/filter/tests/")),
+            "object-serialization": (87, ("ext/standard/tests/serialize/", "ext/standard/tests/class_object/")),
+            "reflection-members": (125, ("ext/reflection/tests/",)),
+            "regular-expressions": (136, ("ext/pcre/tests/", "ext/ctype/tests/")),
+            "simple-xml": (140, ("ext/simplexml/tests/", "ext/xml/tests/", "ext/xmlreader/tests/", "ext/xmlwriter/tests/")),
+            "spl-interfaces": (120, ("ext/spl/tests/",)),
+            "string-functions": (153, ("ext/standard/tests/strings/",)),
+            "unicode-text": (146, ("ext/mbstring/tests/", "ext/iconv/tests/")),
+            "zend-enums": (144, ("Zend/tests/enum/", "Zend/tests/attributes/")),
+            "zend-exceptions": (135, ("Zend/tests/try/", "Zend/tests/exception/", "Zend/tests/exceptions/", "Zend/tests/")),
+            "zend-generators": (156, ("Zend/tests/generators/", "Zend/tests/fibers/")),
+            "zend-types": (148, ("Zend/tests/type_declarations/", "Zend/tests/return_types/")),
         }
         self.assertEqual(policies.keys(), self.manifests.keys() - evidence.LEGACY)
         for name, (size, scopes) in policies.items():
@@ -133,17 +147,23 @@ class RegisteredSelectionTests(unittest.TestCase):
                         ValueError, "complete reviewed selection"):
                     evidence.census(VERSION, ".", REVISION, {name: encode(report(name, bad))})
 
-    def test_language_scope_excludes_sibling_directories_even_with_valid_pins(self):
-        policy = evidence.SELECTIONS["language-classes"]
-        for path in ("tests/basic/test.phpt", "tests/language/test.phpt", "tests/classes2/test.phpt"):
+    def test_scopes_exclude_siblings_and_unrelated_files_even_with_valid_pins(self):
+        for name, path in (
+                ("language-classes", "tests/basic/test.phpt"),
+                ("language-classes", "tests/language/test.phpt"),
+                ("language-classes", "tests/classes2/test.phpt"),
+                ("zend-exceptions", "Zend/tests/unrelated.phpt"),
+                ("zend-exceptions", "Zend/tests/other/throw.phpt"),
+                ("zend-exceptions", "Zend/tests/try/nested/catch.phpt")):
+            policy = evidence.SELECTIONS[name]
             with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
                 manifest = Path(tmp) / "pins"
                 raw = f"{COMPILER}  {path}\n".encode()
                 manifest.write_bytes(raw)
                 altered = policy._replace(manifest=manifest, size=1, sha256=hashlib.sha256(raw).hexdigest())
-                with patch.dict(evidence.SELECTIONS, {"language-classes": altered}):
+                with patch.dict(evidence.SELECTIONS, {name: altered}):
                     with self.assertRaisesRegex(ValueError, "out-of-scope"):
-                        evidence.reviewed("language-classes", VERSION, {path: COMPILER})
+                        evidence.reviewed(name, VERSION, {path: COMPILER})
 
     def test_objects_cannot_claim_calls_even_without_a_calls_report(self):
         calls = evidence.SELECTIONS["zend-calls"]

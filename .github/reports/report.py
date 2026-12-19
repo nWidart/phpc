@@ -120,6 +120,29 @@ def census_ratio(ratio):
     return f'<strong>{matches:,d} / {total:,d}</strong> ({100 * matches / total:.3f}%)'
 
 
+def compatibility_scope(root):
+    path = root / 'compatibility-php-scope/scope.json'
+    if not path.is_file():
+        return census(root)
+    scope = read(path)
+    summary = ('<h2>Pull request checks</h2>'
+               f'<p>Tested merge revision <code>{escape(scope["revision"])}</code>. '
+               'The offline matrix checks PHP 8.3 and 8.4. Separate controls check the census and reporting rules.</p>')
+    if scope["full"]:
+        summary += census(root)
+    else:
+        summary += ('<p>Full census skipped for this PR. Apply the <code>full-census</code> label '
+                    'to run every registered selection.</p>')
+    summary += '<h2>Latest verified nightly census on main</h2>'
+    base = scope["baseline"]
+    if not base:
+        return summary + '<p>No verified main result available. No coverage inferred from PR checks.</p>'
+    return (summary + f'<p>PHP {escape(base["version"])} · {escape(base["date"])} · '
+            f'<code>{escape(base["revision"])}</code> · run {base["run"]:d}</p>'
+            f'<p>{census_ratio(base)} strict matches across the upstream inventory. '
+            f'{base["paths"]:,d} distinct reviewed paths. This historical score excludes PR results.</p>')
+
+
 def census(root):
     path = root / 'compatibility-php-census/census.json'
     heading = '<h2>Upstream PHP release census</h2>'
@@ -225,7 +248,7 @@ def compatibility(root):
         parts.append(table(['Suite or check', 'Raw pass', 'Raw fail', 'Raw skip', 'Unsupported', 'Gate'], rows))
     summary = table(['PHP', 'Gate', 'Unexpected regressions', 'Passed / applicable', 'Expected skips',
                      'Intentional failures detected', 'Unsupported'], summaries)
-    return (census(root) + '<h2>Offline checks · local suite executions</h2>' + summary
+    return (compatibility_scope(root) + '<h2>Offline checks · local suite executions</h2>' + summary
             + '<p>Each suite counts separately, so a fixture can count several times. '
             'These totals exclude controls and confirmed skips from passed / applicable. '
             'Regressions count unexpected cases and failed checks. '

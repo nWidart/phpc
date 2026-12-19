@@ -1,0 +1,60 @@
+name: Nightly PHP census
+
+on:
+  schedule:
+    - cron: '43 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-php-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B compatibility/ci/history.py plan
+
+  full:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/census.yml
+
+  track:
+    needs: [plan, full]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.plan.result == 'failure' || needs.plan.outputs.run == 'true')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: compatibility/ci
+      - name: Track failures and close on verified recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          RESULT: ${{ needs.full.result }}
+        run: python3 -B compatibility/ci/history.py track
