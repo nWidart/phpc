@@ -38,7 +38,7 @@ impl Machine {
         }
     }
 
-    fn execute(&mut self, op: Instruction<'_>) -> Option<()> {
+    fn execute(&mut self, op: Instruction<'_>, inputs: &Json) -> Option<()> {
         match op {
             Instruction::Step(Step::Set { dest, value } | Step::Exit { dest, value }) => {
                 self.slots[*dest] = Some(self.value(*value))
@@ -53,6 +53,19 @@ impl Machine {
                     Op::And => a & b,
                 });
             }
+            Instruction::Step(Step::ReadString {
+                dest,
+                source,
+                offset,
+            }) => {
+                let bytes = inputs[*source].as_str().unwrap().as_bytes();
+                self.slots[*dest] = Some(match offset {
+                    None => bytes.len() as i64,
+                    Some(index) => {
+                        i64::from(*bytes.get(usize::try_from(self.value(*index)).ok()?)?)
+                    }
+                });
+            }
             Instruction::Step(Step::Append(value)) => self.output.push(self.value(*value)),
             Instruction::Step(Step::Join { .. }) | Instruction::Interrupt => {}
             Instruction::Initialize(i, start) => self.slots[i] = Some(start),
@@ -64,20 +77,30 @@ impl Machine {
     }
 
     pub(super) fn run(graph: &Graph<'_>, slots: usize, args: &Json) -> Json {
+        Self::try_run(graph, slots, args).unwrap_or_else(|_| json!("replay"))
+    }
+
+    // Expose the failing predecessor and discarded buffer to replay tests.
+    pub(super) fn try_run(
+        graph: &Graph<'_>,
+        slots: usize,
+        args: &Json,
+    ) -> std::result::Result<Json, (Id, Vec<i64>)> {
         let mut machine = Self {
             slots: args.as_array().unwrap().iter().map(Json::as_i64).collect(),
             ..Self::default()
         };
         machine.slots.resize(slots, None);
         let mut id = 0;
+        let mut previous = 0;
         for _ in 0..1000 {
             let block = &graph.blocks[id];
             for operation in &block.operations {
                 machine
-                    .execute(*operation)
+                    .execute(*operation, args)
                     .expect("unchecked operation failed");
             }
-            id = match block.end {
+            let next = match block.end {
                 End::Open => panic!("unterminated block"),
                 End::Jump(next) => next,
                 End::Check {
@@ -85,7 +108,7 @@ impl Machine {
                     success,
                     failure,
                 } => {
-                    if machine.execute(operation).is_some() {
+                    if machine.execute(operation, args).is_some() {
                         success
                     } else {
                         failure
@@ -118,10 +141,14 @@ impl Machine {
                         done
                     }
                 }
-                End::Return(RegionResult::Integer(value)) => return json!(machine.value(value)),
-                End::Return(RegionResult::Array) => return json!(machine.output),
-                End::Replay => return json!("replay"),
+                End::Return(RegionResult::Integer(value)) => {
+                    return Ok(json!(machine.value(value)));
+                }
+                End::Return(RegionResult::Array) => return Ok(json!(machine.output)),
+                End::Replay => return Err((previous, machine.output)),
             };
+            previous = id;
+            id = next;
         }
         panic!("graph did not terminate")
     }

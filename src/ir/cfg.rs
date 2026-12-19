@@ -4,19 +4,20 @@
 //! define their result only on success. Failure discards private state and
 //! replays the original PHP body. All checks stay in the graph.
 //!
-//! The verifier checks definite assignment. PHP types, aliasing and replay
-//! safety still depend on the parser and the runtime guards.
+//! The verifier checks definite assignment and whole-body replay safety
+//! under the parser and runtime contracts for PHP types and aliasing.
 //! Row/key and output storage remain implicit as in Step. Nested loops, arbitrary
 //! jumps, exception handlers and JSON plans are outside this representation.
 //! The test-only SSA overlay names live values across joins and loop back
 //! edges. Its signed intervals describe reachable values after successful
-//! checks. They do not authorize guard removal. Selecting native
-//! subregions still needs effect analysis and a model of observable state
-//! at each exit. Replay here always restarts the entire original body.
+//! checks. They do not authorize guard removal. Selecting native subregions
+//! still needs a model of observable state at each exit. Replay here
+//! always restarts the entire original body.
 
 use super::{Comparison, IntegerBody, Op, RegionResult, RowKind, Step, Value};
 use std::collections::BTreeMap;
 
+mod effects;
 mod ssa;
 mod tests;
 mod verify;
@@ -30,6 +31,8 @@ enum Instruction<'a> {
     Increment(usize),
     Interrupt,
     Row(RowKind),
+    // Synthetic negative controls only. No PHP step lowers to this.
+    Barrier(effects::Barrier),
 }
 
 enum End<'a> {
@@ -93,6 +96,9 @@ enum Error {
     InvalidEdge(Id, Id),
     InvalidInputs(Id),
     InvalidUse(Id),
+    InvalidCheck(Id),
+    UnsafeReplay(Id, effects::Barrier),
+    UnsupportedEffect(Id, effects::Barrier),
 }
 
 type Result<T> = std::result::Result<T, Error>;
