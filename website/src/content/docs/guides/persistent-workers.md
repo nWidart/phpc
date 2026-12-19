@@ -24,7 +24,7 @@ while (phpc_handle_request($handler)) {
 }
 ```
 
-`phpc_handle_request(callable $handler): bool` is defined only in web executables. Each call handles one request.
+`phpc_handle_request(callable $handler, array $settings = []): bool` is defined only in web executables. Each call handles one request. `$settings` lists INI settings that the worker may keep, as described in [listed settings](#listed-settings).
 
 1. Before the first call the script runs once, inside the first request. Do not read request data or produce output there. The first call throws `Error` if output or headers were already sent.
 2. Each call fills `$_GET`, `$_POST`, `$_COOKIE`, `$_FILES`, `$_SERVER`, `$_ENV`, `$_REQUEST` and `php://input` for the next request. It then calls the handler without arguments and ignores its return value.
@@ -45,6 +45,14 @@ The worker cannot restore every kind of state. After each handler it compares th
 
 If any of these changed, or a pending exception, `exit` or fatal error ended the handler, the worker **retires its lifecycle**. It leaves that response to ordinary request shutdown, which finishes it the same way as in a fresh lifecycle. The next request then boots the application again. The supervisor never resends a request to another handler. If the transport fails, the process exits and the supervisor replaces it.
 
+### Listed settings
+
+A fresh lifecycle restores every INI setting when the request ends. The worker cannot do that, because a long-lived object may depend on a value set once. For example, Symfony's native file session handler sets `session.save_path` when it is created and never again. By default any changed setting therefore retires the worker.
+
+Pass the names of settings that the application sets to the same value before every use as `$settings`. For each listed setting, the worker keeps the first new value that a request leaves and makes it part of the lifecycle's state. A later request that leaves the same value keeps the worker. A later request that leaves a different value retires it. Unlisted settings retire the worker on any change.
+
+A listed setting keeps its value into later requests, where a fresh lifecycle would start from the configured value. List a setting only if every request that reads it sets it first. Do not list a setting that only some requests change, such as a value that depends on the request.
+
 Keep loop state inside the handler's closure, not in global variables. A `for` loop counter in the script, for example, retires the worker after every request.
 
 ## What the application must reset
@@ -62,7 +70,7 @@ cp ../phpc/examples/workers/symfony.php public/worker.php
 phpc build --web --composer public/worker.php -o ../site
 ```
 
-Run the executable with the same environment as the [Symfony guide](../symfony/). The entry was checked with Symfony 7.4 FrameworkBundle and Runtime in the harness fixture. A request that uses Symfony's native session storage changes `session.*` settings, so the worker retires after it. The fixture declares its routes and services in code. Attribute routes and directory-based service discovery read PHP source at runtime, which a web executable does not ship.
+Run the executable with the same environment as the [Symfony guide](../symfony/). The entry was checked with Symfony 7.4 FrameworkBundle and Runtime in the harness fixture. Symfony's native session storage changes `session.*` settings during each request that uses the session. The entry lists the ones that Symfony's defaults set. Add any other option that your `framework.session` configuration sets. With `cookie_secure: auto`, a secure request also sets `session.cookie_secure`, and the worker retires after it. The fixture declares its routes and services in code. Attribute routes and directory-based service discovery read PHP source at runtime, which a web executable does not ship.
 
 ## Run a Laravel application
 

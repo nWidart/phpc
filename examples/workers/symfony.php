@@ -66,5 +66,16 @@ $handler = static function () use ($runtime, $app, $server, $env): void {
     }
 };
 
-while (phpc_handle_request($handler)) {
+// Native session storage sets these settings before it starts a session, and
+// the shared file handler sets session.save_path once when it is created. The
+// worker keeps the first value a request gives each one instead of retiring.
+// Add any other option your framework.session configuration sets. Leave out
+// cookie_secure when it is 'auto': only secure requests set it.
+$sessionSettings = [
+    'session.save_handler', 'session.save_path', 'session.cache_limiter', 'session.cache_expire',
+    'session.use_cookies', 'session.lazy_write', 'session.use_strict_mode',
+    'session.cookie_httponly', 'session.cookie_samesite',
+];
+
+while (phpc_handle_request($handler, $sessionSettings)) {
 }

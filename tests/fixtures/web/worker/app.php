@@ -92,6 +92,12 @@ function respond(): void
             ini_set('memory_limit', '4M');
             str_repeat('x', 8 << 20);
             break;
+        case '/save-path':
+            // worker.php lists session.save_path: the worker keeps the first
+            // value a request sets and retires after a different one.
+            ini_set('session.save_path', $_SERVER['QUERY_STRING']);
+            echo ini_get('session.save_path');
+            break;
         case '/static':
             echo 'static '.++Counter::$hits;
             break;

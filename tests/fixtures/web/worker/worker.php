@@ -8,6 +8,6 @@ error_log('boot worker');
 $handler = static function (): void {
     respond();
 };
-while (phpc_handle_request($handler)) {
+while (phpc_handle_request($handler, ['session.save_path'])) {
     // Between requests output goes to the log, never to a client.
 }

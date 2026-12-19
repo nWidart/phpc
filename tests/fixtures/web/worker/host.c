@@ -22,7 +22,8 @@ static const char *targets[] = {
     "/state?a=1&b=x", "/headers", "/state", "/buffers", "/state", "/upload", "/state",
     "/state?q=1", "/state", "/session", "/session", "/state", "/ini", "/state", "/warning",
     "/state", "/shutdown", "/state", "/state", "/static", "/static", "/exit", "/static",
-    "/exception", "/state", "/fatal", "/state", "/global", "/state",
+    "/exception", "/state", "/fatal", "/state", "/global", "/state", "/save-path?/a",
+    "/save-path?/a", "/state", "/save-path?/b", "/state",
 };
 
 static bool ready(void *host)

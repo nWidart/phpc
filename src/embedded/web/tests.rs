@@ -348,7 +348,7 @@ fn web_persistent_worker_matches_fresh_requests() {
             .collect()
     };
     let (fresh, worker) = (split(&fresh), split(&worker));
-    assert_eq!(fresh.len(), 79, "{fresh:?}\n{fresh_log}");
+    assert_eq!(fresh.len(), 84, "{fresh:?}\n{fresh_log}");
     assert_eq!(worker.len(), fresh.len(), "{worker:?}\n{worker_log}");
     // Static properties persist within one lifecycle and upload names are
     // random. Every other response, including status codes, headers, exits
@@ -385,6 +385,8 @@ fn web_persistent_worker_matches_fresh_requests() {
     expect(23, "complete 255");
     expect(25, "chunk before\ncomplete 255");
     expect(28, r#""globals":false"#);
+    expect(29, "chunk /a\n");
+    expect(32, "chunk /b\n");
     for (reply, entry) in [(&fresh[5], "index.php"), (&worker[5], "worker.php")] {
         let upload = reply
             .lines()
@@ -394,10 +396,11 @@ fn web_persistent_worker_matches_fresh_requests() {
         assert!(!Path::new(upload).exists(), "upload survived the request");
     }
     // One boot per fresh request. The worker boots again only after changed
-    // settings, exit, an uncaught exception, a fatal error and a changed
-    // global variable.
-    assert_eq!(fresh_log.matches("boot fresh").count(), 79, "{fresh_log}");
-    assert_eq!(worker_log.matches("boot worker").count(), 6, "{worker_log}");
+    // settings, exit, an uncaught exception, a fatal error, a changed global
+    // variable and a listed setting changed to a second value. Its first value
+    // and a repeat of it keep the lifecycle.
+    assert_eq!(fresh_log.matches("boot fresh").count(), 84, "{fresh_log}");
+    assert_eq!(worker_log.matches("boot worker").count(), 7, "{worker_log}");
     for log in [&fresh_log, &worker_log] {
         assert_eq!(
             log.matches("Uncaught RuntimeException: worker fixture exception")

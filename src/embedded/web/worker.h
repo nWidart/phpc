@@ -7,7 +7,9 @@
 // worker cannot reset is detected after the handler returns. The call then
 // returns false without finishing the response, so the script ends, ordinary
 // request shutdown completes that one response and the next request boots a
-// new lifecycle. A request is never handed to a second handler.
+// new lifecycle. A request is never handed to a second handler. The optional
+// second argument names INI settings the application sets to the same value
+// before every use: the worker keeps the first value a request gives each one.
 //
 // Included once by web.c after the SAPI callbacks it reuses.
 #include <ext/standard/basic_functions.h>
@@ -29,6 +31,7 @@ typedef struct {
     zval error_handler, exception_handler;
     bool locale_changed;
     HashTable globals, ini;
+    HashTable adopted;     // Listed settings whose request value became the baseline
 } web_worker;
 
 static web_worker worker = {.cwd = -1};
@@ -68,6 +71,7 @@ static void release_worker(void)
     if (worker.booted) {
         zend_hash_destroy(&worker.globals);
         zend_hash_destroy(&worker.ini);
+        zend_hash_destroy(&worker.adopted);
         zval_ptr_dtor(&worker.error_handler);
         zval_ptr_dtor(&worker.exception_handler);
     }
@@ -95,6 +99,7 @@ static bool capture_baseline(void)
         zend_hash_add_new(&worker.globals, name, value);
     } ZEND_HASH_FOREACH_END();
     capture_ini(&worker.ini);
+    zend_hash_init(&worker.adopted, 8, NULL, NULL, 0);
     worker.booted = true;
     // A session or user save handler from boot belongs to its first request.
     zend_string *handler = zend_ini_str_ex(ZEND_STRL("session.save_handler"), false, NULL);
@@ -122,6 +127,23 @@ static bool same_setting(zend_string *value, zend_string *expected)
     return value == expected || (value && expected && zend_string_equals(value, expected));
 }
 
+static bool listed(HashTable *settings, zend_string *name)
+{
+    zval *value;
+    ZEND_HASH_FOREACH_VAL(settings, value) {
+        if (zend_string_equals(Z_STR_P(value), name)) return true;
+    } ZEND_HASH_FOREACH_END();
+    return false;
+}
+
+// A listed setting that a request changed for the first time, kept as part of
+// the baseline instead of restored: a long-lived object may depend on it.
+static bool adoptable(HashTable *settings, zend_string *name)
+{
+    return zend_hash_num_elements(settings) && listed(settings, name) &&
+        !zend_hash_exists(&worker.adopted, name);
+}
+
 static bool same_stack(zend_stack *stack, uint32_t count, zval *top, zval *current)
 {
     // An unset handler is UNDEF, which zend_is_identical() never matches.
@@ -132,7 +154,7 @@ static bool same_stack(zend_stack *stack, uint32_t count, zval *top, zval *curre
 // Changes that ordinary request shutdown would discard but this SAPI cannot
 // undo in place. Static properties and objects reachable from boot are the
 // application's responsibility.
-static bool dirty(void)
+static bool dirty(HashTable *settings)
 {
     if (!same_stack(&EG(user_error_handlers), worker.error_handlers,
                     &worker.error_handler, &EG(user_error_handler)) ||
@@ -156,7 +178,8 @@ static bool dirty(void)
     if (EG(modified_ini_directives)) {
         ZEND_HASH_MAP_FOREACH_PTR(EG(modified_ini_directives), entry) {
             zval *before = zend_hash_find(&worker.ini, entry->name);
-            if (!same_setting(entry->value, before ? setting(before) : entry->orig_value)) return true;
+            if (!same_setting(entry->value, before ? setting(before) : entry->orig_value) &&
+                !adoptable(settings, entry->name)) return true;
         } ZEND_HASH_FOREACH_END();
     }
     ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(&worker.ini, name, value) {
@@ -172,6 +195,23 @@ static bool dirty(void)
         }
     } ZEND_HASH_FOREACH_END();
     return false;
+}
+
+// Make the first changed value of each listed setting part of the baseline.
+static void adopt_settings(HashTable *settings)
+{
+    if (!zend_hash_num_elements(settings) || !EG(modified_ini_directives)) return;
+    zend_ini_entry *entry;
+    ZEND_HASH_MAP_FOREACH_PTR(EG(modified_ini_directives), entry) {
+        zval *before = zend_hash_find(&worker.ini, entry->name);
+        if (same_setting(entry->value, before ? setting(before) : entry->orig_value) ||
+            !adoptable(settings, entry->name)) continue;
+        zval value;
+        if (entry->value) ZVAL_STR_COPY(&value, entry->value);
+        else ZVAL_NULL(&value);
+        zend_hash_update(&worker.ini, entry->name, &value);
+        zend_hash_add_empty_element(&worker.adopted, entry->name);
+    } ZEND_HASH_FOREACH_END();
 }
 
 // Run and forget shutdown functions registered by this request, in order.
@@ -315,9 +355,19 @@ static PHP_FUNCTION(phpc_handle_request)
 {
     zend_fcall_info fci;
     zend_fcall_info_cache fcc;
-    ZEND_PARSE_PARAMETERS_START(1, 1)
+    HashTable *settings = (HashTable *)&zend_empty_array;
+    ZEND_PARSE_PARAMETERS_START(1, 2)
         Z_PARAM_FUNC(fci, fcc)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_ARRAY_HT(settings)
     ZEND_PARSE_PARAMETERS_END();
+    zval *name;
+    ZEND_HASH_FOREACH_VAL(settings, name) {
+        if (Z_TYPE_P(name) != IS_STRING) {
+            zend_argument_type_error(2, "must contain only setting names");
+            RETURN_THROWS();
+        }
+    } ZEND_HASH_FOREACH_END();
     if (worker.handling) {
         zend_throw_error(NULL, "phpc_handle_request() cannot be called from a request handler");
         RETURN_THROWS();
@@ -346,10 +396,11 @@ static PHP_FUNCTION(phpc_handle_request)
     zval_ptr_dtor(&result);
     worker.handling = false;
     if (EG(exception)) RETURN_THROWS();
-    if (worker.retired || !request_shutdown_functions() || dirty()) {
+    if (worker.retired || !request_shutdown_functions() || dirty(settings)) {
         worker.retired = true;
         if (EG(exception)) RETURN_THROWS();
         RETURN_FALSE;
     }
+    adopt_settings(settings);
     RETURN_BOOL(finish_request());
 }
