@@ -6,16 +6,16 @@ Use Apple Silicon macOS or Debian 12 amd64 or arm64. You still need the [target 
 
 ## Composer project
 
-Use a trusted phpc checkout as a [path repository](https://getcomposer.org/doc/05-repositories.md#path) in a Composer 2 project. This works without publishing the launcher to Packagist. From the application root, adjust the relative path to that checkout.
+Once the documentation site has deployed the [Composer repository](https://nwidart.github.io/phpc/composer/packages.json), run these commands from a Composer 2 project. They require no phpc checkout or Packagist listing.
 
 ```sh
-composer config repositories.phpc path ../phpc/packages/composer
-composer require --dev 'nwidart/phpc:@dev'
+composer config repositories.phpc composer https://nwidart.github.io/phpc/composer
+composer require --dev 'nwidart/phpc:^0.1.0'
 vendor/bin/phpc --install-sdk
 vendor/bin/phpc doctor
 ```
 
-Composer installs a [shell launcher](../packages/composer/bin/phpc) as a development dependency. It runs no package install scripts. Keep the checkout available at the same relative path on every development machine. Composer may symlink the checkout, so its changes can affect the launcher immediately. Pin the checkout revision for repeatable builds.
+Composer installs a [shell launcher](../packages/composer/bin/phpc) as a development dependency. It runs no package install scripts. Commit `composer.json` and `composer.lock` to share the same launcher. The lock records a GitHub URL pinned to a full commit and the launcher's checksum. The launcher stays out of `composer install --no-dev`.
 
 Only `--install-sdk` downloads the SDK. It requires curl, tar and either sha256sum or shasum. To install offline, supply the matching release archive instead.
 
@@ -26,6 +26,15 @@ vendor/bin/phpc --install-sdk /path/to/phpc-sdk-v0.1.0-aarch64-apple-darwin.tar.
 The launcher checks the archive against the pinned SHA-256 before extraction. It reuses the installed SDK across projects under `$XDG_CACHE_HOME/phpc` or `$HOME/.cache/phpc`. Use a private, trusted cache with an absolute path without whitespace or colons. A cache hit skips both the download and extraction, even if an archive argument was supplied. To test a fresh install or recover from a damaged cache, export a new `XDG_CACHE_HOME` and rerun the install. Removing the Composer dependency leaves the cache intact.
 
 Use `vendor/bin/phpc` in place of `phpc` in the [SDK examples](sdk.md#compile-a-script). All other commands pass their arguments and exit status through to the cached compiler.
+
+### Test a local checkout
+
+Before the website deploys, or to try launcher changes, use a [path repository](https://getcomposer.org/doc/05-repositories.md#path) instead. Adjust the relative path to a trusted checkout. Composer may symlink it, so keep the checkout available. Run the SDK installation and doctor commands above after requiring the package.
+
+```sh
+composer config repositories.phpc path ../phpc/packages/composer
+composer require --dev 'nwidart/phpc:@dev'
+```
 
 ## Homebrew
 
@@ -45,8 +54,10 @@ From the checkout, run these checks with a matching release archive and an insta
 
 ```sh
 composer validate --strict packages/composer/composer.json
+(cd website && npm ci && npm run build)
+sh packages/test-feed.sh
 sh packages/test.sh /absolute/path/to/host-sdk.tar.gz
 brew test nwidart/phpc/phpc
 ```
 
-The Composer check creates a temporary application and cache, disables Packagist and checks offline installation, checksum rejection, cache reuse, native compilation, argument forwarding, exit status and conflicts. The formula test checks the compiler version and an embedded native build. For a release update, verify every SDK archive against its published checksum, then update both recipes and the version assertion together.
+The feed check resolves the generated package, verifies the commit in the lock file and installs the launcher from a local mirror. The path repository check creates a temporary application and cache, disables Packagist and checks offline installation, checksum rejection, cache reuse, native compilation, argument forwarding, exit status and conflicts. The formula test checks the compiler version and an embedded native build. For a release update, verify every SDK archive against its published checksum, then update both recipes, the [Composer feed](../website/src/pages/composer/packages.json.ts) and version assertions together.

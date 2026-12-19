@@ -28,6 +28,8 @@ If the release is unavailable, [build the trial locally](docs/docker.md#try-a-sc
 
 ## Install the phpc SDK
 
+Use [Composer or Homebrew](docs/packages.md) to install the released SDK through a package manager.
+
 For CLI executables and HTTP servers, [install the phpc SDK](docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It includes a matching PHP, tokenizer, headers and OPcache. Local builds still require a C toolchain and [platform libraries](docs/sdk.md#choose-a-target). Run [`phpc doctor`](docs/cli.md#check-the-installation) to test native compilation after installation.
 
 To develop the compiler against a system PHP installation, follow [the source setup](CONTRIBUTING.md#set-up). The compiler-only build requires a separate PHP installation and matching development files.
