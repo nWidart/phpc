@@ -1,0 +1,6 @@
+{
+    "exclude": [
+        "vendor/doctrine/deprecations/README.md",
+        "vendor/psr/log/README.md"
+    ]
+}
