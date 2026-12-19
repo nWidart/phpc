@@ -72,7 +72,9 @@ The [runner](reviewed.py) verifies the tag, complete inventory, registered
 manifests and staged test bytes. It runs only the registered selections with
 the full SDK baseline in run, VM and embedded modes. Two selections can run
 concurrently. Registration in the [census policy](../census/evidence.py)
-automatically expands CI. Each submission must cover its complete selection
+automatically expands CI. The twelve selections currently cover 1,208
+distinct paths after counting the eight shared cases once. The result
+depends on the tested build. Each submission must cover its complete selection
 with the same compiler, revision and SDK identity. Keep this Linux result
 separate from frozen macOS measurements and the manual x86-64 extension job.
 
@@ -82,8 +84,13 @@ unapproved rejections and changed failure shapes fail CI. The runner permits
 specific reviewed output differences only with matching expectations, and
 specific compile errors only with a matching stock pack diagnostic and
 identical pack and link previews. Neither receives strict credit. Link
-previews alone cannot prove full diagnostic equivalence. Review the
-individual case before changing an exception.
+previews alone cannot prove full diagnostic equivalence. For the 37 new
+class and BCMath rejections the gate also checks the filename and line.
+For the two new filename dumps it checks both previews for the same
+change from the staged byte count to the virtual count. See the
+[offline controls](../census/README.md#focused-checks-on-the-six-additions)
+for the full comparisons. Review the individual case before changing an
+exception.
 
 ## Reproduce the matrix
 

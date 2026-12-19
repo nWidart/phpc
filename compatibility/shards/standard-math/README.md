@@ -4,7 +4,8 @@ The [manifest](php-8.4.29.sha256) reserves 57 distinct PHPTs under
 `ext/standard/tests/math/` at php-src tag `php-8.4.29`
 (`7d70f887545452179c543abf44c97d643498f62d`). Each SHA-256 covers the
 whole file and matches both the [release inventory](../../census/README.md)
-and the working copy. Census registration and CI await independent review.
+and the working copy.
+See the [twelve-report census](../../census/README.md#twelve-report-snapshot).
 
 ## Frozen SDK result
 
@@ -48,7 +49,7 @@ classification, base conversion, rounding and formatting.
 Apply these exclusions in order, then sort by relative path. Names below
 omit `.phpt`.
 
-1. Exclude all six registered selections. Only [upstream](../../upstream/php-8.4.29.sha256)
+1. Exclude the six earlier selections. Only [upstream](../../upstream/php-8.4.29.sha256)
    overlaps, with `intdiv_64bit`, `pow-operator` and `round_valid_rounding_mode`.
 2. Bound manual review by whole-file size including output. Defer 27 files
    over 2,048 bytes, allowing up to 4,096 bytes for the `round` prefix to

@@ -47,25 +47,36 @@ class Reports(unittest.TestCase):
             verified_coverage=ratio(21720), tested_agreement=ratio(tested)))
 
     def test_release_census_and_offline_totals_are_separate(self):
-        rows = [dict(test=f'case-{i}.phpt', selection='upstream', outcome='pass',
-                     run='PASS', vm='PASS', embedded='PASS', unexpected=False) for i in range(332)]
-        for i in range(14):
-            rows.append(dict(test=f'other-{i}.phpt', selection='other',
-                             outcome='expectation_only' if i < 8 else 'harness_error',
-                             run='PASS', vm='FAIL', embedded='FAIL', unexpected=False))
-        self.census(rows, 340, 332)
+        # Distinct paths after assigning the eight shared cases to upstream.
+        rows = []
+        for name, passes, differences, incomplete in (
+                ('upstream', 90, 0, 0), ('stdlib', 54, 2, 0), ('zend-calls', 89, 5, 6),
+                ('standard-array', 99, 1, 0), ('standard-strings', 100, 0, 0),
+                ('zend-objects', 74, 0, 26), ('date-values', 86, 0, 0),
+                ('language-classes', 112, 1, 36), ('reflection-symbols', 102, 1, 0),
+                ('spl-collections', 150, 0, 0), ('standard-math', 57, 0, 0),
+                ('bcmath-values', 116, 0, 1)):
+            for outcome, count in (('pass', passes), ('expectation_only', differences),
+                                   ('harness_error', incomplete)):
+                mode = 'PASS' if outcome == 'pass' else 'FAIL'
+                for i in range(count):
+                    rows.append(dict(test=f'{name}-{outcome}-{i}.phpt', selection=name,
+                                     outcome=outcome, run='PASS', vm=mode, embedded=mode, unexpected=False))
+        self.census(rows, 1139, 1129)
         self.write('compatibility-php-8.4/gate.json',
                    dict(status='ok', suites=dict(local=dict(regressions=[])), checks={}))
         self.write('compatibility-php-8.4/local.json', dict(summary={'PASS': 156},
                    results=[dict(test=f'local-{i}.phpt', status='PASS') for i in range(156)]))
         page = render('compatibility', self.root, 'success')
         census, offline = page.split('Offline checks · local suite executions')
-        for label in ('332 / 21,720', '1.529%', '332 / 340', '97.647%', '346 distinct reviewed',
-                      '21,374 unmeasured', 'Exceptions and regressions (14)', 'other-13.phpt',
-                      'other</td><td>14</td><td>0</td><td>8</td><td>6</td><td>0',
+        for label in ('1,129 / 21,720', '5.198%', '1,129 / 1,139', '99.122%', '1,208 distinct reviewed',
+                      '20,512 unmeasured', 'Exceptions and regressions (79)', 'bcmath-values-harness_error-0.phpt',
+                      'stdlib</td><td>56</td><td>54</td><td>2</td><td>0</td><td>0',
+                      'language-classes</td><td>149</td><td>112</td><td>1</td><td>36</td><td>0',
+                      'reflection-symbols</td><td>103</td><td>102</td><td>1</td><td>0</td><td>0',
                       'phpc-8.4.29-linux-aarch64-v2', 'a' * 40, 'b' * 40):
             self.assertIn(label, census)
-        self.assertNotIn('case-0.phpt', census)
+        self.assertNotIn('upstream-pass-0.phpt', census)
         self.assertNotIn('156 / 156', census)
         self.assertIn('156 / 156', offline)
         self.assertLess(len(page.encode()), 1_000_000)

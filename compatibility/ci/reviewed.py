@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,18 +15,27 @@ from compare import require
 
 VERSION = "8.4.29"
 # Preserve strict failures. Permit only these reviewed exception shapes in CI.
-DUMPS = {
-    "ext/json/tests/json_decode_exceptions.phpt",
-    "ext/reflection/tests/ReflectionClass_FileInfo_basic.phpt",
-    "ext/standard/tests/array/bug26458.phpt",
-    "Zend/tests/closure_020.phpt",
-    "Zend/tests/closure_026.phpt",
-    "Zend/tests/closure_034.phpt",
-    "Zend/tests/closure_035.phpt",
-    "Zend/tests/named_params/backtrace.phpt",
+PATH_DUMPS = {
+    "tests/classes/constants_basic_001.phpt": 255,
+    "ext/reflection/tests/ReflectionFunction_getFileName.002.phpt": 0,
 }
-PARSE_ERROR = "Zend/tests/type_declarations/typed_properties_025.phpt"
-REJECTIONS = {
+DUMPS = {
+    "ext/json/tests/json_decode_exceptions.phpt": 0,
+    "ext/reflection/tests/ReflectionClass_FileInfo_basic.phpt": 0,
+    "ext/standard/tests/array/bug26458.phpt": 0,
+    "Zend/tests/closure_020.phpt": 255,
+    "Zend/tests/closure_026.phpt": 0,
+    "Zend/tests/closure_034.phpt": 0,
+    "Zend/tests/closure_035.phpt": 0,
+    "Zend/tests/named_params/backtrace.phpt": 0,
+    **PATH_DUMPS,
+}
+PARSE_ERRORS = {
+    "Zend/tests/type_declarations/typed_properties_025.phpt",
+    "tests/classes/constants_error_006.phpt",
+    "tests/classes/constants_error_007.phpt",
+}
+ZEND_REJECTIONS = {
     # Zend objects and properties, reviewed in the zend-objects shard.
     "Zend/tests/ctor_promotion_abstract.phpt",
     "Zend/tests/ctor_promotion_additional_modifiers.phpt",
@@ -52,7 +62,7 @@ REJECTIONS = {
     "Zend/tests/type_declarations/typed_properties_014.phpt",
     "Zend/tests/type_declarations/typed_properties_015.phpt",
     "Zend/tests/type_declarations/typed_properties_017.phpt",
-    PARSE_ERROR,
+    "Zend/tests/type_declarations/typed_properties_025.phpt",
     # Named arguments, unpacking and variadics.
     "Zend/tests/arg_unpack/positional_arg_after_unpack_error.phpt",
     "Zend/tests/named_params/attributes_duplicate_named_param.phpt",
@@ -61,6 +71,64 @@ REJECTIONS = {
     "Zend/tests/named_params/unpack_and_named_2.phpt",
     "Zend/tests/variadic/illegal_variadic_override_ref.phpt",
 }
+# Also check the source location for the class and BCMath diagnostics.
+REJECTION_LINES = {
+    "tests/classes/abstract_derived.phpt": 6,
+    "tests/classes/abstract_final.phpt": 4,
+    "tests/classes/abstract_not_declared.phpt": 3,
+    "tests/classes/abstract_redeclare.phpt": 9,
+    "tests/classes/class_final.phpt": 11,
+    "tests/classes/clone_005.phpt": 11,
+    "tests/classes/constants_error_001.phpt": 5,
+    "tests/classes/constants_error_005.phpt": 4,
+    "tests/classes/constants_error_006.phpt": 8,
+    "tests/classes/constants_error_007.phpt": 8,
+    "tests/classes/constants_visibility_005.phpt": 3,
+    "tests/classes/constants_visibility_006.phpt": 3,
+    "tests/classes/constants_visibility_error_003.phpt": 7,
+    "tests/classes/constants_visibility_error_004.phpt": 7,
+    "tests/classes/final_abstract.phpt": 4,
+    "tests/classes/final_ctor1.phpt": 16,
+    "tests/classes/final_private_ctor.phpt": 11,
+    "tests/classes/final_redeclare.phpt": 12,
+    "tests/classes/inheritance_003.phpt": 10,
+    "tests/classes/inheritance_004.phpt": 10,
+    "tests/classes/interface_and_extends.phpt": 8,
+    "tests/classes/interface_constant_inheritance_006.phpt": 3,
+    "tests/classes/interface_constant_inheritance_007.phpt": 3,
+    "tests/classes/interface_member.phpt": 4,
+    "tests/classes/interface_method.phpt": 4,
+    "tests/classes/interface_method_final.phpt": 4,
+    "tests/classes/interface_method_private.phpt": 4,
+    "tests/classes/method_override_optional_arg_001.phpt": 16,
+    "tests/classes/method_override_optional_arg_002.phpt": 8,
+    "tests/classes/visibility_000a.phpt": 22,
+    "tests/classes/visibility_000b.phpt": 22,
+    "tests/classes/visibility_001a.phpt": 22,
+    "tests/classes/visibility_001b.phpt": 22,
+    "tests/classes/visibility_002a.phpt": 22,
+    "tests/classes/visibility_002b.phpt": 22,
+    "tests/classes/visibility_003b.phpt": 22,
+    "ext/bcmath/tests/number/class_extends_error.phpt": 3,
+}
+REJECTIONS = ZEND_REJECTIONS | REJECTION_LINES.keys()
+
+
+def path_length_difference(reason, path):
+    # Both Linux previews fit the first filename. The driver translates the
+    # virtual root but leaves var_dump's printed byte count intact.
+    vm, _, embedded = reason.partition(" | ")
+    if embedded != vm.replace("vm ", "embedded ", 1):
+        return False
+    _, _, previews = vm.partition(", stock ")
+    stock, _, candidate = previews.partition(", got ")
+    match = re.search(r'string\((\d+)\) "(/[^"]+)"', stock)
+    entry = Path(path).with_suffix(".php")
+    if not match or not match[2].endswith(f"/work/{entry}") or match[1] != str(len(match[2].encode())):
+        return False
+    length = len(f"/__phpc__/{entry.name}".encode())
+    return (match[1] != str(length)
+            and candidate == stock.replace(f"string({match[1]})", f"string({length})"))
 
 
 def accepted(row, outcome):
@@ -68,14 +136,20 @@ def accepted(row, outcome):
         return True
     if (row.get("run"), row.get("vm"), row.get("embedded")) != ("PASS", "FAIL", "FAIL"):
         return False
-    if row["test"] in DUMPS:
+    path = row["test"]
+    if path in DUMPS:
         return (outcome == "expectation_only"
-                and row.get("stock_exit") == (255 if row["test"] == "Zend/tests/closure_020.phpt" else 0)
-                and row.get("expectations") == {"vm": "MATCH", "embedded": "MATCH"})
-    if row["test"] in REJECTIONS and row.get("pack_diagnostic") == "MATCH":
+                and row.get("stock_exit") == DUMPS[path]
+                and row.get("expectations") == {"vm": "MATCH", "embedded": "MATCH"}
+                and (path not in PATH_DUMPS or path_length_difference(row["reason"], path)))
+    if path in REJECTIONS and row.get("pack_diagnostic") == "MATCH":
         # The driver records the pack comparison and only a preview for link.
         # Require matching previews here. Neither target executed.
-        kind = "Parse" if row["test"] == PARSE_ERROR else "Fatal"
+        kind = "Parse" if path in PARSE_ERRORS else "Fatal"
+        if path in REJECTION_LINES:
+            suffix = rf"/{Path(path).with_suffix('.php')} on line {REJECTION_LINES[path]}\n', stderr b''"
+            if not row["reason"].endswith(suffix):
+                return False
         pack, _, link = row["reason"].partition(" | ")
         return (outcome == "harness_error" and row.get("stock_exit") == 255
                 and pack.startswith(rf"vm pack exit 255, stdout b'\n{kind} error: ")
