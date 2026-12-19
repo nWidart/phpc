@@ -1,5 +1,16 @@
 [
   {
+    "source": "web/costs",
+    "published": "2026-12-19T09:26:10+01:00",
+    "measured": "2026-12-19",
+    "commit": "13f1efe",
+    "group": "runtime",
+    "outcome": "mixed",
+    "metric": "Mixed HTTP traffic · four clients · median requests/s · higher is better",
+    "rows": [["Default", 7047], ["Raw modules", 8689], ["Joined writes", 6924], ["Both", 8716], ["PHP-FPM", 9031]],
+    "note": "Uncompressed bytecode improved phpc throughput in all five pairs and added 64 KiB. Combining small worker socket writes gave no consistent gain. Separate serial probes measured loading and worker handoffs."
+  },
+  {
     "source": "web/module-budget",
     "published": "2026-12-19T09:23:58+01:00",
     "measured": "2026-12-19",
@@ -9,6 +20,17 @@
     "metric": "Laravel JSON · one worker · median requests/s · higher is better",
     "rows": [["Default", 47.30], ["Automatic", 47.70], ["Capped trace", 66.14], ["Uncapped trace", 108.48]],
     "note": "With 4 MiB of headroom, a JSON trace raised paired throughput by 40% on JSON and 36% on Blade. Automatic selection without training gained under 2%. The uncapped trace exceeded the limit by 6.87 MB."
+  },
+  {
+    "source": "web/fpm",
+    "published": "2026-12-19T09:12:02+01:00",
+    "measured": "2026-12-19",
+    "commit": "4729f41",
+    "group": "runtime",
+    "outcome": "mixed",
+    "metric": "Sustained mixed HTTP traffic · four clients · requests/s · higher is better",
+    "rows": [["PHP-FPM", 9478], ["phpc", 7683]],
+    "note": "Behind Nginx, phpc served 19% fewer mixed requests per second than PHP-FPM. It improved p95 but raised p99. On 20,000-line quotes alone, phpc served 7,944 requests/s against 2,689 for FPM."
   },
   {
     "source": "web/module-storage",

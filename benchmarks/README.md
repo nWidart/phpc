@@ -62,6 +62,8 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | Page | Measures |
 |---|---|
 | [FrankenPHP](frankenphp.md) | Checkout CLI startup and batch throughput against FrankenPHP's embedded CLI. |
+| [Bytecode loading and HTTP worker handoffs](web/costs.md) | Separate embedded image loading from worker communication and test raw modules and joined writes on mixed cart traffic. |
+| [PHP-FPM and phpc behind Nginx](web/fpm.md) | Returning carts, native quotes and mixed success and error traffic through the same reverse proxy, including sustained CPU, memory and latency tails. |
 | [Web server](web/README.md) | `phpc build --web` against `php -S` and FrankenPHP over loopback HTTP, 1 to 8 workers. |
 | [Go and Rust peers](laravel/go/pool.md) | The protocol the Go and Rust quote servers implement. No results. |
 
