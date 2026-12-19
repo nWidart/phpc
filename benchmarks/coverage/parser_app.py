@@ -115,15 +115,15 @@ def stats(values):
             "max": max(values)}
 
 
-def summarize(samples):
+def summarize(samples, variants=VARIANTS, pairs_to_compare=PAIRS):
     summary = {}
     for case, rows in samples.items():
         pairs = {}
-        for base, head in PAIRS:
+        for base, head in pairs_to_compare:
             changes = [100 * (r[head] / r[base] - 1) for r in rows]
             pairs[head + "_vs_" + base] = {
                 "median_percent": statistics.median(changes), "wins": sum(n < 0 for n in changes)}
-        summary[case] = {"ns": {v: stats([r[v] for r in rows]) for v in VARIANTS}, "paired": pairs}
+        summary[case] = {"ns": {v: stats([r[v] for r in rows]) for v in variants}, "paired": pairs}
     return summary
 
 
@@ -135,7 +135,7 @@ def schedule(names, index):
     return [names[(index + offset) % 6] for offset in (0, 1, -1, 2, -2, 3)]
 
 
-def measure(commands, data, files, rounds):
+def measure(commands, data, files, rounds, variants=VARIANTS, pairs=PAIRS):
     expected = {}
     samples = {case: [] for case in CASES}
 
@@ -147,16 +147,16 @@ def measure(commands, data, files, rounds):
         return duration
 
     for case in CASES:
-        for label in VARIANTS:
+        for label in variants:
             checked(label, case, True)
     loads = []
     for i in range(rounds):
         loads.append(os.getloadavg())
         for case in schedule(list(CASES), i):
-            order = schedule(VARIANTS, i + list(CASES).index(case) + i // 6)
+            order = schedule(variants, i + list(CASES).index(case) + i // 6)
             samples[case].append({label: checked(label, case, False) for label in order})
     loads.append(os.getloadavg())
-    return {"expected": expected, "load": loads, "samples_ns": samples, "summary": summarize(samples)}
+    return {"expected": expected, "load": loads, "samples_ns": samples, "summary": summarize(samples, variants, pairs)}
 
 
 def main():

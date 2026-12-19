@@ -1,0 +1,1722 @@
+{
+  "compilers": {
+    "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+    "call": "gcc version 16.2.0 (Homebrew GCC 16.2.0)",
+    "hybrid": "gcc version 16.2.0 (Homebrew GCC 16.2.0)"
+  },
+  "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "cpus": 16,
+  "rounds": 24,
+  "php": "PHP 8.4.29 (cli) (built: Dec 15 2026 16:10:59) (NTS)",
+  "lock_sha256": "79ffd6a000adf4ee312cbe492b4bd9cceb430d442ed6e4b48831cfde30ea841c",
+  "corpus_sha256": "9b3e7acc8b76eb8d60e35e884f40449636e853dbef91c6fc13eeee6b0998522a",
+  "compiler_sha256": "b7c8e2828a0cdadb3ca2a0cb980cc87901b6e72770793f8f805c6888df4169d9",
+  "builds": {
+    "clang": {
+      "kind": 1,
+      "first_indirect_branch": "blr",
+      "bytes": 25451448,
+      "php": "PHP 8.4.29 (cli) (built: Dec 18 2026 15:11:22) (NTS)",
+      "sha256": "9c26eb2ed0a1e6ffc01bba5400d07e4540db730e3385daea7247f3514119a93e"
+    },
+    "call": {
+      "kind": 1,
+      "first_indirect_branch": "blr",
+      "bytes": 26512360,
+      "php": "PHP 8.4.29 (cli) (built: Dec 19 2026 00:29:32) (NTS)",
+      "sha256": "5281dc7a777ef244122e33d955a308542bab4ba5355ca1992f77ba74227c147f"
+    },
+    "hybrid": {
+      "kind": 4,
+      "first_indirect_branch": "br",
+      "bytes": 26528632,
+      "php": "PHP 8.4.29 (cli) (built: Dec 19 2026 00:26:09) (NTS)",
+      "sha256": "c9b6cda79b9de5f0e906750d52610742d473ec0535794a9ff6ecc10b9a13ed1d"
+    }
+  },
+  "modules": [
+    "[PHP Modules]",
+    "bcmath",
+    "Core",
+    "ctype",
+    "date",
+    "dom",
+    "exif",
+    "fileinfo",
+    "filter",
+    "hash",
+    "iconv",
+    "json",
+    "libxml",
+    "mbstring",
+    "openssl",
+    "pcntl",
+    "pcre",
+    "PDO",
+    "pdo_sqlite",
+    "Phar",
+    "posix",
+    "random",
+    "Reflection",
+    "session",
+    "shmop",
+    "SimpleXML",
+    "sockets",
+    "SPL",
+    "sqlite3",
+    "standard",
+    "tokenizer",
+    "xml",
+    "xmlreader",
+    "xmlwriter",
+    "zlib",
+    "",
+    "[Zend Modules]",
+    ""
+  ],
+  "started": "2026-12-19T00:31:12+0100",
+  "expected": {
+    "map": {
+      "checksum": "1dbcbc7c8eb871dc208134f31119d66220c0c5119d163633e04dd1df7cf618cc",
+      "count": 175,
+      "files": 0
+    },
+    "index": {
+      "checksum": "d33d2ca9fb0ff01f975172fb398bcbea4d0e1c09f0d15e84d546f64a75a531dd",
+      "count": 331,
+      "files": 46
+    }
+  },
+  "load": [
+    [
+      30.7158203125,
+      30.01318359375,
+      23.845703125
+    ],
+    [
+      28.896484375,
+      29.6474609375,
+      23.75244140625
+    ],
+    [
+      28.896484375,
+      29.6474609375,
+      23.75244140625
+    ],
+    [
+      27.22265625,
+      29.28759765625,
+      23.65966796875
+    ],
+    [
+      26.80419921875,
+      29.16650390625,
+      23.64990234375
+    ],
+    [
+      26.80419921875,
+      29.16650390625,
+      23.64990234375
+    ],
+    [
+      27.38037109375,
+      29.24658203125,
+      23.71044921875
+    ],
+    [
+      27.26953125,
+      29.1923828125,
+      23.7236328125
+    ],
+    [
+      27.40771484375,
+      29.18896484375,
+      23.75439453125
+    ],
+    [
+      27.40771484375,
+      29.18896484375,
+      23.75439453125
+    ],
+    [
+      26.974609375,
+      29.0693359375,
+      23.74365234375
+    ],
+    [
+      27.857421875,
+      29.21728515625,
+      23.8271484375
+    ],
+    [
+      27.857421875,
+      29.21728515625,
+      23.8271484375
+    ],
+    [
+      28.10888671875,
+      29.24658203125,
+      23.869140625
+    ],
+    [
+      26.65869140625,
+      28.9267578125,
+      23.78759765625
+    ],
+    [
+      26.65869140625,
+      28.9267578125,
+      23.78759765625
+    ],
+    [
+      27.7265625,
+      29.1103515625,
+      23.88232421875
+    ],
+    [
+      26.947265625,
+      28.92578125,
+      23.84765625
+    ],
+    [
+      25.349609375,
+      28.5615234375,
+      23.74853515625
+    ],
+    [
+      25.349609375,
+      28.5615234375,
+      23.74853515625
+    ],
+    [
+      23.7998046875,
+      28.1865234375,
+      23.64453125
+    ],
+    [
+      22.9345703125,
+      27.93408203125,
+      23.58203125
+    ],
+    [
+      22.9345703125,
+      27.93408203125,
+      23.58203125
+    ],
+    [
+      21.498046875,
+      27.55322265625,
+      23.47314453125
+    ],
+    [
+      20.0966796875,
+      27.162109375,
+      23.35888671875
+    ]
+  ],
+  "samples_ns": {
+    "cli_construct": [
+      {
+        "stock": 56943875,
+        "embedded_clang_native": 9548542,
+        "embedded_hybrid_native": 10190375,
+        "sdk_call": 15058333,
+        "embedded_call_native": 10693958,
+        "sdk_hybrid": 13776625
+      },
+      {
+        "embedded_clang_native": 9392292,
+        "sdk_call": 13506167,
+        "stock": 55390250,
+        "sdk_hybrid": 13818583,
+        "embedded_hybrid_native": 10366916,
+        "embedded_call_native": 9344084
+      },
+      {
+        "sdk_call": 14494083,
+        "sdk_hybrid": 13923833,
+        "embedded_clang_native": 9118458,
+        "embedded_call_native": 9456000,
+        "stock": 55705917,
+        "embedded_hybrid_native": 9709833
+      },
+      {
+        "sdk_hybrid": 19014125,
+        "embedded_call_native": 11294750,
+        "sdk_call": 16307333,
+        "embedded_hybrid_native": 11608792,
+        "embedded_clang_native": 10999833,
+        "stock": 60570375
+      },
+      {
+        "embedded_call_native": 11810709,
+        "embedded_hybrid_native": 11306125,
+        "sdk_hybrid": 16319042,
+        "stock": 63438209,
+        "sdk_call": 16799375,
+        "embedded_clang_native": 10675250
+      },
+      {
+        "embedded_hybrid_native": 11193750,
+        "stock": 62914417,
+        "embedded_call_native": 11479167,
+        "embedded_clang_native": 11699084,
+        "sdk_hybrid": 16253917,
+        "sdk_call": 16225541
+      },
+      {
+        "embedded_clang_native": 11490083,
+        "sdk_call": 16674084,
+        "stock": 60932917,
+        "sdk_hybrid": 15715709,
+        "embedded_hybrid_native": 11157834,
+        "embedded_call_native": 11260958
+      },
+      {
+        "sdk_call": 17061667,
+        "sdk_hybrid": 17200125,
+        "embedded_clang_native": 11357167,
+        "embedded_call_native": 11985625,
+        "stock": 59669542,
+        "embedded_hybrid_native": 12361125
+      },
+      {
+        "sdk_hybrid": 17551625,
+        "embedded_call_native": 10530125,
+        "sdk_call": 16542917,
+        "embedded_hybrid_native": 11097500,
+        "embedded_clang_native": 11227500,
+        "stock": 61064708
+      },
+      {
+        "embedded_call_native": 11265500,
+        "embedded_hybrid_native": 10973500,
+        "sdk_hybrid": 16604167,
+        "stock": 60769750,
+        "sdk_call": 16294417,
+        "embedded_clang_native": 10541625
+      },
+      {
+        "embedded_hybrid_native": 10668000,
+        "stock": 65138291,
+        "embedded_call_native": 12043166,
+        "embedded_clang_native": 11711166,
+        "sdk_hybrid": 17209625,
+        "sdk_call": 17191041
+      },
+      {
+        "stock": 61402625,
+        "embedded_clang_native": 11275833,
+        "embedded_hybrid_native": 11002958,
+        "sdk_call": 16898166,
+        "embedded_call_native": 11392084,
+        "sdk_hybrid": 17502250
+      },
+      {
+        "sdk_call": 16209416,
+        "sdk_hybrid": 17095125,
+        "embedded_clang_native": 11560084,
+        "embedded_call_native": 11364500,
+        "stock": 60215459,
+        "embedded_hybrid_native": 11691208
+      },
+      {
+        "sdk_hybrid": 16827875,
+        "embedded_call_native": 11642292,
+        "sdk_call": 17303416,
+        "embedded_hybrid_native": 11194833,
+        "embedded_clang_native": 10860542,
+        "stock": 60709708
+      },
+      {
+        "embedded_call_native": 11415458,
+        "embedded_hybrid_native": 12523250,
+        "sdk_hybrid": 16690625,
+        "stock": 60248791,
+        "sdk_call": 17153500,
+        "embedded_clang_native": 10979709
+      },
+      {
+        "embedded_hybrid_native": 10707417,
+        "stock": 59304333,
+        "embedded_call_native": 11308750,
+        "embedded_clang_native": 11055458,
+        "sdk_hybrid": 15083250,
+        "sdk_call": 17103000
+      },
+      {
+        "stock": 63314084,
+        "embedded_clang_native": 10806000,
+        "embedded_hybrid_native": 10906500,
+        "sdk_call": 17026125,
+        "embedded_call_native": 11294958,
+        "sdk_hybrid": 16777375
+      },
+      {
+        "embedded_clang_native": 12045459,
+        "sdk_call": 17498250,
+        "stock": 63270167,
+        "sdk_hybrid": 16141084,
+        "embedded_hybrid_native": 11488750,
+        "embedded_call_native": 11435709
+      },
+      {
+        "sdk_hybrid": 17246834,
+        "embedded_call_native": 11760041,
+        "sdk_call": 17134834,
+        "embedded_hybrid_native": 11735083,
+        "embedded_clang_native": 11668625,
+        "stock": 60544958
+      },
+      {
+        "embedded_call_native": 11707834,
+        "embedded_hybrid_native": 11842167,
+        "sdk_hybrid": 17152875,
+        "stock": 60538625,
+        "sdk_call": 16911708,
+        "embedded_clang_native": 10976291
+      },
+      {
+        "embedded_hybrid_native": 11010250,
+        "stock": 60453708,
+        "embedded_call_native": 11232125,
+        "embedded_clang_native": 10731541,
+        "sdk_hybrid": 16679875,
+        "sdk_call": 15988458
+      },
+      {
+        "stock": 59510833,
+        "embedded_clang_native": 11440792,
+        "embedded_hybrid_native": 11290709,
+        "sdk_call": 16960291,
+        "embedded_call_native": 11280000,
+        "sdk_hybrid": 16209000
+      },
+      {
+        "embedded_clang_native": 10939375,
+        "sdk_call": 16043459,
+        "stock": 60778833,
+        "sdk_hybrid": 15905375,
+        "embedded_hybrid_native": 11851750,
+        "embedded_call_native": 9955167
+      },
+      {
+        "sdk_call": 16375209,
+        "sdk_hybrid": 16004542,
+        "embedded_clang_native": 12228000,
+        "embedded_call_native": 11826667,
+        "stock": 60323334,
+        "embedded_hybrid_native": 11438209
+      }
+    ],
+    "cli_fresh": [
+      {
+        "embedded_clang_native": 74063250,
+        "sdk_call": 84869000,
+        "stock": 104185583,
+        "sdk_hybrid": 63599292,
+        "embedded_hybrid_native": 52124833,
+        "embedded_call_native": 71559875
+      },
+      {
+        "sdk_call": 84214583,
+        "sdk_hybrid": 64517000,
+        "embedded_clang_native": 75453542,
+        "embedded_call_native": 70267958,
+        "stock": 105371834,
+        "embedded_hybrid_native": 50676834
+      },
+      {
+        "sdk_hybrid": 63545500,
+        "embedded_call_native": 71650917,
+        "sdk_call": 83218583,
+        "embedded_hybrid_native": 51354500,
+        "embedded_clang_native": 74621291,
+        "stock": 103835542
+      },
+      {
+        "embedded_call_native": 75891375,
+        "embedded_hybrid_native": 57596417,
+        "sdk_hybrid": 71593292,
+        "stock": 116350542,
+        "sdk_call": 90137750,
+        "embedded_clang_native": 82824709
+      },
+      {
+        "embedded_hybrid_native": 59111209,
+        "stock": 118077584,
+        "embedded_call_native": 80116000,
+        "embedded_clang_native": 105411000,
+        "sdk_hybrid": 72205375,
+        "sdk_call": 91147791
+      },
+      {
+        "stock": 117388000,
+        "embedded_clang_native": 85056875,
+        "embedded_hybrid_native": 57974250,
+        "sdk_call": 92198750,
+        "embedded_call_native": 75493375,
+        "sdk_hybrid": 69933625
+      },
+      {
+        "sdk_call": 92343458,
+        "sdk_hybrid": 71641542,
+        "embedded_clang_native": 82465375,
+        "embedded_call_native": 76365500,
+        "stock": 117926375,
+        "embedded_hybrid_native": 58341208
+      },
+      {
+        "sdk_hybrid": 67696583,
+        "embedded_call_native": 75785792,
+        "sdk_call": 91864250,
+        "embedded_hybrid_native": 57976000,
+        "embedded_clang_native": 82065958,
+        "stock": 113804375
+      },
+      {
+        "embedded_call_native": 76810542,
+        "embedded_hybrid_native": 57193458,
+        "sdk_hybrid": 70519875,
+        "stock": 115878791,
+        "sdk_call": 93839958,
+        "embedded_clang_native": 81634792
+      },
+      {
+        "embedded_hybrid_native": 58312083,
+        "stock": 117098375,
+        "embedded_call_native": 75054000,
+        "embedded_clang_native": 82731875,
+        "sdk_hybrid": 68765875,
+        "sdk_call": 93380958
+      },
+      {
+        "stock": 119146292,
+        "embedded_clang_native": 82495042,
+        "embedded_hybrid_native": 58429333,
+        "sdk_call": 93298500,
+        "embedded_call_native": 79656000,
+        "sdk_hybrid": 69843666
+      },
+      {
+        "embedded_clang_native": 83075500,
+        "sdk_call": 92717084,
+        "stock": 116842875,
+        "sdk_hybrid": 69860083,
+        "embedded_hybrid_native": 56859708,
+        "embedded_call_native": 77448542
+      },
+      {
+        "sdk_hybrid": 69953291,
+        "embedded_call_native": 77706750,
+        "sdk_call": 91621292,
+        "embedded_hybrid_native": 57473375,
+        "embedded_clang_native": 82530417,
+        "stock": 118407083
+      },
+      {
+        "embedded_call_native": 75305042,
+        "embedded_hybrid_native": 58799250,
+        "sdk_hybrid": 70238167,
+        "stock": 116195292,
+        "sdk_call": 94030792,
+        "embedded_clang_native": 81689167
+      },
+      {
+        "embedded_hybrid_native": 58784291,
+        "stock": 116657041,
+        "embedded_call_native": 77773083,
+        "embedded_clang_native": 78890041,
+        "sdk_hybrid": 69639167,
+        "sdk_call": 89826959
+      },
+      {
+        "stock": 118037292,
+        "embedded_clang_native": 82082584,
+        "embedded_hybrid_native": 60033125,
+        "sdk_call": 99385375,
+        "embedded_call_native": 76064125,
+        "sdk_hybrid": 67540375
+      },
+      {
+        "embedded_clang_native": 81522375,
+        "sdk_call": 91545042,
+        "stock": 112280291,
+        "sdk_hybrid": 71383833,
+        "embedded_hybrid_native": 57762583,
+        "embedded_call_native": 76736667
+      },
+      {
+        "sdk_call": 93284125,
+        "sdk_hybrid": 68006250,
+        "embedded_clang_native": 82472125,
+        "embedded_call_native": 76563583,
+        "stock": 117718125,
+        "embedded_hybrid_native": 58404917
+      },
+      {
+        "embedded_call_native": 77795916,
+        "embedded_hybrid_native": 56195834,
+        "sdk_hybrid": 71746584,
+        "stock": 117409500,
+        "sdk_call": 94912500,
+        "embedded_clang_native": 81880709
+      },
+      {
+        "embedded_hybrid_native": 56866875,
+        "stock": 116040000,
+        "embedded_call_native": 77946958,
+        "embedded_clang_native": 81881083,
+        "sdk_hybrid": 69848000,
+        "sdk_call": 93219000
+      },
+      {
+        "stock": 117494375,
+        "embedded_clang_native": 82110709,
+        "embedded_hybrid_native": 58669292,
+        "sdk_call": 93347125,
+        "embedded_call_native": 74797958,
+        "sdk_hybrid": 70344791
+      },
+      {
+        "embedded_clang_native": 80549167,
+        "sdk_call": 91857292,
+        "stock": 114955334,
+        "sdk_hybrid": 71318459,
+        "embedded_hybrid_native": 57119917,
+        "embedded_call_native": 76400000
+      },
+      {
+        "sdk_call": 93438375,
+        "sdk_hybrid": 70403833,
+        "embedded_clang_native": 82461167,
+        "embedded_call_native": 76306583,
+        "stock": 113235333,
+        "embedded_hybrid_native": 57175417
+      },
+      {
+        "sdk_hybrid": 71717375,
+        "embedded_call_native": 77127459,
+        "sdk_call": 92681834,
+        "embedded_hybrid_native": 57339125,
+        "embedded_clang_native": 83159333,
+        "stock": 118751542
+      }
+    ],
+    "cli_reuse": [
+      {
+        "sdk_call": 80540958,
+        "sdk_hybrid": 61700750,
+        "embedded_clang_native": 72035625,
+        "embedded_call_native": 68076000,
+        "stock": 104622750,
+        "embedded_hybrid_native": 51261375
+      },
+      {
+        "sdk_hybrid": 60061000,
+        "embedded_call_native": 67931292,
+        "sdk_call": 83190458,
+        "embedded_hybrid_native": 51181834,
+        "embedded_clang_native": 74029500,
+        "stock": 100810083
+      },
+      {
+        "embedded_call_native": 67907375,
+        "embedded_hybrid_native": 53615208,
+        "sdk_hybrid": 62016500,
+        "stock": 99960959,
+        "sdk_call": 79572750,
+        "embedded_clang_native": 72659875
+      },
+      {
+        "embedded_hybrid_native": 56532959,
+        "stock": 111228875,
+        "embedded_call_native": 77690417,
+        "embedded_clang_native": 80720584,
+        "sdk_hybrid": 68399792,
+        "sdk_call": 89214750
+      },
+      {
+        "stock": 112059292,
+        "embedded_clang_native": 80772458,
+        "embedded_hybrid_native": 55956041,
+        "sdk_call": 89984666,
+        "embedded_call_native": 74801416,
+        "sdk_hybrid": 70146958
+      },
+      {
+        "embedded_clang_native": 83014000,
+        "sdk_call": 88314000,
+        "stock": 112222666,
+        "sdk_hybrid": 64931208,
+        "embedded_hybrid_native": 54444667,
+        "embedded_call_native": 75338417
+      },
+      {
+        "sdk_hybrid": 70264333,
+        "embedded_call_native": 76970459,
+        "sdk_call": 89695750,
+        "embedded_hybrid_native": 56827083,
+        "embedded_clang_native": 78927000,
+        "stock": 112327709
+      },
+      {
+        "embedded_call_native": 74467167,
+        "embedded_hybrid_native": 57816292,
+        "sdk_hybrid": 69362000,
+        "stock": 116028917,
+        "sdk_call": 90337500,
+        "embedded_clang_native": 80716708
+      },
+      {
+        "embedded_hybrid_native": 54330792,
+        "stock": 115349333,
+        "embedded_call_native": 75356375,
+        "embedded_clang_native": 77880375,
+        "sdk_hybrid": 71246542,
+        "sdk_call": 89586208
+      },
+      {
+        "stock": 114658083,
+        "embedded_clang_native": 80074875,
+        "embedded_hybrid_native": 53318459,
+        "sdk_call": 90392125,
+        "embedded_call_native": 73401083,
+        "sdk_hybrid": 67532416
+      },
+      {
+        "embedded_clang_native": 81438208,
+        "sdk_call": 89190834,
+        "stock": 113917042,
+        "sdk_hybrid": 69909000,
+        "embedded_hybrid_native": 58063750,
+        "embedded_call_native": 73122375
+      },
+      {
+        "sdk_call": 89935791,
+        "sdk_hybrid": 71164167,
+        "embedded_clang_native": 83147459,
+        "embedded_call_native": 74901125,
+        "stock": 110771209,
+        "embedded_hybrid_native": 55396959
+      },
+      {
+        "embedded_call_native": 74904625,
+        "embedded_hybrid_native": 56858250,
+        "sdk_hybrid": 66187042,
+        "stock": 109790459,
+        "sdk_call": 90675959,
+        "embedded_clang_native": 80784042
+      },
+      {
+        "embedded_hybrid_native": 57773833,
+        "stock": 116874334,
+        "embedded_call_native": 75961125,
+        "embedded_clang_native": 81208875,
+        "sdk_hybrid": 68891125,
+        "sdk_call": 87931000
+      },
+      {
+        "stock": 114215000,
+        "embedded_clang_native": 79724209,
+        "embedded_hybrid_native": 57844792,
+        "sdk_call": 91268208,
+        "embedded_call_native": 76539542,
+        "sdk_hybrid": 65070292
+      },
+      {
+        "embedded_clang_native": 80725458,
+        "sdk_call": 89928875,
+        "stock": 111077250,
+        "sdk_hybrid": 71164292,
+        "embedded_hybrid_native": 56221167,
+        "embedded_call_native": 76029209
+      },
+      {
+        "sdk_call": 90050958,
+        "sdk_hybrid": 67646916,
+        "embedded_clang_native": 80462083,
+        "embedded_call_native": 75571083,
+        "stock": 111813625,
+        "embedded_hybrid_native": 56126583
+      },
+      {
+        "sdk_hybrid": 66837958,
+        "embedded_call_native": 76342250,
+        "sdk_call": 91544542,
+        "embedded_hybrid_native": 56203333,
+        "embedded_clang_native": 80572458,
+        "stock": 112767875
+      },
+      {
+        "embedded_hybrid_native": 56536083,
+        "stock": 115365916,
+        "embedded_call_native": 77144708,
+        "embedded_clang_native": 79592500,
+        "sdk_hybrid": 67564459,
+        "sdk_call": 90830625
+      },
+      {
+        "stock": 116445250,
+        "embedded_clang_native": 79628500,
+        "embedded_hybrid_native": 54824250,
+        "sdk_call": 88511834,
+        "embedded_call_native": 75700500,
+        "sdk_hybrid": 66977583
+      },
+      {
+        "embedded_clang_native": 77890417,
+        "sdk_call": 87358042,
+        "stock": 110071375,
+        "sdk_hybrid": 67175875,
+        "embedded_hybrid_native": 56567583,
+        "embedded_call_native": 72139791
+      },
+      {
+        "sdk_call": 89592333,
+        "sdk_hybrid": 69441292,
+        "embedded_clang_native": 79439250,
+        "embedded_call_native": 75288417,
+        "stock": 112997667,
+        "embedded_hybrid_native": 56079917
+      },
+      {
+        "sdk_hybrid": 65394666,
+        "embedded_call_native": 77416250,
+        "sdk_call": 87837333,
+        "embedded_hybrid_native": 56228125,
+        "embedded_clang_native": 78390209,
+        "stock": 115368208
+      },
+      {
+        "embedded_call_native": 75045875,
+        "embedded_hybrid_native": 56391916,
+        "sdk_hybrid": 70450083,
+        "stock": 114421250,
+        "sdk_call": 89458667,
+        "embedded_clang_native": 82048667
+      }
+    ],
+    "construct": [
+      {
+        "sdk_hybrid": 43647.92,
+        "embedded_call_native": 24807.92,
+        "sdk_call": 48908.96,
+        "embedded_hybrid_native": 23472.915,
+        "embedded_clang_native": 26087.71,
+        "stock": 39698.13
+      },
+      {
+        "embedded_call_native": 24520.205,
+        "embedded_hybrid_native": 24522.71,
+        "sdk_hybrid": 40280.625,
+        "stock": 39476.25,
+        "sdk_call": 47609.375,
+        "embedded_clang_native": 30537.915
+      },
+      {
+        "embedded_hybrid_native": 23349.995,
+        "stock": 39682.29,
+        "embedded_call_native": 32892.92,
+        "embedded_clang_native": 26022.92,
+        "sdk_hybrid": 40313.75,
+        "sdk_call": 51982.5
+      },
+      {
+        "stock": 45378.125,
+        "embedded_clang_native": 26398.75,
+        "embedded_hybrid_native": 28926.25,
+        "sdk_call": 54468.96,
+        "embedded_call_native": 27933.955,
+        "sdk_hybrid": 46411.665
+      },
+      {
+        "embedded_clang_native": 28586.255,
+        "sdk_call": 53192.5,
+        "stock": 42555.0,
+        "sdk_hybrid": 45447.915,
+        "embedded_hybrid_native": 27021.67,
+        "embedded_call_native": 28117.29
+      },
+      {
+        "sdk_call": 54257.29,
+        "sdk_hybrid": 43603.54,
+        "embedded_clang_native": 30128.335,
+        "embedded_call_native": 27696.25,
+        "stock": 42922.71,
+        "embedded_hybrid_native": 25814.17
+      },
+      {
+        "embedded_call_native": 27958.335,
+        "embedded_hybrid_native": 26877.29,
+        "sdk_hybrid": 43793.335,
+        "stock": 43924.79,
+        "sdk_call": 53242.915,
+        "embedded_clang_native": 29541.665
+      },
+      {
+        "embedded_hybrid_native": 24046.045,
+        "stock": 45580.835,
+        "embedded_call_native": 27737.08,
+        "embedded_clang_native": 31059.585,
+        "sdk_hybrid": 44095.625,
+        "sdk_call": 53452.085
+      },
+      {
+        "stock": 39248.755,
+        "embedded_clang_native": 29453.54,
+        "embedded_hybrid_native": 23658.75,
+        "sdk_call": 53380.415,
+        "embedded_call_native": 27848.955,
+        "sdk_hybrid": 46080.205
+      },
+      {
+        "embedded_clang_native": 33576.25,
+        "sdk_call": 52268.96,
+        "stock": 45142.5,
+        "sdk_hybrid": 47341.25,
+        "embedded_hybrid_native": 23758.54,
+        "embedded_call_native": 25002.295
+      },
+      {
+        "sdk_call": 50073.33,
+        "sdk_hybrid": 44128.125,
+        "embedded_clang_native": 26017.91,
+        "embedded_call_native": 28280.005,
+        "stock": 46973.755,
+        "embedded_hybrid_native": 27307.71
+      },
+      {
+        "sdk_hybrid": 47928.33,
+        "embedded_call_native": 24815.625,
+        "sdk_call": 53287.29,
+        "embedded_hybrid_native": 23586.46,
+        "embedded_clang_native": 29461.875,
+        "stock": 45984.375
+      },
+      {
+        "embedded_hybrid_native": 28925.835,
+        "stock": 43142.085,
+        "embedded_call_native": 27577.92,
+        "embedded_clang_native": 29272.295,
+        "sdk_hybrid": 45885.42,
+        "sdk_call": 49488.545
+      },
+      {
+        "stock": 44850.0,
+        "embedded_clang_native": 28961.665,
+        "embedded_hybrid_native": 23721.67,
+        "sdk_call": 50459.165,
+        "embedded_call_native": 27798.96,
+        "sdk_hybrid": 42538.75
+      },
+      {
+        "embedded_clang_native": 29582.71,
+        "sdk_call": 52532.29,
+        "stock": 43573.96,
+        "sdk_hybrid": 44079.375,
+        "embedded_hybrid_native": 27251.87,
+        "embedded_call_native": 24418.125
+      },
+      {
+        "sdk_call": 53042.92,
+        "sdk_hybrid": 45771.46,
+        "embedded_clang_native": 26347.71,
+        "embedded_call_native": 27501.87,
+        "stock": 41470.415,
+        "embedded_hybrid_native": 26641.04
+      },
+      {
+        "sdk_hybrid": 42857.915,
+        "embedded_call_native": 30641.25,
+        "sdk_call": 52826.665,
+        "embedded_hybrid_native": 27160.205,
+        "embedded_clang_native": 29594.375,
+        "stock": 45510.0
+      },
+      {
+        "embedded_call_native": 24575.42,
+        "embedded_hybrid_native": 26554.79,
+        "sdk_hybrid": 43411.665,
+        "stock": 44926.46,
+        "sdk_call": 51188.33,
+        "embedded_clang_native": 27571.045
+      },
+      {
+        "stock": 45607.5,
+        "embedded_clang_native": 25847.085,
+        "embedded_hybrid_native": 27112.29,
+        "sdk_call": 50149.585,
+        "embedded_call_native": 29485.21,
+        "sdk_hybrid": 41579.79
+      },
+      {
+        "embedded_clang_native": 29293.96,
+        "sdk_call": 48303.12,
+        "stock": 45359.38,
+        "sdk_hybrid": 45045.205,
+        "embedded_hybrid_native": 26858.75,
+        "embedded_call_native": 29206.04
+      },
+      {
+        "sdk_call": 53836.875,
+        "sdk_hybrid": 44213.125,
+        "embedded_clang_native": 29515.835,
+        "embedded_call_native": 26226.67,
+        "stock": 41265.21,
+        "embedded_hybrid_native": 25062.285
+      },
+      {
+        "sdk_hybrid": 45392.505,
+        "embedded_call_native": 27710.21,
+        "sdk_call": 52126.67,
+        "embedded_hybrid_native": 30309.37,
+        "embedded_clang_native": 26338.75,
+        "stock": 41845.0
+      },
+      {
+        "embedded_call_native": 28072.71,
+        "embedded_hybrid_native": 23673.75,
+        "sdk_hybrid": 44599.795,
+        "stock": 46711.25,
+        "sdk_call": 54677.915,
+        "embedded_clang_native": 30194.375
+      },
+      {
+        "embedded_hybrid_native": 28554.585,
+        "stock": 43347.5,
+        "embedded_call_native": 28266.87,
+        "embedded_clang_native": 25920.42,
+        "sdk_hybrid": 45131.045,
+        "sdk_call": 54263.54
+      }
+    ],
+    "fresh": [
+      {
+        "embedded_call_native": 54472770.5,
+        "embedded_hybrid_native": 36587333.5,
+        "sdk_hybrid": 39506583.0,
+        "stock": 39877375.0,
+        "sdk_call": 59897500.0,
+        "embedded_clang_native": 60001146.0
+      },
+      {
+        "embedded_hybrid_native": 35610375.0,
+        "stock": 39982083.5,
+        "embedded_call_native": 53423812.5,
+        "embedded_clang_native": 58923041.5,
+        "sdk_hybrid": 39696417.0,
+        "sdk_call": 59356437.5
+      },
+      {
+        "stock": 40248146.0,
+        "embedded_clang_native": 59245250.0,
+        "embedded_hybrid_native": 37685708.5,
+        "sdk_call": 60177146.0,
+        "embedded_call_native": 54372146.0,
+        "sdk_hybrid": 39589166.5
+      },
+      {
+        "embedded_clang_native": 65188167.0,
+        "sdk_call": 67067229.0,
+        "stock": 43209562.5,
+        "sdk_hybrid": 44427333.5,
+        "embedded_hybrid_native": 41335229.5,
+        "embedded_call_native": 59315125.0
+      },
+      {
+        "sdk_call": 65765167.0,
+        "sdk_hybrid": 44059541.5,
+        "embedded_clang_native": 62812937.5,
+        "embedded_call_native": 59696271.0,
+        "stock": 43747208.0,
+        "embedded_hybrid_native": 41734479.5
+      },
+      {
+        "sdk_hybrid": 45791583.5,
+        "embedded_call_native": 59836687.5,
+        "sdk_call": 65668729.5,
+        "embedded_hybrid_native": 40874083.5,
+        "embedded_clang_native": 65508750.0,
+        "stock": 44206375.0
+      },
+      {
+        "embedded_hybrid_native": 39373875.0,
+        "stock": 44126875.0,
+        "embedded_call_native": 60499812.5,
+        "embedded_clang_native": 64468104.0,
+        "sdk_hybrid": 44589771.0,
+        "sdk_call": 65796583.5
+      },
+      {
+        "stock": 44469667.0,
+        "embedded_clang_native": 65267312.5,
+        "embedded_hybrid_native": 40193416.5,
+        "sdk_call": 66146792.0,
+        "embedded_call_native": 58882812.5,
+        "sdk_hybrid": 43345750.0
+      },
+      {
+        "embedded_clang_native": 64048208.5,
+        "sdk_call": 64747458.5,
+        "stock": 43978625.0,
+        "sdk_hybrid": 43563958.5,
+        "embedded_hybrid_native": 41843875.0,
+        "embedded_call_native": 60162354.0
+      },
+      {
+        "sdk_call": 67249520.5,
+        "sdk_hybrid": 43850708.0,
+        "embedded_clang_native": 64294666.5,
+        "embedded_call_native": 59849229.0,
+        "stock": 44194854.0,
+        "embedded_hybrid_native": 40473437.5
+      },
+      {
+        "sdk_hybrid": 45148541.5,
+        "embedded_call_native": 59094541.5,
+        "sdk_call": 66052833.0,
+        "embedded_hybrid_native": 40947167.0,
+        "embedded_clang_native": 63770729.0,
+        "stock": 44599333.0
+      },
+      {
+        "embedded_call_native": 60698666.5,
+        "embedded_hybrid_native": 40170583.0,
+        "sdk_hybrid": 42134583.0,
+        "stock": 44483937.5,
+        "sdk_call": 66220771.0,
+        "embedded_clang_native": 65589333.0
+      },
+      {
+        "stock": 44961187.5,
+        "embedded_clang_native": 64533895.5,
+        "embedded_hybrid_native": 40360875.0,
+        "sdk_call": 65663083.5,
+        "embedded_call_native": 62107395.5,
+        "sdk_hybrid": 43277750.0
+      },
+      {
+        "embedded_clang_native": 65522666.5,
+        "sdk_call": 65005541.5,
+        "stock": 42925750.0,
+        "sdk_hybrid": 44129312.5,
+        "embedded_hybrid_native": 41327167.0,
+        "embedded_call_native": 59676312.5
+      },
+      {
+        "sdk_call": 67401958.5,
+        "sdk_hybrid": 43874396.0,
+        "embedded_clang_native": 64942062.5,
+        "embedded_call_native": 59291937.5,
+        "stock": 43959521.0,
+        "embedded_hybrid_native": 40567333.0
+      },
+      {
+        "sdk_hybrid": 44522062.5,
+        "embedded_call_native": 59002542.0,
+        "sdk_call": 65879104.5,
+        "embedded_hybrid_native": 40982979.0,
+        "embedded_clang_native": 64392771.0,
+        "stock": 45923541.5
+      },
+      {
+        "embedded_call_native": 60108000.0,
+        "embedded_hybrid_native": 40956687.5,
+        "sdk_hybrid": 44373708.5,
+        "stock": 43678167.0,
+        "sdk_call": 65090792.0,
+        "embedded_clang_native": 64204208.5
+      },
+      {
+        "embedded_hybrid_native": 39836500.0,
+        "stock": 46945500.0,
+        "embedded_call_native": 59242208.5,
+        "embedded_clang_native": 64785875.0,
+        "sdk_hybrid": 44577770.5,
+        "sdk_call": 66853916.5
+      },
+      {
+        "embedded_clang_native": 63974895.5,
+        "sdk_call": 67100083.5,
+        "stock": 42874458.5,
+        "sdk_hybrid": 44018291.5,
+        "embedded_hybrid_native": 40203062.5,
+        "embedded_call_native": 60636479.0
+      },
+      {
+        "sdk_call": 65207292.0,
+        "sdk_hybrid": 43270333.0,
+        "embedded_clang_native": 64794750.0,
+        "embedded_call_native": 60333937.5,
+        "stock": 44152000.0,
+        "embedded_hybrid_native": 40180104.5
+      },
+      {
+        "sdk_hybrid": 45750708.0,
+        "embedded_call_native": 57025062.5,
+        "sdk_call": 63153229.0,
+        "embedded_hybrid_native": 39802271.0,
+        "embedded_clang_native": 63672437.5,
+        "stock": 43263500.0
+      },
+      {
+        "embedded_call_native": 59712500.0,
+        "embedded_hybrid_native": 40730479.0,
+        "sdk_hybrid": 43574375.0,
+        "stock": 42753854.0,
+        "sdk_call": 66349312.5,
+        "embedded_clang_native": 63552437.5
+      },
+      {
+        "embedded_hybrid_native": 38918437.5,
+        "stock": 43716041.5,
+        "embedded_call_native": 60088416.5,
+        "embedded_clang_native": 63537750.0,
+        "sdk_hybrid": 44150437.5,
+        "sdk_call": 64941812.5
+      },
+      {
+        "stock": 43428041.5,
+        "embedded_clang_native": 65731896.0,
+        "embedded_hybrid_native": 40585375.0,
+        "sdk_call": 64989729.0,
+        "embedded_call_native": 59174812.5,
+        "sdk_hybrid": 46246916.5
+      }
+    ],
+    "reuse": [
+      {
+        "embedded_hybrid_native": 34982958.0,
+        "stock": 37612229.5,
+        "embedded_call_native": 58946979.5,
+        "embedded_clang_native": 58878166.5,
+        "sdk_hybrid": 37852937.5,
+        "sdk_call": 57822208.5
+      },
+      {
+        "stock": 37037687.5,
+        "embedded_clang_native": 56293937.5,
+        "embedded_hybrid_native": 34879917.0,
+        "sdk_call": 58125458.5,
+        "embedded_call_native": 52960792.0,
+        "sdk_hybrid": 36890770.5
+      },
+      {
+        "embedded_clang_native": 57575250.0,
+        "sdk_call": 57235937.5,
+        "stock": 39040354.0,
+        "sdk_hybrid": 40262125.0,
+        "embedded_hybrid_native": 37001604.0,
+        "embedded_call_native": 58027646.0
+      },
+      {
+        "sdk_call": 62877354.0,
+        "sdk_hybrid": 41966916.5,
+        "embedded_clang_native": 63879541.5,
+        "embedded_call_native": 59461667.0,
+        "stock": 41062229.0,
+        "embedded_hybrid_native": 38459625.0
+      },
+      {
+        "sdk_hybrid": 40555791.5,
+        "embedded_call_native": 58461645.5,
+        "sdk_call": 62015917.0,
+        "embedded_hybrid_native": 37771771.0,
+        "embedded_clang_native": 61974354.5,
+        "stock": 40318208.5
+      },
+      {
+        "embedded_call_native": 58098771.0,
+        "embedded_hybrid_native": 39824917.0,
+        "sdk_hybrid": 42710208.5,
+        "stock": 41394708.5,
+        "sdk_call": 62794229.5,
+        "embedded_clang_native": 62888895.5
+      },
+      {
+        "stock": 40973437.5,
+        "embedded_clang_native": 61848083.5,
+        "embedded_hybrid_native": 39922520.5,
+        "sdk_call": 63009979.5,
+        "embedded_call_native": 57643667.0,
+        "sdk_hybrid": 41684479.5
+      },
+      {
+        "embedded_clang_native": 62872396.0,
+        "sdk_call": 64798062.5,
+        "stock": 41443750.0,
+        "sdk_hybrid": 40599271.0,
+        "embedded_hybrid_native": 38132520.5,
+        "embedded_call_native": 58347312.5
+      },
+      {
+        "sdk_call": 63060854.0,
+        "sdk_hybrid": 41803729.0,
+        "embedded_clang_native": 65289166.5,
+        "embedded_call_native": 58405250.0,
+        "stock": 41405208.5,
+        "embedded_hybrid_native": 40417937.5
+      },
+      {
+        "sdk_hybrid": 42252770.5,
+        "embedded_call_native": 57556229.0,
+        "sdk_call": 62444729.0,
+        "embedded_hybrid_native": 38297666.5,
+        "embedded_clang_native": 63541229.5,
+        "stock": 40904041.5
+      },
+      {
+        "embedded_call_native": 61125250.0,
+        "embedded_hybrid_native": 39912271.0,
+        "sdk_hybrid": 40338812.5,
+        "stock": 40680062.5,
+        "sdk_call": 63467270.5,
+        "embedded_clang_native": 63748458.5
+      },
+      {
+        "embedded_hybrid_native": 38027916.5,
+        "stock": 42085896.0,
+        "embedded_call_native": 59176896.0,
+        "embedded_clang_native": 62299875.0,
+        "sdk_hybrid": 40934896.0,
+        "sdk_call": 63557812.5
+      },
+      {
+        "embedded_clang_native": 63543000.0,
+        "sdk_call": 63230187.5,
+        "stock": 42956812.5,
+        "sdk_hybrid": 42228729.0,
+        "embedded_hybrid_native": 38107166.5,
+        "embedded_call_native": 57823500.0
+      },
+      {
+        "sdk_call": 63163146.0,
+        "sdk_hybrid": 40374812.5,
+        "embedded_clang_native": 62918645.5,
+        "embedded_call_native": 58389687.5,
+        "stock": 41599875.0,
+        "embedded_hybrid_native": 37994729.5
+      },
+      {
+        "sdk_hybrid": 42289458.5,
+        "embedded_call_native": 57600062.5,
+        "sdk_call": 63121396.0,
+        "embedded_hybrid_native": 38595833.5,
+        "embedded_clang_native": 62820583.5,
+        "stock": 42371312.5
+      },
+      {
+        "embedded_call_native": 58690771.0,
+        "embedded_hybrid_native": 37911229.0,
+        "sdk_hybrid": 42531396.0,
+        "stock": 42922041.5,
+        "sdk_call": 63240458.0,
+        "embedded_clang_native": 62731729.0
+      },
+      {
+        "embedded_hybrid_native": 39808958.0,
+        "stock": 42740416.5,
+        "embedded_call_native": 57459437.5,
+        "embedded_clang_native": 62364146.0,
+        "sdk_hybrid": 41706395.5,
+        "sdk_call": 62801917.0
+      },
+      {
+        "stock": 41028021.0,
+        "embedded_clang_native": 61581500.0,
+        "embedded_hybrid_native": 38888958.5,
+        "sdk_call": 63294500.0,
+        "embedded_call_native": 57496146.0,
+        "sdk_hybrid": 39558208.5
+      },
+      {
+        "sdk_call": 63820333.5,
+        "sdk_hybrid": 40127583.5,
+        "embedded_clang_native": 63909541.5,
+        "embedded_call_native": 59312250.0,
+        "stock": 42206021.0,
+        "embedded_hybrid_native": 39181020.5
+      },
+      {
+        "sdk_hybrid": 41990291.5,
+        "embedded_call_native": 59174396.0,
+        "sdk_call": 62543750.0,
+        "embedded_hybrid_native": 39158791.5,
+        "embedded_clang_native": 61930229.0,
+        "stock": 40438104.5
+      },
+      {
+        "embedded_call_native": 59531479.0,
+        "embedded_hybrid_native": 38513791.5,
+        "sdk_hybrid": 41934395.5,
+        "stock": 40749375.0,
+        "sdk_call": 63020792.0,
+        "embedded_clang_native": 63469687.5
+      },
+      {
+        "embedded_hybrid_native": 38710042.0,
+        "stock": 40712000.0,
+        "embedded_call_native": 57628979.5,
+        "embedded_clang_native": 62478521.0,
+        "sdk_hybrid": 41208542.0,
+        "sdk_call": 64930791.5
+      },
+      {
+        "stock": 41100104.5,
+        "embedded_clang_native": 61999021.0,
+        "embedded_hybrid_native": 39087958.0,
+        "sdk_call": 63645375.0,
+        "embedded_call_native": 58515250.0,
+        "sdk_hybrid": 41014208.5
+      },
+      {
+        "embedded_clang_native": 61567166.5,
+        "sdk_call": 63762041.5,
+        "stock": 41953521.0,
+        "sdk_hybrid": 41399833.0,
+        "embedded_hybrid_native": 38212979.0,
+        "embedded_call_native": 59580125.0
+      }
+    ]
+  },
+  "summary": {
+    "cli_construct": {
+      "ns": {
+        "stock": {
+          "p50": 60557666.5,
+          "p95": 63438209,
+          "max": 65138291
+        },
+        "embedded_clang_native": {
+          "p50": 11027645.5,
+          "p95": 12045459,
+          "max": 12228000
+        },
+        "sdk_call": {
+          "p50": 16736729.5,
+          "p95": 17303416,
+          "max": 17498250
+        },
+        "sdk_hybrid": {
+          "p50": 16642021.0,
+          "p95": 17551625,
+          "max": 19014125
+        },
+        "embedded_call_native": {
+          "p50": 11336625.0,
+          "p95": 11985625,
+          "max": 12043166
+        },
+        "embedded_hybrid_native": {
+          "p50": 11194291.5,
+          "p95": 12361125,
+          "max": 12523250
+        }
+      },
+      "paired": {
+        "sdk_hybrid_vs_sdk_call": {
+          "median_percent": -0.3762921963916199,
+          "wins": 12
+        },
+        "embedded_hybrid_native_vs_embedded_call_native": {
+          "median_percent": -0.5639964662275287,
+          "wins": 13
+        },
+        "embedded_call_native_vs_embedded_clang_native": {
+          "median_percent": 2.486103987231225,
+          "wins": 9
+        },
+        "embedded_hybrid_native_vs_embedded_clang_native": {
+          "median_percent": 1.8656919003907535,
+          "wins": 9
+        },
+        "embedded_hybrid_native_vs_stock": {
+          "median_percent": -81.73781760857699,
+          "wins": 24
+        }
+      }
+    },
+    "cli_fresh": {
+      "ns": {
+        "stock": {
+          "p50": 116749958.0,
+          "p95": 118751542,
+          "max": 119146292
+        },
+        "embedded_clang_native": {
+          "p50": 82096646.5,
+          "p95": 85056875,
+          "max": 105411000
+        },
+        "sdk_call": {
+          "p50": 92512646.0,
+          "p95": 94912500,
+          "max": 99385375
+        },
+        "sdk_hybrid": {
+          "p50": 69943458.0,
+          "p95": 71746584,
+          "max": 72205375
+        },
+        "embedded_call_native": {
+          "p50": 76382750.0,
+          "p95": 79656000,
+          "max": 80116000
+        },
+        "embedded_hybrid_native": {
+          "p50": 57679500.0,
+          "p95": 59111209,
+          "max": 60033125
+        }
+      },
+      "paired": {
+        "sdk_hybrid_vs_sdk_call": {
+          "median_percent": -24.524686037814718,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_call_native": {
+          "median_percent": -25.15357983996254,
+          "wins": 24
+        },
+        "embedded_call_native_vs_embedded_clang_native": {
+          "median_percent": -7.018420936000618,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_clang_native": {
+          "median_percent": -29.780520506322283,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_stock": {
+          "median_percent": -50.4416496370437,
+          "wins": 24
+        }
+      }
+    },
+    "cli_reuse": {
+      "ns": {
+        "stock": {
+          "p50": 112547792.0,
+          "p95": 116445250,
+          "max": 116874334
+        },
+        "embedded_clang_native": {
+          "p50": 80268479.0,
+          "p95": 83014000,
+          "max": 83147459
+        },
+        "sdk_call": {
+          "p50": 89589270.5,
+          "p95": 91268208,
+          "max": 91544542
+        },
+        "sdk_hybrid": {
+          "p50": 67605687.5,
+          "p95": 71164292,
+          "max": 71246542
+        },
+        "embedded_call_native": {
+          "p50": 75313417.0,
+          "p95": 77416250,
+          "max": 77690417
+        },
+        "embedded_hybrid_native": {
+          "p50": 56212250.0,
+          "p95": 57844792,
+          "max": 58063750
+        }
+      },
+      "paired": {
+        "sdk_hybrid_vs_sdk_call": {
+          "median_percent": -23.275168193393682,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_call_native": {
+          "median_percent": -25.621650281535995,
+          "wins": 24
+        },
+        "embedded_call_native_vs_embedded_clang_native": {
+          "median_percent": -6.270339783594043,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_clang_native": {
+          "median_percent": -29.790804448378907,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_stock": {
+          "median_percent": -50.11291998075576,
+          "wins": 24
+        }
+      }
+    },
+    "construct": {
+      "ns": {
+        "stock": {
+          "p50": 43749.375,
+          "p95": 46711.25,
+          "max": 46973.755
+        },
+        "embedded_clang_native": {
+          "p50": 29283.1275,
+          "p95": 31059.585,
+          "max": 33576.25
+        },
+        "sdk_call": {
+          "p50": 52679.4775,
+          "p95": 54468.96,
+          "max": 54677.915
+        },
+        "sdk_hybrid": {
+          "p50": 44170.625,
+          "p95": 47341.25,
+          "max": 47928.33
+        },
+        "embedded_call_native": {
+          "p50": 27768.02,
+          "p95": 30641.25,
+          "max": 32892.92
+        },
+        "embedded_hybrid_native": {
+          "p50": 26597.915,
+          "p95": 28926.25,
+          "max": 30309.37
+        }
+      },
+      "paired": {
+        "sdk_hybrid_vs_sdk_call": {
+          "median_percent": -15.292881700308525,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_call_native": {
+          "median_percent": -4.696443995091309,
+          "wins": 17
+        },
+        "embedded_call_native_vs_embedded_clang_native": {
+          "median_percent": -5.132685243532531,
+          "wins": 16
+        },
+        "embedded_hybrid_native_vs_embedded_clang_native": {
+          "median_percent": -8.666026005824435,
+          "wins": 18
+        },
+        "embedded_hybrid_native_vs_stock": {
+          "median_percent": -40.08965231375588,
+          "wins": 24
+        }
+      }
+    },
+    "fresh": {
+      "ns": {
+        "stock": {
+          "p50": 43853364.5,
+          "p95": 45923541.5,
+          "max": 46945500.0
+        },
+        "embedded_clang_native": {
+          "p50": 64343718.75,
+          "p95": 65589333.0,
+          "max": 65731896.0
+        },
+        "sdk_call": {
+          "p50": 65716948.25,
+          "p95": 67249520.5,
+          "max": 67401958.5
+        },
+        "sdk_hybrid": {
+          "p50": 44038916.5,
+          "p95": 45791583.5,
+          "max": 46246916.5
+        },
+        "embedded_call_native": {
+          "p50": 59686291.75,
+          "p95": 60698666.5,
+          "max": 62107395.5
+        },
+        "embedded_hybrid_native": {
+          "p50": 40417156.25,
+          "p95": 41734479.5,
+          "max": 41843875.0
+        }
+      },
+      "paired": {
+        "sdk_hybrid_vs_sdk_call": {
+          "median_percent": -33.22129910571415,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_call_native": {
+          "median_percent": -31.764504659902776,
+          "wins": 24
+        },
+        "embedded_call_native_vs_embedded_clang_native": {
+          "median_percent": -7.840902144636863,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_clang_native": {
+          "median_percent": -37.4734383393027,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_stock": {
+          "median_percent": -8.094589935486791,
+          "wins": 24
+        }
+      }
+    },
+    "reuse": {
+      "ns": {
+        "stock": {
+          "p50": 41081166.75,
+          "p95": 42922041.5,
+          "max": 42956812.5
+        },
+        "embedded_clang_native": {
+          "p50": 62605125.0,
+          "p95": 63909541.5,
+          "max": 65289166.5
+        },
+        "sdk_call": {
+          "p50": 63091125.0,
+          "p95": 64798062.5,
+          "max": 64930791.5
+        },
+        "sdk_hybrid": {
+          "p50": 41304187.5,
+          "p95": 42531396.0,
+          "max": 42710208.5
+        },
+        "embedded_call_native": {
+          "p50": 58397468.75,
+          "p95": 59580125.0,
+          "max": 61125250.0
+        },
+        "embedded_hybrid_native": {
+          "p50": 38486708.25,
+          "p95": 39922520.5,
+          "max": 40417937.5
+        }
+      },
+      "paired": {
+        "sdk_hybrid_vs_sdk_call": {
+          "median_percent": -34.190140489693135,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_embedded_call_native": {
+          "median_percent": -34.118777466208826,
+          "wins": 24
+        },
+        "embedded_call_native_vs_embedded_clang_native": {
+          "median_percent": -6.716017167142052,
+          "wins": 22
+        },
+        "embedded_hybrid_native_vs_embedded_clang_native": {
+          "median_percent": -38.32788179873464,
+          "wins": 24
+        },
+        "embedded_hybrid_native_vs_stock": {
+          "median_percent": -6.327022234264162,
+          "wins": 24
+        }
+      }
+    }
+  },
+  "finished": "2026-12-19T00:32:40+0100"
+}
