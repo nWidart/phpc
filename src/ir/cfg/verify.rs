@@ -26,7 +26,7 @@ impl Fact {
         }
     }
 
-    fn read(value: Value) -> Option<Self> {
+    pub(super) fn read(value: Value) -> Option<Self> {
         match value {
             Value::Literal(_) => None,
             Value::Slot(i) => Some(Self::Slot(i)),
