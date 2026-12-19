@@ -2,6 +2,8 @@
 title: Package a Composer project
 ---
 
+For the experimental HTTP server, see the [CLI and Docker quickstarts](https://github.com/nWidart/phpc/blob/main/docs/first-page.md).
+
 For a framework app, follow the [Laravel](../laravel/) or [Symfony](../symfony/) guide. Each covers writable state, environment variables and the web entry point.
 
 ## Inspect the file list

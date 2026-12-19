@@ -2,6 +2,8 @@
 title: Build a Laravel app
 ---
 
+For the experimental HTTP server, see the [CLI and Docker quickstarts](https://github.com/nWidart/phpc/blob/main/docs/first-page.md).
+
 Use a clean test checkout with Composer 2. Replace `my-app` with its directory. Export your existing `APP_KEY` in the same shell. Use the same PHP build to compile and run the app. Choose fresh output paths.
 
 Install production dependencies, then build the Artisan entry and the web entry:
