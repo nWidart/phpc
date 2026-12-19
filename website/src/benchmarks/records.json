@@ -1,5 +1,16 @@
 [
   {
+    "source": "web/costs",
+    "published": "2026-12-19T09:26:10+01:00",
+    "measured": "2026-12-19",
+    "commit": "13f1efe",
+    "group": "runtime",
+    "outcome": "mixed",
+    "metric": "Mixed HTTP traffic · four clients · median requests/s · higher is better",
+    "rows": [["Default", 7047], ["Raw modules", 8689], ["Joined writes", 6924], ["Both", 8716], ["PHP-FPM", 9031]],
+    "note": "Uncompressed bytecode improved phpc throughput in all five pairs and added 64 KiB. Combining small worker socket writes gave no consistent gain. Separate serial probes measured loading and worker handoffs."
+  },
+  {
     "source": "web/fpm",
     "published": "2026-12-19T09:12:02+01:00",
     "measured": "2026-12-19",
