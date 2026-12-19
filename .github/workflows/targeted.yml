@@ -1,0 +1,63 @@
+name: Targeted PHP compatibility
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - name: Start turnaround clock
+        run: echo "START=$(date +%s.%N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check selection controls and stage tracked build inputs
+        id: context
+        run: |
+          python3 -B compatibility/ci/test_targeted.py
+          mkdir "$RUNNER_TEMP/context"
+          git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility \
+            examples/templates examples/frameworks/laravel/bootstrap/compiled-views.php |
+            tar -x -C "$RUNNER_TEMP/context"
+          if grep -qi ' AS census$' experiments/embedded/linux.Dockerfile; then
+            echo "target=census" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@v3
+      - name: Build candidate with read-only SDK cache
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/context
+          file: ${{ runner.temp }}/context/experiments/embedded/linux.Dockerfile
+          target: ${{ steps.context.outputs.target }}
+          tags: phpc-census
+          load: true
+          cache-from: type=gha,scope=phpc-embedded-arm64-v1
+      - name: Run reviewed PHPT sample in isolated containers
+        run: |
+          git clone --quiet --depth=1 --branch php-8.4.29 https://github.com/php/php-src.git "$RUNNER_TEMP/php-src"
+          python3 -B compatibility/ci/targeted.py "$RUNNER_TEMP/php-src" "$GITHUB_SHA" \
+            "$RUNNER_TEMP/targeted.json" --start "$START"
+      - name: Record setup failure
+        if: failure()
+        run: |
+          if [ ! -f "$RUNNER_TEMP/targeted.json" ]; then
+            jq -n --arg revision "$GITHUB_SHA" --argjson start "$START" \
+              '{schema:1,kind:"targeted",status:"error",revision:$revision,reason:"setup failed",
+                selected:[],skipped:[],results:[],batches:[],counts:{selected:0,reported:0,unexpected:0},
+                modes:{},outcomes:{},timing:{seconds:(now-$start),goal_seconds:600,within_goal:null}}' \
+              > "$RUNNER_TEMP/targeted.json"
+          fi
+      - name: Publish partial results separately
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-php-targeted
+          path: ${{ runner.temp }}/targeted.json
+          retention-days: 30
+          if-no-files-found: error
