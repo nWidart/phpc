@@ -212,7 +212,14 @@ def measure(compiler, observer, entry, oracle, stock, out, options, check_embedd
     return result
 
 
-def compare(compiler, observer, entry, base, check_embedded):
+def policies(entry, vendor):
+    yield "default", {}
+    yield "cost_model", {"PHPC_COST_MODEL": "1"}
+    if vendor and entry in ("targets.php", "psr7.php"):
+        yield "guzzle", {"PHPC_NATIVE_VENDOR": "guzzlehttp/psr7"}
+
+
+def compare(compiler, observer, entry, base, check_embedded, vendor=False):
     oracle = check_clean(run([*extensions(), APPS / entry]))
     stock, unexpected = observe(extensions(observer), APPS, entry, oracle)
     if unexpected or not any(f == entry for f, _, _ in stock) or not any(
@@ -221,7 +228,7 @@ def compare(compiler, observer, entry, base, check_embedded):
     result = {"stock": coverage(entry, stock, {}, Counter()),
               "stdout_sha256": hashlib.sha256(oracle).hexdigest(),
               "source_sha256": hashlib.sha256((APPS / entry).read_bytes()).hexdigest()}
-    for mode, options in (("default", {}), ("cost_model", {"PHPC_COST_MODEL": "1"})):
+    for mode, options in policies(entry, vendor):
         result[mode] = measure(compiler, observer, entry, oracle, stock, base / (mode + entry),
                                options, check_embedded)
     return result
@@ -245,6 +252,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phpc", type=Path, default=HERE.parents[1] / "target/release/phpc")
     parser.add_argument("--embedded", action="store_true", help="also verify moved executables")
+    parser.add_argument("--guzzle", action="store_true",
+                        help="also measure opt-in vendor dispatch on both PSR-7 entries")
     opt = parser.parse_args()
     if opt.embedded and not os.getenv("PHPC_EMBED_RUNTIME"):
         parser.error("--embedded requires PHPC_EMBED_RUNTIME")
@@ -262,7 +271,7 @@ def main():
         compile_observer(observer)
         report["control"] = compare(compiler, observer, "control.php", base, opt.embedded)
         check_control(report["control"])
-        report["apps"] = {entry: compare(compiler, observer, entry, base, opt.embedded)
+        report["apps"] = {entry: compare(compiler, observer, entry, base, opt.embedded, opt.guzzle)
                           for entry in ENTRIES}
     print(json.dumps(report, indent=2))
 

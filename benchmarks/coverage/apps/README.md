@@ -3,7 +3,7 @@
 The [driver](../measure.py) compares four short CLI programs under stock PHP,
 a default `phpc build --composer` and the same build with `PHPC_COST_MODEL=1`.
 The lockfile pins Monolog 3.14.0, PHP-Parser 5.10.0 and Guzzle PSR-7 3.7.0.
-Composer supplies the dependencies and phpc leaves them in Zend. The programs
+By default phpc leaves the Composer dependencies in Zend. The programs
 use local data only. Call counts include autoloading and give every invocation
 equal weight. They do not measure execution time.
 
@@ -134,3 +134,15 @@ Each constructor calls `ParserAbstract::createTokenMap()` once. The probe
 checks the maps in iteration order, a valid parse, a syntax error and recovery
 on the same parser. Compare within one PHP runtime because token IDs can
 change between versions. This check measures correctness and dispatch only.
+
+## Check Guzzle dispatch
+
+Run `python3 -B benchmarks/coverage/measure.py --guzzle` to add a third build for
+`targets.php` and `psr7.php`. Only these builds set
+`PHPC_NATIVE_VENDOR=guzzlehttp/psr7`. Add `--embedded` for the same checks after relocation.
+
+Read `guzzle.groups.vendor` separately from `guzzle.groups.app`. A package
+selection permits analysis. It can still produce zero native vendor calls
+under the current cost policy. Inspect the per-function rows for
+`Rfc9112::isAsteriskFormRequestTarget` and `Response::getStatusCode` before
+comparing with the [historical coverage report](../composer-dispatch.md).
