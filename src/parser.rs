@@ -1132,6 +1132,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             "+=" => Some(Op::Add),
             "-=" => Some(Op::Sub),
             "*=" => Some(Op::Mul),
+            "%=" => Some(Op::Rem),
             _ => return None,
         };
         // Resolve the RHS before defining a new local.
@@ -1352,6 +1353,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 "+" => (2, Op::Add),
                 "-" => (2, Op::Sub),
                 "*" => (3, Op::Mul),
+                "%" => (3, Op::Rem),
                 _ => break,
             };
             if prec < min {

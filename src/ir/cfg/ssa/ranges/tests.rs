@@ -232,6 +232,7 @@ fn generated_arithmetic_encloses_successes_and_rejects_impossible_singletons() {
                         (Op::Sub, x.checked_sub(y)),
                         (Op::Mul, x.checked_mul(y)),
                         (Op::IntDiv, x.checked_div(y)),
+                        (Op::Rem, (y != 0).then(|| x.wrapping_rem(y))),
                         (Op::And, Some(x & y)),
                     ] {
                         let inferred = a.binary(op, b);

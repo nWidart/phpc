@@ -49,6 +49,7 @@ impl Machine {
                     Op::Add => a.checked_add(b)?,
                     Op::Sub => a.checked_sub(b)?,
                     Op::Mul => a.checked_mul(b)?,
+                    Op::Rem => (b != 0).then(|| a.wrapping_rem(b))?,
                     Op::IntDiv => a.checked_div(b)?,
                     Op::And => a & b,
                 });

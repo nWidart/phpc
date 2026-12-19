@@ -466,3 +466,65 @@ if ($argc > 2) { var_dump($cold(4)); }
         assert_eq!(out.stderr, format!("phpc_native_0 {trace}\n").as_bytes());
     }
 }
+
+#[test]
+fn signed_remainder_keeps_php_precedence_zero_errors_and_minimum_integer() {
+    compare(
+        r#"<?php declare(strict_types=1);
+function remainder(int $x, int $y): int { return $x % $y; }
+function update(int $x, int $y): int {
+    $r = $x;
+    $r %= $y;
+    return $r * 3 % 5 + $r % 2 * 7;
+}
+foreach ([PHP_INT_MIN, -17, 0, 17, PHP_INT_MAX] as $x) {
+    foreach ([-7, -1, 1, 7] as $y) {
+        var_dump(remainder($x,$y), update($x,$y));
+    }
+}
+foreach (['remainder', 'update'] as $fn) {
+    try { $fn(7, 0); } catch (DivisionByZeroError $e) { echo $e->getMessage(), $e->getLine(); }
+}
+"#,
+        &("phpc_native_0 native\nphpc_native_1 native\n".repeat(20)
+            + "phpc_native_0 fallback\nphpc_native_1 fallback\n"),
+    );
+}
+
+#[test]
+fn streaming_adler32_matches_php_hash_and_proves_carried_bounds() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("sum.php"), include_str!("../examples/adler32.php")).unwrap();
+    let build = run(Command::new(PHPC)
+        .current_dir(dir)
+        .env("PHPC_ANALYSIS", "1")
+        .args(["build", "sum.php", "out"]));
+    let report: serde_json::Value = serde_json::from_slice(&build.stderr).unwrap();
+    assert_eq!(report["effects"]["uses_strlen"], true);
+    assert_eq!(report["effects"]["uses_ord"], true);
+    assert_eq!(report["checked"], 0);
+    assert_eq!(report["proven"].as_object().unwrap().len(), 4);
+    let path = dir.join("input");
+    for len in [0, 1, 65535, 65536, 65537, 196765] {
+        let bytes: Vec<_> = (0..len).map(|i| (i * 37) as u8).collect();
+        fs::write(&path, bytes).unwrap();
+        let oracle = run(Command::new("php").current_dir(dir).args([
+            "-n",
+            "-r",
+            r#"echo hash_file("adler32","input"), PHP_EOL;"#,
+        ]));
+        let result = run(Command::new("php")
+            .current_dir(dir)
+            .env("PHPC_TRACE", "1")
+            .args(["-n", "-d", "extension=out/native.so", "out/main.php"])
+            .stdin(fs::File::open(&path).unwrap()));
+        assert_eq!(result.stdout, oracle.stdout);
+        let trace = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(trace.is_empty(), len == 0);
+        assert!(
+            trace.lines().all(|l| l == "phpc_native_0 native"),
+            "{trace}"
+        );
+    }
+}
