@@ -57,7 +57,7 @@ phpc build --web -o ../site
 ../site --host 127.0.0.1 --port 8080
 ```
 
-With no entry argument, phpc picks `public/index.php` first, then `index.php`. A `composer.json` in the working directory enables Composer discovery. The [source-free packaging rules](../source-free/) apply. Check discovery warnings, run `phpc audit public/index.php` for packaging blockers and provide any external state or services separately.
+With no entry argument, phpc picks `public/index.php` first, then `index.php`. A `composer.json` in the working directory enables Composer discovery. The [source-free packaging rules](../audit/) apply. Check discovery warnings, run `phpc audit public/index.php` for packaging blockers and provide any external state or services separately.
 
 With an explicit entry, use `--composer` to discover dependencies. For a plain script, list extra PHP modules relative to the entry's directory. These examples show independent builds.
 
@@ -75,7 +75,7 @@ Run your frontend build before invoking phpc. The directory containing the chose
 - The compiler walks this directory recursively and packages CSS, JavaScript (`.js`, `.mjs`), images (PNG, JPEG, GIF, SVG, WebP, AVIF, ICO) and fonts (WOFF, WOFF2, TTF, OTF). Rebuild to change these bytes. Only `build --web` performs this scan.
 - Hidden paths, symbolic links, source maps, PHP files, credentials such as `auth.json`, and application or writable directories such as `vendor`, `node_modules`, `storage` and `uploads` are skipped. See the [complete selection rules](https://github.com/nWidart/phpc/blob/main/src/embedded/web/assets.rs). These rules cannot identify secrets inside JavaScript or other public content.
 - A linked entry or document root, hard-linked asset or path collision fails the build. Public names must be distinct even after ASCII case folding and cannot shadow a private resource or PHP module.
-- Public assets and private Vite manifests follow the [strict resource check](../source-free/#audit-and-build). Any `<?` byte pair fails the build, including an XML declaration in an SVG or an incidental match in a font.
+- Public assets and private Vite manifests follow the [strict resource check](../audit/#audit-and-build). Any `<?` byte pair fails the build, including an XML declaration in an SVG or an incidental match in a font.
 - PHP can read Vite metadata from `build/manifest.json`, `build/.vite/manifest.json`, `.vite/manifest.json` and `dist/.vite/manifest.json` relative to the document root. For example, use `file_get_contents(__DIR__.'/build/manifest.json')` in the front controller. These JSON files stay private. The public asset manifest is separate from PHP's virtual filesystem.
 
 Rust handles exact, case-sensitive `GET` and `HEAD` hits even while PHP is busy. It ignores the query and decodes the path once, so spaces can be written as `%20`. It never resolves traversal segments, collapses slashes or treats encoded separators as directories. A static response carries the media type, byte length and `X-Content-Type-Options: nosniff`. A `HEAD` response has the same length and no body.

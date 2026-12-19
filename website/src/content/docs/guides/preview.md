@@ -60,7 +60,7 @@ Preview runs the same full-profile `phpc build --web` target used for export. Fo
 | `phpc serve --trust-laravel` | `phpc build --web --trust-laravel -o ../site` |
 | `phpc serve --entry front.php --public-root static` | `phpc build --web --public-root static --composer front.php -o ../site` |
 
-For a root entry substitute `index.php`. Repeat any numeric [embedded settings](../embedded/) with `-d name=value` before `--public-root` or the Composer flag. Repeat any [reviewed policy](../source-free/) with `--policy FILE` immediately after `--composer` or `--trust-laravel`. Policy paths are relative to the working directory. Supply the same runtime environment, then launch `../site --port 8080 --workers 1`. See [deployment and server controls](../web-builds/#run-the-executable).
+For a root entry substitute `index.php`. Repeat any numeric [embedded settings](../embedded/) with `-d name=value` before `--public-root` or the Composer flag. Repeat any [reviewed policy](../audit/) with `--policy FILE` immediately after `--composer` or `--trust-laravel`. Policy paths are relative to the working directory. Supply the same runtime environment, then launch `../site --port 8080 --workers 1`. See [deployment and server controls](../web-builds/#run-the-executable).
 
 ## Resolve startup failures
 

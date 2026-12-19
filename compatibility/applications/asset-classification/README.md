@@ -33,7 +33,7 @@ that a readable resource is free of source.
 
 **Short tags.** At `3a4be3c` the audit admitted `<? echo 42; ?>` in
 `short.js`. SDK PHP recognized it as code under `php -n`. The current
-[resource check](https://nwidart.github.io/phpc/guides/source-free/#audit-and-build) blocks this
+[resource check](https://nwidart.github.io/phpc/guides/audit/#audit-and-build) blocks this
 case with either short-tag setting. All five original WordPress files
 remain blocked, along with [97 additional paths](../wordpress/short-tag-assets.txt).
 The probe builds readable controls without any `<?` byte pair.
