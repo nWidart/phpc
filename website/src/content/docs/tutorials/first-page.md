@@ -10,7 +10,7 @@ We'll build a page, put the executable in a separate directory and open it in a 
 If you already have the SDK, skip to `phpc doctor`. Otherwise, download and review the [current installer](https://github.com/nWidart/phpc/blob/main/install-sdk.sh), then run these commands from the download directory. This installer uses curl to fetch the public SDK without a GitHub account.
 
 ```sh
-sh install-sdk.sh --tag v0.1.0
+sh install-sdk.sh --tag v0.2.0
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

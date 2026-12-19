@@ -32,16 +32,16 @@ echo total((int) ($argv[1] ?? 1000000)), "\n";
 Run this command from your test directory. Docker downloads the [trial image](https://hub.docker.com/r/nwidart/phpc-trial) for Linux amd64 or arm64 on the first run. The script runs with a read-only mount and no network access.
 
 ```sh
-docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0 run sum.php 4
+docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.0 run sum.php 4
 ```
 
 Expect `18` on stdout. The line `phpc_native_0 native` on stderr confirms that the loop ran natively. Try [overflow fallback](../fallback/) with the same image.
 
-If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](https://github.com/nWidart/phpc/blob/main/docs/docker.md#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.1.0`.
+If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](https://github.com/nWidart/phpc/blob/main/docs/docker.md#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.2.0`.
 
 ## Save a Linux executable with Docker
 
-With Docker running and a [development build of the CLI](https://github.com/nWidart/phpc/blob/main/docs/docker.md#compile-a-linux-executable), you can build without installing a C compiler or PHP. Check that `phpc --help` lists `compile --docker`. The v0.1.0 CLI does not have this flag.
+With Docker running, install [phpc 0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) for your host. The smaller compiler archive is enough. You can also use `brew install nwidart/tap/phpc` or [install through Composer](https://github.com/nWidart/phpc/blob/main/docs/packages.md#composer-project) and substitute `vendor/bin/phpc` below. This [Docker build](https://github.com/nWidart/phpc/blob/main/docs/docker.md#compile-a-linux-executable) needs no local C compiler, PHP headers or extension setup.
 
 ```sh
 phpc compile --docker sum.php -o sum-linux

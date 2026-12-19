@@ -3,17 +3,17 @@
 set -eu
 
 fail() { echo "phpc: $*" >&2; exit 1; }
-version=v0.1.0
+version=v0.2.0
 case "$(uname -s)-$(uname -m)" in
     Darwin-arm64)
         target=aarch64-apple-darwin
-        digest=6454d720773c91c85e45036da436738fdc1cd0a84d2f4081dcff7f2fdcc1e958 ;;
+        digest=fb5dfc0c88f6110b5ac701ec0a63d34ae62bd6c17f403c2ed66880c6c45cd42e ;;
     Linux-aarch64)
         target=aarch64-unknown-linux-gnu
-        digest=39a8051bde47b1538a58ad2d2351a3293e914e6acfbba059a6cfad32ef11b6ff ;;
+        digest=115cb9e68656481f5dff8ea2c1b36ce914e8d06aaf168acaf76aa117633473f4 ;;
     Linux-x86_64)
         target=x86_64-unknown-linux-gnu
-        digest=7f72c4652225376e4acc1b40df5cd7ae246181da35dec137f224b9d979bbfae3 ;;
+        digest=c2f9af75b8f7b4f8f4009b0cd227e09c1be503c5619a4922e7bd85230eccb9a1 ;;
     *) fail "unsupported SDK target. Try the Docker tutorial." ;;
 esac
 cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/phpc

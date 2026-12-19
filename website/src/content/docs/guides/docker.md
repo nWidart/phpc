@@ -7,7 +7,7 @@ Use Docker with BuildKit, Linux containers and a recent Compose with raw env fil
 
 ## Choose a starter
 
-Start with a trusted checkout containing `public/index.php`, `composer.json` and `composer.lock`. Pick one archive from [v0.1.0](https://github.com/nWidart/phpc/releases/tag/v0.1.0) and download its matching `.sha256` file.
+Start with a trusted checkout containing `public/index.php`, `composer.json` and `composer.lock`. Pick one archive from [v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) and download its matching `.sha256` file.
 
 | Application | Archive | Build inputs |
 | --- | --- | --- |

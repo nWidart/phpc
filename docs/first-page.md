@@ -2,7 +2,7 @@
 
 **Experimental, for local testing.** Start in a trusted, configured Composer app with a dedicated `public/index.php`, committed lockfiles and working external services. Use ready-made public assets for plain PHP. For Laravel 13 use the standard bootstrap, Blade and Vite. Check [required extensions](sdk.md#check-extension-requirements) and keep secrets outside the build. Providers and frontend scripts can execute code.
 
-Choose one path. [Release v0.1.0](https://github.com/nWidart/phpc/releases/tag/v0.1.0) includes the SDK and both Docker starters. For unreleased revisions, developers can use [CI SDK archives](sdk.md#download-and-verify) and [local Docker images](docker.md#build-a-local-pair). The [first-page checks](../benchmarks/web/first-page.md) used packaged CI artifacts on macOS arm64 and local Linux arm64 images on Docker Desktop. CI also targets Debian 12 amd64 and arm64. Check the run for your revision.
+Choose one path. [Release v0.2.0](https://github.com/nWidart/phpc/releases/tag/v0.2.0) includes the SDK and both Docker starters. For unreleased revisions, developers can use [CI SDK archives](sdk.md#download-and-verify) and [local Docker images](docker.md#build-a-local-pair). The [first-page checks](../benchmarks/web/first-page.md) used packaged CI artifacts on macOS arm64 and local Linux arm64 images on Docker Desktop. CI also targets Debian 12 amd64 and arm64. Check the run for your revision.
 
 ## CLI quickstart
 

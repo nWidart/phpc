@@ -33,7 +33,7 @@ Merging those changes into `main` automatically publishes [the site](https://nwi
 
 ## Composer repository
 
-The static build serves [Composer package metadata](src/pages/composer/packages.json.ts) at `/phpc/composer/packages.json`. It pins the [launcher](../packages/composer/bin/phpc) at the checkout commit, ignoring uncommitted launcher edits. The build uses the GitHub Actions repository name or the local GitHub origin. Source archives and checkouts without a GitHub origin produce an empty feed. Use the [path repository](../docs/packages.md#test-a-local-checkout) to test edits directly.
+The static build serves [Composer package metadata](src/pages/composer/packages.json.ts) at `/phpc/composer/packages.json`. It reads the version from the committed [launcher](../packages/composer/bin/phpc) and pins it at the checkout commit, ignoring uncommitted launcher edits. Preserve the previous version’s Git reference and Composer checksum in the feed when adding a new release so older version constraints still resolve. The build uses the GitHub Actions repository name or the local GitHub origin. Source archives and checkouts without a GitHub origin produce an empty feed. Use the [path repository](../docs/packages.md#test-a-local-checkout) to test edits directly.
 
 After building in a GitHub checkout, run `sh ../packages/test-feed.sh` from `website/` with Composer 2 installed. The test resolves the release offline and installs the launcher from a local mirror using the generated checksum.
 
