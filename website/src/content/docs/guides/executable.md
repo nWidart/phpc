@@ -336,7 +336,7 @@ target/release/phpc standalone path/to/main.php target/my-cli lib/math.php
 ./target/my-cli --flag "two words"
 ```
 
-Only listed modules are embedded. The [virtual paths and autoloading rules](../compiled-bundles/#virtual-paths-and-autoloading) apply, including the need for explicit paths such as `__DIR__ . '/lib/math.php'`. See the [Composer example](https://github.com/nWidart/phpc/blob/main/examples/composer/README.md) for a class map. Only eligible functions in the entry script receive native kernels.
+Only listed modules are embedded. The [virtual paths and autoloading rules](../bundles/#virtual-paths-and-autoloading) apply, including the need for explicit paths such as `__DIR__ . '/lib/math.php'`. See the [Composer example](https://github.com/nWidart/phpc/blob/main/examples/composer/README.md) for a class map. Only eligible functions in the entry script receive native kernels.
 
 ### What happens at launch
 

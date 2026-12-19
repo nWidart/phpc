@@ -42,7 +42,7 @@ python3 -B compatibility/phpt.py --php-src compatibility/files \
 - Virtual filename dumps satisfy EXPECTF but retain the byte lengths of
   `/__phpc__/` paths. Root translation leaves those lengths intact, so the
   two results are `EXPECTATION_MATCH` and remain strict failures.
-- A [virtual bundle](https://nwidart.github.io/phpc/guides/compiled-bundles/) exposes logical filenames but
+- A [virtual bundle](https://nwidart.github.io/phpc/guides/bundles/) exposes logical filenames but
   cannot supply PHP source bytes. The source-read probe fails at runtime.
   Use physical files for code that reads its source. A moved `--files`
   bundle distributes readable PHP.

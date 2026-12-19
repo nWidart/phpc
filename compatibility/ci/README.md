@@ -95,7 +95,7 @@ exception.
 ## Reproduce the matrix
 
 Use Python 3.9+, Rust with edition 2024 support, a C compiler and the
-[VM prerequisites](https://nwidart.github.io/phpc/guides/compiled-bundles/). Cache dependencies once with
+[VM prerequisites](https://nwidart.github.io/phpc/guides/bundles/). Cache dependencies once with
 `cargo fetch --locked` if needed. From the repository root with both
 Homebrew versions installed on macOS, run the jobs in sequence.
 

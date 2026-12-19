@@ -48,7 +48,7 @@ target/release/phpc pack examples/composer/main.php calculator.vm \
 PHPC_TRACE=1 target/release/phpc exec calculator.vm
 ```
 
-The test repeats this in a private directory, deletes the entire source tree and checks the compiled run against stock PHP. Paths in reflection and exceptions start with `/__phpc__/`. The specific generated modules above were tested with Composer 2.10.3. The [bundle limits](https://nwidart.github.io/phpc/guides/compiled-bundles/) apply.
+The test repeats this in a private directory, deletes the entire source tree and checks the compiled run against stock PHP. Paths in reflection and exceptions start with `/__phpc__/`. The specific generated modules above were tested with Composer 2.10.3. The [bundle limits](https://nwidart.github.io/phpc/guides/bundles/) apply.
 
 ## Build a standalone CLI on macOS
 
