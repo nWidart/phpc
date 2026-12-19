@@ -33,14 +33,15 @@ require a VM-only failure for `EXPECTED_REJECTION`, so all 8 remain
 | Incompatible constructor declaration (1) | `bug51421` |
 
 Four tests ran in both targets and satisfied their expectations, but their
-transcripts differed from stock. The raw report records only verdicts, not
-transcripts, so the following comes from the expectations:
+transcripts differed from stock. The report preserves excerpts around the first
+difference. VM and embedded excerpts agree in each case:
 
 - `bug41209`, `bug45805` and `bug51394` print uncaught stack traces whose
   error-handler arguments include the script path, which PHP truncates
-  after 15 bytes.
+  after 15 bytes. The translated target excerpts show longer prefixes.
 - `bug52193` dumps closures. Their `name` and `file` strings hold the
-  script path, and the expectation matches any `string(%d)` length.
+  script path. The first closure name shows `string(92)` in stock and
+  `string(34)` in both targets. The expectation accepts either length.
 
 The driver rewrites candidate paths to the stock path before comparing.
 These differences are consistent with the shorter runtime path in the
@@ -48,7 +49,7 @@ relocated targets reported for the
 [first high batch](../zend-bugs-high/README.md#diagnostics), the
 [second high batch](../zend-bugs-high-2/README.md#diagnostics) and the
 [closure dump follow-up](https://github.com/nWidart/phpc/issues/308).
-I did not inspect the target transcripts.
+The excerpts cannot establish whether the complete transcripts differ elsewhere.
 
 The 42 strict passes with exit 255 covered uncaught exceptions and errors
 during execution, undefined namespaced and class constants, type errors,
