@@ -1,5 +1,6 @@
 mod backend;
 mod docker;
+mod doctor;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod embedded;
 mod extensions;
@@ -103,10 +104,50 @@ fn inspect(program: &ir::Program) -> Result<()> {
     Ok(())
 }
 
+const VERSION: &str = concat!("phpc ", env!("CARGO_PKG_VERSION"));
+
+const HELP: &str = "Compile selected PHP functions to native code and run the rest in Zend.
+
+Usage: phpc <command> [options]
+
+Getting started
+  doctor                         Test native compilation and the configured SDK
+  inspect <script.php>           Show which functions can compile
+  run <script.php> [args...]     Compile and run a script
+  compile <script.php> -o FILE   Build an executable with the phpc SDK
+
+Applications
+  serve                          Preview an installed Composer project
+  build --web -o FILE            Build a web executable with the phpc SDK
+  init --docker                  Generate Docker files for a Composer project
+
+Options
+  -h, --help                     Show this help
+  -V, --version                  Print the compiler version
+
+Run phpc with no arguments for all command forms.";
+
 fn cli() -> Result<ExitCode> {
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    // These options must work even when the SDK installation is damaged.
+    match args.as_slice() {
+        [flag] if flag == "--help" || flag == "-h" => {
+            println!("{VERSION}\n{HELP}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        [flag] if flag == "--version" || flag == "-V" => {
+            println!("{VERSION}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => {}
+    }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     embedded::activate_sdk()?;
-    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    if matches!(args.as_slice(), [cmd] if cmd == "doctor") {
+        println!("{VERSION}");
+        doctor::run()?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let extensions = extensions::Selection::parse(&mut args)?;
     match args.as_slice() {
         [cmd, flag, rest @ ..] if cmd == "init" && flag == "--docker" => {
@@ -340,7 +381,8 @@ fn cli() -> Result<ExitCode> {
             let status = php.arg("-f").arg(input).arg("--").args(rest).status()?;
             Ok(php_exit(status))
         }
-        _ => Err("usage: phpc compile <script.php> -o <new-executable>\n\
+        _ => Err("usage: phpc --help | --version | doctor\n\
+             phpc compile <script.php> -o <new-executable>\n\
              phpc extensions [--extension-dir DIR]\n\
              phpc run|discover|pack|standalone [--extensions name[,name...] [--extension-dir DIR]] ...\n\
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\

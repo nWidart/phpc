@@ -1,8 +1,18 @@
 # Command reference
 
-Run `phpc` with no arguments to print the usage summary. Build commands need a new output path. The Docker starter can also restore missing files.
+Run `phpc --help` (`-h`) for common commands or `phpc` with no arguments for the full usage summary. Use `phpc --version` (`-V`) to print the compiler version. Help and version flags work without PHP.
+
+## Check the installation
+
+Run `phpc doctor` from any directory. It prints the PHP version and binary path, checks for PHP 8.3 or 8.4 NTS with the tokenizer enabled under `php -n`, then runs a small script in a temporary directory. `OK  phpc run` means the script produced the expected result and a native call trace. This exercises the C compiler, PHP headers and extension loader.
+
+With the [phpc SDK](sdk.md) or an explicit `PHPC_EMBED_RUNTIME`, the check also builds an executable and verifies its native trace. The Docker trial and compiler-only installs without a runtime report `SKIP  phpc compile`. That skip is expected and does not affect the exit status. A failed check exits with status 1 and prints the error on stderr.
+
+The check uses its own script and leaves project files alone. It does not check Composer dependencies or web server configuration.
 
 ## Commands
+
+Build commands need a new output path. The Docker starter can also restore missing files.
 
 | Command | What it does |
 |---|---|
