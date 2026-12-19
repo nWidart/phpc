@@ -2,10 +2,11 @@
 """Compare matched offline Laravel, Symfony and WordPress requests with stock PHP.
 
 Each framework is staged from trusted local inputs, checked against pinned
-responses under stock PHP and built with `phpc build --composer`. The build is
-moved and its source deleted before the candidate must match stock byte for
-byte. Timing runs only after every check passes. Raw samples go to a private
-JSON file outside the repository.
+responses under stock PHP and built with `phpc build --composer` and, on macOS,
+`phpc standalone --composer-vm`. The builds are moved and their source renamed
+away before each candidate must match stock byte for byte. Timing runs only
+after every check passes. Raw samples go to a private JSON file outside the
+repository.
 """
 
 import argparse
@@ -73,11 +74,15 @@ UNSUPPORTED = {
     "wordpress warm": "WordPress defines constants and globals while loading, so one process serves one request",
     "wordpress active plugin": "a moved build cannot read plugin headers; see compatibility/applications/wordpress",
     "phpc run": "compiles on every launch, so it is a compiler measurement, not an application baseline",
-    "standalone executables": "strict packaging blocks the full WordPress tree; not yet matched across all three frameworks",
+    "embedded executables": "strict source-free packaging rejects 102 WordPress core assets that contain <?",
+    "vm --no-source": "source-free VM builds need precompiled Blade templates and an audited resource policy",
     "HTTP serving": "requests are in-memory; no socket, web server or worker pool is involved",
-    "OPcache and JIT": "every process runs php -n so stock and build load the same extensions",
+    "OPcache and JIT": "stock and build run php -n with the same extensions; vm uses OPcache only as its compiled module cache, with JIT off",
 }
+# Packaged VM modules need the macOS extracting launcher.
+VM_PLATFORM = "the Composer VM launcher (phpc standalone --composer-vm) is macOS only"
 NATIVE = re.compile(rb"^phpc_native_\d+ native$", re.M)
+VM_MODULE = re.compile(rb"^phpc_vm vendor/", re.M)
 
 
 def require(condition, message):
@@ -115,11 +120,20 @@ def host():
     return {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "loadavg": list(load)}
 
 
+def vm_command(phpc, entry, executable, flags=()):
+    return [str(phpc), "standalone", "--composer-vm", *flags, str(entry), str(executable)]
+
+
 class Variant:
     """One way to run an entry script, with its private environment."""
 
-    def __init__(self, name, cmd, env):
-        self.name, self.cmd, self.env = name, cmd, env
+    def __init__(self, name, cmd, env, vm=False):
+        self.name, self.cmd, self.env, self.vm = name, cmd, env, vm
+
+    def traced(self):
+        """The same command with native dispatch and, for VM builds, module loading traced."""
+        trace = {"PHPC_TRACE": "1", **({"PHPC_VM_TRACE": "1"} if self.vm else {})}
+        return Variant(f"traced {self.name}", self.cmd, dict(self.env, **trace), self.vm)
 
     def launch(self, args, cwd, extra=None, timeout=120):
         started = time.perf_counter_ns()
@@ -132,11 +146,14 @@ class App:
     """A staged framework fixture with stock and moved-build variants."""
 
     framework = ""
+    # Exact `phpc standalone --composer-vm` error that marks a known, recorded blocker.
+    vm_blocker = None
 
     def __init__(self, options, work):
         self.options, self.work = options, work
         self.versions = {}
         self.notes = []
+        self.unsupported = {}
 
     # Each subclass stages `self.source` and sets `self.env`.
     def stage(self):
@@ -152,12 +169,37 @@ class App:
     def check_stock(self, name, result):
         apps.compare(f"{self.framework} stock {name}", apps.Output(stdout=self.expected(name)), result)
 
+    def vm_builds(self):
+        """Names and extra flags of the packaged VM executables to build."""
+        if sys.platform != "darwin":
+            return []
+        builds = [("vm", [])]
+        if self.framework == "laravel" and self.options.laravel_http:
+            builds.append(("vm-http", ["--laravel-http"]))
+        return builds
+
+    def build_vm(self, name, flags):
+        """Build one VM executable from the staged source. Return its path, or None for a known blocker."""
+        executable = self.work / name
+        # The temporary HOME must not hide an installed rustup toolchain.
+        env = dict(self.env, RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")))
+        cmd = vm_command(self.options.phpc, self.source / "main.php", executable, flags)
+        result = apps.execute(cmd, self.work, env, timeout=1800)
+        if not result.status:
+            return executable
+        error = result.stderr.decode(errors="replace")
+        if self.vm_blocker and f"phpc: {self.vm_blocker}\n" in error:
+            self.unsupported[f"{self.framework} {name}"] = f"phpc standalone --composer-vm fails: {self.vm_blocker}"
+            return None
+        raise ValueError(f"{cmd} exited {result.status}: {(result.stdout + result.stderr)[-1800:].decode(errors='replace')}")
+
     def prepare(self):
         self.stage()
         build = self.work / "build"
         apps.build([self.options.phpc, "build", "--composer", self.source / "main.php", build],
                    self.work, self.env)
-        # Stock keeps the staged source at a new path; the moved build must not depend on it.
+        executables = [(name, self.build_vm(name, flags)) for name, flags in self.vm_builds()]
+        # Stock keeps the staged source at a new path; the moved builds must not depend on it.
         self.source = self.source.rename(self.work / "stock")
         moved = self.work / "moved/build"
         moved.parent.mkdir()
@@ -170,6 +212,16 @@ class App:
             self.notes.append("phpc build selected no native functions; the build runs wholly in Zend")
         self.variants = [Variant("stock", [*php, str(self.source / "main.php")], self.env),
                          Variant("build", cmd, self.env)]
+        # VM launches share one private launcher cache directory, primed by the first check.
+        launcher = self.work / "launcher"
+        for name, executable in executables:
+            if executable is None:
+                continue
+            if not launcher.exists():
+                launcher.mkdir(mode=0o700)
+            target = executable.rename(moved.parent / name)
+            self.variants.append(Variant(name, [str(target)], dict(self.env, PATH="", TMPDIR=str(launcher)),
+                                         vm=True))
 
     def run(self, variant, name, count=1, samples=None):
         args = [*REQUESTS[self.framework][name][0]]
@@ -192,14 +244,21 @@ class App:
                     reference = result
                 else:
                     apps.compare(f"{self.framework} {variant.name} {name}", reference, result)
-            # Separate instrumentation probe; never strip diagnostics from parity runs.
-            build = self.variants[1]
-            _, traced = self.run(Variant("trace", build.cmd, dict(build.env, PHPC_TRACE="1")), name)
-            apps.compare(f"{self.framework} traced build {name}", reference, traced._replace(stderr=b""))
-            results[name] = {"native_calls": len(NATIVE.findall(traced.stderr)),
-                             "stdout_sha256": hashlib.sha256(reference.stdout).hexdigest()}
-            print(f"PASS {self.framework} {name}: build matches stock "
-                  f"({results[name]['native_calls']} native calls traced)", flush=True)
+            results[name] = {"stdout_sha256": hashlib.sha256(reference.stdout).hexdigest()}
+            for variant in self.variants[1:]:
+                # Separate instrumentation probe; never strip diagnostics from parity runs.
+                probe = variant.traced()
+                _, traced = self.run(probe, name)
+                apps.compare(f"{self.framework} {probe.name} {name}", reference, traced._replace(stderr=b""))
+                found = {"native_calls": len(NATIVE.findall(traced.stderr))}
+                if variant.vm:
+                    found["vm_modules"] = len(VM_MODULE.findall(traced.stderr))
+                    require(found["vm_modules"], f"{self.framework} {variant.name} {name} loaded no compiled "
+                                                 "vendor modules; PHPC_VM_TRACE printed no phpc_vm vendor/ line")
+                results[name][variant.name] = found
+                print(f"PASS {self.framework} {name}: {variant.name} matches stock ("
+                      + ", ".join(f"{value} {key.replace('_', ' ')}" for key, value in found.items())
+                      + " traced)", flush=True)
         return results
 
 
@@ -246,6 +305,8 @@ apps.REQUIRE.setdefault("symfony-http", ["symfony/http-kernel", "symfony/routing
 
 class WordPress(App):
     framework = "wordpress"
+    # WordPress loads core with its own loader, so Composer's class map lists no core classes.
+    vm_blocker = "no eligible vendor classes, generate an optimized Composer class map"
 
     def stage(self):
         inputs = self.options.wordpress_inputs.resolve(strict=True)
@@ -334,6 +395,7 @@ def benchmark(framework, options, work, report):
               "cold_ns": {}, "warm_ns": {}, "warm_process_ns": {}, "errors": []}
     report["frameworks"][framework] = record
     app.prepare()
+    report["unsupported"].update(app.unsupported)
     record["versions"] = {name: app.versions[name] for name in sorted(app.versions)
                           if name in ("laravel/framework", "symfony/http-kernel", "symfony/routing",
                                       "wordpress", "sqlite-database-integration")}
@@ -341,6 +403,12 @@ def benchmark(framework, options, work, report):
     if framework == "wordpress":
         record["notes"].append(f"the full core tree is used; {app.blocked} static assets contain <?, "
                                "which strict standalone packaging rejects but phpc build --composer accepts")
+    if any(v.vm for v in app.variants):
+        record["notes"].append("vm variants load eligible vendor classes as compiled OPcache modules (file cache, "
+                               "JIT off) from the PHP runtime packaged at build time; application files, Composer "
+                               "bootstrap and excluded vendor files still compile from source")
+        record["notes"].append("vm launches reuse launcher caches primed by the first check; first-launch "
+                               "extraction is not timed")
     record["commands"] = {v.name: [str(part) for part in v.cmd] for v in app.variants}
     record["checks"] = app.check()
     app.reference = {}
@@ -384,6 +452,8 @@ def parse(argv=None):
     parser.add_argument("--requests", type=int, default=500, help="timed requests per warm process")
     parser.add_argument("--warmup", type=int, default=100, help="discarded requests after the first")
     parser.add_argument("--check-only", action="store_true", help="verify responses without timing")
+    parser.add_argument("--laravel-http", action="store_true",
+                        help="also build a Laravel VM executable with the experimental --laravel-http options")
     options = parser.parse_args(argv)
     options.frameworks = [name for name in options.frameworks.split(",") if name]
     if not options.frameworks or set(options.frameworks) - set(FRAMEWORKS):
@@ -420,8 +490,8 @@ def main(argv=None):
         "system": {"platform": platform.platform(), "machine": platform.machine(),
                    "cpus": os.cpu_count(), "python": platform.python_version()},
         "settings": {k: getattr(options, k) for k in ("cold", "warm_processes", "requests", "warmup",
-                                                      "check_only", "frameworks")},
-        "unsupported": UNSUPPORTED,
+                                                      "check_only", "frameworks", "laravel_http")},
+        "unsupported": dict(UNSUPPORTED, **({} if sys.platform == "darwin" else {"vm": VM_PLATFORM})),
         "frameworks": {},
         "failed": [],
     }

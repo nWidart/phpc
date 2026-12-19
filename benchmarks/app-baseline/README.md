@@ -2,7 +2,7 @@
 
 This page describes a benchmark harness, not a report. No timing from it has been published yet. A quiet run controlled by the coordinator will produce the first report as a separate page. Run it on macOS or Linux with Python 3.9+, the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/), a phpc build and the pinned inputs below.
 
-The [runner](run.py) sends the same offline requests to three framework fixtures under stock PHP and under a moved `phpc build --composer`. It checks every response before it times anything. It separates cold process latency from warm in-process request latency and writes raw samples to a private JSON file.
+The [runner](run.py) sends the same offline requests to three framework fixtures under stock PHP, under a moved `phpc build --composer` and, on macOS, under a moved `phpc standalone --composer-vm` executable. It checks every response before it times anything. It separates cold process latency from warm in-process request latency and writes raw samples to a private JSON file.
 
 ## Inputs
 
@@ -31,20 +31,22 @@ Each entry prints a normalized response: the status, the response headers sorted
 ## Variants
 
 - **stock** runs the staged entry with `php -n` from the SDK.
-- **build** runs `phpc build --composer` once, moves the build to a new directory and renames the staged source away. It then runs the moved `app/main.php` with `php -n -d extension=native.so`. Both variants use the same PHP binary and no OPcache or JIT.
+- **build** runs `phpc build --composer` once, moves the build to a new directory and renames the staged source away. It then runs the moved `app/main.php` with `php -n -d extension=native.so`. Stock and build use the same PHP binary and no OPcache or JIT.
+- **vm** (macOS only) runs `phpc standalone --composer-vm` on the same staged source before it is renamed away, then moves the executable. The executable packages the SDK runtime found on `PATH` at build time and loads eligible vendor classes as [compiled Zend modules](https://nwidart.github.io/phpc/guides/composer/#compiled-vendor-modules-on-macos) through OPcache's file cache, with JIT off. Application files, the Composer bootstrap and vendor files that the compiler leaves on disk still compile from source. It runs with an empty `PATH` and a private `TMPDIR` for the launcher caches.
+- **vm-http** (Laravel only, with `--laravel-http`) is the same executable built with `--composer-vm --laravel-http`, which adds the experimental [Laravel HTTP options](https://nwidart.github.io/phpc/guides/composer/#experimental-laravel-http). It uses the same requests and checks.
 
 ## Correctness checks before timing
 
 1. Stock output must equal the pinned bytes for every Laravel and Symfony request: exit 0, empty stderr and the exact normalized response. The WordPress stock page must exit 0 with empty stderr, status 200, an HTML content type and the pinned body.
-2. The moved build must match the stock exit status, stdout and stderr byte for byte.
-3. A separate run of the build with `PHPC_TRACE=1` must produce the same status and stdout. The harness records its native call count. Recent runs saw one native `SeatPlan::capacity` call for Laravel and Symfony `json` and `html`, none for `missing` and none for the WordPress front page.
+2. Every moved candidate must match the stock exit status, stdout and stderr byte for byte.
+3. A separate run of each candidate with `PHPC_TRACE=1` must produce the same status and stdout. VM candidates also get `PHPC_VM_TRACE=1` and must print at least one `phpc_vm vendor/` line, which shows that a compiled module loaded instead of the vendor source. The harness records native call and VM module counts per request. Recent runs saw one native `SeatPlan::capacity` call for Laravel and Symfony `json` and `html`, none for `missing` and none for the WordPress front page. VM candidates loaded 353 to 379 compiled vendor modules per Laravel request and 55 to 59 per Symfony request.
 4. Every timed process must reproduce the stock output. In a warm process every response must equal the first, or the entry exits 70. The sample file must hold exactly the expected number of samples.
 
 Any failure stops that framework, records the error in the JSON `failed` list and makes the runner exit 1. Check `failed` before using samples. WordPress stock installation is also verified by reading the SQLite database directly.
 
 ## Timing boundaries
 
-- **Cold** (`--cold`, default 30 per variant and request) starts a fresh process for one request. Wall time from Python's `perf_counter_ns` includes process creation, PHP startup, autoloading, framework boot, the request, termination, output capture and exit. Each process gets a new private directory. Laravel gets empty service, package, config, route, event and compiled view caches. WordPress gets a fresh copy of the installed SQLite database, made before the timer starts. Variant order alternates each round. OS file caches can be warm.
+- **Cold** (`--cold`, default 30 per variant and request) starts a fresh process for one request. Wall time from Python's `perf_counter_ns` includes process creation, PHP startup, autoloading, framework boot, the request, termination, output capture and exit. For VM variants it also includes the launcher's verification of its runtime, project and module caches and the child PHP process. The first correctness check extracts these caches, so cold VM samples exclude first-launch extraction. The [startup and packaging reports](../README.md#startup-and-packaging) measure extraction separately. Each process gets a new private directory. Laravel gets empty service, package, config, route, event and compiled view caches. WordPress gets a fresh copy of the installed SQLite database, made before the timer starts. Variant order alternates each round. OS file caches can be warm.
 - **Warm** (`--warm-processes`, default 10, with `--requests` 500 and `--warmup` 100) runs one process per sample set. The first request boots the application and is excluded. The next `--warmup` requests are discarded. PHP's `hrtime` brackets each remaining request: request creation, `handle` and `terminate`. Normalization and comparison run outside the timer. Whole warm-process wall time is also recorded.
 - WordPress warm requests are unsupported. WordPress defines constants and globals while loading, so one process serves one request.
 
@@ -55,8 +57,11 @@ The JSON `unsupported` map lists these with reasons:
 - Symfony `html`: the pinned tree has no template engine. Twig uses a separate lock.
 - WordPress `json`, `missing` and warm requests, as above. Plugin activation in a moved build is [a known blocker](../../compatibility/applications/wordpress/README.md#observed-limits).
 - `phpc run`: compiles on every launch, so it measures the compiler.
-- Standalone executables: strict packaging rejects 102 WordPress core assets that contain `<?`. `phpc build --composer` accepts the full tree.
-- HTTP serving, worker pools, OPcache and JIT.
+- WordPress `vm`: `phpc standalone --composer-vm` takes modules only from Composer's class map. WordPress loads core with its own loader, so the build fails with `no eligible vendor classes, generate an optimized Composer class map`. The runner records this entry only when the build fails with exactly that message. Any other build failure stops WordPress.
+- Embedded executables: strict source-free packaging rejects 102 WordPress core assets that contain `<?`. `phpc build --composer` accepts the full tree.
+- `--composer-vm --no-source`: source-free VM builds need precompiled Blade templates and an audited resource policy.
+- `vm` outside macOS: the VM launcher is macOS only, so other hosts record this entry and run stock and build only.
+- HTTP serving, worker pools, OPcache and JIT. VM variants use OPcache only to load their compiled modules, with JIT off.
 
 ## Private raw samples
 
@@ -89,7 +94,7 @@ These runs are not measurements. Any host load is acceptable.
 ~~~sh
 python3 -B benchmarks/app-baseline/test_run.py
 CARGO_BUILD_JOBS=2 cargo build --offline --locked
-python3 -B benchmarks/app-baseline/run.py --check-only --phpc target/debug/phpc \
+python3 -B benchmarks/app-baseline/run.py --check-only --laravel-http --phpc target/debug/phpc \
     --vendor "$tree/vendor" --wordpress-inputs "$inputs" --output "$(mktemp -d)/check.json"
 python3 -B benchmarks/app-baseline/run.py --phpc target/debug/phpc \
     --vendor "$tree/vendor" --wordpress-inputs "$inputs" --output "$(mktemp -d)/smoke.json" \
@@ -112,6 +117,6 @@ python3 -B benchmarks/app-baseline/run.py --phpc target/release/phpc \
 uptime
 ~~~
 
-Repeat into `run-2.json` and `run-3.json` without changing anything. The defaults give 30 cold processes per variant and request and 5,000 warm samples from 10 processes per variant and request.
+Add `--laravel-http` to include the Laravel `vm-http` variant. Repeat into `run-2.json` and `run-3.json` without changing anything. The defaults give 30 cold processes per variant and request and 5,000 warm samples from 10 processes per variant and request.
 
 Before writing a report, confirm `failed` is empty in each file and that the load averages stayed low. Compare medians across the three runs. Treat differences smaller than the spread between runs as noise. Follow the [report rules](../../AGENTS.md#write-benchmark-reports): give cold and warm results separately with p50, p95 and maximum, list the unsupported configurations and limitations, and record the hardware, OS, SDK, framework versions and tested revision.
