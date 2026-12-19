@@ -53,7 +53,7 @@ PHPC_TRACE=1 ./demo
 
 Expect two native calls and one fallback. Copy only the executable to a compatible system with the [runtime libraries](#deploy-and-upgrade). For additional source files or Composer use [the embedded commands](../executable/).
 
-[Build a page](../web-builds/#try-a-page) or run these commands in the root of an installed Composer application.
+[Build a page](../web/#try-a-page) or run these commands in the root of an installed Composer application.
 
 ```sh
 phpc build --web -o ../site

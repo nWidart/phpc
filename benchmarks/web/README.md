@@ -4,7 +4,7 @@
 **Setup:** Apple M3 Max, 16 logical CPUs, macOS 27.2.1 arm64. `phpc build --web` at `b94f892` with web SDK v0.1.0. Homebrew PHP 8.4.29 NTS `php -S` with OPcache. FrankenPHP 1.14.2. Measured 18 December 2026 on a busy host.\
 **Status:** Current.
 
-This is the first measurement of the [web executable](https://nwidart.github.io/phpc/guides/web-builds/) and its worker pool. Each request opens a new loopback TCP connection, as the phpc listener serves one request per connection. There is no TLS, proxy, database or framework.
+This is the first measurement of the [web executable](https://nwidart.github.io/phpc/guides/web/#export-one-executable) and its worker pool. Each request opens a new loopback TCP connection, as the phpc listener serves one request per connection. There is no TLS, proxy, database or framework.
 
 ## Results
 

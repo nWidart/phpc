@@ -6,7 +6,7 @@ to a single Axum handler. Web executables answer public asset hits in Rust.
 All other accepted requests go to the same PHP entry point, which owns routing.
 No PHP development server or external FastCGI service is involved.
 
-[Build a web executable](https://nwidart.github.io/phpc/guides/web-builds/) to link the [site entry](src/site.rs)
+[Build a web executable](https://nwidart.github.io/phpc/guides/web/#export-one-executable) to link the [site entry](src/site.rs)
 and [blocking worker bridge](src/site/bridge.rs) to the embedded PHP adapter.
 The Python [worker](tests/worker.py) tests the transport. A [C test worker](tests/site.c)
 exercises the web executable's entry point, pool, probes and signals without PHP.
@@ -35,7 +35,7 @@ the target's native linker flags with
 
 ## Start and stop
 
-For a web executable, configure the [pool and deadlines](https://nwidart.github.io/phpc/guides/web-builds/#run-the-executable)
+For a web executable, configure the [pool and deadlines](https://nwidart.github.io/phpc/guides/web/#run-the-executable)
 at launch. All processes must send READY before the server announces its port.
 The `healthcheck` command probes that listener and the entire pool over a Unix
 socket identified by user, executable and bound address. Both ends check the
@@ -75,7 +75,7 @@ compiler. The standalone C supervisor API remains v1 and has no asset table.
 After HTTP validation, exact `GET` and `HEAD` matches bypass worker admission.
 Request body limits and connection deadlines still apply. Response bodies
 borrow the immutable linked bytes. No request path is opened on disk.
-See [asset selection and routing](https://nwidart.github.io/phpc/guides/web-builds/#package-public-assets).
+See [asset selection and routing](https://nwidart.github.io/phpc/guides/web/#package-public-assets).
 
 ## Private stream v1
 

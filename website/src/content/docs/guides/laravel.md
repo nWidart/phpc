@@ -3,13 +3,13 @@ title: Serve a Laravel app
 description: Preview Laravel 13 with Blade and Vite, then run it from a single executable.
 ---
 
-Use a configured Laravel 13 application with the standard `public/index.php` and a standard `bootstrap/app.php` that returns an application. The executable runs that front controller and Laravel's HTTP kernel with embedded PHP on the [Rust HTTP server](../web-builds/). It needs no Artisan server. It can serve the app even when phpc finds zero native functions.
+Use a configured Laravel 13 application with the standard `public/index.php` and a standard `bootstrap/app.php` that returns an application. The executable runs that front controller and Laravel's HTTP kernel with embedded PHP on the [Rust HTTP server](../web/#export-one-executable). It needs no Artisan server. It can serve the app even when phpc finds zero native functions.
 
 For a container build, follow [Docker Compose](../docker/). For a separate Artisan command, use a [PHP directory build](#build-directories-for-php-and-artisan).
 
 ## Check what will ship
 
-Use a clean, trusted production checkout with the [phpc SDK](../../getting-started/install/), Composer 2, PHP, Node 24 and both lockfiles. [Prepare the builder](../web-builds/#prepare-the-builder) on the target OS and architecture. Keep production credentials off the builder. The build needs Composer dependencies installed and Vite assets built. Review the frontend scripts first. In the app root, run
+Use a clean, trusted production checkout with the [phpc SDK](../../getting-started/install/), Composer 2, PHP, Node 24 and both lockfiles. [Prepare the builder](../web/#prepare-the-builder) on the target OS and architecture. Keep production credentials off the builder. The build needs Composer dependencies installed and Vite assets built. Review the frontend scripts first. In the app root, run
 
 ```sh
 composer install --no-dev --classmap-authoritative --no-plugins --no-scripts
@@ -66,7 +66,7 @@ export PHPC_STATE_DIR="$PWD/state"
 ./site --port 8080
 ```
 
-Open [the application](http://127.0.0.1:8080/). Use [server flags](../web-builds/#run-the-executable) to set the address, concurrency and timeouts.
+Open [the application](http://127.0.0.1:8080/). Use [server flags](../web/#run-the-executable) to set the address, concurrency and timeouts.
 
 For a container, set `PHPC_HOST=0.0.0.0`, mount a writable private volume at `PHPC_STATE_DIR`, inject secrets at runtime and install the libraries shown by `ldd ./site` in the matching Linux image. Keep the executable and state on separate mounts.
 
@@ -93,7 +93,7 @@ The skeleton defaults to database sessions. Provide an existing schema and the c
 - To replace that list, pass `--policy ../policy.json` immediately after `--laravel` for audit and after `--trust-laravel` for build. Supply the complete reviewed [modules and exclude lists](../audit/#select-extensionless-scripts-and-omit-unused-resources). The same restrictions on file types and known code dependencies apply. Laravel preparation owns the template mappings.
 - The trusted step copies discovered files and private metadata into temporary storage. It leaves out project `.env` files, writable storage and bootstrap caches, and passes only the builder's PATH to PHP. It runs the [Blade adapter](https://github.com/nWidart/phpc/blob/main/examples/templates/blade.php) and verifies source and generated PHP hashes during [strict packaging](../audit/). The copy isolates ordinary framework writes. Application code still has the build user's permissions and can contact services or bake values into output.
 - The staged bootstrap loads the original bootstrap from the same directory and registers a [view engine adapter](https://github.com/nWidart/phpc/blob/main/examples/frameworks/laravel/bootstrap/compiled-views.php). Packaged views execute as Zend modules at their original logical paths. Eligible application methods can run natively. Framework-specific HTTP optimizations are unnecessary.
-- Rust serves [public assets](../web-builds/#package-public-assets). The default `public/build/manifest.json`, optional version 1 `fonts-manifest.json` and its font stylesheet are readable by Laravel. The JSON files stay private. The audit checks simple literal `@vite` entries, imports and listed outputs against the public inventory. Run the frontend build even for the skeleton's conditional `@vite` directive.
+- Rust serves [public assets](../web/#package-public-assets). The default `public/build/manifest.json`, optional version 1 `fonts-manifest.json` and its font stylesheet are readable by Laravel. The JSON files stay private. The audit checks simple literal `@vite` entries, imports and listed outputs against the public inventory. Run the frontend build even for the skeleton's conditional `@vite` directive.
 
 ## Build directories for PHP and Artisan
 

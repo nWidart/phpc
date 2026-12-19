@@ -256,7 +256,7 @@ These boundaries apply to the embedded runtime. For the launcher, see [Verificat
 ## Internal web worker
 
 The [web adapter](https://github.com/nWidart/phpc/blob/main/src/embedded/web/web.c) is a private link target for a
-dedicated PHP 8.4.29 NTS process. [Web builds](../web-builds/) link the
+dedicated PHP 8.4.29 NTS process. [Web builds](../web/#export-one-executable) link the
 [Rust server](https://github.com/nWidart/phpc/blob/main/server/README.md) and its [worker bridge](https://github.com/nWidart/phpc/blob/main/server/src/site/bridge.rs).
 The [test host](https://github.com/nWidart/phpc/blob/main/tests/fixtures/web/host.c) exercises the same
 [callbacks](https://github.com/nWidart/phpc/blob/main/src/embedded/web/web.h) in isolation. The embedded CLI keeps

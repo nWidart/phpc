@@ -99,14 +99,14 @@ Expect `18` on stdout and `phpc_native_0 native` on stderr. The executable conta
 
 With the SDK installed, run [`phpc serve`](https://nwidart.github.io/phpc/guides/web/) in a Composer project with installed dependencies and built assets. Open the printed URL. Stop with Ctrl-C and restart after edits. Preview reuses unchanged builds. For Laravel, [review the inventory and configure runtime state](https://nwidart.github.io/phpc/guides/web/#preview-laravel) before running `phpc serve --trust-laravel`.
 
-After [installing phpc](https://nwidart.github.io/phpc/getting-started/install/) or [building from source](https://nwidart.github.io/phpc/guides/web-builds/#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
+After [installing phpc](https://nwidart.github.io/phpc/getting-started/install/) or [building from source](https://nwidart.github.io/phpc/guides/web/#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
 
 ```sh
 phpc build --web -o ./site
 ./site
 ```
 
-Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](https://nwidart.github.io/phpc/guides/web-builds/#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](https://nwidart.github.io/phpc/guides/web-builds/) for entry selection, limitations and the HTTP smoke test. To build and serve with only Docker installed, use the [Compose starter](https://nwidart.github.io/phpc/guides/docker/#start-an-existing-app-with-compose) or [paired images](https://nwidart.github.io/phpc/guides/docker/#pin-both-images).
+Open [localhost on port 8000](http://127.0.0.1:8000/). The executable contains the HTTP server, a pool of reusable PHP workers and [public assets](https://nwidart.github.io/phpc/guides/web/#package-public-assets) from the entry directory. Copy just the executable to a compatible host. See [web builds](https://nwidart.github.io/phpc/guides/web/#export-one-executable) for entry selection, limitations and the HTTP smoke test. To build and serve with only Docker installed, use the [Compose starter](https://nwidart.github.io/phpc/guides/docker/#start-an-existing-app-with-compose) or [paired images](https://nwidart.github.io/phpc/guides/docker/#pin-both-images).
 
 ## Package an application
 
@@ -120,7 +120,7 @@ Each guide lists the inputs, the commands and the runtime settings.
 
 ## Tradeoffs
 
-- **Experimental web server.** [`build --web`](https://nwidart.github.io/phpc/guides/web-builds/) serves concurrent requests with a bounded pool of PHP processes. Rust serves packaged assets while PHP is busy. See [tested Laravel versions and limitations](https://nwidart.github.io/phpc/guides/laravel/#tested-scope). The [Laravel pool benchmark](benchmarks/laravel/pool.md) uses a separate harness.
+- **Experimental web server.** [`build --web`](https://nwidart.github.io/phpc/guides/web/#export-one-executable) serves concurrent requests with a bounded pool of PHP processes. Rust serves packaged assets while PHP is busy. See [tested Laravel versions and limitations](https://nwidart.github.io/phpc/guides/laravel/#tested-scope). The [Laravel pool benchmark](benchmarks/laravel/pool.md) uses a separate harness.
 - **Little native code in typical apps.** Most application and framework code runs in Zend at stock speed.
 - **Tiny calls get slower.** A native call costs more than a few PHP operations, so very short loops lose.
 - **Slow first launch with the macOS launcher.** `phpc standalone` without `--embedded` unpacks a PHP runtime on first launch, which took 1.9 s.

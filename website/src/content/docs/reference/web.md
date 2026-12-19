@@ -7,46 +7,58 @@ description: Listener and worker defaults, HTTP limits, routing, readiness and s
 
 ## Preview
 
-`phpc serve` finds the closest ancestor with `composer.json`, starting in the current directory. It binds to loopback and passes its own port and worker count regardless of server environment variables. Only `--port` and `--workers` from the table below apply to preview.
+`phpc serve` binds to loopback and passes its own port and worker count regardless of server environment variables. Only `--port` and `--workers` from the table below apply to preview.
 
-`--entry` and `--public-root` resolve from the project root. Preview requires an explicit choice when both `public/index.php` and `index.php` exist. With only `--public-root DIR` it uses `DIR/index.php`. An export with no entry prefers `public/index.php`.
-
-The [preview cache](../../guides/web/#local-cache) holds executables under `$XDG_CACHE_HOME/phpc-serve` or `$HOME/.cache/phpc-serve`. Changed build inputs invalidate the cache. A failed rebuild stops startup.
+The guide covers how preview [selects the project root, entry and public root](../../guides/web/#select-inputs-and-export) and how the [preview cache](../../guides/web/#local-cache) works.
 
 ## Executable options
 
-Command-line flags override the environment. Timeouts use positive integer milliseconds.
+Command-line flags override the environment. Timeouts use positive integer milliseconds. The startup deadline covers the entire pool.
 
 | Flag | Environment | Default | Meaning |
 | --- | --- | --- | --- |
 | `--host IP` | `PHPC_HOST` | `127.0.0.1` | Numeric IPv4 or IPv6 address |
-| `--port PORT` | `PORT` | 8000 | 0 selects a free port, otherwise 1–65535 |
+| `--port PORT` | `PORT` | `8000` | 0 asks the OS for a free port, otherwise 1–65535 |
 | `--workers N` | `PHPC_WORKERS` | 2 | 1–64 PHP processes |
 | `--queue N` | — | 16 | 0–1024 extra waiting requests |
 | `--timeout-ms N` | — | 30000 | Connection deadline from accept, including queue time |
 | `--queue-timeout-ms N` | — | Connection timeout | Maximum wait for a worker |
 | `--drain-timeout-ms N` | — | 5000 | Shutdown grace period |
-| `--max-requests N` | — | Unlimited | Retire each worker after N completed exchanges |
+| `--max-requests N` | — | Unlimited | A positive N retires each worker after N completed exchanges |
 | `--trusted-proxy IP` | — | None | One trusted peer for forwarded origin and client address |
 
-The listener strips forwarding headers before PHP. A trusted proxy must supply a single valid `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Missing or malformed values from that peer cause HTTP 400. See [proxy configuration](../../guides/web-operations/#establish-the-public-origin).
+Each worker process has its own PHP runtime and memory usage.
+
+The listener strips forwarding headers before PHP. For a single trusted peer, set `--trusted-proxy` and [configure the proxy](../../guides/web-operations/#establish-the-public-origin) to supply the public origin and client address. That peer must supply a single valid `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Forwarded-For`. Missing or malformed values from that peer cause HTTP 400.
+
+The guide shows how to [run the executable](../../guides/web/#run-the-executable) and deploy it.
+
+## Request handling
+
+The [Rust supervisor](https://github.com/nWidart/phpc/blob/main/server/README.md) owns the only TCP listener. It starts the same executable for each [PHP worker](../../guides/executable/#internal-web-worker) with a separate inherited Unix socket. PHP request startup and shutdown run for every exchange, including an ordinary `exit`. A failed process is reaped and replaced in the background. The supervisor never resends a dispatched request, even when no response has reached the client. A failed response may follow a completed database write.
+
+For a Composer entry at `public/index.php`, `SCRIPT_FILENAME` is `/__phpc__/public/index.php` and `SCRIPT_NAME` is `/index.php`. `REQUEST_URI` keeps the original escapes and query. The worker derives `PATH_INFO` and `PHP_SELF` from the decoded public path. All dynamic requests execute that same entry.
 
 ## Routing and limits
 
-Rust serves exact `GET` and `HEAD` matches for packaged CSS, JavaScript, images and fonts. The entry directory is the default public root. [Asset selection](../../guides/web-builds/#package-public-assets) excludes hidden paths, symlinks, PHP files and uploads. Vite manifests stay private. All other requests go to the same PHP entry, including missing assets. The app decides which routes return 404.
+Rust serves exact, case-sensitive `GET` and `HEAD` matches for [packaged public assets](../../guides/web/#package-public-assets) directly, even while PHP is busy. It ignores the query and decodes the path once, so spaces can be written as `%20`. It never resolves traversal segments, collapses slashes or treats encoded separators as directories. A static response carries the media type, byte length and `X-Content-Type-Options: nosniff`. A `HEAD` response has the same length and no body.
 
-Dynamic requests buffer up to 8 MiB of decoded input and stream up to 64 MiB of output. PHP upload and POST limits also apply. Workers need writable temporary space.
+Other methods and unmatched paths, including missing images and dotted routes such as `/report.v2`, go to the configured entry. The application decides when to return 404. The server never looks for a file in its launch directory or chooses another PHP script from the URL.
+
+For dynamic requests the admission limit is the worker count plus the queue size. Waiting requests get the next available worker in order. A worker buffers up to 8 MiB of decoded request body before entering PHP and streams up to 64 MiB of response data. PHP upload and POST limits also apply. Workers need a writable system temporary directory for multipart uploads.
 
 | Outcome | Behavior |
 | --- | --- |
-| Queue full or wait expired | 503 before dispatch |
-| Worker failure or timeout before headers | Possible 502 or 504 respectively |
-| Failure during streaming | Connection closes with an incomplete response |
+| Full pool and queue, or wait expired | 503 before dispatch |
+| Worker failure or dispatch timeout before headers | Possible 502 or 504 respectively |
+| Failure or timeout during streaming | Connection closes with an incomplete response, without a successful final chunk |
 
-The supervisor replaces failed workers and never retries a dispatched request. A failed response may follow a completed database write.
+See the [failure behavior](https://github.com/nWidart/phpc/blob/main/server/README.md#capacity-and-failure-behavior) for details.
 
 ## Readiness and shutdown
 
-For `./site --port 8080`, the matching probe is `./site healthcheck --port 8080`. It uses a private Unix socket and requires the same executable, user, host and actual port. Exit status zero means the listener and all workers are ready. Busy workers count as ready. The probe never runs the application. The app owns the `/healthcheck` URL.
+Readiness includes PHP startup and image verification. Binding or worker startup failures exit with a diagnostic on stderr before announcing readiness.
 
-On SIGTERM or Ctrl-C, the listener stops accepting requests. Waiting requests receive 503. Active responses have until the earlier of the connection and drain deadlines to finish.
+For `./site --port 8080`, the matching probe is `./site healthcheck --port 8080`. It uses a private Unix socket and requires no HTTP client. It requires the same executable, user, host and actual port. Exit status zero means the listener and all workers are ready. Busy workers count as ready. A worker awaiting replacement makes the probe fail, even while other workers can serve traffic. The probe never runs the application. The app owns the `/healthcheck` URL.
+
+On SIGTERM or Ctrl-C, the listener stops accepting requests and health checks stop. Waiting requests receive 503. Active responses have until the earlier of the connection and drain deadlines to finish. The supervisor kills and reaps remaining workers before exiting.
