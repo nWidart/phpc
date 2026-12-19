@@ -65,7 +65,7 @@ Every response must match byte for byte, excluding `Date`. Cookie values and exp
 
 ## Compare with PHP-FPM
 
-Serve the built `app/public/index.php` from the output directory with PHP-FPM behind a proxy, using the same environment as the runner's `Server` class and the same PHP build. Pass its base URL to both commands. `verify` then also compares status, `Content-Type`, `Location`, `X-Echo` and body with the fresh executable. `measure` times it with the same clients, independent of `--workers`, so size its pool to match.
+Serve the built `app/public/index.php` from the output directory with PHP-FPM behind a proxy, using the same environment as the runner's `Server` class and the same PHP build. Pass its base URL to both commands. `verify` then also compares status, `Content-Type`, `Location`, `X-Echo` and body with the fresh executable, ignoring header order. `measure` times it with the same clients, independent of `--workers`, so size its pool to match.
 
 ```sh
 python3 benchmarks/web/workers/run.py verify "$out" --external fpm=http://127.0.0.1:8080
