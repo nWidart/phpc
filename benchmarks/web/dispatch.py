@@ -160,15 +160,19 @@ def link(sdk, work, live, v, app, storage=()):
 
 
 def selection(live, work):
-    # Train once on GCC CALL. Keep the module order and names fixed for both
-    # builds, then verify both relocated binaries again after removing sources.
-    with server(live, "call", "laravel", 1, trace=True) as port:
-        check_response(port, "json")
-    lines = (live / "call laravel.log").read_text().splitlines()
-    validate_trace("json", lines)
+    # Keep training manifests out of the measured servers' state. Capture
+    # startup and a return to the same route after Laravel has written caches.
+    modules = []
+    for phase in ("first", "repeat"):
+        log = work / f"{phase}.log"
+        env = dict(environment(work / "training"), PHPC_TRACE="1", PHPC_VM_TRACE="1")
+        with serve([live / "call laravel", "--port", "0", "--workers", "1"], live, env, log) as port:
+            check_response(port, "json")
+        lines = log.read_text().splitlines()
+        validate_trace("json", lines)
+        modules.extend(line for line in lines if line.startswith("phpc_vm "))
     trace = work / "json.trace"
-    modules = [line for line in lines if line.startswith("phpc_vm ")]
-    trace.write_text("".join(line + "\n" for line in modules))
+    trace.write_text("\n".join(sorted(set(modules))) + "\n")
     return trace, len(set(modules))
 
 
@@ -241,7 +245,7 @@ def preflight(live, cases, variants):
             trace = (live / f"{v} {app}.log").read_text().splitlines()
             proof = validate_trace(case, trace)
             if proofs.setdefault(case, proof) != proof:
-                raise ValueError(f"{case}: inconsistent traces")
+                raise ValueError(f"{case}: {v} trace {proof} differs from {proofs[case]}")
     return proofs
 
 
@@ -324,6 +328,8 @@ def main():
         report.update(system=platform.platform(), cpus=os.cpu_count(), rounds=args.rounds,
                       orders=orders, warmup=args.warmup, measurements=[],
                       proofs=preflight(live, cases, orders[0]))
+        if args.storage:
+            report["repeat_proofs"] = preflight(live, cases, orders[0])
         raw = stack.enter_context(args.raw.open("x")) if args.raw else None
         report["start"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         for workers in ((1,) if args.storage else (1, 4)):
