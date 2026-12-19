@@ -129,14 +129,21 @@ class Reports(unittest.TestCase):
                 ('spl-interfaces', 120, 0, 0), ('string-functions', 153, 0, 0),
                 ('unicode-text', 146, 0, 0), ('zend-enums', 123, 0, 21),
                 ('zend-exceptions', 124, 0, 11), ('zend-generators', 152, 1, 3),
-                ('zend-types', 145, 3, 0)):
+                ('zend-types', 145, 3, 0), ('array-transforms', 160, 0, 0),
+                ('class-semantics', 119, 0, 29), ('date-arithmetic', 124, 0, 0),
+                ('dom-nodes', 140, 0, 0), ('language-values', 128, 0, 12),
+                ('lazy-objects', 142, 0, 0), ('property-hooks', 89, 0, 58),
+                ('reflection-api', 136, 0, 0), ('spl-iterators', 142, 0, 0),
+                ('sqlite-values', 74, 0, 0), ('string-formats', 148, 0, 0),
+                ('trait-composition', 137, 0, 14), ('zend-dimensions', 123, 0, 22),
+                ('zend-invocation', 99, 2, 47), ('zend-names', 113, 0, 32)):
             for outcome, count in (('pass', passes), ('expectation_only', differences),
                                    ('harness_error', incomplete)):
                 mode = 'PASS' if outcome == 'pass' else 'FAIL'
                 for i in range(count):
                     rows.append(dict(test=f'{name}-{outcome}-{i}.phpt', selection=name,
                                      outcome=outcome, run='PASS', vm=mode, embedded=mode, unexpected=False))
-        self.census(rows, 3027, 3008)
+        self.census(rows, 4903, 4882)
         for version, count in (('8.3', 156), ('8.4', 161)):
             self.write(f'compatibility-php-{version}/gate.json',
                        dict(status='ok', suites=dict(local=dict(regressions=[])), checks={}))
@@ -144,11 +151,13 @@ class Reports(unittest.TestCase):
                        results=[dict(test=f'local-{i}.phpt', status='PASS') for i in range(count)]))
         page = render('compatibility', self.root, 'success')
         census, offline = page.split('Offline checks · local suite executions')
-        for label in ('3,008 / 21,720', '13.849%', '3,008 / 3,027', '99.372%', '3,132 distinct reviewed',
-                      '18,588 unmeasured', 'Exceptions and regressions (124)', 'bcmath-values-harness_error-0.phpt',
+        for label in ('4,882 / 21,720', '22.477%', '4,882 / 4,903', '99.572%', '5,222 distinct reviewed',
+                      '16,498 unmeasured', 'Exceptions and regressions (340)', 'bcmath-values-harness_error-0.phpt',
                       'stdlib</td><td>56</td><td>54</td><td>2</td><td>0</td><td>0',
                       'language-classes</td><td>149</td><td>112</td><td>1</td><td>36</td><td>0',
                       'zend-types</td><td>148</td><td>145</td><td>3</td><td>0</td><td>0',
+                      'zend-invocation</td><td>148</td><td>99</td><td>2</td><td>47</td><td>0',
+                      'zend-invocation-expectation_only-1.phpt', 'property-hooks-harness_error-57.phpt',
                       'zend-enums-harness_error-20.phpt', 'reflection-members-expectation_only-3.phpt',
                       'reflection-symbols</td><td>103</td><td>102</td><td>1</td><td>0</td><td>0',
                       'phpc-8.4.29-linux-aarch64-v2', 'a' * 40, 'b' * 40):

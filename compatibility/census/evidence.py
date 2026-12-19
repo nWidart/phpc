@@ -123,6 +123,73 @@ SELECTIONS = {
         HERE.parent / "shards/zend-types/php-8.4.29.sha256", 148, 30, (1,),
         "750b73d4be59153966184b6a35e82606152b4438f7afa8d4d63085cb5f2e7e4d",
         ("Zend/tests/type_declarations/", "Zend/tests/return_types/")),
+    "array-transforms": Selection(
+        HERE.parent / "shards/array-transforms/php-8.4.29.sha256", 160, 30, (1,),
+        "9faa43e1e62e2bd431cc5e968133d3b8de4c8323779a661980ebb7694f3b19d5",
+        ("ext/standard/tests/array/",)),
+    "class-semantics": Selection(
+        HERE.parent / "shards/class-semantics/php-8.4.29.sha256", 148, 30, (1,),
+        "b76132f6f4ef3f616a413a1f9a1b07ab14aebae96d1a03bb1aada67318fc5e1a",
+        ("tests/classes/",)),
+    "date-arithmetic": Selection(
+        HERE.parent / "shards/date-arithmetic/php-8.4.29.sha256", 124, 30, (1,),
+        "a6355db49e0fbe3350d9a3e5cd4d8f7c626730cdfaf2dbf494fca8ec194b91ac",
+        ("ext/date/tests/",)),
+    "dom-nodes": Selection(
+        HERE.parent / "shards/dom-nodes/php-8.4.29.sha256", 140, 30, (1,),
+        "36a7b2c164761a0a1c428d7d246ce41ff6ba5932fc83e14f80105c361ad7d015",
+        ("ext/dom/tests/",)),
+    "language-values": Selection(
+        HERE.parent / "shards/language-values/php-8.4.29.sha256", 140, 30, (1,),
+        "0a4d79cab2cfda88c5542b6cdacc5f9fdc1b95edae8c38e209e9ac2fb7a9aa42",
+        ("tests/lang/", "tests/output/")),
+    "lazy-objects": Selection(
+        HERE.parent / "shards/lazy-objects/php-8.4.29.sha256", 142, 30, (1,),
+        "ebe84fb83a41ee33c26aed093893facac282e1d06cd372dcd758b76470244357",
+        ("Zend/tests/lazy_objects/",)),
+    "property-hooks": Selection(
+        HERE.parent / "shards/property-hooks/php-8.4.29.sha256", 147, 30, (1,),
+        "e4eafadc71e8c1b6a3655f12938eb9574bc2f2a1ebe6af66c0b3cfc95ecba577",
+        ("Zend/tests/property_hooks/", "Zend/tests/asymmetric_visibility/")),
+    "reflection-api": Selection(
+        HERE.parent / "shards/reflection-api/php-8.4.29.sha256", 136, 30, (1,),
+        "520ba255431e76612b5f8a0231280af9dc87a90538102d6e60fa9d954146ccd3",
+        ("ext/reflection/tests/",)),
+    "spl-iterators": Selection(
+        HERE.parent / "shards/spl-iterators/php-8.4.29.sha256", 142, 30, (1,),
+        "d528db455c38b2417c738b6ed928685b21e37e745b9644f1a6c5c53a6d0fbaf5",
+        ("ext/spl/tests/",)),
+    "sqlite-values": Selection(
+        HERE.parent / "shards/sqlite-values/php-8.4.29.sha256", 74, 30, (1,),
+        "0ebf544b240ea8281ff91ef0629dc50910d6361d017f224478acb6e02fdc1fe6",
+        ("ext/sqlite3/tests/", "ext/pdo_sqlite/tests/")),
+    "string-formats": Selection(
+        HERE.parent / "shards/string-formats/php-8.4.29.sha256", 148, 30, (1,),
+        "7d0c0cab90e8c9e476fd1332c4ba111f6341e00f7d3275a81b797ebe9a07a931",
+        ("ext/standard/tests/strings/",)),
+    "trait-composition": Selection(
+        HERE.parent / "shards/trait-composition/php-8.4.29.sha256", 151, 30, (1,),
+        "310c07817e9ccb70fda525d078007d8e91ab18191d61b8c02f8376f81aa53def",
+        ("Zend/tests/traits/", "Zend/tests/attributes/override/")),
+    "zend-dimensions": Selection(
+        HERE.parent / "shards/zend-dimensions/php-8.4.29.sha256", 145, 30, (1,),
+        "9a57d99a5eb69e240ca8c4d68bd719c314363633c22b743e876ac55938c6a429",
+        ("Zend/tests/",)),
+    "zend-invocation": Selection(
+        HERE.parent / "shards/zend-invocation/php-8.4.29.sha256", 148, 30, (1,),
+        "f45601fd8010d122c3b5d2666209d83adb49021f1a985366ee624e8b6381f1b1",
+        ("Zend/tests/",)),
+    "zend-names": Selection(
+        HERE.parent / "shards/zend-names/php-8.4.29.sha256", 145, 30, (1,),
+        "817a00252e3fcef9857113123411e3a9b0fb5042c2ba446960725632e7d4d1c8",
+        ("Zend/tests/",)),
+}
+# These three selections partition direct children of Zend/tests in priority
+# order. An invocation mentioning an offset belongs to the first group.
+ZEND_TOPICS = {
+    "zend-dimensions": r"array|offset|assign|isset|unset|list|foreach|key|dim",
+    "zend-invocation": r"function|arg|call|closure|variadic|param|reference|method|ref_",
+    "zend-names": r"^(ns_|namespace|const|use_|lsb_|self_)",
 }
 LEGACY = {"upstream", "stdlib"}
 MODES = ("run", "vm", "embedded")
@@ -160,6 +227,13 @@ def reviewed(name, version, pins):
             require(all(prefix.endswith("/") for prefix in policy.scopes)
                     and path.startswith(policy.scopes),
                     f"out-of-scope pin for {name}: {path}")
+        if name in ZEND_TOPICS:
+            parent, _, filename = path.rpartition("/")
+            owner = next((topic for topic, pattern in ZEND_TOPICS.items()
+                          if re.search(pattern, filename, re.I)), None)
+            require(parent == "Zend/tests" and owner == name, f"out-of-scope pin for {name}: {path}")
+        if name == "dom-nodes":
+            require(path.rpartition("/")[0] == "ext/dom/tests", f"out-of-scope pin for {name}: {path}")
         if name == "zend-exceptions":
             parent, _, filename = path.rpartition("/")
             require(parent + "/" in policy.scopes

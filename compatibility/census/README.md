@@ -58,7 +58,8 @@ selections for the same release. The [90-case selection](../upstream/README.md),
 [standard strings](../shards/standard-strings/README.md),
 [Zend objects](../shards/zend-objects/README.md) and the six additions in
 the [twelve-report snapshot](#twelve-report-snapshot) require 8.4.29.
-The [next fourteen selections](#twenty-six-report-snapshot) also require 8.4.29.
+The [next fourteen](#twenty-six-report-snapshot) and
+[latest fifteen](#forty-one-report-snapshot) also require 8.4.29.
 The [64-case selection](../stdlib/README.md#compare-runtime-baselines)
 supports both releases. All require the SDK CLI baseline, full v2 registry,
 relocatable VM and linked embedded execution. Keep raw reports, provenance
@@ -152,6 +153,63 @@ failures from harness errors. The `sdk-full` profile measures agreement
 across run, VM execution and linked embedded execution on one SDK.
 
 ## PHP 8.4.29 frozen result
+
+### Forty-one-report snapshot
+
+On 2026-12-19 the frozen macOS arm64 build matched **4,882 of 21,720
+release paths (22.476980%)** across all three modes.
+That clears the 4,344-match threshold by 538 tests. Tested agreement
+was **4,882 of 4,903 (99.571691%)**.
+Another 16,498 paths remain unmeasured. This measures strict agreement
+on reviewed release tests. It cannot estimate support for untested
+features or the proportion of code compiled natively.
+
+| Selection | Distinct paths | Strict passes | Expectation only | Failed before VM and embedded execution |
+| --- | ---: | ---: | ---: | ---: |
+| [First 26](#twenty-six-report-snapshot) | 3,132 | 3,008 | 19 | 105 |
+| [array-transforms](../shards/array-transforms/README.md) | 160 | 160 | 0 | 0 |
+| [class-semantics](../shards/class-semantics/README.md) | 148 | 119 | 0 | 29 |
+| [date-arithmetic](../shards/date-arithmetic/README.md) | 124 | 124 | 0 | 0 |
+| [dom-nodes](../shards/dom-nodes/README.md) | 140 | 140 | 0 | 0 |
+| [language-values](../shards/language-values/README.md) | 140 | 128 | 0 | 12 |
+| [lazy-objects](../shards/lazy-objects/README.md) | 142 | 142 | 0 | 0 |
+| [property-hooks](../shards/property-hooks/README.md) | 147 | 89 | 0 | 58 |
+| [reflection-api](../shards/reflection-api/README.md) | 136 | 136 | 0 | 0 |
+| [spl-iterators](../shards/spl-iterators/README.md) | 142 | 142 | 0 | 0 |
+| [sqlite-values](../shards/sqlite-values/README.md) | 74 | 74 | 0 | 0 |
+| [string-formats](../shards/string-formats/README.md) | 148 | 148 | 0 | 0 |
+| [trait-composition](../shards/trait-composition/README.md) | 151 | 137 | 0 | 14 |
+| [zend-dimensions](../shards/zend-dimensions/README.md) | 145 | 123 | 0 | 22 |
+| [zend-invocation](../shards/zend-invocation/README.md) | 148 | 99 | 2 | 47 |
+| [zend-names](../shards/zend-names/README.md) | 145 | 113 | 0 | 32 |
+| All 41 reports | 5,222 | 4,882 | 21 | 319 |
+
+The [frozen import](#reproduce-the-frozen-import) covers 5,230 rows.
+The eight upstream and stdlib overlaps still count once. The additional
+2,090 cases are disjoint from each other and all earlier paths. All
+matched stock in `phpc run`. The two closure dumps in `zend-invocation`
+satisfied their expectations but printed different string lengths after
+relocation. Both remain strict failures. The
+[closure dump follow-up](https://github.com/nWidart/phpc/issues/308)
+will check each reported length against the actual bytes.
+
+The original [string formatting report](../shards/string-formats/README.md)
+recorded 146 matches. Two stock expectations failed before any candidate
+ran. After the [matcher correction](https://github.com/nWidart/phpc/issues/304)
+for literal percent pairs and a control byte, all 148 unchanged cases ran
+again on the same compiler and SDK. Only those two results changed.
+The table counts the complete rerun once and preserves the original
+4,880-match result separately.
+
+Of the 214 new incomplete comparisons, 213 reproduced the stock
+diagnostic during VM packing and failed to link. The
+[diagnostic follow-up](https://github.com/nWidart/phpc/issues/309)
+will compare full link output beyond the CI previews. On the remaining case,
+`Zend/tests/ns_080.phpt`, stock printed `hi` and exited successfully.
+Both source-free builds explicitly rejected the trailing
+[`__halt_compiler()` payload](https://github.com/nWidart/phpc/issues/298).
+No incomplete case earns credit. The distributed Linux check evaluates
+the current compiler separately.
 
 ### Twenty-six-report snapshot
 
@@ -324,6 +382,7 @@ earlier sidecar intact.
 | `six-provenance.json` | All four above plus `standard-strings`, `zend-objects` |
 | `twelve-preflight-provenance.json` | All six above plus `date-values`, `language-classes`, `reflection-symbols`, `spl-collections`, `standard-math`, `bcmath-values` |
 | `preflight24-provenance.json` | All twelve above plus the fourteen additions in the [26-report snapshot](#twenty-six-report-snapshot) |
+| `fixed45-provenance.json` | All 26 above plus the fifteen additions in the [41-report snapshot](#forty-one-report-snapshot). Hash `string-formats-fixed.json` under `string-formats` and preserve the original report separately. |
 
 Run the following in Bash with `repo` and `private` set as above. The
 ledger checks identity against the original result and recomputes strict
@@ -368,10 +427,19 @@ for name in array-functions dom-modern json-filter object-serialization reflecti
     claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
 done
 check_snapshot preflight24-provenance.json
+for name in array-transforms class-semantics date-arithmetic dom-nodes language-values \
+            lazy-objects property-hooks reflection-api spl-iterators sqlite-values \
+            string-formats trait-composition zend-dimensions zend-invocation zend-names; do
+    file="$private/$name.json"
+    if [[ $name == string-formats ]]; then file="$private/string-formats-fixed.json"; fi
+    reports+=(--report "$name" "$file")
+    claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
+done
+check_snapshot fixed45-provenance.json
 ~~~
 
 Compare each ledger summary with the preceding census counts, verified
-coverage and tested agreement. The five imports use the same release
+coverage and tested agreement. The six imports use the same release
 and SDK identity. Keep Linux results separate from this macOS snapshot.
 
 ## Register a reviewed selection

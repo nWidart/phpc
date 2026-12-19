@@ -46,7 +46,7 @@ class ReviewedTests(unittest.TestCase):
     def test_registered_selections_and_overlaps(self):
         data = self.census()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(len(data["results"]), 3132)
+        self.assertEqual(len(data["results"]), 5222)
         owners = {row["test"]: row["selection"] for row in data["results"]}
         for row in self.inputs["upstream"]:
             self.assertEqual(owners[row["test"]], "upstream")
@@ -57,7 +57,7 @@ class ReviewedTests(unittest.TestCase):
         self.assertLessEqual(reviewed.REJECTIONS | reviewed.DUMPS.keys(), self.pins.keys())
         self.assertLessEqual(reviewed.PARSE_ERRORS, reviewed.REJECTIONS)
         self.assertFalse(reviewed.REJECTIONS.intersection(reviewed.DUMPS))
-        self.assertNotIn("/private", json.dumps(data))
+        self.assertNotIn("/private/", json.dumps(data))
 
     def test_missing_selection_row_or_revision_fails_closed(self):
         raw = self.reports()
@@ -91,9 +91,16 @@ class ReviewedTests(unittest.TestCase):
             self.census()
 
     def rejection(self, path, kind, line):
+        if path == reviewed.HALT_PAYLOAD:
+            refusal = r"exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\n'"
+            return dict(status="FAIL", stock_exit=0, run="PASS", vm="FAIL", embedded="FAIL",
+                        reason=f"vm pack {refusal} | embedded link {refusal}")
         entry = Path(path).with_suffix(".php")
         message = reviewed.DIAGNOSTICS.get(path, (None, "message"))[1]
         output = f"\n{kind} error: {message} in /tmp/phpt-abcdefgh/work/{entry} on line {line}\n".encode()
+        if path in reviewed.MULTI_LOCATION:
+            location = f"/tmp/phpt-abcdefgh/work/{entry}"
+            output = reviewed.MULTI_LOCATION[path].replace("<entry>", location).encode()
         error = f"exit 255, stdout {output!r}, stderr b''"
         return dict(status="FAIL", stock_exit=255, run="PASS", vm="FAIL", embedded="FAIL",
                     pack_diagnostic="MATCH", reason=f"vm pack {error} | embedded link {error}")
@@ -108,12 +115,15 @@ class ReviewedTests(unittest.TestCase):
                 size, prefix = reviewed.VALUE_DUMPS[path]
                 value = prefix + str(name)
                 if prefix == "{closure:":
-                    value += ":10}" if entry.name == "callable_001.php" else ":3}"
+                    value += reviewed.CLOSURE_SUFFIXES[path]
                 if prefix.startswith("Method "):
                     value = f"{prefix} {{\n  @@ {name}"
                     size += len(str(name)) - len(str(virtual))
                 else:
                     size = len(value)
+                if path in reviewed.CLOSURE_FILES:
+                    return (exit_code, (f'string({size}) "{value}"\n  ["file"]=>\n'
+                                        f'  string({len(str(name))}) "{name}"\n').encode(), b"")
                 return exit_code, f'string({size}) "{value}"\n'.encode(), b""
             return exit_code, (f'string({len(str(name))}) "{name}"\n' * 2).encode(), b""
 
@@ -138,12 +148,12 @@ class ReviewedTests(unittest.TestCase):
         self.pins.update({f"other-{i}.phpt": "a" * 64 for i in range(21720 - len(self.pins))})
         data = self.census()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["counts"]["unmeasured"], 18588)
-        self.assertEqual(data["counts"]["harness_error"], 105)
-        self.assertEqual(data["counts"]["expectation_only"], 19)
-        self.assertEqual(data["verified_coverage"], evidence.ratio(3008, 21720))
-        self.assertEqual(data["tested_agreement"], evidence.ratio(3008, 3027))
-        self.assertNotIn("/private", json.dumps(data))
+        self.assertEqual(data["counts"]["unmeasured"], 16498)
+        self.assertEqual(data["counts"]["harness_error"], 319)
+        self.assertEqual(data["counts"]["expectation_only"], 21)
+        self.assertEqual(data["verified_coverage"], evidence.ratio(4882, 21720))
+        self.assertEqual(data["tested_agreement"], evidence.ratio(4882, 4903))
+        self.assertNotIn("/private/", json.dumps(data))
         self.assertNotIn("/tmp/", json.dumps(data))
         failed = next(row for row in self.inputs["zend-calls"] if row["test"] in reviewed.REJECTIONS)
         original = failed["reason"]
@@ -189,13 +199,34 @@ class ReviewedTests(unittest.TestCase):
                                dict(reason="vm stdout byte 3, other | embedded stdout byte 3, other")):
                     self.assertFalse(reviewed.accepted(dict(row, **change), "expectation_only"))
 
+    def test_halt_compiler_refusal_is_specific_to_the_unexecuted_payload(self):
+        path = "Zend/tests/ns_080.phpt"
+        row = dict(test=path, **self.rejection(path, None, None))
+        self.assertTrue(reviewed.accepted(row, "harness_error"))
+        for change in (dict(test="Zend/tests/ns_081.phpt"), dict(stock_exit=255),
+                       dict(run="FAIL"), dict(pack_diagnostic="MATCH"),
+                       dict(reason=row["reason"].replace("cannot pack", "error")),
+                       dict(reason=row["reason"].replace("exit 1", "exit 2", 1))):
+            self.assertFalse(reviewed.accepted(dict(row, **change), "harness_error"))
+
+    def test_multiple_locations_must_match_the_same_source(self):
+        for path in reviewed.MULTI_LOCATION:
+            row = dict(test=path, **self.rejection(path, "Fatal", 3))
+            self.assertTrue(reviewed.accepted(row, "harness_error"))
+            for before, after in (("/work/", "/edit/"), ("Fatal", "Other"), (" on line ", " at ")):
+                changed = row["reason"].replace(before, after)
+                self.assertFalse(reviewed.accepted(dict(row, reason=changed), "harness_error"))
+            pack = row["reason"].partition(" | ")[0].replace("abcdefgh", "12345678", 1)
+            changed = pack + " | " + pack.replace("vm pack", "embedded link", 1)
+            self.assertFalse(reviewed.accepted(dict(row, reason=changed), "harness_error"))
+
     def test_expanded_gate_rejects_changed_previews_even_when_both_targets_agree(self):
-        for path, (line, message) in reviewed.DIAGNOSTICS.items():
+        for path, (line, _) in reviewed.DIAGNOSTICS.items():
             kind = "Parse" if path in reviewed.PARSE_ERRORS else "Fatal"
             row = dict(test=path, **self.rejection(path, kind, line))
             with self.subTest(path=path):
                 self.assertTrue(reviewed.accepted(row, "harness_error"))
-                for before, after in ((message, "other"), (f"line {line}", "line 0"),
+                for before, after in (("error: ", "error: other "), (f"line {line}", "line 0"),
                                       (".php on", ".phpx on"), (kind, "Other")):
                     changed = dict(row, reason=row["reason"].replace(before, after))
                     self.assertFalse(reviewed.accepted(changed, "harness_error"))
@@ -207,6 +238,10 @@ class ReviewedTests(unittest.TestCase):
                                       ("stdout", "stderr")):
                     changed = dict(row, reason=row["reason"].replace(before, after))
                     self.assertFalse(reviewed.accepted(changed, "expectation_only"))
+                if path in reviewed.CLOSURE_FILES:
+                    length = len("/__phpc__/" + Path(path).with_suffix(".php").name)
+                    reason = row["reason"].replace(f"string({length}", "string(00")
+                    self.assertFalse(reviewed.accepted(dict(row, reason=reason), "expectation_only"))
                 self.assertFalse(reviewed.accepted(dict(row, stock_exit=1), "expectation_only"))
 
     def test_new_difference_is_a_regression_even_with_matching_expectation(self):

@@ -135,8 +135,8 @@ SHA-256 against the build output and load it with
 the resulting `census.json` with the hosted artifact, including fingerprints.
 
 Registration in the [census policy](../census/evidence.py)
-automatically expands CI. The [26 selections](../census/README.md#twenty-six-report-snapshot)
-submit 3,140 rows covering 3,132 distinct paths. Upstream owns all eight
+automatically expands CI. The [41 selections](../census/README.md#forty-one-report-snapshot)
+submit 5,230 rows covering 5,222 distinct paths. Upstream owns all eight
 cases shared with stdlib. The result
 depends on the tested build. Each submission must cover its complete selection
 with the same compiler, revision and SDK identity. Keep this Linux result
@@ -164,6 +164,16 @@ checks the Linux staging directory length and the virtual byte count.
 The previews can truncate a method description before its filename.
 They cannot establish equality beyond the preview. Review the individual
 case before changing an exception.
+
+The latest fifteen selections add 213 cases with matching stock pack
+diagnostics and link failures. The two diagnostics that mention the
+filename twice must use the same staged path in both locations. Two
+closure dumps include both the closure name and the filename length
+in the Linux preview. The gate checks both byte counts. One valid PHP
+script, [ns_080](https://github.com/nWidart/phpc/issues/298), has an
+explicit packaging limitation. The gate accepts only the recorded
+payload refusal on both targets after a successful stock and run
+comparison. This remains an incomplete comparison with zero credit.
 
 ## Reproduce the matrix
 
