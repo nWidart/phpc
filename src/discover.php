@@ -42,12 +42,28 @@ function checkPath(string $file): void {
 }
 
 function addFile(string $file): void {
-    global $entry, $files, $queue;
+    global $entry, $files, $queue, $policyModules, $scanned;
     $file = relative($file);
-    if (isset($files[$file])) return;
-    checkPath($file);
-    if (!is_file($file)) throw new RuntimeException("expected regular file: $file");
-    $files[$file] = true;
+    $known = isset($files[$file]);
+    if (!$known) {
+        checkPath($file);
+        if (!is_file($file)) throw new RuntimeException("expected regular file: $file");
+        $files[$file] = true;
+    }
+    if ($policyModules !== null) {
+        // Files added for a resource policy, and every file they reach by a
+        // literal include, are scanned whenever the audit will compile them.
+        // This covers vendor paths, numbered PHP suffixes, extensionless
+        // policy modules and inventoried files automatic discovery never
+        // scanned. Each file is scanned once, so cycles end.
+        if (!isset($scanned[$file]) && !str_ends_with(strtolower($file), '.blade.php') &&
+            (preg_match('/\.(?:php[0-9]*|phtml|inc)$/iD', $file) || isset($policyModules[$file]))) {
+            $scanned[$file] = true;
+            $queue[] = $file;
+        }
+        return;
+    }
+    if ($known) return;
     if (!str_starts_with($file, 'vendor/') && !str_ends_with($file, '.blade.php') &&
         (preg_match('/\.(php|phtml|inc)$/iD', $file) || $file === $entry)) {
         $queue[] = $file;
@@ -59,6 +75,27 @@ function addCode(string $file): void {
     global $requiredCode;
     addFile($file);
     $requiredCode[relative($file)] = true;
+}
+
+// Policy paths name one existing file each, spelled exactly as on disk, that
+// automatic discovery missed. Never expand a directory, pattern or alias.
+function addExplicit(string $file): void {
+    global $files;
+    if ($file === '' || relative($file) !== $file || strpbrk($file, "*?[]{}") !== false) {
+        throw new RuntimeException("expected an exact project-relative file: $file");
+    }
+    if (isset($files[$file])) {
+        throw new RuntimeException("already discovered, remove it from include: $file");
+    }
+    checkPath($file);
+    $dir = '.';
+    foreach (explode('/', $file) as $part) {
+        if (!in_array($part, scandir($dir), true)) {
+            throw new RuntimeException("spelling differs from the file on disk: $file");
+        }
+        $dir .= "/$part";
+    }
+    addFile($file);
 }
 
 function tree(string $dir, bool $assets, bool $views = false): void {
@@ -109,7 +146,8 @@ function includePaths(string $path, array $tokens): Generator {
 }
 
 function includes(string $path): void {
-    global $warnings;
+    global $warnings, $scanned;
+    $scanned[$path] = true;
     $bytes = file_get_contents($path);
     // Scanner warnings belong to the script when PHP loads it.
     $tokens = array_values(array_filter(@PhpToken::tokenize($bytes),
@@ -135,6 +173,12 @@ try {
         exit;
     }
     $budget = ($argv[3] ?? '') === 'budget';
+    // A resource policy's additions: exact paths to include, and the policy's
+    // extensionless modules so an included script is scanned like PHP.
+    $additions = json_decode($argv[4] ?? '{"include":[],"modules":[]}', true, 3, JSON_THROW_ON_ERROR);
+    $included = $additions['include'];
+    $policyModules = null;
+    $scanned = [];
     $files = $queue = $warnings = $packages = $providers = [];
     $requiredCode = $extensions = $declaredEager = [];
     // Only authorize real package roots that pass the install-path checks below.
@@ -288,6 +332,20 @@ try {
         if (is_dir($dir)) tree($dir, false, true);
     }
     while ($queue) includes(array_pop($queue));
+    // Apply the reviewed additions after automatic discovery so a conflict
+    // with any discovered path fails, then follow their literal includes.
+    if (count($included) !== count(array_unique($included))) {
+        throw new RuntimeException('duplicate include path in resource policy');
+    }
+    if ($included) $policyModules = array_fill_keys($additions['modules'], true);
+    foreach ($included as $file) {
+        try {
+            addExplicit($file);
+        } catch (Throwable $e) {
+            throw new RuntimeException('resource policy include: ' . $e->getMessage());
+        }
+    }
+    while ($queue) includes(array_pop($queue));
     foreach ($native as $name) {
         if (!in_array($name, $installedPackages, true)) {
             throw new RuntimeException("PHPC_NATIVE_VENDOR expected an installed package, got '$name'");
@@ -296,7 +354,8 @@ try {
     ksort($files);
     sort($packages);
     sort($warnings);
-    $report = ['entry'=>$entry, 'packages'=>$packages, 'native_packages'=>$native, 'files'=>array_keys($files),
+    sort($included);
+    $report = ['entry'=>$entry, 'included'=>$included, 'packages'=>$packages, 'native_packages'=>$native, 'files'=>array_keys($files),
                       'required_code'=>array_keys($requiredCode), 'extensions'=>(object)$extensions,
                       'vendor_classes'=>array_keys(array_diff_key($classes, $eager)),
                       'warnings'=>$warnings];

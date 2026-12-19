@@ -46,7 +46,7 @@ fn inspect(project: &Project, root: &Path, policy: Option<&Path>) -> Result<Inve
         fs::write(&default, serde_json::to_vec(&reviewed)?)?;
     }
     let mut plan = source::plan(project, &project.root, Some(policy.unwrap_or(&default)))?;
-    if !plan.templates.is_empty() {
+    if !plan.templates.is_empty() || !plan.included.is_empty() {
         return Err(
             "Laravel prepares its own templates. Use only modules and exclude in the policy".into(),
         );
@@ -98,7 +98,8 @@ pub fn audit(args: &[OsString]) -> Result<()> {
         [flag, file, entry] if flag == "--policy" => (entry, Some(Path::new(file))),
         _ => return Err("expected phpc audit --laravel [--policy FILE] public/index.php".into()),
     };
-    let project = project::discover_web(entry.as_ref())?;
+    let include = source::policy_include(policy)?;
+    let project = project::discover_web(entry.as_ref(), &include)?;
     let scratch = tempfile::tempdir()?;
     let inventory = inspect(&project, scratch.path(), policy)?;
     println!(

@@ -450,12 +450,13 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         return Err("--public-root requires a Composer web build".into());
     }
     let (app, mut resources) = if composer {
+        let include = crate::source::policy_include(policy)?;
         let mut project = if automatic {
-            crate::project::discover_for_budget(entry, server_build)?
+            crate::project::discover_for_budget(entry, server_build, &include)?
         } else if server_build {
-            crate::project::discover_web(entry)?
+            crate::project::discover_web(entry, &include)?
         } else {
-            crate::project::discover(entry)?
+            crate::project::discover_with(entry, &Default::default(), &include)?
         };
         if automatic {
             storage = Storage::Automatic(std::mem::take(&mut project.priorities));

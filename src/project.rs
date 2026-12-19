@@ -10,6 +10,9 @@ use std::process::Command;
 #[derive(Serialize, Deserialize)]
 pub struct Project {
     pub entry: String,
+    // Exact paths a resource policy added after automatic discovery.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub included: Vec<String>,
     pub packages: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub native_packages: BTreeSet<String>,
@@ -31,30 +34,50 @@ pub struct Project {
     pub root: PathBuf,
 }
 
-pub fn discover(entry: &Path) -> Result<Project> {
-    discover_with(entry, &Default::default())
+// Exact paths a reviewed resource policy adds to discovery, and its
+// extensionless modules so an added script is scanned like PHP. Discovery
+// validates each path itself, so callers never widen the inventory unchecked.
+#[derive(Default, Serialize)]
+pub struct Additions {
+    pub include: Vec<String>,
+    pub modules: Vec<String>,
 }
 
-pub fn discover_with(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
-    inspect(entry, extensions, "default", false)
+pub fn discover(entry: &Path) -> Result<Project> {
+    discover_with(entry, &Default::default(), &Default::default())
+}
+
+pub fn discover_with(
+    entry: &Path,
+    extensions: &crate::extensions::Selection,
+    include: &Additions,
+) -> Result<Project> {
+    inspect(entry, extensions, "default", false, include)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub fn discover_web(entry: &Path) -> Result<Project> {
-    inspect(entry, &Default::default(), "web", false)
+pub fn discover_web(entry: &Path, include: &Additions) -> Result<Project> {
+    inspect(entry, &Default::default(), "web", false, include)
 }
 
 pub fn reachability(entry: &Path, extensions: &crate::extensions::Selection) -> Result<Project> {
-    inspect(entry, extensions, "reachability", false)
+    inspect(
+        entry,
+        extensions,
+        "reachability",
+        false,
+        &Default::default(),
+    )
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub fn discover_for_budget(entry: &Path, web: bool) -> Result<Project> {
+pub fn discover_for_budget(entry: &Path, web: bool, include: &Additions) -> Result<Project> {
     inspect(
         entry,
         &Default::default(),
         if web { "web" } else { "default" },
         true,
+        include,
     )
 }
 
@@ -105,6 +128,7 @@ fn inspect(
     extensions: &crate::extensions::Selection,
     mode: &str,
     budget: bool,
+    include: &Additions,
 ) -> Result<Project> {
     let entry = entry
         .canonicalize()
@@ -123,7 +147,12 @@ fn inspect(
         .args(["-d", "display_errors=stderr", "-r", &script, "--"])
         .arg(entry.strip_prefix(root)?)
         .arg(mode)
-        .args(budget.then_some("budget"))
+        .arg(if budget { "budget" } else { "full" })
+        .args(
+            (!include.include.is_empty())
+                .then(|| serde_json::to_string(include))
+                .transpose()?,
+        )
         .output()?;
     if !result.status.success() || !result.stderr.is_empty() {
         return Err(format!(
@@ -142,6 +171,11 @@ fn inspect(
         {
             return Err(format!("invalid project path: {file}").into());
         }
+    }
+    let mut requested = include.include.clone();
+    requested.sort();
+    if project.included != requested {
+        return Err("Composer discovery ignored the policy include list".into());
     }
     if !project.files.contains(&project.entry) {
         return Err("missing project entry".into());
@@ -334,8 +368,8 @@ fn static_priorities_follow_declarations_and_stop_speculating_after_two_hops() {
         .unwrap();
     }
     let entry = root.join("main.php");
-    let plain = discover_web(&entry).unwrap();
-    let budget = discover_for_budget(&entry, true).unwrap();
+    let plain = discover_web(&entry, &Default::default()).unwrap();
+    let budget = discover_for_budget(&entry, true, &Default::default()).unwrap();
     assert_eq!(
         serde_json::to_value(plain).unwrap(),
         serde_json::to_value(&budget).unwrap()
