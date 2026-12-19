@@ -24,3 +24,5 @@ php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0
 ```
 
 Open `http://127.0.0.1:8000` to test a route. Use this server only for local testing.
+
+To boot the kernel once per web worker instead of once per request, see [persistent workers](../persistent-workers/#run-a-symfony-application).

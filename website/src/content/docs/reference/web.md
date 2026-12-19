@@ -35,7 +35,7 @@ The guide shows how to [run the executable](../../guides/web/#run-the-executable
 
 ## Request handling
 
-The [Rust supervisor](https://github.com/nWidart/phpc/blob/main/server/README.md) owns the only TCP listener. It starts the same executable for each [PHP worker](../../explanation/embedded-runtime/#internal-web-worker) with a separate inherited Unix socket. PHP request startup and shutdown run for every exchange, including an ordinary `exit`. A failed process is reaped and replaced in the background. The supervisor never resends a dispatched request, even when no response has reached the client. A failed response may follow a completed database write.
+The [Rust supervisor](https://github.com/nWidart/phpc/blob/main/server/README.md) owns the only TCP listener. It starts the same executable for each [PHP worker](../../explanation/embedded-runtime/#internal-web-worker) with a separate inherited Unix socket. PHP request startup and shutdown run for every exchange, including an ordinary `exit`. An entry that calls `phpc_handle_request()` opts in to [persistent workers](../../guides/persistent-workers/) instead. A failed process is reaped and replaced in the background. The supervisor never resends a dispatched request, even when no response has reached the client. A failed response may follow a completed database write.
 
 For a Composer entry at `public/index.php`, `SCRIPT_FILENAME` is `/__phpc__/public/index.php` and `SCRIPT_NAME` is `/index.php`. `REQUEST_URI` keeps the original escapes and query. The worker derives `PATH_INFO` and `PHP_SELF` from the decoded public path. All dynamic requests execute that same entry.
 

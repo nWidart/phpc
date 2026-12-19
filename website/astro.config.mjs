@@ -17,6 +17,7 @@ export default defineConfig({
         'guides/composer', 'guides/symfony',
         'guides/executable', 'guides/bundles', 'guides/extensions', 'guides/audit',
         { label: 'In depth', collapsed: true, items: ['guides/quickstart', 'guides/web-operations',
+          'guides/persistent-workers',
           'guides/composer-reachability', 'guides/profile-guided', 'guides/module-storage',
           'guides/sdk', 'guides/packages', 'guides/toolchain'] }] },
       { label: 'Reference', items: ['reference/commands', 'reference/web', 'reference/builds'] },

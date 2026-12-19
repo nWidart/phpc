@@ -243,14 +243,19 @@ static void flush(void *context)
     if (context) sapi_send_headers();
 }
 
-static bool execute(web_context *context, int cwd)
+#include "worker.h"
+
+typedef enum { EXECUTED_FAILED, EXECUTED, EXECUTED_STOP } executed;
+
+static executed execute(web_context *context, int cwd)
 {
     // Snapshot the process hooks independently of the loader. Never feed
     // another client to a worker left with a dangling request hook.
     zend_op_array *(*compile)(zend_file_handle *, int) = zend_compile_file;
     zend_result (*open_stream)(zend_file_handle *) = zend_stream_open_function;
     zend_string *(*resolve)(zend_string *) = zend_resolve_path;
-    bool started;
+    bool started, open = true, stopped = false, failed = false;
+    worker.context = worker.slot = context;
     zend_first_try {
         prepare(context);
         started = php_request_startup() == SUCCESS;
@@ -263,11 +268,18 @@ static bool execute(web_context *context, int cwd)
             file.primary_script = 1;
             php_execute_script(&file);
             zend_destroy_file_handle(&file);
+            // A persistent entry may have finished its last request. Drop its
+            // baseline before shutdown releases request memory.
+            open = worker.context != NULL;
+            stopped = worker.stopped;
+            failed = worker.failed;
+            release_worker();
             php_request_shutdown(NULL);
         } else {
             // As in CGI, never run general shutdown after a partial RINIT.
             phpc_vm_abort_startup();
             deactivate();
+            release_worker();
         }
     } zend_catch {
         // PHP handles ordinary script errors and exit inside php_execute_script.
@@ -285,8 +297,10 @@ static bool execute(web_context *context, int cwd)
         fprintf(stderr, "phpc: web request startup failed\n");
         _Exit(EXIT_FAILURE);
     }
+    if (failed) return EXECUTED_FAILED;
+    if (!open) return stopped ? EXECUTED_STOP : EXECUTED;
     return context->sent && !context->failed &&
-        context->callbacks->complete(context->host, EG(exit_status));
+        context->callbacks->complete(context->host, EG(exit_status)) ? EXECUTED : EXECUTED_FAILED;
 }
 
 int phpc_web_run(const char *executable, const phpc_callbacks *callbacks, void *host)
@@ -340,8 +354,13 @@ int phpc_web_run(const char *executable, const phpc_callbacks *callbacks, void *
                 result = EXIT_SUCCESS;
                 break;
             }
-            if (next != 1 || context.request.body_size > ZEND_LONG_MAX ||
-                !execute(&context, cwd)) break;
+            if (next != 1 || context.request.body_size > ZEND_LONG_MAX) break;
+            executed outcome = execute(&context, cwd);
+            if (outcome == EXECUTED_STOP) {
+                result = EXIT_SUCCESS;
+                break;
+            }
+            if (outcome == EXECUTED_FAILED) break;
         }
     }
     if (cwd >= 0) close(cwd);
