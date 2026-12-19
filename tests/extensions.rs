@@ -5,12 +5,16 @@ use std::process::{Command, Output};
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn run(dir: &Path, args: &[&str]) -> Output {
-    Command::new(PHPC)
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .unwrap()
+    phpc().current_dir(dir).args(args).output().unwrap()
 }
 
 fn success(out: Output) -> Vec<u8> {

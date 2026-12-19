@@ -121,7 +121,8 @@ def pair(normal, timed, oracle, count, events, probe_first):
 
 
 def measure(compiler, source, out, mode, body, oracle, rounds):
-    options = {"PHPC_COST_MODEL": "1"} if mode == "cost_model" else {}
+    # "default" names the full selection, which needs PHPC_COST_MODEL=0 since #353.
+    options = {"PHPC_COST_MODEL": "1" if mode == "cost_model" else "0"}
     kernels = probe.parse_build(probe.run([compiler, "build", "--composer", source, out], **options))
     entry = out / "app" / source.name
     normal = [*probe.extensions(out / "native.so"), "-r", body, "--", entry]

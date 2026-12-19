@@ -4,8 +4,16 @@ use std::process::{Command, Output};
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn run(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(PHPC)
+    phpc()
         .current_dir(cwd)
         .env("PHPC_TRACE", "1")
         .args(args)
@@ -377,7 +385,7 @@ fn cli_reports_terminated_php_processes() {
     fs::write(cwd.join("app.php"), "<?php echo 'unreachable';").unwrap();
     assert!(run(cwd, &["pack", "app.php", "bundle"]).status.success());
     for args in [["run", "app.php"], ["exec", "bundle"]] {
-        let out = Command::new(PHPC)
+        let out = phpc()
             .current_dir(cwd)
             .env("REAL_PHP", String::from_utf8_lossy(&real.stdout).as_ref())
             .env(

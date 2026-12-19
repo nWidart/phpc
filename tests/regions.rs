@@ -1,6 +1,14 @@
 use std::fs;
 use std::process::Command;
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn compare(source: &str, weak_caller: Option<&str>, expected_trace: &str) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("entry.php"), source).unwrap();
@@ -14,7 +22,7 @@ fn compare(source: &str, weak_caller: Option<&str>, expected_trace: &str) {
         .output()
         .unwrap();
     assert!(php.status.success() && php.stderr.is_empty(), "{php:?}");
-    let run = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let run = phpc()
         .current_dir(dir.path())
         .env("PHPC_TRACE", "1")
         .args(["run", "entry.php"])
@@ -166,11 +174,7 @@ fn reusable_order_loop_inlines_a_larger_function_and_replays_its_error() {
     let source = include_str!("../examples/loops.php");
     let script = dir.path().join("orders.php");
     fs::write(&script, source).unwrap();
-    let inspect = Command::new(env!("CARGO_BIN_EXE_phpc"))
-        .arg("inspect")
-        .arg(&script)
-        .output()
-        .unwrap();
+    let inspect = phpc().arg("inspect").arg(&script).output().unwrap();
     assert!(inspect.status.success(), "{inspect:?}");
     let kernels: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap();
     assert_eq!(kernels[0]["operation"], "checked_region");
@@ -197,7 +201,7 @@ fn reusable_order_loop_inlines_a_larger_function_and_replays_its_error() {
         "{stock:?}"
     );
     let build = dir.path().join("build");
-    let result = Command::new(env!("CARGO_BIN_EXE_phpc"))
+    let result = phpc()
         .arg("build")
         .arg(&script)
         .arg(&build)
@@ -290,11 +294,7 @@ fn inlining_budget_stops_exponential_growth() {
         ));
     }
     fs::write(&script, source).unwrap();
-    let inspect = Command::new(env!("CARGO_BIN_EXE_phpc"))
-        .arg("inspect")
-        .arg(&script)
-        .output()
-        .unwrap();
+    let inspect = phpc().arg("inspect").arg(&script).output().unwrap();
     assert!(inspect.status.success(), "{inspect:?}");
     let kernels: Vec<serde_json::Value> = serde_json::from_slice(&inspect.stdout).unwrap();
     assert_eq!(kernels.last().unwrap()["function"], "f8"); // 511 operations

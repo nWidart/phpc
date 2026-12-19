@@ -3,6 +3,14 @@
 use std::fs;
 use std::process::Command;
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_phpc"));
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 #[test]
 fn loader_checks_streams_and_rolls_back_the_arena() {
     let dir = tempfile::tempdir().unwrap();
@@ -61,7 +69,7 @@ for ($i = 0; $i < 3; $i++) {
     assert_eq!(stock.stdout, b"8M 1835008,1835008,1835008\n");
 
     for name in ["packed", "raw"] {
-        let build = Command::new(env!("CARGO_BIN_EXE_phpc"))
+        let build = phpc()
             .current_dir(root)
             .args(["standalone", "--embedded"])
             .args((name == "raw").then_some("--raw-modules"))

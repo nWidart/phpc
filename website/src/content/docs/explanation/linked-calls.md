@@ -46,7 +46,7 @@ Use fully qualified names such as `\Inventory\available`. Bare names can link on
 
 Packaging a file does not register its functions. Before the native region runs, the extension looks up each linked name in the live Zend function table. It expects a PHP function whose first opcode after parameter reception calls the exact generated helper for that build and target. Missing definitions, ambiguous names or unfamiliar opcode layouts cause replay. This checks the generated wrapper convention in trusted applications. Do not mix generated wrappers and extensions from different builds or modify staged code. This check is not an authenticity mechanism.
 
-For static helpers the guard reads the live class and method tables without requesting autoload. It requires a linked user class with the expected name and a public static method with the expected declaring scope, name and generated wrapper. An alias, inherited implementation, magic dispatch or replacement must run through PHP. An ambiguous export cannot authorize a native call. The guard checks transitive dependencies too, including small functions retained under `PHPC_COST_MODEL=1`.
+For static helpers the guard reads the live class and method tables without requesting autoload. It requires a linked user class with the expected name and a public static method with the expected declaring scope, name and generated wrapper. An alias, inherited implementation, magic dispatch or replacement must run through PHP. An ambiguous export cannot authorize a native call. The guard checks transitive dependencies too, including small functions that the default [scalar entry rule](../function-discovery/#scalar-entry-costs) keeps in Zend for direct calls.
 
 ## Integer range analysis
 

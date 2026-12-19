@@ -134,7 +134,8 @@ def check_control(entry, mode, count, events):
 
 
 def measure(compiler, source, out, mode, oracle):
-    options = {"PHPC_COST_MODEL": "1"} if mode == "cost_model" else {}
+    # "default" names the full selection, which needs PHPC_COST_MODEL=0 since #353.
+    options = {"PHPC_COST_MODEL": "1" if mode == "cost_model" else "0"}
     log = run([compiler, "build", "--composer", source, out], **options)
     count = len(parse_build(log))
     entry = out / "app" / source.name

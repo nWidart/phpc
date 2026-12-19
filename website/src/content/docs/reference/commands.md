@@ -60,6 +60,7 @@ Set these when you run phpc or a built application.
 | `PHPC_TRACE=1` | Prints one line on stderr per native call: `phpc_native_N native` or `phpc_native_N fallback`. |
 | `PHPC_VM_TRACE=1` | Traces compiled modules loaded by the Composer VM loader. Ordinary `phpc exec` bundles do not emit this trace. |
 | `PHPC_INSPECT_SKIPS=1` | Makes `inspect` print why it skipped each function. |
+| `PHPC_COST_MODEL=0` | Gives every eligible function a native entry at build time, including one-line wrappers that the default [scalar entry rule](../../explanation/function-discovery/#scalar-entry-costs) keeps in Zend. |
 | `PHPC_ANALYSIS=1` | Prints integer ranges and remaining checks during a build. See [linked calls](../../explanation/linked-calls/#integer-range-analysis). |
 | `PHPC_EMBED_RUNTIME=DIR` | Selects a private runtime for embedded builds. The phpc SDK automatically locates its own runtime. |
 | `PHPC_SERVER_LIB=FILE` | Locates the Rust archive for web builds. Defaults to `$PHPC_EMBED_RUNTIME/libphpc_server_v1.a`. |

@@ -149,7 +149,7 @@ A counted loop inside a named class method can expand a call such as `\Shop\Tari
 PHPC_ANALYSIS=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/static_calls.php 1
 ~~~
 
-`Basket::total` reports one `effects.inlined_static_calls` site and a `shop\tariff::line` binding. The outer wrapper tests the integer loop bound before entering C. For zero or one planned iteration it runs the original body. For two or more, the extension checks each distinct binding once per entry. A skipped branch or early return can still mean fewer actual calls. The [measurements](../../benchmarks/reports/coverage-static-calls/) show a remaining cost for small loops. This rule applies with either setting of `PHPC_COST_MODEL`.
+`Basket::total` reports one `effects.inlined_static_calls` site and a `shop\tariff::line` binding. The outer wrapper tests the integer loop bound before entering C. For zero or one planned iteration it runs the original body. For two or more, the extension checks each distinct binding once per entry. A skipped branch or early return can still mean fewer actual calls. The [measurements](../../benchmarks/reports/coverage-static-calls/) show a remaining cost for small loops. This rule applies with or without the [scalar entry rule](#scalar-entry-costs).
 
 - Only a fully qualified class name and a literal method name qualify. The callee must be a directly declared public static method with one to four positional integer or string parameters, an integer result and a complete loop-free summary. Its free-function dependencies also need live bindings. A caller can expand up to 32 static sites within the instruction budget.
 - The loop limit must be an unconditionally typed integer parameter. Single calls outside the loop, imports used as class names, dynamic names, `self::`, `parent::` and `static::` stay in PHP. Zend still dispatches the outer method and handles overrides.
@@ -157,18 +157,21 @@ PHPC_ANALYSIS=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/static_
 
 ## Scalar entry costs
 
-Set `PHPC_COST_MODEL=1` **when compiling** to leave short scalar functions, methods and closures in Zend for direct calls. For these bodies, calling a native helper can take longer than running the PHP expression. The default selection stays unchanged. Run the same command with and without the option to see which wrappers disappear.
+By default the compiler leaves short scalar functions, methods and closures in Zend for direct calls. For these bodies, calling a native helper takes longer than running the PHP expression. Two one-line arrow functions called through PHP ran 61% slower with native entries than in stock PHP: 2.98 ms vs 1.85 ms per warm batch in the [December 18 re-run](https://github.com/nWidart/phpc/blob/main/benchmarks/rerun-2026-12-18.md#default-runner-and-dynamic-control). With the rule, the build had a warm p50 of 1.840 ms vs 1.836 ms for stock PHP.
+
+Set `PHPC_COST_MODEL=0` **when compiling** to give every eligible function a native entry, for example to measure the native call boundary. `PHPC_COST_MODEL=1` names the default explicitly. Run the same command with both values to see which wrappers disappear.
 
 ~~~sh
-PHPC_COST_MODEL=1 PHPC_INSPECT_SKIPS=1 target/release/phpc inspect benchmarks/coverage/free_calls.php
-PHPC_COST_MODEL=1 PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/free_calls.php 1
+PHPC_INSPECT_SKIPS=1 target/release/phpc inspect benchmarks/coverage/free_calls.php
+PHPC_COST_MODEL=0 PHPC_INSPECT_SKIPS=1 target/release/phpc inspect benchmarks/coverage/free_calls.php
+PHPC_TRACE=1 target/release/phpc run benchmarks/coverage/free_calls.php 1
 ~~~
 
 The compiler counts operations after lowering. It skips a direct entry with at most four steps made up of `+`, `-`, `*`, bitwise `&`, `strlen($s)` and `ord($s[$i])`. Each length or byte read counts as one step. Summing two bytes takes three steps. Summing three takes five and keeps its native entry.
 
 This rule leaves division, branches, loops, property reads and array lookups alone. It also preserves linked binding targets and callers that eliminate PHP calls, even when their expanded arithmetic fits the budget. With `PHPC_ANALYSIS=1`, `effects.inlined_functions` counts transitive free-function expansions. A missing count means zero.
 
-In the example, `rate` and `direct` stay in PHP. The compiler still expands `rate` inside `line`, `pair` and `total`. Each of these has a native entry and can replay its original body on overflow. Selection happens after linking, so a single-file inspection can omit a wrapper that a multi-file application needs. Kernel numbers are local to the build. Always use its matching extension.
+In the example, `rate` and `direct` stay in PHP. The compiler still expands `rate` inside `line`, `pair` and `total`. Each of these has a native entry and can replay its original body on overflow. Selection happens after linking, so a single-file inspection can omit a wrapper that a multi-file application needs. A [training profile](../../guides/profile-guided/) records the setting and rejects a build that uses another value. Composer builds always apply the rule to selected vendor packages. Kernel numbers are local to the build. Always use its matching extension.
 
 ## Explaining skips
 
@@ -188,7 +191,7 @@ Standard output keeps the usual array of selected kernels. The environment varia
 | `unsupported_header` | Missing or unrecognized strict file header |
 | `unsupported_signature` | Declaration outside the supported signatures |
 | `unsupported_body` | Body failed the arithmetic, control flow or resource checks |
-| `inline_only` | Direct calls stay in PHP under a method or scalar cost rule |
+| `inline_only` | Direct calls stay in PHP under the method or default scalar cost rule |
 | `unresolved_method` | No eligible receiver or static method summary at this call site |
 | `unresolved_call` | A call has no permitted target in this pass |
 | `nested_scope` | Declaration inside an unsupported block or alternative control body |

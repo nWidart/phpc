@@ -3,6 +3,14 @@ use std::process::Command;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 #[test]
 fn help_and_version_work_without_php_or_a_working_sdk() {
     let dir = tempfile::tempdir().unwrap();
@@ -53,7 +61,7 @@ echo phpversion('phpc'), ' ', add(40, 2);
 "#,
     )
     .unwrap();
-    let output = Command::new(PHPC)
+    let output = phpc()
         .arg("run")
         .arg(script)
         .env_remove("PHPC_EMBED_RUNTIME")
@@ -71,7 +79,7 @@ fn doctor_checks_native_execution_without_touching_the_project() {
     let project = tempfile::tempdir().unwrap();
     let script = project.path().join("sum.php");
     fs::write(&script, "<?php exit(1);").unwrap();
-    let output = Command::new(PHPC)
+    let output = phpc()
         .arg("doctor")
         .current_dir(project.path())
         .env_remove("PHPC_EMBED_RUNTIME")
@@ -97,7 +105,7 @@ fn doctor_checks_native_execution_without_touching_the_project() {
 #[test]
 fn doctor_reports_missing_php_and_broken_runtime_overrides() {
     let empty = tempfile::tempdir().unwrap();
-    let mut doctor = Command::new(PHPC);
+    let mut doctor = phpc();
     doctor.arg("doctor").env("PHPC_EMBED_RUNTIME", empty.path());
     let output = doctor.output().unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -129,7 +137,7 @@ fn doctor_rejects_correct_output_without_a_native_trace() {
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     let path = env::var_os("PATH").unwrap();
     let wrappers = std::iter::once(bin.path().to_owned()).chain(env::split_paths(&path));
-    let output = Command::new(PHPC)
+    let output = phpc()
         .arg("doctor")
         .env_remove("PHPC_EMBED_RUNTIME")
         .env("PATH", env::join_paths(wrappers).unwrap())

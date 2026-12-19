@@ -159,6 +159,9 @@ def environment(work):
         "COMPOSER_HOME": str(work / "composer-home"), "APP_ENV": "testing",
         "APP_KEY": "x" * 32, "CACHE_STORE": "array", "SESSION_DRIVER": "array",
         "LOG_CHANNEL": "stderr", "QUEUE_CONNECTION": "sync", "MAIL_MAILER": "array",
+        # Native dispatch evidence comes from one-line helpers such as
+        # SeatPlan::capacity, which the default scalar cost rule keeps in Zend.
+        "PHPC_COST_MODEL": "0",
     }
 
 

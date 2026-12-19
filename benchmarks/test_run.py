@@ -19,10 +19,12 @@ PAIR = "phpc_native_1 native\nphpc_native_0 native\n"
 
 class DynamicBuild(unittest.TestCase):
     def prepare(self, plan, extension):
-        def compiler(cmd):
+        def compiler(cmd, **variables):
             if cmd[1] == "inspect":
                 return json.dumps(plan).encode(), 0
             self.assertEqual(cmd[1], "build")
+            # The dynamic row measures whatever the default build selects.
+            self.assertEqual(variables, {})
             dest = cmd[-1]
             dest.mkdir()
             (dest / "main.php").touch()
@@ -66,6 +68,23 @@ class DynamicBuild(unittest.TestCase):
             with self.subTest(wrong=wrong), patch.object(run.subprocess, "run", return_value=proc):
                 with self.assertRaisesRegex(ValueError, "expected stderr"):
                     run.cold([], SOURCE, trace)
+
+
+class ArithmeticBuild(unittest.TestCase):
+    def test_wrapper_builds_opt_out_of_the_default_cost_rule(self):
+        builds = {}
+
+        def compiler(cmd, **variables):
+            self.assertEqual(cmd[1], "build")
+            builds[cmd[-1].name] = variables
+            cmd[-1].mkdir()
+            (cmd[-1] / "main.php").touch()
+            (cmd[-1] / "native.so").touch()
+            return b"", 42
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "invoke", compiler):
+            run.prepare(run.HERE / "arithmetic.php", Path(tmp), "phpc", {})
+        self.assertEqual(builds, {name: {"PHPC_COST_MODEL": "0"} for name in ("wrappers", "batch")})
 
 
 if __name__ == "__main__":

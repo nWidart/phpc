@@ -3,6 +3,14 @@ use std::process::Command;
 
 const PHPC: &str = env!("CARGO_BIN_EXE_phpc");
 
+// These tests use one-operation wrappers to reach native entries. The default
+// cost rule leaves such wrappers in Zend, so select every eligible function.
+fn phpc() -> Command {
+    let mut cmd = Command::new(PHPC);
+    cmd.env("PHPC_COST_MODEL", "0");
+    cmd
+}
+
 fn stderr(args: &[&str], path: Option<&str>) -> String {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
@@ -10,7 +18,7 @@ fn stderr(args: &[&str], path: Option<&str>) -> String {
         "<?php\ndeclare(strict_types=1);\nfunction add(int $a, int $b): int { return $a + $b; }\n",
     )
     .unwrap();
-    let mut cmd = Command::new(PHPC);
+    let mut cmd = phpc();
     cmd.current_dir(dir.path()).args(args);
     if let Some(path) = path {
         cmd.env("PATH", path);

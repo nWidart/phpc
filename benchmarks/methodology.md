@@ -21,15 +21,20 @@ The runner invokes `cargo build --release --locked` once. It uses the reported e
 - Arithmetic compares the original PHP (`stock`), native multiply and add via
   PHP wrappers (`wrappers`), and the whole native loop (`batch`). The wrapper
   control inserts a standalone `;` between `multiply` and `batch` in a temporary
-  copy. This stops prefix recognition without changing the loop. Each build
-  loads its own `native.so`. The [dispatch comparison](dispatch/README.md)
+  copy. This stops prefix recognition without changing the loop. Both builds
+  set `PHPC_COST_MODEL=0`, because the default
+  [cost rule](https://nwidart.github.io/phpc/explanation/function-discovery/#scalar-entry-costs)
+  leaves one-operation wrappers in Zend. Compilers older than that default
+  already select them. Each build loads its own `native.so`. The [dispatch comparison](dispatch/README.md)
   also measures inline PHP and direct helper calls.
 - Dynamic compares the original PHP (`stock`) with its reusable `main.php`
-  (`build`). PHP performs the array lookups and calls the two typed arrows.
-  Before timing the build, the runner inspects the fixture with the selected
-  compiler. When it selects both arrows, the runner requires `native.so` and
-  loads it for the build. Older compilers that select neither arrow must
-  produce a Zend-only build. A partial selection or different helper mapping
+  (`build`), built with the compiler's default settings. PHP performs the
+  array lookups and calls the two typed arrows. Before timing the build, the
+  runner inspects the fixture with the selected compiler. When it selects both
+  arrows, the runner requires `native.so` and loads it for the build. A
+  compiler that selects neither arrow must produce a Zend-only build. This
+  covers early compilers and current ones, whose default cost rule keeps both
+  one-operation arrows in Zend. A partial selection or different helper mapping
   fails the run. Inspection time is excluded from `build_ns`.
 
 ## What is timed
