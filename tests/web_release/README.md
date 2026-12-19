@@ -47,7 +47,7 @@ See the [baseline](../../benchmarks/web/first-page.md) for timer boundaries and 
 
 ## Exercise the deployment image
 
-Use a trusted [Linux SDK pair](https://nwidart.github.io/phpc/guides/docker-builds/#build-a-local-pair) from the revision under test, Docker with BuildKit and cgroup v2, and Python 3.10+ with assertions enabled. Network access is needed for base images, Nginx and the locked Composer dependency. Run from the checkout root.
+Use a trusted [Linux SDK pair](https://nwidart.github.io/phpc/guides/docker/#build-a-local-pair) from the revision under test, Docker with BuildKit and cgroup v2, and Python 3.10+ with assertions enabled. Network access is needed for base images, Nginx and the locked Composer dependency. Run from the checkout root.
 
 ```sh
 python3 -Bu docker/smoke.py dist --operations

@@ -4,7 +4,7 @@ title: Install phpc through a package manager
 
 Both recipes pin the [experimental v0.2.0 SDK](https://github.com/nWidart/phpc/releases/tag/v0.2.0). They provide the released CLI and its private PHP without changing your shell's PHP. Newer commands on the main branch require a newer compiler. Leave `PHPC_EMBED_RUNTIME` and `PHPC_SERVER_LIB` unset.
 
-Use Apple Silicon macOS or Debian 12 amd64 or arm64. For local compilation and `phpc doctor`, install the [target C toolchain and system libraries](../sdk/#choose-a-target). To [compile a single script for Linux with Docker](../docker-builds/#compile-a-linux-executable), skip `doctor` and the local toolchain.
+Use Apple Silicon macOS or Debian 12 amd64 or arm64. For local compilation and `phpc doctor`, install the [target C toolchain and system libraries](../sdk/#choose-a-target). To [compile a single script for Linux with Docker](../docker/#compile-a-linux-executable), skip `doctor` and the local toolchain.
 
 ## Composer project
 
