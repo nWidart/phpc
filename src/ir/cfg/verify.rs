@@ -1,59 +1,86 @@
-use super::{End, Error, Graph, Instruction, Result};
+use super::{End, Error, Graph, Id, Instruction, Result};
 use crate::ir::{
     ArrayKey, Comparison, ConstantName, IntegerBody, RegionResult, RowKind, Step, Value,
 };
 use std::collections::{BTreeSet, VecDeque};
 
 // A mixed value's tag can be available before its integer payload is.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Fact {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Fact {
     Slot(usize),
     Tag(usize),
 }
 
-type Facts = BTreeSet<Fact>;
+impl Fact {
+    pub(super) fn index(self) -> usize {
+        match self {
+            Self::Slot(i) | Self::Tag(i) => i,
+        }
+    }
 
-fn require(facts: &Facts, value: Value) -> Result<()> {
-    let (fact, slot) = match value {
-        Value::Literal(_) => return Ok(()),
-        Value::Slot(i) => (Fact::Slot(i), i),
-        Value::NonInt(i) => (Fact::Tag(i), i),
-    };
-    facts
-        .contains(&fact)
-        .then_some(())
-        .ok_or(Error::Undefined(slot))
+    pub(super) fn parameter(body: &IntegerBody, i: usize) -> Self {
+        if Some(i) != body.array_param && (body.mixed.contains(&i) || body.nullable.contains(&i)) {
+            Self::Tag(i)
+        } else {
+            Self::Slot(i)
+        }
+    }
+
+    fn read(value: Value) -> Option<Self> {
+        match value {
+            Value::Literal(_) => None,
+            Value::Slot(i) => Some(Self::Slot(i)),
+            Value::NonInt(i) => Some(Self::Tag(i)),
+        }
+    }
 }
 
+type Facts = BTreeSet<Fact>;
+
+fn require(facts: &Facts, reads: impl IntoIterator<Item = Fact>) -> Result<()> {
+    for fact in reads {
+        if !facts.contains(&fact) {
+            return Err(Error::Undefined(fact.index()));
+        }
+    }
+    Ok(())
+}
+
+fn define(facts: &mut Facts, write: Option<Fact>, slots: usize) -> Result<()> {
+    if let Some(fact) = write {
+        if fact.index() >= slots {
+            return Err(Error::BadSlot(fact.index()));
+        }
+        if let Fact::Tag(slot) = fact {
+            facts.remove(&Fact::Slot(slot));
+        }
+        facts.insert(fact);
+    }
+    Ok(())
+}
+
+// The definite assignment and SSA passes share the same operand inventory.
 impl Instruction<'_> {
-    fn apply(self, facts: &mut Facts, slots: usize) -> Result<()> {
+    pub(super) fn access(self) -> (Vec<Fact>, Option<Fact>) {
+        let mut reads = Vec::new();
+        let mut read = |value| reads.extend(Fact::read(value));
         let dest = match self {
             Self::Initialize(index, _) => index,
             Self::Increment(index) => {
-                require(facts, Value::Slot(index))?;
+                read(Value::Slot(index));
                 index
             }
-            Self::Interrupt => return Ok(()),
             Self::Row(RowKind::Integer { slot }) => slot,
-            Self::Row(RowKind::Tested { slot }) => {
-                if slot >= slots {
-                    return Err(Error::BadSlot(slot));
-                }
-                facts.remove(&Fact::Slot(slot));
-                facts.insert(Fact::Tag(slot));
-                return Ok(());
-            }
-            Self::Row(_) => return Ok(()),
+            Self::Row(RowKind::Tested { slot }) => return (reads, Some(Fact::Tag(slot))),
+            Self::Interrupt | Self::Row(_) => return (reads, None),
             Self::Step(step) => match *step {
                 Step::Set { dest, value } | Step::Exit { dest, value } => {
-                    require(facts, value)?;
+                    read(value);
                     dest
                 }
-                Step::Join { dest } => return require(facts, Value::Slot(dest)),
+                Step::Join { .. } => return (reads, None),
                 Step::Binary { dest, args, .. } => {
-                    for arg in args {
-                        require(facts, arg)?;
-                    }
+                    args.into_iter().for_each(read);
                     dest
                 }
                 Step::ReadString {
@@ -61,9 +88,9 @@ impl Instruction<'_> {
                     source,
                     offset,
                 } => {
-                    require(facts, Value::Slot(source))?;
+                    read(Value::Slot(source));
                     if let Some(value) = offset {
-                        require(facts, value)?;
+                        read(value);
                     }
                     dest
                 }
@@ -73,25 +100,29 @@ impl Instruction<'_> {
                     ref key,
                     ..
                 } => {
-                    require(facts, Value::Slot(array))?;
+                    read(Value::Slot(array));
                     match *key {
                         ArrayKey::Literal(_) => {}
-                        ArrayKey::StringParam(i) => require(facts, Value::Slot(i))?,
-                        ArrayKey::Index(value) => require(facts, value)?,
+                        ArrayKey::StringParam(i) => read(Value::Slot(i)),
+                        ArrayKey::Index(value) => read(value),
                     }
                     dest
                 }
                 Step::Constant { dest, ref name, .. } => {
                     if let ConstantName::Parameter(i) = *name {
-                        require(facts, Value::Slot(i))?;
+                        read(Value::Slot(i));
                     }
                     dest
                 }
                 Step::StoreIndex { index, value } => {
-                    require(facts, index)?;
-                    return require(facts, value);
+                    read(index);
+                    read(value);
+                    return (reads, None);
                 }
-                Step::Append(value) | Step::StoreKey(value) => return require(facts, value),
+                Step::Append(value) | Step::StoreKey(value) => {
+                    read(value);
+                    return (reads, None);
+                }
                 Step::FirstByte { dest }
                 | Step::Field { dest, .. }
                 | Step::Property { dest, .. }
@@ -102,11 +133,47 @@ impl Instruction<'_> {
                 }
             },
         };
-        if dest >= slots {
-            return Err(Error::BadSlot(dest));
+        (reads, Some(Fact::Slot(dest)))
+    }
+}
+
+impl End<'_> {
+    pub(super) fn reads(&self) -> Vec<Fact> {
+        match *self {
+            Self::Next { array, .. } => vec![Fact::Slot(array)],
+            Self::Check { operation, .. } => operation.access().0,
+            Self::Branch(_, args, ..) => args.into_iter().filter_map(Fact::read).collect(),
+            Self::Return(RegionResult::Integer(value)) => Fact::read(value).into_iter().collect(),
+            Self::Return(RegionResult::Array) | Self::Replay | Self::Jump(_) | Self::Open => vec![],
         }
-        facts.insert(Fact::Slot(dest));
-        Ok(())
+    }
+
+    // Only the success edge defines a checked result. A tag test similarly
+    // exposes a payload only along its integer edge.
+    pub(super) fn edges(&self) -> Vec<(Id, Option<Fact>)> {
+        match *self {
+            Self::Jump(next) => vec![(next, None)],
+            Self::Next { row, done, .. } => vec![(row, None), (done, None)],
+            Self::Check {
+                operation,
+                success,
+                failure,
+            } => {
+                vec![(failure, None), (success, operation.access().1)]
+            }
+            Self::Branch(cmp, [Value::NonInt(i), Value::Literal(1)], yes, no)
+                if matches!(cmp, Comparison::Equal | Comparison::NotEqual) =>
+            {
+                let (int, other) = if matches!(cmp, Comparison::Equal) {
+                    (no, yes)
+                } else {
+                    (yes, no)
+                };
+                vec![(other, None), (int, Some(Fact::Slot(i)))]
+            }
+            Self::Branch(_, _, yes, no) => vec![(yes, None), (no, None)],
+            Self::Open | Self::Return(_) | Self::Replay => vec![],
+        }
     }
 }
 
@@ -121,79 +188,40 @@ impl Graph<'_> {
         let mut queue = VecDeque::from([0]);
         incoming[0] = Some(
             (0..parameters)
-                .map(|i| {
-                    if Some(i) != body.array_param
-                        && (body.mixed.contains(&i) || body.nullable.contains(&i))
-                    {
-                        Fact::Tag(i)
-                    } else {
-                        Fact::Slot(i)
-                    }
-                })
+                .map(|i| Fact::parameter(body, i))
                 .collect::<Facts>(),
         );
         while let Some(id) = queue.pop_front() {
             let mut facts = incoming[id].clone().unwrap();
-            let mut visit = |target, outgoing: &Facts| -> Result<()> {
+            let block = &self.blocks[id];
+            for operation in &block.operations {
+                // Join verifies the inlined result contract, but the label
+                // itself does not consume a value or make it live in SSA.
+                if let Instruction::Step(Step::Join { dest }) = operation {
+                    require(&facts, [Fact::Slot(*dest)])?;
+                }
+                let (reads, write) = operation.access();
+                require(&facts, reads)?;
+                define(&mut facts, write, body.slots)?;
+            }
+            if matches!(block.end, End::Open) {
+                return Err(Error::Unterminated(id));
+            }
+            require(&facts, block.end.reads())?;
+            for (target, write) in block.end.edges() {
+                let mut outgoing = facts.clone();
+                define(&mut outgoing, write, body.slots)?;
                 let entry = incoming.get_mut(target).ok_or(Error::BadTarget(target))?;
                 if let Some(known) = entry {
                     let before = known.len();
                     known.retain(|fact| outgoing.contains(fact));
                     if known.len() == before {
-                        return Ok(());
+                        continue;
                     }
                 } else {
-                    *entry = Some(outgoing.clone());
+                    *entry = Some(outgoing);
                 }
                 queue.push_back(target);
-                Ok(())
-            };
-            let block = &self.blocks[id];
-            for operation in &block.operations {
-                operation.apply(&mut facts, body.slots)?;
-            }
-            match block.end {
-                End::Open => return Err(Error::Unterminated(id)),
-                End::Jump(next) => visit(next, &facts)?,
-                End::Next {
-                    array, row, done, ..
-                } => {
-                    require(&facts, Value::Slot(array))?;
-                    visit(row, &facts)?;
-                    visit(done, &facts)?;
-                }
-                End::Check {
-                    operation,
-                    success,
-                    failure,
-                } => {
-                    visit(failure, &facts)?;
-                    operation.apply(&mut facts, body.slots)?;
-                    visit(success, &facts)?;
-                }
-                End::Branch(cmp, args, yes, no) => {
-                    for arg in args {
-                        require(&facts, arg)?;
-                    }
-                    // Both is_int and nullable checks use this tag comparison.
-                    if let [Value::NonInt(i), Value::Literal(1)] = args
-                        && matches!(cmp, Comparison::Equal | Comparison::NotEqual)
-                    {
-                        let (int, other) = if matches!(cmp, Comparison::Equal) {
-                            (no, yes)
-                        } else {
-                            (yes, no)
-                        };
-                        visit(other, &facts)?;
-                        facts.insert(Fact::Slot(i));
-                        visit(int, &facts)?;
-                    } else {
-                        visit(yes, &facts)?;
-                        visit(no, &facts)?;
-                    }
-                }
-                End::Return(RegionResult::Integer(value)) => require(&facts, value)?,
-                End::Return(RegionResult::Array) | End::Replay => {}
             }
         }
         if let Some(id) = incoming.iter().position(Option::is_none) {
