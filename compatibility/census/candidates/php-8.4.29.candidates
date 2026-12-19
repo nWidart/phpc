@@ -1,0 +1,368 @@
+php-8.4.29 7d70f887545452179c543abf44c97d643498f62d paths 21720 measured 5222 candidates 16498
+scope zend-bugs-low #315 pool 384 ready 338 review 43 blocked 3 sha256 e742bfc7c4a3de0de87d5535c3ff7d6a5e1dd2bb53187499448f6f1cb19de126
+scope zend-bugs-high #316 pool 535 ready 462 review 66 blocked 7 sha256 2933f66856846047c2df10f5485bf8632be93d72d6bbb1af755943431d9a5c77
+scope array-extra #317 pool 443 ready 282 review 128 blocked 33 sha256 dea5a21ed55124d4a97f2b5fccc8e7b933d49d17ac0b9e600a9ababac43a2ff8
+scope strings-extra #318 pool 339 ready 118 review 187 blocked 34 sha256 e49516efb3a23e06f2eb19c47116f0ee6345fb57e481e32009dbfdf382c6d376
+scope zend-gh-issues - pool 207 ready 170 review 27 blocked 10 sha256 5a00f2a558aca97f9fde41bd85bf2de8f1e75a282846c9f184b93f325ea1072d
+scope zend-direct-a-e - pool 288 ready 225 review 58 blocked 5 sha256 fc5ea04c47c465942b87711662b63c8a1b3cb4f877191729a7a4dabcbc7c8f9e
+scope zend-direct-f-z - pool 605 ready 380 review 207 blocked 18 sha256 fafc4e04c9b113deb9bb0a031f6cb94e797e1018cee51822f4b6f547f44e7a38
+scope zend-type-declarations - pool 326 ready 303 review 20 blocked 3 sha256 168f75d58fe513e908e19298c3cd1fc8675bc2180c595f76cee72de7ea1d260d
+scope zend-features-a-m - pool 573 ready 457 review 102 blocked 14 sha256 514687b376de1644ec7d24a427f900f0bdfc5143c9fc282d74bab25ce7c88dfe
+scope zend-features-n-z - pool 452 ready 374 review 37 blocked 41 sha256 5cc7b7a693b57483ff362ebb46b89f053897dfe143c5f9e16e20bec170263d0a
+scope php-language - pool 427 ready 147 review 128 blocked 152 sha256 8c0fd09084b8d1674710ff09238dda198bd3c857c86500facf84129fff1b393a
+scope standard-general - pool 315 ready 95 review 142 blocked 78 sha256 3d18eb84b1fd4c9099644ad5380d2c8f8b74c824d3f1388f793b78ee9f0534c7
+scope standard-values - pool 294 ready 140 review 149 blocked 5 sha256 19331b68e20787710ec5e205f23bff34dbfd83427e5740fd3d0bd6a00f12291f
+scope date-extra - pool 489 ready 216 review 253 blocked 20 sha256 94cfc7467802d2e161f8c2203be8237c58403662d01fbc0665711923b1641009
+scope spl-extra - pool 363 ready 184 review 158 blocked 21 sha256 1d191776d8bf01036690e2f9fe5d3e4cad15b19e5d2d2b74469683007747026c
+scope dom-extra - pool 611 ready 295 review 285 blocked 31 sha256 09cb0b892e444693e1c670b3ce41ae997985251d36abc45a9f0132a1822e19d3
+scope mbstring-values - pool 329 ready 81 review 180 blocked 68 sha256 8e33dfe2fe78e1e4b8da0e8d41fe2beb875c18c7e6bd220a346069aa0d376b1f
+scope core-extensions - pool 481 ready 238 review 166 blocked 77 sha256 7776f6943ab4df9fc1be52acf7863474f7d36842e71835bc528b389d4b9bd69a
+scope xml-family - pool 241 ready 97 review 136 blocked 8 sha256 1c21eb3ede9a060c0d4c61c907b50c84227d1e962de19358a3d0dadfa060b4f5
+scope unscoped - pool 8796 ready 359 review 2542 blocked 5895 sha256 564acd16dab99cd6b2c34b3e28cc60733fb75dee78a0d2aa9ff0c9f1bb3643ac
+suite Zend candidates 3370 ready 2709 review 560 blocked 101
+suite ext/bcmath candidates 52 ready 5 review 9 blocked 38
+suite ext/bz2 candidates 27 ready 0 review 0 blocked 27
+suite ext/calendar candidates 54 ready 0 review 0 blocked 54
+suite ext/com_dotnet candidates 35 ready 0 review 0 blocked 35
+suite ext/ctype candidates 16 ready 2 review 13 blocked 1
+suite ext/curl candidates 168 ready 0 review 0 blocked 168
+suite ext/date candidates 489 ready 216 review 253 blocked 20
+suite ext/dba candidates 63 ready 0 review 0 blocked 63
+suite ext/dl_test candidates 3 ready 0 review 0 blocked 3
+suite ext/dom candidates 611 ready 295 review 285 blocked 31
+suite ext/enchant candidates 29 ready 0 review 0 blocked 29
+suite ext/exif candidates 99 ready 6 review 52 blocked 41
+suite ext/ffi candidates 113 ready 0 review 0 blocked 113
+suite ext/fileinfo candidates 62 ready 14 review 41 blocked 7
+suite ext/filter candidates 37 ready 6 review 11 blocked 20
+suite ext/ftp candidates 65 ready 0 review 0 blocked 65
+suite ext/gd candidates 336 ready 0 review 0 blocked 336
+suite ext/gettext candidates 20 ready 0 review 0 blocked 20
+suite ext/gmp candidates 95 ready 0 review 0 blocked 95
+suite ext/hash candidates 85 ready 61 review 23 blocked 1
+suite ext/iconv candidates 61 ready 15 review 30 blocked 16
+suite ext/imap candidates 1 ready 0 review 0 blocked 1
+suite ext/intl candidates 587 ready 0 review 0 blocked 587
+suite ext/json candidates 22 ready 3 review 16 blocked 3
+suite ext/ldap candidates 131 ready 0 review 0 blocked 131
+suite ext/libxml candidates 30 ready 9 review 17 blocked 4
+suite ext/mbstring candidates 329 ready 81 review 180 blocked 68
+suite ext/mysqli candidates 495 ready 0 review 0 blocked 495
+suite ext/odbc candidates 54 ready 0 review 0 blocked 54
+suite ext/opcache candidates 1003 ready 98 review 180 blocked 725
+suite ext/openssl candidates 230 ready 35 review 189 blocked 6
+suite ext/pcntl candidates 65 ready 0 review 62 blocked 3
+suite ext/pcre candidates 63 ready 16 review 32 blocked 15
+suite ext/pdo candidates 100 ready 7 review 93 blocked 0
+suite ext/pdo_dblib candidates 33 ready 0 review 0 blocked 33
+suite ext/pdo_firebird candidates 52 ready 0 review 0 blocked 52
+suite ext/pdo_mysql candidates 172 ready 0 review 0 blocked 172
+suite ext/pdo_odbc candidates 22 ready 0 review 0 blocked 22
+suite ext/pdo_pgsql candidates 65 ready 0 review 0 blocked 65
+suite ext/pdo_sqlite candidates 41 ready 6 review 28 blocked 7
+suite ext/pgsql candidates 102 ready 0 review 0 blocked 102
+suite ext/phar candidates 595 ready 16 review 68 blocked 511
+suite ext/posix candidates 64 ready 0 review 61 blocked 3
+suite ext/random candidates 72 ready 4 review 68 blocked 0
+suite ext/readline candidates 31 ready 0 review 0 blocked 31
+suite ext/reflection candidates 146 ready 113 review 20 blocked 13
+suite ext/session candidates 272 ready 14 review 98 blocked 160
+suite ext/shmop candidates 6 ready 3 review 3 blocked 0
+suite ext/simplexml candidates 72 ready 46 review 24 blocked 2
+suite ext/skeleton candidates 3 ready 0 review 0 blocked 3
+suite ext/snmp candidates 40 ready 0 review 0 blocked 40
+suite ext/soap candidates 623 ready 0 review 0 blocked 623
+suite ext/sockets candidates 112 ready 1 review 108 blocked 3
+suite ext/sodium candidates 32 ready 0 review 0 blocked 32
+suite ext/spl candidates 363 ready 184 review 158 blocked 21
+suite ext/sqlite3 candidates 73 ready 5 review 62 blocked 6
+suite ext/standard candidates 2906 ready 723 review 1814 blocked 369
+suite ext/sysvmsg candidates 8 ready 0 review 0 blocked 8
+suite ext/sysvsem candidates 2 ready 0 review 0 blocked 2
+suite ext/sysvshm candidates 15 ready 0 review 0 blocked 15
+suite ext/tidy candidates 52 ready 0 review 0 blocked 52
+suite ext/tokenizer candidates 51 ready 44 review 6 blocked 1
+suite ext/xml candidates 53 ready 17 review 35 blocked 1
+suite ext/xmlreader candidates 47 ready 8 review 38 blocked 1
+suite ext/xmlwriter candidates 39 ready 17 review 22 blocked 0
+suite ext/xsl candidates 84 ready 0 review 0 blocked 84
+suite ext/zend_test candidates 138 ready 0 review 0 blocked 138
+suite ext/zip candidates 126 ready 0 review 0 blocked 126
+suite ext/zlib candidates 169 ready 35 review 116 blocked 18
+suite sapi/apache2handler candidates 20 ready 0 review 0 blocked 20
+suite sapi/cgi candidates 25 ready 0 review 0 blocked 25
+suite sapi/cli candidates 122 ready 0 review 111 blocked 11
+suite sapi/fpm candidates 149 ready 0 review 0 blocked 149
+suite sapi/phpdbg candidates 74 ready 0 review 0 blocked 74
+suite tests candidates 427 ready 147 review 128 blocked 152
+blocker extension:soap 625
+blocker extension:intl 590
+blocker extension:mysqli 496
+blocker ini:INI_directive_opcache.file_update_protection 431
+blocker extension:gd 337
+blocker extension:zend_test 271
+blocker ini:INI_directive_soap.wsdl_cache_enabled 252
+blocker ini:INI_directive_phar.readonly 198
+blocker ini:INI_directive_phar.require_hash 179
+blocker extension:curl 172
+blocker extension:pdo_mysql 172
+blocker unsupported-section:CONFLICTS 165
+blocker sapi:fpm 149
+blocker unsupported-section:EXPECTHEADERS 136
+blocker extension:ldap 131
+blocker extension:zip 130
+blocker ini:INI_directive_default_charset 118
+blocker extension:ffi 117
+blocker env:ENV_variable_SCRIPT_NAME 114
+blocker extension:gmp 103
+blocker extension:pgsql 102
+blocker ini:JIT_conflicts_with_file_cache_mode 102
+blocker ini:INI_directive_ffi.enable 93
+blocker extension:xsl 85
+blocker ini:INI_directive_open_basedir 80
+blocker unsupported-section:POST_RAW 77
+blocker ini:INI_directive_output_handler 75
+blocker unsupported-section:PHPDBG 75
+blocker sapi:phpdbg 74
+blocker extension:pdo_pgsql 67
+blocker extension:dba 65
+blocker extension:ftp 65
+blocker ini:INI_directive_opcache.preload 64
+blocker ini:INI_directive_opcache.opt_debug_level 61
+blocker unsupported-section:XLEAK 56
+blocker extension:bz2 55
+blocker extension:calendar 54
+blocker extension:odbc 54
+blocker extension:pdo_firebird 52
+blocker extension:tidy 52
+blocker unsupported-section:POST 41
+blocker extension:snmp 40
+blocker ini:INI_memory_limit_outside_1_byte_to_256_MiB 40
+blocker extension:readline 38
+blocker ini:INI_directive_bcmath.scale 38
+blocker ini:INI_directive_session.use_cookies 38
+blocker extension:com_dotnet 37
+blocker unsupported-section:GET 35
+blocker extension:sodium 34
+blocker driver:unknown_EXPECTF_placeholder 33
+blocker extension:pdo_dblib 33
+blocker ini:INI_directive_sendmail_path 31
+blocker unsupported-section:heredoc 30
+blocker extension:enchant 29
+blocker ini:INI_directive_session.name 29
+blocker env:ENV_variable_XML_FILE 26
+blocker sapi:cgi 25
+blocker unsupported-section:CGI 25
+blocker ini:INI_directive_session.save_path 24
+blocker ini:INI_directive_zend_test.observer.show_return_value 24
+blocker extension:pdo_odbc 22
+blocker ini:INI_directive_file_uploads 22
+blocker ini:INI_directive_opcache.jit_buffer_size 21
+blocker unsupported-section:COOKIE 21
+blocker extension:gettext 20
+blocker sapi:apache2handler 20
+blocker unsupported-section:CAPTURE_STDIO 19
+blocker ini:INI_directive_include_path 18
+blocker ini:VM_requires_opcache.enable_cli=1 17
+blocker env:ENV_variable_REQUEST_METHOD 16
+blocker extension:sysvshm 16
+blocker env:ENV_variable_HTTP_ACCEPT_ENCODING 15
+blocker ini:INI_directive_assert.active 15
+blocker ini:INI_directive_phar.cache_list 15
+blocker ini:INI_directive_session.use_strict_mode 15
+blocker ini:INI_directive_register_argc_argv 14
+blocker ini:INI_directive_display_startup_errors 11
+blocker ini:INI_directive_pcre.jit 11
+blocker ini:INI_directive_mysqli.allow_local_infile 10
+blocker unsupported-section:b 10
+blocker unsupported-section:resource 10
+blocker env:ENV_variable_USE_ZEND_ALLOC 9
+blocker extension:sysvmsg 9
+blocker ini:INI_directive_browscap 9
+blocker ini:INI_directive_iconv.internal_charset 9
+blocker ini:INI_directive_max_input_vars 9
+blocker ini:INI_directive_post_max_size 9
+blocker ini:INI_directive_session.gc_probability 9
+blocker ini:INI_directive_zlib.output_compression 9
+blocker ini:INI_directive_enable_post_data_reading 8
+blocker ini:INI_directive_input_encoding 8
+blocker ini:INI_directive_session.trans_sid_tags 8
+blocker ini:VM_requires_opcache.enable=1 8
+blocker ini:INI_directive_SMTP 7
+blocker ini:INI_directive_default_socket_timeout 7
+blocker ini:INI_directive_display_errors 7
+blocker ini:INI_directive_mbstring.http_output_conv_mimetypes 7
+blocker ini:INI_directive_mbstring.language 7
+blocker ini:INI_directive_mysqli.allow_persistent 7
+blocker ini:INI_directive_mysqlnd.collect_statistics 7
+blocker ini:INI_directive_opcache.file_cache 7
+blocker ini:INI_directive_output_buffering 7
+blocker env:ENV_variable_TZ 6
+blocker ini:INI_directive_date.timezone 6
+blocker ini:INI_directive_filter.default 6
+blocker ini:INI_directive_intl.error_level 6
+blocker ini:INI_directive_opcache.file_cache_only 6
+blocker ini:INI_directive_opcache.interned_strings_buffer 6
+blocker ini:INI_directive_session.use_trans_sid 6
+blocker unsupported-section:REDIRECTTEST 6
+blocker ini:INI_directive_enable_dl 5
+blocker ini:INI_directive_expose_php 5
+blocker ini:INI_directive_session.cookie_lifetime 5
+blocker ini:INI_directive_session.serialize_handler 5
+blocker ini:INI_directive_zend_test.observer.fiber_switch 5
+blocker extension:dl_test 4
+blocker ini:INI_directive_arg_separator.input 4
+blocker ini:INI_directive_auto_globals_jit 4
+blocker ini:INI_directive_error_reporting 4
+blocker ini:INI_directive_max_input_nesting_level 4
+blocker ini:INI_directive_mysqli.max_links 4
+blocker ini:INI_directive_mysqlnd.net_cmd_buffer_size 4
+blocker ini:INI_directive_opcache.record_warnings 4
+blocker ini:INI_directive_pcre.backtrack_limit 4
+blocker ini:INI_directive_zend_test.limit_copy_file_range 4
+blocker ini:INI_directive_zend_test.observer.fiber_init 4
+blocker driver:expected_--TEST--_first 3
+blocker env:ENV_variable_MIBS 3
+blocker extension:%extname% 3
+blocker extension:skeleton 3
+blocker ini:INI_directive_intl.default_locale 3
+blocker ini:INI_directive_intl.use_exceptions 3
+blocker ini:INI_directive_max_file_uploads 3
+blocker ini:INI_directive_mbstring.strict_detection 3
+blocker ini:INI_directive_opcache.protect_memory 3
+blocker ini:INI_directive_session.sid_length 3
+blocker ini:INI_directive_sys_temp_dir 3
+blocker ini:INI_directive_zend_test.observer.show_init_backtrace 3
+blocker unsupported-section:AaB03x 3
+blocker unsupported-section:BVoyv 3
+blocker unsupported-section:c 3
+blocker env:ENV_variable_F 2
+blocker env:ENV_variable_FOO 2
+blocker env:ENV_variable_LC_ALL 2
+blocker env:ENV_variable_LDAPCONF 2
+blocker env:ENV_variable_LDAPNOINIT 2
+blocker env:ENV_variable_LSAN_OPTIONS 2
+blocker env:ENV_variable_OPENSSL_CONF 2
+blocker env:ENV_variable_RT_COND 2
+blocker extension:mysqlnd 2
+blocker extension:sysvsem 2
+blocker ini:INI_directive_error_log 2
+blocker ini:INI_directive_implicit_flush 2
+blocker ini:INI_directive_log_errors 2
+blocker ini:INI_directive_max_multipart_body_parts 2
+blocker ini:INI_directive_mbstring.http_input 2
+blocker ini:INI_directive_mbstring.internal_encoding 2
+blocker ini:INI_directive_memory_hard_limit_percent 2
+blocker ini:INI_directive_opcache.blacklist_filename 2
+blocker ini:INI_directive_opcache.fast_shutdown 2
+blocker ini:INI_directive_opcache.log_verbosity_level 2
+blocker ini:INI_directive_opcache.validate_timestamps 2
+blocker ini:INI_directive_pgsql.ignore_notice 2
+blocker ini:INI_directive_session.save_handler 2
+blocker ini:INI_directive_session.upload_progress.freq 2
+blocker ini:INI_directive_session.use_only_cookies 2
+blocker ini:INI_directive_tidy.default_config 2
+blocker ini:INI_directive_upload_max_filesize 2
+blocker ini:INI_directive_zend.signal_check 2
+blocker ini:INI_directive_zend_test.observe_opline_in_zendmm 2
+blocker ini:INI_directive_zend_test.observer.execute_internal 2
+blocker ini:INI_directive_zend_test.observer.observe_declaring 2
+blocker ini:INI_directive_zend_test.observer.observe_functions 2
+blocker unsupported-section:getDocComment 2
+blocker unsupported-section:getEndline 2
+blocker unsupported-section:getFilename 2
+blocker unsupported-section:getName 2
+blocker unsupported-section:getNumberOfParameters 2
+blocker unsupported-section:getNumberOfRequiredParameters 2
+blocker unsupported-section:getParameters 2
+blocker unsupported-section:getStartline 2
+blocker unsupported-section:getStaticVariables 2
+blocker unsupported-section:invoke 2
+blocker unsupported-section:invokeArgs 2
+blocker unsupported-section:isInternal 2
+blocker unsupported-section:isUserDefined 2
+blocker unsupported-section:returnsReference 2
+blocker env:ENV_variable_A 1
+blocker env:ENV_variable_HTTP_USER_AGENT 1
+blocker env:ENV_variable_HTTP_X_FORWARDED_FOR 1
+blocker env:ENV_variable_LC_CTYPE 1
+blocker env:ENV_variable_PATH 1
+blocker env:ENV_variable_PHP_CLI_SERVER_WORKERS 1
+blocker env:ENV_variable_PHP_DL_TEST_USE_OLD_REGISTER_INI_ENTRIES 1
+blocker env:ENV_variable_PHP_DL_TEST_USE_REGISTER_FUNCTIONS_DIRECTLY 1
+blocker env:ENV_variable_PHP_HISTFILE 1
+blocker env:ENV_variable_QUERY_STRING 1
+blocker env:ENV_variable_VALGRIND_OPTS 1
+blocker env:ENV_variable_basicval 1
+blocker extension:imap 1
+blocker ini:INI_directive_INI:WITH:COLON 1
+blocker ini:INI_directive_always_populate_raw_post_data 1
+blocker ini:INI_directive_ary_a 1
+blocker ini:INI_directive_auto_detect_line_endings 1
+blocker ini:INI_directive_com.autoregister_typelib 1
+blocker ini:INI_directive_com.autoregister_verbose 1
+blocker ini:INI_directive_dba.default_handler 1
+blocker ini:INI_directive_detect_unicode 1
+blocker ini:INI_directive_from 1
+blocker ini:INI_directive_ignore_user_abort 1
+blocker ini:INI_directive_ldap.max_links 1
+blocker ini:INI_directive_magic_quotes_gpc 1
+blocker ini:INI_directive_mbstring.regex_retry_limit 1
+blocker ini:INI_directive_mysqlnd.debug 1
+blocker ini:INI_directive_mysqlnd.sha256_server_public_key 1
+blocker ini:INI_directive_opcache.enabled 1
+blocker ini:INI_directive_opcache.jit_debug 1
+blocker ini:INI_directive_opcache.jit_hot_loop 1
+blocker ini:INI_directive_opcache.jit_max_side_traces 1
+blocker ini:INI_directive_opcache.max_wasted_percentage 1
+blocker ini:INI_directive_opcache.memory_consumption 1
+blocker ini:INI_directive_opcache.revalidate_freq 1
+blocker ini:INI_directive_opcache.revalidate_path 1
+blocker ini:INI_directive_output_encoding 1
+blocker ini:INI_directive_pcre.recursion_limit 1
+blocker ini:INI_directive_pdo.dsn.mysql 1
+blocker ini:INI_directive_serialize_precisiion 1
+blocker ini:INI_directive_session.cache_expire 1
+blocker ini:INI_directive_session.cache_limiter 1
+blocker ini:INI_directive_session.cookie_domain 1
+blocker ini:INI_directive_session.cookie_httponly 1
+blocker ini:INI_directive_session.cookie_path 1
+blocker ini:INI_directive_session.cookie_samesite 1
+blocker ini:INI_directive_session.cookie_secure 1
+blocker ini:INI_directive_session.gc_maxlifetime 1
+blocker ini:INI_directive_session.upload_progress.enabled 1
+blocker ini:INI_directive_soap.wsdl_cache 1
+blocker ini:INI_directive_sqlite3.defensive 1
+blocker ini:INI_directive_sqlite3.extension_dir 1
+blocker ini:INI_directive_tidy.clean_output 1
+blocker ini:INI_directive_user_agent 1
+blocker ini:INI_directive_zend_test.observer.observe_includes 1
+blocker ini:INI_directive_zend_test.observer.show_opcode 1
+blocker ini:INI_directive_zend_test.print_stderr_mshutdown 1
+blocker ini:INI_directive_zend_test.register_system_entropy 1
+blocker unsupported-section:DEFLATE_POST 1
+blocker unsupported-section:EXPECTF_EXTERNAL 1
+blocker unsupported-section:EXPECTREGEX_EXTERNAL 1
+blocker unsupported-section:EXPECT_EXTERNAL 1
+blocker unsupported-section:GZIP_POST 1
+blocker unsupported-section:Milliseconds 1
+blocker unsupported-section:Minutes 1
+blocker unsupported-section:Seconds 1
+blocker unsupported-section:blah 1
+flag filesystem 2632
+flag section:SKIPIF 1925
+flag include 1265
+flag section:INI 1121
+flag process 799
+flag section:CLEAN 764
+flag network 499
+flag memory 252
+flag random 163
+flag clock 160
+flag stdio 101
+flag section:EXPECTREGEX 24
+flag section:XFAIL 5
+flag section:ENV 2
+flag section:FLAKY 2
+flag section:STDIN 2
+flag section:FILE_EXTERNAL 1
