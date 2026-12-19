@@ -111,7 +111,9 @@ class RegisteredSelectionTests(unittest.TestCase):
 
     def test_reviewed_php_84_selections_require_complete_reports(self):
         for name, scope in (("zend-calls", "Zend/tests/"),
-                            ("standard-array", "ext/standard/tests/array/")):
+                            ("standard-array", "ext/standard/tests/array/"),
+                            ("standard-strings", "ext/standard/tests/strings/"),
+                            ("zend-objects", "Zend/tests/")):
             policy = evidence.SELECTIONS[name]
             self.assertEqual((policy.size, policy.scope, policy.jobs, policy.timeout),
                              (100, scope, (1,), 30))
@@ -121,11 +123,33 @@ class RegisteredSelectionTests(unittest.TestCase):
                         ValueError, "complete reviewed selection"):
                     evidence.census(VERSION, ".", REVISION, {name: encode(report(name, bad))})
 
-    def test_four_reports_keep_compile_failures_out_of_tested_agreement(self):
+    def test_objects_cannot_claim_calls_even_without_a_calls_report(self):
+        calls = evidence.SELECTIONS["zend-calls"]
+        rows = self.rows("zend-calls")
+        reports = {"zend-objects": encode(report("zend-objects", rows))}
+        with self.assertRaisesRegex(ValueError, "complete reviewed selection"):
+            evidence.census(VERSION, ".", REVISION, reports)
+        # Even a newly approved digest cannot override an existing owner's pins.
+        with patch.dict(evidence.SELECTIONS, {"zend-objects": calls}):
+            with self.assertRaisesRegex(ValueError, "overlapping selection zend-objects"):
+                evidence.census(VERSION, ".", REVISION, reports)
+
+    def test_strings_and_objects_must_share_build_identity(self):
+        strings = report("standard-strings", self.rows("standard-strings"))
+        objects = report("zend-objects", self.rows("zend-objects"))
+        for edit, error in ((dict(compiler_revision="c" * 40), "revision mismatch"),
+                            (dict(phpc_sha256="d" * 64), "mixed compiler"),
+                            (dict(sdk=dict(objects["sdk"], registry_sha256="e" * 64)), "mixed compiler")):
+            with self.subTest(field=next(iter(edit))), self.assertRaisesRegex(ValueError, error):
+                evidence.census(VERSION, ".", REVISION, {
+                    "standard-strings": encode(strings), "zend-objects": encode(dict(objects, **edit))})
+
+    def test_four_and_six_reports_keep_compile_failures_out_of_tested_agreement(self):
         reports = {}
-        for name in ("upstream", "stdlib", "zend-calls", "standard-array"):
+        for name in ("upstream", "stdlib", "zend-calls", "standard-array",
+                     "standard-strings", "zend-objects"):
             rows = self.rows(name)
-            if name == "zend-calls":
+            if name in ("zend-calls", "zend-objects"):
                 rows[0].update(status="FAIL", stock_exit=255, vm="FAIL", embedded="FAIL",
                                pack_diagnostic="MATCH",
                                reason="vm pack exit 255, ... | embedded link exit 255, ...")
@@ -137,12 +161,16 @@ class RegisteredSelectionTests(unittest.TestCase):
             if name in evidence.LEGACY:
                 data["compiler_revision"] = None
             reports[name] = encode(data)
-        provenance = dict(compiler_revision=REVISION, phpc_sha256=COMPILER, source="build log",
-                          reports={k: hashlib.sha256(v).hexdigest() for k, v in reports.items()})
-        result = evidence.census(VERSION, ".", REVISION, reports, provenance)
-        self.assertEqual(result["counts"]["harness_error"], 1)
-        self.assertEqual(result["counts"]["expectation_only"], 1)
-        self.assertEqual(result["tested_agreement"], evidence.ratio(344, 345))
+        four = {k: v for k, v in reports.items() if k not in ("standard-strings", "zend-objects")}
+        for batch, errors, tested in ((four, 1, 345), (reports, 2, 544)):
+            with self.subTest(selections=len(batch)):
+                hashes = {k: hashlib.sha256(v).hexdigest() for k, v in batch.items()}
+                provenance = dict(compiler_revision=REVISION, phpc_sha256=COMPILER,
+                                  source="build log", reports=hashes)
+                result = evidence.census(VERSION, ".", REVISION, batch, provenance)
+                self.assertEqual(result["counts"]["harness_error"], errors)
+                self.assertEqual(result["counts"]["expectation_only"], 1)
+                self.assertEqual(result["tested_agreement"], evidence.ratio(tested - 1, tested))
 
 
 class EvidenceTests(unittest.TestCase):
