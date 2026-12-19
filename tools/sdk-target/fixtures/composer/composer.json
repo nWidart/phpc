@@ -1,0 +1,8 @@
+{
+    "name": "example/sdk-target",
+    "repositories": [
+        {"type": "path", "url": "package", "options": {"symlink": false}},
+        {"packagist.org": false}
+    ],
+    "require": {"example/receipt": "1.0.0"}
+}
