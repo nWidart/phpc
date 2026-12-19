@@ -1,0 +1,293 @@
+{
+  "compilers": {
+    "clang": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+    "call": "gcc version 16.2.0 (Homebrew GCC 16.2.0)",
+    "hybrid": "gcc version 16.2.0 (Homebrew GCC 16.2.0)"
+  },
+  "builds": {
+    "call": {
+      "archive_sha256": "b0a63c3fb232dba153092626dd1534f75c183cf5e7f3128284773b4225ba688d",
+      "archive_bytes": 26871848,
+      "laravel": {
+        "kind": 1,
+        "first_indirect_branch": "blr",
+        "bytes": 53555704,
+        "sha256": "4fed29e1202ec3ac9e4a6fcfd870255f8a13c61738b3b4ff8ffb35b08f20a071"
+      },
+      "laravel_selected": {
+        "kind": 1,
+        "first_indirect_branch": "blr",
+        "bytes": 64635256,
+        "sha256": "968c63e3c36e5583c65ca640199a87f50f2a8533ead5df37026ef1be687a786e"
+      }
+    },
+    "hybrid": {
+      "archive_sha256": "5aed09a9c6310366594f37a7bd3f9ddc71a177fa583f4d34391ac04a4832cdf1",
+      "archive_bytes": 26891589,
+      "laravel": {
+        "kind": 4,
+        "first_indirect_branch": "br",
+        "bytes": 53571992,
+        "sha256": "60a032b478dab6aa0d05009e00acc970918a0dbec5b558ab8f0e2475272a7469"
+      },
+      "laravel_selected": {
+        "kind": 4,
+        "first_indirect_branch": "br",
+        "bytes": 64651544,
+        "sha256": "01d24bb4188cf444a9efbe4453cc0d8b39cdc648a5d5d958769417b070fe9a0e"
+      }
+    }
+  },
+  "lock_sha256": "cd99f2f6bd68dadcf00f59180c8acea8c81dd80c58645c995aad791656632700",
+  "modules": [
+    "[PHP Modules]",
+    "bcmath",
+    "Core",
+    "ctype",
+    "curl",
+    "date",
+    "dom",
+    "exif",
+    "fileinfo",
+    "filter",
+    "hash",
+    "iconv",
+    "json",
+    "libxml",
+    "mbstring",
+    "mysqlnd",
+    "openssl",
+    "pcntl",
+    "pcre",
+    "PDO",
+    "pdo_mysql",
+    "pdo_sqlite",
+    "Phar",
+    "posix",
+    "random",
+    "Reflection",
+    "session",
+    "shmop",
+    "SimpleXML",
+    "sockets",
+    "SPL",
+    "sqlite3",
+    "standard",
+    "tokenizer",
+    "xml",
+    "xmlreader",
+    "xmlwriter",
+    "zlib",
+    "",
+    "[Zend Modules]",
+    ""
+  ],
+  "tools": {
+    "bin/phpc": "e6065c9affa971dfd470caf62fc59e25d2eab49c531c97c7af08fecc713145d7",
+    "libphpc_server_v1.a": "cf6381a8dcb914efa4b910ce60ba165e0d28280940fc6ed494558cc4f617be2b"
+  },
+  "selected_modules": 466,
+  "selection_sha256": "1053384f2fdddeb98b44d3c059708d4b92afd514bdc6d39a152fa0d75868b1b5",
+  "stock": "PHP 8.4.29 (cli) (built: Dec 15 2026 16:10:59) (NTS)",
+  "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "cpus": 16,
+  "rounds": 8,
+  "orders": [
+    [
+      "call",
+      "hybrid",
+      "hybrid_selected",
+      "call_selected"
+    ],
+    [
+      "hybrid",
+      "call_selected",
+      "call",
+      "hybrid_selected"
+    ],
+    [
+      "call_selected",
+      "hybrid_selected",
+      "hybrid",
+      "call"
+    ],
+    [
+      "hybrid_selected",
+      "call",
+      "call_selected",
+      "hybrid"
+    ]
+  ],
+  "warmup": 10,
+  "measurements": [
+    {
+      "case": "json",
+      "workers": 1,
+      "clients": 2,
+      "requests_per_client": 30,
+      "loads": [
+        [
+          20.7822265625,
+          27.47509765625,
+          27.79833984375
+        ],
+        [
+          20.7822265625,
+          27.47509765625,
+          27.79833984375
+        ],
+        [
+          23.20166015625,
+          27.865234375,
+          27.93408203125
+        ],
+        [
+          25.10693359375,
+          28.1826171875,
+          28.04541015625
+        ],
+        [
+          25.10693359375,
+          28.1826171875,
+          28.04541015625
+        ],
+        [
+          24.61767578125,
+          28.02978515625,
+          27.9921875
+        ],
+        [
+          25.28857421875,
+          28.11181640625,
+          28.021484375
+        ],
+        [
+          25.18505859375,
+          28.04345703125,
+          27.99755859375
+        ]
+      ],
+      "results": {
+        "call": {
+          "walls_ns": [
+            1249930125,
+            1250872000,
+            1291284167,
+            1276788042,
+            1255354583,
+            1282829708,
+            1272839667,
+            1271802250
+          ],
+          "median_rps": 47.15791999783741,
+          "latency": {
+            "count": 480,
+            "p50_us": 41862.959,
+            "p95_us": 44961.959,
+            "p99_us": 46632.5,
+            "max_us": 47769.166,
+            "over_2ms": 480
+          },
+          "hybrid_gain_pct": 2.3658601196239193,
+          "hybrid_wins": 7,
+          "call_selected_gain_pct": 129.28581222681598,
+          "call_selected_wins": 8
+        },
+        "hybrid": {
+          "walls_ns": [
+            1234655334,
+            1230536667,
+            1244856666,
+            1243379333,
+            1259507750,
+            1240142250,
+            1245301500,
+            1240536333
+          ],
+          "median_rps": 48.31088222757968,
+          "latency": {
+            "count": 480,
+            "p50_us": 41065.0,
+            "p95_us": 43322.083,
+            "p99_us": 44406.958,
+            "max_us": 47106.833,
+            "over_2ms": 480
+          },
+          "hybrid_selected_gain_pct": 133.87220773211902,
+          "hybrid_selected_wins": 8
+        },
+        "hybrid_selected": {
+          "walls_ns": [
+            540702000,
+            524287708,
+            557437958,
+            532109917,
+            531432208,
+            528210667,
+            532010125,
+            548446584
+          ],
+          "median_rps": 112.76923309310033,
+          "latency": {
+            "count": 480,
+            "p50_us": 17692.458,
+            "p95_us": 18950.875,
+            "p99_us": 20393.542,
+            "max_us": 20730.042,
+            "over_2ms": 480
+          }
+        },
+        "call_selected": {
+          "walls_ns": [
+            544976250,
+            545170792,
+            554618875,
+            557022375,
+            551173292,
+            556661125,
+            560975667,
+            565347833
+          ],
+          "median_rps": 107.98395119003601,
+          "latency": {
+            "count": 480,
+            "p50_us": 18283.333,
+            "p95_us": 19554.458,
+            "p99_us": 20545.167,
+            "max_us": 21586.875,
+            "over_2ms": 480
+          },
+          "hybrid_selected_gain_pct": 3.848914538925996,
+          "hybrid_selected_wins": 7
+        }
+      }
+    }
+  ],
+  "proofs": {
+    "json": {
+      "native": [
+        "phpc_native_1 native",
+        "phpc_native_0 native"
+      ],
+      "vm_loads": 466,
+      "trace_sha256": "6481ba1185760079ea9d83c6f398a4da2f5a36db7a6beeb9c9e4c6d8d8fa811c"
+    }
+  },
+  "repeat_proofs": {
+    "json": {
+      "native": [
+        "phpc_native_1 native",
+        "phpc_native_0 native"
+      ],
+      "vm_loads": 447,
+      "trace_sha256": "72a5a529125b3cf0bd3138927f2a25b7b31605f1237ee9fbc7fab203dff251ec"
+    }
+  },
+  "start": "2026-12-19T08:56:12+0100",
+  "end": "2026-12-19T08:56:43+0100",
+  "load_end": [
+    25.18505859375,
+    28.04345703125,
+    27.99755859375
+  ]
+}
