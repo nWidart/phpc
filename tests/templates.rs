@@ -372,10 +372,11 @@ fn moved_standalone_renders_the_logical_template_twice_without_source() {
     assert_no_sources(&project);
     for entry in fs::read_dir(scratch.path()).unwrap() {
         let entry = entry.unwrap();
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with("phpc-modules-")
+        if entry.file_type().unwrap().is_dir()
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("phpc-modules-")
         {
             assert_no_sources(&entry.path());
         }

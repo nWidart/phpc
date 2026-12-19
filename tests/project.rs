@@ -294,7 +294,13 @@ echo (new App\DoubleIt)->times(number(),21);
     }
     assert_eq!(count("phpc_native_0 native"), 4);
     assert_eq!(output.lines().count(), 16);
-    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 3);
+    // Three caches, each sealed by a launch that verified it in full.
+    let names: Vec<_> = fs::read_dir(&scratch)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names.len(), 6, "{names:?}");
+    assert_eq!(names.iter().filter(|n| n.ends_with(".seal")).count(), 3);
     let project = fs::read_dir(&scratch)
         .unwrap()
         .map(|f| f.unwrap().path().join("app"))
@@ -304,8 +310,24 @@ echo (new App\DoubleIt)->times(number(),21);
     write(&project, "src/injected.php", "injected");
     assert!(launch(true).contains("phpc_cache phpc-project private\n"));
     fs::remove_file(project.join("src/injected.php")).unwrap();
+    // A sealed file edited in place keeps its inode and size. Restoring its
+    // modification time must not hide the change.
     let path = project.join("vendor/demo/b/index.php");
     let script = fs::read_to_string(&path).unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    fs::write(&path, script.replace("return 2", "return 3")).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert!(launch(true).contains("phpc_cache phpc-project private\n"));
+    fs::write(&path, &script).unwrap();
+    check();
+    let seal = project.parent().unwrap().with_extension("seal");
+    fs::write(&seal, "garbage").unwrap();
+    check();
     fs::write(&path, script.replace("return 2", "return 3")).unwrap();
     check();
     fs::rename(project.join("vendor/demo"), root.join("other")).unwrap();
@@ -490,10 +512,11 @@ echo file_get_contents(dirname(__DIR__).'/resources/views/message.blade.php'), P
         .unwrap()
         .map(|f| f.unwrap().path())
         .find(|p| {
-            p.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("phpc-modules-")
+            p.is_dir()
+                && p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("phpc-modules-")
         })
         .unwrap();
     let system = fs::read_dir(&cache)
