@@ -50,7 +50,7 @@ index breaks load ties. Two lanes share a runner. History affects order only.
 One build, up to six workers and one merge job have limits of 40, 45 and
 10 minutes respectively. At full concurrency that allows 95 minutes of
 execution along the longest dependency chain and up to 320 runner-minutes
-in total, excluding queueing and retries. Every worker downloads the image
+in total, excluding queueing, retries and the separate five-minute certification job. Every worker downloads the image
 and clones PHP. Merge also clones PHP. Check Actions job durations, archive
 size, cache hits and per-selection times in the batch files before judging
 the trade-off between elapsed time and total runner cost. These limits
@@ -63,8 +63,9 @@ Run the offline controls from the repository root.
 ~~~sh
 python3 -B compatibility/ci/test_distributed.py
 python3 -B compatibility/ci/test_reviewed.py
+python3 -B compatibility/ci/test_policy.py
 python3 -B compatibility/census/test_census.py
-actionlint .github/workflows/census-parallel.yml
+actionlint .github/workflows/census{,-parallel}.yml
 ~~~
 
 Workers validate full driver reports in memory, including counts, flags,

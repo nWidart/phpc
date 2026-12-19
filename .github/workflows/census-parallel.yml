@@ -29,6 +29,7 @@ jobs:
           python3 -B compatibility/ledger/test_ledger.py
           for test in compatibility/shards/*/test_*.py; do python3 -B "$test"; done
           python3 -B compatibility/ci/test_reviewed.py
+          python3 -B compatibility/ci/test_policy.py
           python3 -B compatibility/ci/test_distributed.py
           python3 -B .github/reports/test_report.py
       - name: Prepare tracked build inputs
@@ -60,7 +61,7 @@ jobs:
         run: |
           python3 -B compatibility/ci/distributed.py plan
           docker save phpc-census | zstd -T2 -3 > "$RUNNER_TEMP/image.tar.zst"
-          echo "archive=$(sha256sum "$RUNNER_TEMP/image.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "archive=$(sha256sum "$RUNNER_TEMP/image.tar.zst" | cut -d' ' -f1)" | tee -a "$GITHUB_OUTPUT"
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import certify
 import distributed as dist
 import test_reviewed
 from reviewed import evidence, public_census
@@ -71,6 +72,11 @@ class DistributedTests(unittest.TestCase):
             compile(cmd[-1], "<probe>", "exec")
 
     def test_public_parity_including_reviewed_failure_and_regression(self):
+        # Certification checks the entire release denominator, including unmeasured paths.
+        total = evidence.RELEASES[dist.VERSION][1]
+        paths = len(self.fixture.pins) - 1
+        self.fixture.pins.update({f"other-{i}.phpt": "a" * 64
+                                  for i in range(total - len(self.fixture.pins))})
         for rows in self.fixture.inputs.values():
             for row in rows:
                 path = row["test"]
@@ -93,6 +99,13 @@ class DistributedTests(unittest.TestCase):
             result, history = dist.merge(".", self.candidate, batches)
             self.assertEqual(result, public_census(".", REVISION, self.raw))
             self.assertEqual(result["status"], status)
+            if status == "ok":
+                certificate = certify.certificate(result, REVISION)
+                self.assertEqual(certificate["paths"], paths)
+                self.assertEqual(certificate["matches"], result["counts"]["pass"])
+            else:
+                with self.assertRaises(ValueError):
+                    certify.certificate(result, REVISION)
             self.assertEqual(history.keys(), evidence.SELECTIONS.keys())
 
     def test_file_transport_and_incomplete_retry(self):
