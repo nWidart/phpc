@@ -169,6 +169,97 @@ fn audit_adds_only_listed_paths_and_follows_their_literal_includes() {
 }
 
 #[test]
+fn every_added_module_and_its_reached_modules_follow_literal_includes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fixture(root);
+    let app = root.join("original");
+    // Each root is a module outside the default scan: a vendor path that is
+    // not an installed package, a numbered PHP suffix and an extensionless
+    // policy module. The second file of each pair is reached only literally.
+    write(
+        &app,
+        "vendor/extra/footer.php",
+        "<?php return require __DIR__ . '/nested.php';",
+    );
+    write(&app, "vendor/extra/nested.php", "<?php return 'ok';");
+    write(
+        &app,
+        "partials/footer.php8",
+        "<?php return require __DIR__ . '/nested8.php';",
+    );
+    // A cycle back to the root must end after one scan of each file.
+    write(
+        &app,
+        "partials/nested8.php",
+        "<?php require_once __DIR__ . '/footer.php8'; return 'ok';",
+    );
+    write(
+        &app,
+        "bin/tool",
+        "<?php return require __DIR__ . '/tool-nested.php';",
+    );
+    write(&app, "bin/tool-nested.php", "<?php return 'ok';");
+    // An installed package file is inventoried but never scanned by default.
+    // Reached from an added partial, its own literal include is followed.
+    write(
+        &app,
+        "vendor/acme/lib/loader.php",
+        "<?php return require dirname(__DIR__) . '/../../extras/sibling.php';",
+    );
+    write(&app, "extras/sibling.php", "<?php return 'ok';");
+    write(
+        &app,
+        "partials/vendor.php",
+        "<?php return require dirname(__DIR__) . '/vendor/acme/lib/loader.php';",
+    );
+    write(
+        &app,
+        "vendor/composer/installed.json",
+        r#"{"packages":[{"name":"acme/lib","version":"1.0.0","install-path":"../acme/lib"}]}"#,
+    );
+    // An installation must ship the class map's InstalledVersions target.
+    write(&app, "vendor/composer/InstalledVersions.php", "<?php");
+    let reached = [
+        "vendor/extra/nested.php",
+        "partials/nested8.php",
+        "bin/tool-nested.php",
+        "extras/sibling.php",
+    ];
+    // Default discovery and an unrelated addition reach none of them.
+    for policy in [json!({}), json!({"include": [DATA]})] {
+        let plan = plan(root, &policy);
+        for path in reached {
+            assert!(!contains(&plan["modules"], path), "{path}: {plan}");
+            assert!(!contains(&plan["resources"], path), "{path}: {plan}");
+        }
+        assert!(
+            contains(&plan["modules"], "vendor/acme/lib/loader.php"),
+            "{plan}"
+        );
+    }
+    for (policy, nested) in [
+        (json!({"include": ["vendor/extra/footer.php"]}), reached[0]),
+        (json!({"include": ["partials/footer.php8"]}), reached[1]),
+        (
+            json!({"include": ["bin/tool"], "modules": ["bin/tool"]}),
+            reached[2],
+        ),
+        (json!({"include": ["partials/vendor.php"]}), reached[3]),
+    ] {
+        let plan = plan(root, &policy);
+        assert_eq!(plan["blocked"], json!({}), "{policy}");
+        assert!(contains(&plan["modules"], nested), "{policy}: {plan}");
+        for other in reached.iter().filter(|p| **p != nested) {
+            assert!(
+                !contains(&plan["modules"], other),
+                "{policy}: {other}: {plan}"
+            );
+        }
+    }
+}
+
+#[test]
 fn rejects_unsafe_or_ambiguous_include_paths() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

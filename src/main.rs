@@ -278,7 +278,7 @@ fn cli() -> Result<ExitCode> {
         [cmd, input] if cmd == "discover" => {
             println!(
                 "{}",
-                serde_json::to_string_pretty(&project::discover_with(input.as_ref(), &extensions, &[])?)?
+                serde_json::to_string_pretty(&project::discover_with(input.as_ref(), &extensions, &Default::default())?)?
             );
             Ok(ExitCode::SUCCESS)
         }

@@ -135,8 +135,12 @@ impl Policy {
 
 // Read only the explicit additions, before discovery. The full policy is
 // checked again against the resulting inventory.
-pub fn policy_include(path: Option<&Path>) -> Result<Vec<String>> {
-    Ok(Policy::parse(path)?.include)
+pub fn policy_include(path: Option<&Path>) -> Result<crate::project::Additions> {
+    let policy = Policy::parse(path)?;
+    Ok(crate::project::Additions {
+        include: policy.include,
+        modules: policy.modules,
+    })
 }
 
 #[derive(Serialize)]

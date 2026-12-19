@@ -114,7 +114,8 @@ target/release/phpc standalone --composer-vm --no-source --policy policy.json pa
 target/release/phpc standalone --embedded --composer --policy policy.json path/to/main.php target/my-command
 ```
 
-- `plan.included` repeats the list. Each file is then classified like any discovered file. A PHP, PHTML or INC file becomes a module, and discovery follows its literal includes. Any other file is a resource and is blocked if it contains `<?`. To compile an included extensionless script, also list it in `modules`.
+- `plan.included` repeats the list. Each file is then classified like any discovered file. A PHP, numbered PHP (such as `.php8`), PHTML or INC file becomes a module. Any other file is a resource and is blocked if it contains `<?`. To compile an included extensionless script, also list it in `modules`.
+- Discovery follows the literal includes of every included module, under `vendor/` too, and of every module those includes reach. This includes an inventoried package file that default discovery never scans, and an extensionless file listed in `modules`. Each file is scanned once, so include cycles end. A missing literal target fails discovery. Included data files and unrelated package files are not scanned.
 - Write each path relative to the Composer root, as one existing regular file, spelled exactly as on disk. Absolute paths, `.` or `..` segments, repeated slashes, glob characters, different letter case, symlinks anywhere in the path and directories are errors.
 - Discovery's exclusion list still applies. Environment files, version control directories, `auth.json`, keys and certificates, SQLite databases, logs, `storage`, `bootstrap/cache` and `node_modules` cannot be included.
 - A path that discovery already found, a repeated path and a path in both `include` and `exclude` are errors. This keeps the list limited to files discovery missed, so review it again when discovery changes.
