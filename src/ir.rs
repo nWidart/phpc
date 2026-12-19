@@ -16,6 +16,7 @@ pub enum Op {
     Mul,
     And,
     IntDiv,
+    Rem,
 }
 
 #[derive(Clone, Copy)]

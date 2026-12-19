@@ -8,6 +8,13 @@ static bool trace_enabled;
 static bool has_intdiv;
 
 /* binding guards */
+// Avoid signed overflow for ZEND_LONG_MIN % -1. Replay division by zero.
+static inline bool phpc_remainder(zend_long a, zend_long b, zend_long *out) {
+    if (b == 0) return false;
+    *out = b == -1 ? 0 : a % b;
+    return true;
+}
+
 static inline bool phpc_internal(const char *name, size_t length) {
     zend_function *fn = zend_hash_str_find_ptr(EG(function_table), name, length);
     return fn && fn->type == ZEND_INTERNAL_FUNCTION;

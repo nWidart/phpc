@@ -31,6 +31,12 @@ impl Bounds {
             Op::Mul => Self::corners([a * c, a * d, b * c, b * d]),
             Op::IntDiv if c > 0 || d < 0 => Self::corners([a / c, a / d, b / c, b / d]),
             Op::IntDiv => Self::ANY,
+            Op::Rem => {
+                // A successful remainder has the dividend's sign and a
+                // magnitude strictly smaller than the divisor's magnitude.
+                let limit = (c.abs().max(d.abs()) - 1).max(0);
+                Self(a.min(0).max(-limit), b.max(0).min(limit))
+            }
             Op::And if a >= 0 && c >= 0 => Self(0, b.min(d)),
             Op::And if a >= 0 => Self(0, b),
             Op::And if c >= 0 => Self(0, d),
@@ -400,6 +406,9 @@ mod tests {
                             (Op::And, x & y),
                         ] {
                             assert!(contains(lhs.apply(op, rhs), value));
+                        }
+                        if y != 0 {
+                            assert!(contains(lhs.apply(Op::Rem, rhs), x % y));
                         }
                         if y != 0 && contains(Bounds::ANY, x / y) {
                             assert!(contains(lhs.apply(Op::IntDiv, rhs), x / y));

@@ -302,7 +302,7 @@ impl<'a> Graph<'a> {
                     Some(done)
                 }
                 Step::Binary {
-                    op: Op::Add | Op::Sub | Op::Mul | Op::IntDiv,
+                    op: Op::Add | Op::Sub | Op::Mul | Op::IntDiv | Op::Rem,
                     ..
                 }
                 | Step::ReadString {

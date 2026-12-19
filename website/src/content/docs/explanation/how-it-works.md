@@ -23,6 +23,7 @@ Eligible arithmetic functions take one to four parameters and return `int` on ev
 - [Runtime integer constants](../integer-reductions/#runtime-integer-constants) from simple names, including public constants of the called class.
 - [Array key reads](../function-discovery/#array-key-reads) such as `$counts[$key] ?? 0` with integer results.
 - Initialized locals and assignments using `=`, `+=`, `-=` and `*=`. Parameters are read-only.
+- Integer remainder (`%` and `%=`) follows PHP sign rules. A zero divisor replays in Zend. See `examples/adler32.php` for a streaming checksum.
 - Global `intdiv` and fully qualified `\intdiv`. Zero divisors, `PHP_INT_MIN` divided by `-1` and disabled builtins return control to Zend.
 - Braced `if` statements with optional braced `else` and integer comparisons `<`, `<=`, `>`, `>=`, `===` or `!==`. Early returns work inside branches and loops. Every path that continues must initialize a local before it can be read.
 - At most one loop at function scope for an integer result. A counted loop looks like `for ($i = 0; $i < $n; ++$i)`. The counter must be new, start at 0 or 1, use `<` or `<=` against a parameter and increment by one with prefix or postfix `++`. The body may update accumulators and define temporaries. A temporary first assigned in the loop cannot be read after it because the loop might run zero times.

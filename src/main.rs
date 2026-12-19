@@ -60,6 +60,7 @@ fn inspect(program: &ir::Program) -> Result<()> {
                     Op::Mul => "checked_mul",
                     Op::And => "bitwise_and",
                     Op::IntDiv => "checked_intdiv",
+                    Op::Rem => "checked_remainder",
                 };
                 (name, inputs.map(|i| &kernel.params[i]).to_vec())
             } else {

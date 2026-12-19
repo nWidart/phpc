@@ -44,7 +44,7 @@ impl Instruction<'_> {
                 | Step::Join { .. }
                 | Step::Binary { op: Op::And, .. } => Local,
                 Step::Binary {
-                    op: Op::Add | Op::Sub | Op::Mul | Op::IntDiv,
+                    op: Op::Add | Op::Sub | Op::Mul | Op::IntDiv | Op::Rem,
                     ..
                 } => CheckedArithmetic,
                 Step::ReadString { offset: None, .. } => Read,

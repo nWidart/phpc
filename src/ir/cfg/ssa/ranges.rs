@@ -75,6 +75,12 @@ impl Interval {
             Op::Add => Self(a + c, b + d),
             Op::Sub => Self(a - d, b - c),
             Op::Mul => corners([a * c, a * d, b * c, b * d]),
+            Op::Rem if c == 0 && d == 0 => return None,
+            Op::Rem if a == b && c == d => Self(a % c, a % c),
+            Op::Rem => {
+                let limit = c.abs().max(d.abs()) - 1;
+                Self(a.min(0).max(-limit), b.max(0).min(limit))
+            }
             Op::IntDiv => {
                 // Division is monotone in each operand on either side of zero.
                 [(c, d.min(-1)), (c.max(1), d)]

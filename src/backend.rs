@@ -598,10 +598,15 @@ fn emit_steps(
                     Op::Add => ("+", "__builtin_add_overflow"),
                     Op::Sub => ("-", "__builtin_sub_overflow"),
                     Op::Mul => ("*", "__builtin_mul_overflow"),
-                    Op::IntDiv => {
+                    Op::IntDiv | Op::Rem => {
+                        let helper = if matches!(op, Op::Rem) {
+                            "phpc_remainder"
+                        } else {
+                            "phpc_divide"
+                        };
                         writeln!(
                             c,
-                            "{indent}if (!phpc_divide({a}, {b}, &v{dest})) goto fallback;"
+                            "{indent}if (!{helper}({a}, {b}, &v{dest})) goto fallback;"
                         )?;
                         continue;
                     }
