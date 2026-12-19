@@ -1,0 +1,7 @@
+<h1><?= htmlspecialchars($labels['title'] . ' ' . $customer) ?></h1>
+<ul>
+<?php foreach ($lines as [$name, $money]): ?>
+  <li><?= htmlspecialchars($name) ?>: <?= $money->format($style) ?></li>
+<?php endforeach; ?>
+</ul>
+<p><?= $labels['total'] ?>: <?= $total->format($style) ?></p>
