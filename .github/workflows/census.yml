@@ -1,0 +1,55 @@
+name: Full PHP census
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  census:
+    runs-on: ubuntu-24.04-arm
+    # Includes the SDK build and every reviewed selection. See compatibility/ci/README.md.
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build candidate compiler and pinned PHP 8.4.29 SDK
+        run: |
+          git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility \
+            examples/templates examples/frameworks/laravel/bootstrap/compiled-views.php |
+            docker build --file experiments/embedded/linux.Dockerfile --tag phpc-census -
+      - name: Run all registered selections in isolated containers
+        run: |
+          git clone --quiet --depth=1 --branch php-8.4.29 https://github.com/php/php-src.git "$RUNNER_TEMP/php-src"
+          python3 -B compatibility/ci/reviewed.py "$RUNNER_TEMP/php-src" "$GITHUB_SHA" "$RUNNER_TEMP/census.json"
+      - name: Preserve path-free upstream results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-php-census
+          path: ${{ runner.temp }}/census.json
+          retention-days: 30
+          if-no-files-found: error
+
+  certify:
+    needs: census
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: compatibility-php-census
+          path: evidence
+      - name: Verify the tested revision and every registered path
+        run: python3 -B compatibility/ci/certify.py evidence/census.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-php-census
+          path: verified.json
+          retention-days: 30
+          if-no-files-found: error

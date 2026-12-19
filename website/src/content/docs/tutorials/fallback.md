@@ -23,8 +23,8 @@ try {
 With the Docker trial image, run both versions.
 
 ```sh
-docker run --rm --network none -v "$PWD:/app:ro" --entrypoint php nwidart/phpc-trial:v0.2.0 -n add.php
-docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.0 run add.php
+docker run --rm --network none -v "$PWD:/app:ro" --entrypoint php nwidart/phpc-trial:v0.2.1 -n add.php
+docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-trial:v0.2.1 run add.php
 ```
 
 With the phpc SDK, run the second command below. The first command is an optional comparison if you have PHP installed.
