@@ -1,0 +1,6 @@
+builder-linux-amd64=ghcr.io/nwidart/phpc-builder@sha256:dc27984fcd10f5711f7a184bed2d0b57436f8fef2dd6aaa7386b23739dc371e9
+builder-linux-arm64=ghcr.io/nwidart/phpc-builder@sha256:2c56523fd72e51f1226d77a83775a9018bdd2c01130936a2671930dffcd65cb2
+builder=ghcr.io/nwidart/phpc-builder@sha256:49931b61a20b0b83c17804319ae25cbf66a1ade881fa0fd33438bc681a4d6b0e
+runtime-linux-amd64=ghcr.io/nwidart/phpc-runtime@sha256:0a2451088665d91eb1f080464077ccac65aeed93fd82f8c8ffaa131f103297a9
+runtime-linux-arm64=ghcr.io/nwidart/phpc-runtime@sha256:66998f73f47eedb05ee8de3cbb7aa6021665bb00f5f6e17f24f3771863861158
+runtime=ghcr.io/nwidart/phpc-runtime@sha256:410f632af3dedd1d530124ab67c772740637dbc3b23613d56715ed1e8f16e6cf

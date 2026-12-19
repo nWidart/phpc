@@ -2,7 +2,7 @@
 title: Compile your first script
 ---
 
-Run a small loop and check that phpc executes it natively. Choose Docker to try it without installing PHP, Rust or a C compiler. Choose the phpc SDK to build a standalone executable.
+Run a small loop and check that phpc executes it natively. Choose Docker to try it without installing PHP, Rust or a C compiler. You can also save an executable for Linux with Docker or for your computer with the phpc SDK.
 
 :::caution
 phpc is experimental. Use a new directory without private files.
@@ -38,6 +38,16 @@ docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-tr
 Expect `18` on stdout. The line `phpc_native_0 native` on stderr confirms that the loop ran natively. Try [overflow fallback](../fallback/) with the same image.
 
 If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](https://github.com/nWidart/phpc/blob/main/docs/docker.md#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.1.0`.
+
+## Save a Linux executable with Docker
+
+With Docker running and a [development build of the CLI](https://github.com/nWidart/phpc/blob/main/docs/docker.md#compile-a-linux-executable), you can build without installing a C compiler or PHP. Check that `phpc --help` lists `compile --docker`. The v0.1.0 CLI does not have this flag.
+
+```sh
+phpc compile --docker sum.php -o sum-linux
+```
+
+Even on a Mac, this produces a **Linux** executable for your CPU architecture. Copy it to a [compatible Linux system](https://github.com/nWidart/phpc/blob/main/docs/sdk.md#deploy-and-upgrade) and run `PHPC_TRACE=1 ./sum-linux 4`. Expect the same `18` and native trace. Use a trusted Docker context because the active daemon receives the script.
 
 ## Reuse the build
 

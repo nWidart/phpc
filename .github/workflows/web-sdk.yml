@@ -180,6 +180,12 @@ jobs:
           image="nwidart/phpc-trial:$GITHUB_SHA-${{ matrix.arch }}"
           docker build --provenance=false -f docker/cli.Dockerfile --build-arg VERSION="$version" -t "$image" .
           bash docker/test-trial.sh "$image"
+      - name: Compile with only phpc and Docker on PATH and relocate to a clean runtime
+        run: |
+          image="nwidart/phpc-trial:$GITHUB_SHA-${{ matrix.arch }}"
+          docker run --rm --network none --entrypoint cat "$image" /usr/local/bin/phpc > "$RUNNER_TEMP/phpc"
+          chmod +x "$RUNNER_TEMP/phpc"
+          bash docker/test-compile.sh "$RUNNER_TEMP/phpc"
       - name: Save the tested Docker Hub image
         if: inputs.export-images
         run: |

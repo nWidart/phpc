@@ -1,4 +1,4 @@
-# Build and run a web app with Docker
+# Build and run with Docker
 
 Use Docker with BuildKit and Linux containers. The experimental images target **linux/amd64** and **linux/arm64**. Use a native builder for the deployment platform. Docker runs Composer, PHP, phpc and the linker inside the builder. The app runs in a single container with a Rust listener and PHP workers.
 
@@ -18,6 +18,31 @@ To try an unreleased revision, run these commands from a phpc checkout. Use `php
 docker build -f docker/cli.Dockerfile -t phpc-trial:local .
 docker run --rm --network none -e PHPC_TRACE=1 phpc-trial:local
 ```
+
+## Compile a Linux executable
+
+Use the **development CLI** on Apple Silicon macOS or amd64 or arm64 Linux with Docker running. Check that `phpc --help` lists `compile --docker`. The v0.1.0 CLI predates this command. To try it before release, [install a trusted SDK workflow artifact](sdk.md#download-and-verify) from a revision with this command. Only its `phpc` binary is needed. You can skip the local build prerequisites and `doctor` for this workflow.
+
+Save a single file as `hello.php` and choose a new output name.
+
+```sh
+echo '<?php echo "Hello from PHP ", PHP_VERSION, PHP_EOL;' > hello.php
+phpc compile --docker hello.php -o hello
+```
+
+The first build pulls the [pinned v0.1.0 builder](../src/docker/v0.1.0.txt) from GHCR if needed. That image determines the compiler, PHP and extension versions. Once cached, use `phpc compile --docker --offline hello.php -o hello2` to forbid pulls. Plain `phpc compile` always uses the local toolchain.
+
+**The output is Linux ELF**, including on macOS. It targets Debian 12 with glibc on the client's architecture. Run `./hello` on a [compatible Linux host](sdk.md#deploy-and-upgrade), or try it in the matching runtime container on either platform.
+
+```sh
+runtime=ghcr.io/nwidart/phpc-runtime@sha256:410f632af3dedd1d530124ab67c772740637dbc3b23613d56715ed1e8f16e6cf
+docker run --rm -i --network none --read-only --tmpfs /tmp:exec,nosuid,nodev \
+  --entrypoint sh "$runtime" -ec 'cat >/tmp/hello; chmod 700 /tmp/hello; exec /tmp/hello' < hello
+```
+
+Expect `Hello from PHP 8.4.29`. The runtime image is a separate download. Keep the matching [SDK licenses](sdk.md#deploy-and-upgrade) with redistributed binaries.
+
+Use a trusted Docker context. The active daemon receives the script and its basename, even if it runs remotely. The unprivileged builder has no network access or project mounts. Use a simple filename such as `hello.php`. Sibling files, includes and Composer dependencies are outside this workflow. The client checks the architecture and transfer checksum before saving the executable. It never runs the output.
 
 ## Start an existing app with Compose
 
