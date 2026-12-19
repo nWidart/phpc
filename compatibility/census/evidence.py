@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from typing import NamedTuple
 
 from inventory import HERE, RELEASES, inventory
 
@@ -14,11 +15,24 @@ sys.path.insert(0, str(HERE.parent / "ci"))
 from compare import hazards, require, validate
 
 
-# The two reviewed wrappers have different scheduling policies.
+class Selection(NamedTuple):
+    manifest: Path
+    size: int
+    timeout: int
+    jobs: tuple[int, ...]
+    sha256: str
+    scope: str = ""
+
+
+# This trusted list is independent of the reports. Never discover selections by
+# scanning a directory or take the expected manifest hash from the input.
 SELECTIONS = {
-    "upstream": (HERE.parent / "upstream/php-8.4.29.sha256", 90, 30, (1, 2)),
-    "stdlib": (HERE.parent / "stdlib/upstream.sha256", 64, 45, (1,)),
+    "upstream": Selection(HERE.parent / "upstream/php-8.4.29.sha256", 90, 30, (1, 2),
+                          "562a0e9efaa11565cd21d24f42b31e5573789d5da5282c91981ba62c50cf9fe7"),
+    "stdlib": Selection(HERE.parent / "stdlib/upstream.sha256", 64, 45, (1,),
+                        "114ebcd8daca1f33a3aea9daa8c4e147346bf78d5da849572f6e5f32c3c15135"),
 }
+LEGACY = {"upstream", "stdlib"}
 MODES = ("run", "vm", "embedded")
 OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
             "skip", "unsupported", "harness_error")
@@ -42,15 +56,35 @@ def decode(raw):
 
 
 def reviewed(name, version, pins):
-    manifest, size, _, _ = SELECTIONS[name]
-    require(name != "upstream" or version == "8.4.29", "upstream selection requires PHP 8.4.29")
+    policy = SELECTIONS[name]
+    require(name == "stdlib" or version == "8.4.29", f"{name} requires PHP 8.4.29")
+    raw = policy.manifest.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == policy.sha256, f"changed manifest for {name}")
     expected = {}
-    for line in manifest.read_text().splitlines():
+    for line in raw.decode().splitlines():
         digest, path = line.split("  ", 1)
         require(path not in expected and pins.get(path) == digest, "invalid reviewed pin")
+        if name not in LEGACY:
+            require(policy.scope.endswith("/") and path.startswith(policy.scope),
+                    f"out-of-scope pin for {name}: {path}")
         expected[path] = digest
-    require(len(expected) == size, "incomplete reviewed manifest")
+    require(len(expected) == policy.size > 0, "incomplete reviewed manifest")
     return expected
+
+
+def reviewed_manifests(version, pins, reports):
+    if reports.keys() <= LEGACY:
+        return {name: reviewed(name, version, pins) for name in reports}
+
+    # Check ownership even when the other owner's report was omitted. Only
+    # the original two selections share cases, frozen by their manifest hashes.
+    manifests = {name: reviewed(name, version, pins) for name in SELECTIONS}
+    claimed = set(manifests["upstream"]) | set(manifests["stdlib"])
+    for name in sorted(manifests.keys() - LEGACY):
+        for path in manifests[name]:
+            require(path not in claimed, f"overlapping selection {name}: {path}")
+            claimed.add(path)
+    return manifests
 
 
 def validate_report(report, name, version, expected):
@@ -67,8 +101,9 @@ def validate_report(report, name, version, expected):
             and re.fullmatch("[a-z0-9_]+-[a-z0-9_]+", target)
             and sdk["version"] == f"phpc-{version}-{target}-v2",
             "expected matching v2 SDK identity")
-    _, _, timeout, jobs = SELECTIONS[name]
-    require(report["timeout"] == timeout and report["jobs"] in jobs, "unexpected scheduling policy")
+    policy = SELECTIONS[name]
+    require(report["timeout"] == policy.timeout and report["jobs"] in policy.jobs,
+            "unexpected scheduling policy")
     totals = [report[k] for k in ("summary", "verdicts", "pack_diagnostics")]
     require(all(type(n) is int for group in [*totals, *report["modes"].values()] for n in group.values()),
             "expected integer totals")
@@ -135,13 +170,13 @@ def census(version, repo, revision, reports, provenance=None):
                 "invalid provenance or report digest")
 
     pins = inventory(repo, version)
+    manifests = reviewed_manifests(version, pins, reports)
     identity = None
     rows = {}
     outcomes = {}
     for name, raw in reports.items():
         report = decode(raw)
-        selection = reviewed(name, version, pins)
-        results = validate_report(report, name, version, selection)
+        results = validate_report(report, name, version, manifests[name])
         recorded = report["compiler_revision"]
         if provenance is not None:
             require(provenance.get("phpc_sha256") == report["phpc_sha256"], "wrong compiler digest")
@@ -173,7 +208,8 @@ def main():
     parser.add_argument("--revision", required=True, help="full phpc commit")
     parser.add_argument("--provenance", type=Path, help="private build evidence for null revisions")
     parser.add_argument("--report", nargs=2, action="append", required=True,
-                        metavar=("SELECTION", "FILE"), help="upstream or stdlib, once each")
+                        metavar=("SELECTION", "FILE"),
+                        help="once per reviewed selection: " + ", ".join(sorted(SELECTIONS)))
     args = parser.parse_args()
     try:
         reports = {}
