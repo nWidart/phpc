@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -130,6 +131,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dist", type=Path)
     parser.add_argument("--export", type=Path, help="save tested base images for the release job")
+    parser.add_argument("--first-page", action="store_true", help="test both starters on a native Linux host")
     args = parser.parse_args()
     version = "v" + re.search(r'^version = "([^"]+)"', (HERE.parent / "Cargo.toml").read_text(), re.M)[1]
     name = "phpc-web-" + uuid.uuid4().hex[:12]
@@ -152,6 +154,13 @@ def main():
                    "--security-opt=no-new-privileges"]
         serve(app, name, volume, options)
         check_shutdown(app, name, options)
+        if args.first_page:
+            tests = HERE.parent / "tests/web_release"
+            dist = work / "starters"
+            subprocess.run([sys.executable, "-B", tests / "local.py", args.dist, builder, runtime, dist],
+                           check=True)
+            for mode in ["compose", "docker"]:
+                subprocess.run([sys.executable, "-B", tests / "check.py", mode, dist], check=True)
         if args.export:
             args.export.mkdir(parents=True, exist_ok=True)
             for tag in [builder, runtime]:
