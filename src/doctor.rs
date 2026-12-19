@@ -3,6 +3,7 @@
 use crate::Result;
 use std::env;
 use std::fs;
+use std::path::Path;
 use std::process::{Command, Output};
 
 const SCRIPT: &str = r#"<?php
@@ -30,11 +31,117 @@ if (!class_exists(PhpToken::class)) {
 echo $php;
 "#;
 
+// Diagnose the tools that actually ran. In particular, cc may use a private
+// linker or sysroot, so looking for ld or headers on the host can mislead.
+fn hint(message: &str) -> Option<&'static str> {
+    // SDK verification can itself fail when the bundled PHP cannot start.
+    if message.contains("error while loading shared libraries:")
+        || message.contains("Library not loaded:")
+    {
+        return Some(
+            "Install the named runtime library for this architecture and check the loader search path.",
+        );
+    }
+    if message.starts_with("cannot open PHPC_EMBED_RUNTIME")
+        || message.starts_with("check PHPC_EMBED_RUNTIME, missing embedded.version")
+    {
+        return Some(
+            "Point PHPC_EMBED_RUNTIME at the runtime root or unset it and use the SDK's bin/phpc.",
+        );
+    }
+    if message.starts_with("unsupported embedded PHP toolchain")
+        || message.starts_with("invalid phpc SDK:")
+    {
+        return Some(
+            "Unset PHPC_EMBED_RUNTIME and use the complete SDK for this OS and architecture.",
+        );
+    }
+    if message.starts_with("php-config --includes failed") {
+        return Some("Use the php-config from the same PHP installation or use the phpc SDK.");
+    }
+    if message.contains("Module compiled with module API=")
+        || message.contains("Module compiled with build ID=")
+    {
+        return Some(
+            "PHP ABI mismatch. Put php and php-config from the same NTS build first on PATH.",
+        );
+    }
+    message.lines().find_map(tool_hint)
+}
+
+fn tool_hint(line: &str) -> Option<&'static str> {
+    let tools = if cfg!(target_os = "macos") {
+        "Install or select the Xcode Command Line Tools with the macOS SDK."
+    } else {
+        "On Debian 12, install build-essential and check that cc can find binutils."
+    };
+    if line.contains("cannot find -l") || line.contains("unable to find library -l") {
+        return Some(
+            "Install the missing development packages listed for Debian 12 in https://github.com/nWidart/phpc/blob/main/docs/installation.md",
+        );
+    }
+    if line.contains("library not found for -l")
+        || (line.contains("ld: library '") && line.contains("' not found"))
+        || line.contains("xcrun: error: invalid active developer path")
+    {
+        return Some(
+            "Check the selected Xcode Command Line Tools and macOS SDK with xcrun --show-sdk-path.",
+        );
+    }
+    if line.contains("cannot find 'ld'")
+        || line.contains("cannot find ‘ld’")
+        || line.contains("cannot execute 'ld'")
+        || line.contains("cannot execute ‘ld’")
+        || line.contains("ld: command not found")
+        || line.contains("Executable \"ld\" doesn't exist")
+        || line.contains("unable to find utility \"ld\"")
+    {
+        return Some(if cfg!(target_os = "macos") {
+            "Missing linker. Check the Xcode Command Line Tools with xcrun --find ld."
+        } else {
+            "Missing linker. Install binutils on Debian 12 and check that cc can find ld."
+        });
+    }
+    // Only classify the missing file, not the header that included it.
+    if let Some((_, header)) = line
+        .split_once("no include path in which to search for ")
+        .or_else(|| {
+            line.split_once("fatal error: ").filter(|(_, detail)| {
+                detail.contains("file not found") || detail.contains("No such file or directory")
+            })
+        })
+    {
+        if ["php.h", "php_", "Zend/", "zend.h", "zend_", "TSRM/"]
+            .iter()
+            .any(|name| header.contains(name))
+        {
+            return Some(
+                "Missing PHP headers. Check php-config --includes against the PHP CLI or use the phpc SDK.",
+            );
+        }
+        if header.contains("zlib.h") && cfg!(target_os = "linux") {
+            return Some("Install the zlib development headers (zlib1g-dev on Debian 12).");
+        }
+        if header.contains(".h") {
+            return Some(tools);
+        }
+    }
+    if line.contains("cannot run C compiler cc") {
+        return Some(tools);
+    }
+    None
+}
+
 fn checked(output: Output) -> Result<Output> {
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
         let message = error.trim().trim_start_matches("phpc: ");
-        return Err(format!("{message} ({})", output.status).into());
+        let mut failure = format!("{message} ({})", output.status);
+        if let Some(advice) = hint(message) {
+            failure.push_str("\nHint: ");
+            failure.push_str(advice);
+        }
+        return Err(failure.into());
     }
     Ok(output)
 }
@@ -83,14 +190,20 @@ pub fn run() -> Result<()> {
     native(&mut phpc("run")).map_err(|e| format!("run failed: {e}"))?;
     println!("OK  phpc run");
 
-    if env::var_os("PHPC_EMBED_RUNTIME").is_none() {
-        println!("SKIP  phpc compile (install the phpc SDK to build executables)");
+    let Some(runtime) = env::var_os("PHPC_EMBED_RUNTIME") else {
+        println!(
+            "SKIP  phpc compile (no SDK selected). Install the phpc SDK to build executables."
+        );
         return Ok(());
-    }
+    };
 
     let binary = root.join("sum");
-    checked(phpc("compile").arg("-o").arg(&binary).output()?)
-        .map_err(|e| format!("compile failed: {e}"))?;
+    checked(phpc("compile").arg("-o").arg(&binary).output()?).map_err(|e| {
+        format!(
+            "compile failed: PHPC_EMBED_RUNTIME={}: {e}",
+            Path::new(&runtime).display()
+        )
+    })?;
     native(&mut Command::new(binary)).map_err(|e| format!("compiled executable failed: {e}"))?;
     println!("OK  phpc compile");
     Ok(())
