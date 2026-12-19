@@ -27,6 +27,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [Zend dispatch in the packaged web SDK](web/dispatch.md) | Matched CALL and HYBRID HTTP runs with Laravel JSON, Blade and a native compute control. |
 | [Zend dispatch across Composer applications](coverage/dispatch-apps.md) | Matched CALL and HYBRID builds of Laravel, Symfony Console, Monolog and Guzzle PSR-7. |
 | [Zend dispatch on Apple Silicon](coverage/zend-dispatch.md) | Matched GCC builds with CALL and HYBRID dispatch, including fresh and warm PHP-Parser indexing. |
 | [PHP-Parser startup and indexing](coverage/parser-app.md) | CLI startup and warm public-method indexing across 46 Guzzle files, with fresh and reused parsers. |
