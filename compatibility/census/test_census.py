@@ -55,6 +55,18 @@ class InventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "frozen"):
                     inventory.inventory(".", VERSION)
 
+    def test_registered_manifests_are_pinned_and_disjoint(self):
+        # Exercise the actual registry without requiring a local php-src clone.
+        # The real importer independently verifies every path against the Git tag.
+        pins = {}
+        for policy in evidence.SELECTIONS.values():
+            for line in policy.manifest.read_text().splitlines():
+                digest, path = line.split("  ", 1)
+                pins[path] = digest
+        manifests = evidence.reviewed_manifests(VERSION, pins, evidence.SELECTIONS)
+        self.assertEqual(set(manifests), set(evidence.SELECTIONS))
+        self.assertEqual(sum(map(len, manifests.values())) - len(pins), 8)
+
     def test_frozen_release_totals(self):
         for version, (commit, count) in inventory.RELEASES.items():
             header, *lines = (inventory.HERE / f"php-{version}.shards").read_text().splitlines()
@@ -75,7 +87,7 @@ def report(name, rows):
     return dict(php="/private/php", phpc="/private/phpc", root="/private/src", version=VERSION,
                 phpc_sha256=COMPILER, compiler_revision=REVISION, runtime=runtime, sdk=sdk,
                 local=False, files=False, baseline="sdk", auto_extensions=False,
-                jobs=1, timeout=30 if name == "upstream" else 45, allow_unlimited_memory=False,
+                jobs=1, timeout=evidence.SELECTIONS[name].timeout, allow_unlimited_memory=False,
                 results=[dict(row, verdict=verdict(row)) for row in rows], verdicts=totals(rows),
                 modes={m: counts(m, "PASS", "FAIL") for m in evidence.MODES},
                 pack_diagnostics=counts("pack_diagnostic", "MATCH", "DIFFER"),
@@ -90,7 +102,12 @@ class EvidenceTests(unittest.TestCase):
     def setUp(self):
         self.pins = {"sapi/cli/unmeasured.phpt": COMPILER}
         self.rows = {}
-        for name, (path, *_) in evidence.SELECTIONS.items():
+        # Keep the original overlap and denominator fixtures stable as selections grow.
+        legacy = {key: evidence.SELECTIONS[key] for key in evidence.LEGACY}
+        registry = patch.dict(evidence.SELECTIONS, legacy, clear=True)
+        registry.start()
+        self.addCleanup(registry.stop)
+        for name, (path, *_) in legacy.items():
             rows = []
             for line in path.read_text().splitlines():
                 digest, test = line.split("  ", 1)
@@ -104,6 +121,62 @@ class EvidenceTests(unittest.TestCase):
 
     def run_import(self, **reports):
         return evidence.census(VERSION, ".", REVISION, {k: encode(v) for k, v in reports.items()})
+
+    def register(self, name, *paths, scope="Zend/tests/"):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        manifest = Path(tmp.name) / "php-8.4.29.sha256"
+        for path in paths:
+            self.pins.setdefault(path, COMPILER)
+        raw = "".join(f"{self.pins[path]}  {path}\n" for path in paths).encode()
+        manifest.write_bytes(raw)
+        evidence.SELECTIONS[name] = evidence.Selection(
+            manifest, len(paths), 30, (1,), hashlib.sha256(raw).hexdigest(), scope)
+        return report(name, [dict(test=path, sha256=self.pins[path], status="PASS", stock_exit=0,
+                                  run="PASS", vm="PASS", embedded="PASS") for path in paths])
+
+    def test_shard_ownership_includes_unreported_selections(self):
+        path = self.rows["upstream"][0]["test"]
+        duplicate = self.register("new", path)
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            self.run_import(new=duplicate)
+        data = self.register("new", "Zend/tests/other.phpt")
+        self.register("second", "Zend/tests/other.phpt")
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            self.run_import(new=data)
+
+    def test_shard_identity_scope_and_policy(self):
+        data = self.register("new", "Zend/tests/other.phpt", "Zend/tests/last.phpt")
+        with self.assertRaisesRegex(ValueError, "reviewed reports"):
+            self.run_import(unknown=data)
+        with self.assertRaisesRegex(ValueError, "requires PHP 8.4.29"):
+            evidence.census("8.3.38", ".", REVISION, {"new": encode(data)})
+        for bad in (dict(data, jobs=2), dict(data, timeout=45),
+                    report("new", data["results"][:1])):
+            with self.assertRaises(ValueError):
+                self.run_import(new=bad)
+        policy = evidence.SELECTIONS["new"]
+        for edit in (dict(size=3), dict(scope="Zend/test/"), dict(scope="")):
+            evidence.SELECTIONS["new"] = policy._replace(**edit)
+            with self.assertRaises(ValueError):
+                self.run_import(new=data)
+        evidence.SELECTIONS["new"] = policy
+        policy.manifest.write_bytes(policy.manifest.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "changed manifest"):
+            self.run_import(new=data)
+
+    def test_new_shard_adds_evidence_only_for_reported_paths(self):
+        data = self.register("new", "Zend/tests/other.phpt")
+        self.register("second", "Zend/tests/deferred.phpt")
+        baseline = {k: report(k, rows) for k, rows in self.rows.items()}
+        before = self.run_import(**baseline)
+        after = self.run_import(new=data, **baseline)
+        self.assertEqual(before["verified_coverage"]["total"], after["verified_coverage"]["total"])
+        self.assertEqual(after["counts"]["pass"], before["counts"]["pass"] + 1)
+        self.assertEqual(after["counts"]["unmeasured"], 2)
+        self.assertEqual(after["selections"], ["new", "stdlib", "upstream"])
+        with self.assertRaisesRegex(ValueError, "mixed"):
+            self.run_import(new=dict(data, phpc_sha256="e" * 64), **baseline)
 
     def test_exact_overlap_is_idempotent_conflicts_fail(self):
         upstream = report("upstream", self.rows["upstream"])

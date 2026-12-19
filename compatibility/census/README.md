@@ -141,8 +141,38 @@ gives a null percentage. Never add percentages across releases or profiles.
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
 stock. It uses driver diagnostics conservatively to distinguish comparison
-failures from harness errors. Other modes, reviewed negative contracts,
-additional selections and CI publication remain future work.
+failures from harness errors. Other modes, reviewed negative contracts
+and CI publication remain future work.
+
+## Register a reviewed selection
+
+The census reads reports offline. It never searches for new manifests or
+executes tests. A shard in the release inventory is a unit of indexing.
+A selection is a set of reviewed tests that may span several inventory shards.
+
+1. Reserve new PHP 8.4.29 paths under one upstream directory. Review each
+   complete PHPT and its prerequisites. Use only self-contained cases covered
+   by the current driver schema. External fixtures and XFAIL need separate
+   support. Save the SHA-256 manifest under
+   `compatibility/shards/<name>/php-8.4.29.sha256`, with one lowercase digest,
+   two spaces and the exact release path per line. Use UTF-8 and LF.
+2. Independently compare every pin with the full inventory above. Review
+   the selection and its driver settings before adding the name to
+   `SELECTIONS` in [evidence.py](evidence.py). Use a `Selection` containing
+   the repository manifest path, exact case count, timeout in seconds,
+   permitted worker counts, SHA-256 of the entire manifest file and upstream
+   directory prefix ending in `/`. Compute the digest with
+   `shasum -a 256 "$manifest"`. Never derive this policy from the report.
+3. Run the tests below. Import with an extra `--report NAME FILE` pair.
+   Include every submitted report in the provenance sidecar when required.
+   A changed manifest needs a fresh review. The only cross-release selection
+   is the original standard library set.
+
+When importing a new selection, the census checks all registered manifests
+against the release, even those without a submitted report. Only the eight
+paths shared by the two original manifests may overlap. Only submitted rows
+can earn credit. Omitted paths stay unmeasured and the denominator stays
+fixed. The CLI lists admitted names in `--help`.
 
 Run the synthetic tests without php-src or PHP.
 
