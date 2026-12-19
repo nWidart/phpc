@@ -1,0 +1,119 @@
+# Application baseline: Laravel, Symfony and WordPress against stock PHP
+
+**Result:** None yet. This directory holds the harness and methodology only. No timing from it has been published.\
+**Setup:** macOS or Linux with Python 3.9+, the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/), a phpc build and the pinned inputs below.\
+**Status:** Harness. A coordinator-controlled quiet run will produce the first report.
+
+The [runner](run.py) sends the same offline requests to three framework fixtures under stock PHP and under a moved `phpc build --composer`. It checks every response before it times anything. It separates cold process latency from warm in-process request latency and writes raw samples to a private JSON file.
+
+## Inputs
+
+The harness reuses existing pinned fixtures and runners. It creates no new dependency locks.
+
+| Framework | Source | Pins |
+|---|---|---|
+| Laravel | [compatibility Laravel fixture](../../compatibility/applications/laravel/) routes, Blade view and shared `SeatPlan`, with a [benchmark entry](laravel/main.php) | Laravel 13.46.0 from the [Laravel dependency lock](../../compatibility/applications/laravel-dependencies/composer.lock) |
+| Symfony | A [HttpKernel and Routing entry](symfony/main.php) with the same route, `SeatPlan` and configuration | Symfony HttpKernel and Routing 7.4.27 from the same lock |
+| WordPress | The [WordPress probe's](../../compatibility/applications/wordpress/README.md) staging, configuration, theme and SQLite drop-in, with a [render entry](wordpress/main.php) | WordPress 7.1.5, SQLite Database Integration 3.2.1 and Composer 2.10.3, checked by SHA-256 |
+
+The harness imports the installer and process helpers from [compatibility/applications/run.py](../../compatibility/applications/run.py) and the staging, inventory and database checks from [the WordPress probe](../../compatibility/applications/wordpress/check.py). Composer runs offline with Packagist, plugins and scripts disabled. Laravel and Symfony get an authoritative class map. WordPress uses its own loader. Symfony resolves only `symfony/http-kernel` and `symfony/routing` and their dependencies, 14 packages. Laravel resolves 75 packages.
+
+## Requests
+
+Every request is an in-memory GET. No socket, web server or database server is involved.
+
+| Request | Laravel | Symfony | WordPress |
+|---|---|---|---|
+| `json`: `GET /halls/3` | 200 JSON from an injected service | 200 JSON from the same service | unsupported |
+| `html`: rendered page | `GET /halls/5?poster=1`, 200 Blade | unsupported | `GET /`, 200 front page from SQLite |
+| `missing`: `GET /halls/abc` | 404 JSON from the route constraint | 404 JSON from the route requirement | unsupported |
+
+Each entry prints a normalized response: the status, the response headers sorted by name without `Date`, a blank line and the body without trailing whitespace. Laravel and Symfony read headers from the response object. The CLI SAPI discards `header()`, so WordPress records the headers that `WP::send_headers()` passes through the `wp_headers` filter, plus `http_response_code()`.
+
+## Variants
+
+- **stock** runs the staged entry with `php -n` from the SDK.
+- **build** runs `phpc build --composer` once, moves the build to a new directory and renames the staged source away. It then runs the moved `app/main.php` with `php -n -d extension=native.so`. Both variants use the same PHP binary and no OPcache or JIT.
+
+## Correctness checks before timing
+
+1. Stock output must equal the pinned bytes for every Laravel and Symfony request: exit 0, empty stderr and the exact normalized response. The WordPress stock page must exit 0 with empty stderr, status 200, an HTML content type and the pinned body.
+2. The moved build must match the stock exit status, stdout and stderr byte for byte.
+3. A separate run of the build with `PHPC_TRACE=1` must produce the same status and stdout. The harness records its native call count. Recent runs saw one native `SeatPlan::capacity` call for Laravel and Symfony `json` and `html`, none for `missing` and none for the WordPress front page.
+4. Every timed process must reproduce the stock output. In a warm process every response must equal the first, or the entry exits 70. The sample file must hold exactly the expected number of samples.
+
+Any failure stops that framework, records the error in the JSON `failed` list and makes the runner exit 1. Check `failed` before using samples. WordPress stock installation is also verified by reading the SQLite database directly.
+
+## Timing boundaries
+
+- **Cold** (`--cold`, default 30 per variant and request) starts a fresh process for one request. Wall time from Python's `perf_counter_ns` includes process creation, PHP startup, autoloading, framework boot, the request, termination, output capture and exit. Each process gets a new private directory. Laravel gets empty service, package, config, route, event and compiled view caches. WordPress gets a fresh copy of the installed SQLite database, made before the timer starts. Variant order alternates each round. OS file caches can be warm.
+- **Warm** (`--warm-processes`, default 10, with `--requests` 500 and `--warmup` 100) runs one process per sample set. The first request boots the application and is excluded. The next `--warmup` requests are discarded. PHP's `hrtime` brackets each remaining request: request creation, `handle` and `terminate`. Normalization and comparison run outside the timer. Whole warm-process wall time is also recorded.
+- WordPress warm requests are unsupported. WordPress defines constants and globals while loading, so one process serves one request.
+
+## Unsupported configurations
+
+The JSON `unsupported` map lists these with reasons:
+
+- Symfony `html`: the pinned tree has no template engine. Twig uses a separate lock.
+- WordPress `json`, `missing` and warm requests, as above. Plugin activation in a moved build is [a known blocker](../../compatibility/applications/wordpress/README.md#observed-limits).
+- `phpc run`: compiles on every launch, so it measures the compiler.
+- Standalone executables: strict packaging rejects 102 WordPress core assets that contain `<?`. `phpc build --composer` accepts the full tree.
+- HTTP serving, worker pools, OPcache and JIT.
+
+## Private raw samples
+
+`--output` must name a new file outside the repository. The runner creates it with mode 0600. It records the revision, phpc and PHP paths and hashes, platform and CPU count, settings, package versions and a version-map digest, commands, check results, load averages before and after each phase, errors, every cold wall time and every warm sample in run order. Keep the file private. Publish summaries only.
+
+## Prepare inputs
+
+Run from the repository root. Only these two steps need the network. Install the Laravel dependency tree as in [the compatibility guide](../../compatibility/applications/README.md#pinned-laravel-setup-for-php-83-and-84), with the SDK PHP first on `PATH`.
+
+~~~sh
+set -eu
+export PHPC_EMBED_RUNTIME=/path/to/sdk/install
+mkdir -p compatibility/.build
+tree=$(mktemp -d "$PWD/compatibility/.build/laravel.XXXXXXXX")
+mkdir "$tree/home"
+cp compatibility/applications/laravel-dependencies/composer.json \
+   compatibility/applications/laravel-dependencies/composer.lock "$tree/"
+env -i PATH="$PHPC_EMBED_RUNTIME/bin:$PATH" HOME="$tree/home" \
+    COMPOSER_HOME="$tree/home/composer" COMPOSER_CACHE_DIR="$tree/cache" \
+    php -n "$(command -v composer)" --working-dir="$tree" \
+    --no-plugins --no-scripts --no-interaction install --no-dev --prefer-dist
+~~~
+
+Download the three WordPress inputs into `inputs` as in [the WordPress probe](../../compatibility/applications/wordpress/README.md#acquire-the-pinned-inputs). The runner verifies their SHA-256 pins.
+
+## Check and smoke test
+
+These runs are not measurements. Any host load is acceptable.
+
+~~~sh
+python3 -B benchmarks/app-baseline/test_run.py
+CARGO_BUILD_JOBS=2 cargo build --offline --locked
+python3 -B benchmarks/app-baseline/run.py --check-only --phpc target/debug/phpc \
+    --vendor "$tree/vendor" --wordpress-inputs "$inputs" --output "$(mktemp -d)/check.json"
+python3 -B benchmarks/app-baseline/run.py --phpc target/debug/phpc \
+    --vendor "$tree/vendor" --wordpress-inputs "$inputs" --output "$(mktemp -d)/smoke.json" \
+    --cold 2 --warm-processes 2 --requests 20 --warmup 5
+~~~
+
+## Quiet measurement run
+
+Use a release compiler at the revision under test and keep the machine otherwise idle. Stop other builds, benchmark runs and agents. Record the one-minute load average before starting. Keep `samples` outside the repository.
+
+~~~sh
+set -eu
+CARGO_BUILD_JOBS=2 cargo build --offline --locked --release
+git rev-parse HEAD
+uptime
+samples=$(mktemp -d "${TMPDIR:-/tmp}/phpc-app-baseline.XXXXXXXX")
+python3 -B benchmarks/app-baseline/run.py --phpc target/release/phpc \
+    --vendor "$tree/vendor" --wordpress-inputs "$inputs" \
+    --output "$samples/run-1.json" | tee "$samples/run-1.txt"
+uptime
+~~~
+
+Repeat into `run-2.json` and `run-3.json` without changing anything. The defaults give 30 cold processes per variant and request and 5,000 warm samples from 10 processes per variant and request.
+
+Before writing a report, confirm `failed` is empty in each file and that the load averages stayed low. Compare medians across the three runs. Treat differences smaller than the spread between runs as noise. Follow the [report rules](../../AGENTS.md#write-benchmark-reports): give cold and warm results separately with p50, p95 and maximum, list the unsupported configurations and limitations, and record the hardware, OS, SDK, framework versions and tested revision.
