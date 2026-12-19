@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import relocate
 import target
 
 
@@ -117,6 +118,24 @@ Load command 3
             observed = target.deploy(app, sdk)
             self.assertNotIn("curl", observed["extensions"])
             self.assertEqual(run.call_args.args[2], {"PATH": ""})
+
+    def test_validate_entire_bundle_before_execution_and_compare_registry(self):
+        info = dict(schema_version=1, sdk=dict(platform="linux", arch="aarch64"), deployment={})
+        for name in ("simple", "composer"):
+            binary = self.root / name
+            binary.write_bytes(b"\x7fELF\x02\x01" + bytes(10) + b"\x03\0\xb7\0")
+            info["deployment"][name] = dict(sha256=target.digest(binary), extensions=["sqlite3"])
+        (self.root / "target.json").write_text(json.dumps(info))
+        with patch.object(target, "host", return_value=("linux", "aarch64")), \
+                patch.object(target, "execute", return_value=[]) as execute:
+            original = binary.read_bytes()
+            binary.write_bytes(original + b"changed")
+            with self.assertRaisesRegex(target.CheckError, "changed composer executable"):
+                relocate.verify(self.root)
+            execute.assert_not_called()
+            binary.write_bytes(original)
+            with self.assertRaisesRegex(target.CheckError, "changed simple extension registry"):
+                relocate.verify(self.root)
 
     @unittest.skipUnless(os.getenv("PHPC_TEST_SDK"), "set PHPC_TEST_SDK for native builds")
     def test_real_sdk(self):

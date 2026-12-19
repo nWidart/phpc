@@ -14,6 +14,7 @@ on:
       - 'install-sdk.sh'
       - 'docker/**'
       - 'tests/web_release/**'
+      - 'tools/sdk-target/**'
       - 'examples/frameworks/laravel/composer.lock'
       - 'src/docker.rs'
       - 'src/docker/**'
@@ -97,6 +98,7 @@ jobs:
             /install-sdk.sh
             /experiments/embedded/smoke.py
             /tests/web_release/
+            /tools/sdk-target/
             /examples/frameworks/laravel/composer.lock
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
@@ -122,7 +124,12 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then checksum=(shasum -a 256); fi
           echo "7a2d379d5b8ffdaa028580ef26494c36d2feef4b178d3dd1473a4dbc5e17c8d6  $tools/composer" | "${checksum[@]}" -c
           chmod +x "$tools/composer"
-          PATH="$tools:$PATH" python3 -Bu tests/web_release/check.py cli dist
+          export PATH="$tools:$PATH"
+          python3 -Bu tests/web_release/check.py cli dist
+          PHPC_PREFIX="$tools/prefix" sh install-sdk.sh --from dist
+          sdk=$(dirname "$(dirname "$(realpath "$tools/prefix/bin/phpc")")")
+          python3 -B tools/sdk-target/test_target.py
+          python3 -B tools/sdk-target/relocate.py apps/probes --build-from "$sdk"
       - uses: actions/upload-artifact@v4
         with:
           name: web-apps-${{ matrix.target }}
@@ -140,7 +147,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: experiments/embedded/smoke.py
+          sparse-checkout: |
+            /experiments/embedded/smoke.py
+            /tools/sdk-target/target.py
+            /tools/sdk-target/relocate.py
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
@@ -152,6 +162,16 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends python3 ca-certificates libcurl4 libxml2 libonig5 libssl3 libsqlite3-0 zlib1g
           if command -v php || command -v cc; then exit 1; fi
+      - name: Verify both manifest probes as an unprivileged user on a fresh target
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            getconf GNU_LIBC_VERSION
+            dpkg-query -W ca-certificates libcurl4 libxml2 libonig5 libssl3 libsqlite3-0 zlib1g
+            runuser -u nobody -- python3 -B tools/sdk-target/relocate.py apps/probes
+          else
+            python3 -B tools/sdk-target/relocate.py apps/probes
+          fi
       - name: Verify runtime libraries and exercise relocated HTTP and CLI executables
         run: python3 -B experiments/embedded/smoke.py apps
 
@@ -180,6 +200,12 @@ jobs:
           image="nwidart/phpc-trial:$GITHUB_SHA-${{ matrix.arch }}"
           docker build --provenance=false -f docker/cli.Dockerfile --build-arg VERSION="$version" -t "$image" .
           bash docker/test-trial.sh "$image"
+      - name: Compile with only phpc and Docker on PATH and relocate to a clean runtime
+        run: |
+          image="nwidart/phpc-trial:$GITHUB_SHA-${{ matrix.arch }}"
+          docker run --rm --network none --entrypoint cat "$image" /usr/local/bin/phpc > "$RUNNER_TEMP/phpc"
+          chmod +x "$RUNNER_TEMP/phpc"
+          bash docker/test-compile.sh "$RUNNER_TEMP/phpc"
       - name: Save the tested Docker Hub image
         if: inputs.export-images
         run: |

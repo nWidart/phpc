@@ -7,7 +7,7 @@ We'll build a page, put the executable in a separate directory and open it in a 
 
 ## Check the SDK
 
-If you already have the SDK, skip to `phpc doctor`. Otherwise, sign in with the GitHub CLI, download and review `install-sdk.sh` from [v0.1.0](https://github.com/nWidart/phpc/releases/tag/v0.1.0), then run these commands from the download directory.
+If you already have the SDK, skip to `phpc doctor`. Otherwise, download and review the [current installer](https://github.com/nWidart/phpc/blob/main/install-sdk.sh), then run these commands from the download directory. This installer uses curl to fetch the public SDK without a GitHub account.
 
 ```sh
 sh install-sdk.sh --tag v0.1.0

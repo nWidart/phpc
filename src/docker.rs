@@ -1,3 +1,8 @@
+#[cfg(unix)]
+mod managed;
+#[cfg(unix)]
+pub use managed::compile;
+
 use crate::Result;
 use std::ffi::OsString;
 use std::fs;

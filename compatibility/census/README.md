@@ -53,8 +53,10 @@ before any separate measurement.
 
 The only profile here is `sdk-full`. Use raw JSON from one or more reviewed
 selections for the same release. The [90-case selection](../upstream/README.md),
-[Zend calls](../shards/zend-calls/README.md) and
-[standard arrays](../shards/standard-array/README.md) require 8.4.29.
+[Zend calls](../shards/zend-calls/README.md),
+[standard arrays](../shards/standard-array/README.md),
+[standard strings](../shards/standard-strings/README.md) and
+[Zend objects](../shards/zend-objects/README.md) require 8.4.29.
 The [64-case selection](../stdlib/README.md#compare-runtime-baselines)
 supports both releases. All require the SDK CLI baseline, full v2 registry,
 relocatable VM and linked embedded execution. Keep raw reports, provenance
@@ -144,33 +146,62 @@ gives a null percentage. Never add percentages across releases or profiles.
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
 stock. It uses driver diagnostics conservatively to distinguish comparison
-failures from harness errors. Other modes, reviewed negative contracts
-and CI publication remain future work.
+failures from harness errors. The `sdk-full` profile measures agreement
+across run, VM execution and linked embedded execution on one SDK.
 
 ## PHP 8.4.29 frozen result
 
-On 2026-12-19, the four reports gave **332 strict passes in 21,720 release
-paths (1.528545% verified coverage)**. Tested agreement was **332 of 340
-(97.647059%)**. Another 21,374 paths remain unmeasured.
+On 2026-12-19, six reports gave **506 strict passes in 21,720 release
+paths (2.329650% verified coverage)**. Tested agreement was **506 of 514
+(98.443580%)**. Another 21,174 paths remain unmeasured.
 
 | Selection | Distinct paths | Strict passes | Expectation only | Failed before VM and embedded execution |
 | --- | ---: | ---: | ---: | ---: |
 | Upstream and stdlib together | 146 | 144 | 2 | 0 |
 | Zend calls | 100 | 89 | 5 | 6 |
 | Standard arrays | 100 | 99 | 1 | 0 |
-| Combined | 346 | 332 | 8 | 6 |
+| First four reports | 346 | 332 | 8 | 6 |
+| Standard strings | 100 | 100 | 0 | 0 |
+| Zend objects | 100 | 74 | 0 | 26 |
+| All six reports | 546 | 506 | 8 | 32 |
 
-All 200 new paths and hashes matched the pinned Git blobs. Neither selection
-overlaps the other or the original 146 paths. The original two-report import
-still produces identical output, including 21,574 unmeasured paths.
+The 200 string and object paths matched the pinned Git blobs. They share
+no paths with each other or the earlier 346. Reimporting the original
+reports on the same build reproduced both earlier results.
 
-`phpc run` matched all 346. VM and embedded each completed 340 comparisons.
+| Reports | Verified coverage | Tested agreement | Unmeasured |
+| --- | ---: | ---: | ---: |
+| Upstream and stdlib | 144/21,720 (0.662983%) | 144/146 (98.630137%) | 21,574 |
+| With calls and arrays | 332/21,720 (1.528545%) | 332/340 (97.647059%) | 21,374 |
+
+`phpc run` matched all 546. VM and embedded each completed 514 comparisons.
 The eight expectation-only differences count as tested but earn no strict
-passes. On six Zend cases VM packing matched the stock diagnostic and
-embedded linking failed. Neither target executed those cases. The census
-records six `harness_error` outcomes. The [ledger](../ledger/README.md)
-shows the six matching diagnostics in the VM view only. All other strict
-failure, skip and unsupported counts are zero.
+passes. Eleven object cases reproduced stock exit 255 after execution in
+both targets and count as strict passes. There were no other completed
+differences, skips or unsupported cases.
+
+### Cases without VM or embedded execution
+
+On each of these 32 paths VM packing matched the stock diagnostic and
+embedded linking failed. Both steps exited 255. Neither target executed.
+The census counts each path once as `harness_error` and excludes it from
+tested agreement. The [ledger](../ledger/README.md) records the matching
+diagnostic in the VM view only.
+
+For each suffix, prepend `Zend/tests/` and the listed prefix, then append
+`.phpt`. The first three rows belong to Zend calls and the rest to Zend objects.
+
+| Path prefix | Suffixes |
+| --- | --- |
+| `arg_unpack/` | `positional_arg_after_unpack_error` |
+| `named_params/` | `attributes_duplicate_named_param`, `attributes_positional_after_named`, `positional_after_named`, `unpack_and_named_2` |
+| `variadic/` | `illegal_variadic_override_ref` |
+| `ctor_promotion_` | `abstract`, `additional_modifiers`, `callable_type`, `free_function`, `interface`, `not_a_ctor`, `null_default`, `repeated_prop`, `variadic` |
+| `property_hooks/` | `backed_invariant`, `get_by_ref_backed`, `set_by_ref`, `set_variadic` |
+| `property_hooks/set_value_parameter_type_variance_` | `001`, `002`, `005` |
+| `readonly_classes/` | `readonly_class_property3` |
+| `readonly_props/` | `promotion_error1` |
+| `type_declarations/typed_properties_` | `006`, `007`, `008`, `013`, `014`, `015`, `017`, `025` |
 
 ### Reproduce the frozen import
 
@@ -187,40 +218,52 @@ compiler or SDK in a separate snapshot.
 
 Only upstream and stdlib have null revisions. Keep their two-report sidecar
 and verified census result under `census-verification/` in the private
-directory. For the combined sidecar, use the same verified build record
-and the example above with all four report names and a new filename,
-`combined-provenance.json`. Both new reports record the revision explicitly.
+directory. Use the same verified build record and the sidecar example above
+with the following filenames and exact sets of report names. Keep each
+earlier sidecar intact.
+
+| Sidecar | Reports to hash |
+| --- | --- |
+| `census-verification/provenance.json` | `upstream`, `stdlib` |
+| `combined-provenance.json` | Both above plus `zend-calls`, `standard-array` |
+| `six-provenance.json` | All four above plus `standard-strings`, `zend-objects` |
 
 Run the following in Bash with `repo` and `private` set as above. The
-pipeline propagates the ledger's nonzero exit on an ownership conflict.
+ledger checks identity against the original result and recomputes strict
+totals from the rows. Give both original manifests the same owner because
+they share eight paths. The pipeline fails on an ownership conflict.
 
 ~~~bash
 set -eo pipefail
 census=compatibility/census
 revision=bca4c7776a4d53aad7eb1e2016a749a3db92c3ba
-set -- --report upstream "$private/upstream.json" \
-       --report stdlib "$private/stdlib.json"
-python3 -B "$census/evidence.py" 8.4.29 "$repo" --profile sdk-full \
-    --revision "$revision" "$@" --provenance "$private/census-verification/provenance.json"
+reports=(--report upstream "$private/upstream.json" --report stdlib "$private/stdlib.json")
+claims=(--claim legacy compatibility/upstream/php-8.4.29.sha256
+        --claim legacy compatibility/stdlib/upstream.sha256)
 
-set -- "$@" --report zend-calls "$private/zend-calls.json" \
-       --report standard-array "$private/standard-array.json" \
-       --provenance "$private/combined-provenance.json"
-python3 -B "$census/evidence.py" 8.4.29 "$repo" --profile sdk-full \
-    --revision "$revision" "$@"
-python3 -B compatibility/ledger/ledger.py 8.4.29 "$repo" "$@" \
-    --trust "$private/census-verification/result.json" \
-    --claim legacy compatibility/upstream/php-8.4.29.sha256 \
-    --claim legacy compatibility/stdlib/upstream.sha256 \
-    --claim zend-calls compatibility/shards/zend-calls/php-8.4.29.sha256 \
-    --claim standard-array compatibility/shards/standard-array/php-8.4.29.sha256 \
-    | python3 -c 'import json, sys; print(json.load(sys.stdin)["totals"]["strict"])'
+check_snapshot() {
+    python3 -B "$census/evidence.py" 8.4.29 "$repo" --profile sdk-full \
+        --revision "$revision" --provenance "$private/$1" "${reports[@]}"
+    python3 -B compatibility/ledger/ledger.py 8.4.29 "$repo" \
+        --trust "$private/census-verification/result.json" --provenance "$private/$1" \
+        "${reports[@]}" "${claims[@]}" \
+        | python3 -c 'import json, sys; print(json.load(sys.stdin)["totals"]["strict"])'
+}
+
+check_snapshot census-verification/provenance.json
+for name in zend-calls standard-array standard-strings zend-objects; do
+    reports+=(--report "$name" "$private/$name.json")
+    claims+=(--claim "$name" "compatibility/shards/$name/php-8.4.29.sha256")
+    if [[ $name == standard-array ]]; then
+        check_snapshot combined-provenance.json
+    fi
+done
+check_snapshot six-provenance.json
 ~~~
 
-Compare both census identities with the table and revision above. The ledger
-uses the original result for identity only. Its strict totals must match the
-four-report import. Give both original manifests the same owner because they
-share eight paths.
+Compare each ledger summary with the preceding census counts, verified
+coverage and tested agreement. The three imports use the same release
+and SDK identity. Keep Linux results separate from this macOS snapshot.
 
 ## Register a reviewed selection
 

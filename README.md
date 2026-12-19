@@ -26,9 +26,11 @@ Expect `Direct call: 42` on stdout and both `native` and `fallback` on stderr. [
 
 If the release is unavailable, [build the trial locally](docs/docker.md#try-a-script).
 
+To save a Linux executable without installing a C compiler, use [`phpc compile --docker`](docs/docker.md#compile-a-linux-executable) with a development build of the CLI.
+
 ## Install the phpc SDK
 
-Use [Composer or Homebrew](docs/packages.md) to install the released SDK through a package manager.
+Install the released SDK with `brew install nwidart/tap/phpc` or follow the [Composer instructions](docs/packages.md#composer-project). See [Homebrew setup](docs/packages.md#homebrew) if you used the previous tap.
 
 For CLI executables and HTTP servers, [install the phpc SDK](docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It includes a matching PHP, tokenizer, headers and OPcache. Local builds still require a C toolchain and [platform libraries](docs/sdk.md#choose-a-target). Run [`phpc doctor`](docs/cli.md#check-the-installation) to test native compilation after installation.
 
