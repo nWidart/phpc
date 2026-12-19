@@ -305,6 +305,7 @@ impl<'a> Graph<'a> {
                     op: Op::Add | Op::Sub | Op::Mul | Op::IntDiv,
                     ..
                 }
+                | Step::Strings { .. }
                 | Step::ReadString {
                     offset: Some(_), ..
                 }

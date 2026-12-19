@@ -50,7 +50,28 @@ pub enum ConstantName {
     Parameter(usize),
 }
 
+#[derive(Clone)]
+pub enum Text {
+    Param(usize),
+    Literal(String),
+}
+
+#[derive(Clone, Copy)]
+pub enum StringOp {
+    Equal,
+    Starts,
+    Ends,
+    Contains,
+    Compare,
+}
+
 pub enum Step {
+    Strings {
+        dest: usize,
+        op: StringOp,
+        args: [Text; 2],
+        negate: bool,
+    },
     Table {
         dest: usize,
         name: String,
@@ -182,6 +203,10 @@ pub struct JsonPlan {
 // summary for a PHP call means it may have effects and cannot be bypassed.
 #[derive(Default, serde::Serialize)]
 pub struct Effects {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub returns_bool: bool,
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub string_builtins: std::collections::BTreeSet<&'static str>,
     pub bindings: std::collections::BTreeSet<String>,
     pub requires_is_int: bool,
     pub uses_intdiv: bool,
@@ -224,7 +249,8 @@ fn is_zero(value: &usize) -> bool {
 
 impl Effects {
     pub fn can_inline(&self) -> bool {
-        self.inlined_methods == 0
+        !self.returns_bool
+            && self.inlined_methods == 0
             && !self.uses_constant
             && !self.reads_properties
             && !self.iterates
@@ -233,6 +259,7 @@ impl Effects {
     }
 
     pub fn include(&mut self, callee: &Self, external: bool) {
+        self.string_builtins.extend(&callee.string_builtins);
         self.bindings.extend(callee.bindings.iter().cloned());
         self.inlined_functions += callee.inlined_functions;
         self.requires_is_int |= callee.requires_is_int;

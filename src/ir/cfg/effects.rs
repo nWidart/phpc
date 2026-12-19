@@ -47,7 +47,7 @@ impl Instruction<'_> {
                     op: Op::Add | Op::Sub | Op::Mul | Op::IntDiv,
                     ..
                 } => CheckedArithmetic,
-                Step::ReadString { offset: None, .. } => Read,
+                Step::Strings { .. } | Step::ReadString { offset: None, .. } => Read,
                 Step::ReadString {
                     offset: Some(_), ..
                 }

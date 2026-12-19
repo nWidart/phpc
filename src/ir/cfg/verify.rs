@@ -83,6 +83,14 @@ impl Instruction<'_> {
                     args.into_iter().for_each(read);
                     dest
                 }
+                Step::Strings { dest, ref args, .. } => {
+                    for arg in args {
+                        if let crate::ir::Text::Param(i) = arg {
+                            read(Value::Slot(*i));
+                        }
+                    }
+                    dest
+                }
                 Step::ReadString {
                     dest,
                     source,
