@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag such as v0.1.0 to build binaries, create a GitHub release and
-# publish the crate. The tag must match the version in Cargo.toml.
+# Push a tag matching Cargo.toml. See CONTRIBUTING.md for Docker Hub
+# publication and the separate, per-tag opt-in for crates.io.
 on:
   push:
     tags: ['v*']
@@ -121,20 +121,31 @@ jobs:
           pattern: phpc-*
           merge-multiple: true
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: trial-*
+          path: images
+      - name: Check anonymous pulls and verify the Docker Hub trial against both tested images
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous
+        run: |
+          mkdir -p "$DOCKER_CONFIG"
+          bash docker/verify-images.sh
       - name: Require each verified phpc SDK in the release downloads
         working-directory: dist
         run: |
           test -s phpc-web-images.txt
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
-            name="phpc-sdk-$GITHUB_REF_NAME-$target.tar.gz"
-            test -f "$name"
-            sha256sum --strict -c "$name.sha256"
+            for package in phpc phpc-sdk; do
+              name="$package-$GITHUB_REF_NAME-$target.tar.gz"
+              test -f "$name"
+              sha256sum --strict -c "$name.sha256"
+            done
           done
       - name: Generate the Docker starters with the release CLI and verified indexes
         working-directory: dist
         run: |
           cli="phpc-$GITHUB_REF_NAME-x86_64-unknown-linux-gnu"
-          sha256sum --strict -c "$cli.tar.gz.sha256"
           work=$(mktemp -d)
           tar -xzf "$cli.tar.gz" -C "$work" "$cli/phpc"
           pins="$PWD/phpc-web-images.txt"
@@ -155,10 +166,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          cp install-sdk.sh dist/
+          cat > notes.md <<EOF
+          Experimental release for local testing. Try the included demo on Linux amd64 or arm64 with Docker.
+
+              docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:$GITHUB_REF_NAME
+
+          To build executables, [install the phpc SDK](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/sdk.md).
+          Download install-sdk.sh and the SDK for your target. The smaller compiler-only archives require a separate PHP installation.
+          See the [web quickstart](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/first-page.md) for the Docker starters.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
 
   crates-io:
+    if: vars.PHPC_CRATES_IO_TAG == github.ref_name
     needs: github-release
     runs-on: ubuntu-24.04
     environment: crates-io

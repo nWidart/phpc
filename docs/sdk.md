@@ -20,16 +20,17 @@ apt-get install -y --no-install-recommends build-essential libcurl4-openssl-dev 
 
 ## Download and verify
 
-Choose a trusted [release](https://github.com/nWidart/phpc/releases) that lists the phpc SDK and its companion checksum. The ordinary `phpc-<tag>-<target>` archive is the compiler alone. Before a release is available, a successful [phpc SDK run](https://github.com/nWidart/phpc/actions/workflows/web-sdk.yml) provides the same pair inside the `phpc-sdk-<target>` artifact. Use only a trusted revision. A checksum detects damage but cannot establish who supplied both files.
-
-From a [phpc checkout](https://github.com/nWidart/phpc), use the [installer](../install-sdk.sh). For a CI build, sign into the GitHub CLI and copy the numeric run ID from the trusted run's URL. Choose a run with artifacts named `phpc-sdk-*`. Review the revision before installing it.
+From a trusted [release](https://github.com/nWidart/phpc/releases), download and review [`install-sdk.sh`](../install-sdk.sh). Choose a tag that lists the phpc SDK and its companion checksum. The ordinary `phpc-<tag>-<target>` archive is the compiler alone. Sign in with the GitHub CLI, then run the following for v0.1.0.
 
 ```sh
-sh install-sdk.sh --run "$RUN_ID"
+sh install-sdk.sh --tag v0.1.0
 export PATH="$HOME/.local/bin:$PATH"
+phpc doctor
 ```
 
-For a published version use `sh install-sdk.sh --tag "$TAG"` with its leading `v`. For an offline install, unpack the outer CI zip and run `sh install-sdk.sh --from /path/to/downloads` with the inner archive and its checksum together. Only the download options require `gh`.
+For an offline install, download the matching SDK archive and checksum together and run `sh install-sdk.sh --from /path/to/downloads`. A checksum detects damage but cannot establish who supplied both files.
+
+For an unreleased revision, use a successful [phpc SDK run](https://github.com/nWidart/phpc/actions/workflows/web-sdk.yml) with artifacts named `phpc-sdk-*`. Review the revision, sign in with the GitHub CLI and pass the numeric run ID to `sh install-sdk.sh --run "$RUN_ID"`. For an offline install from CI, unpack the outer artifact zip first.
 
 The installer selects the host target, verifies SHA-256 before extraction and stores the complete SDK under `~/.local/share/phpc`. It links only `phpc` into `~/.local/bin`. It refuses to overwrite an existing command. Set `PHPC_PREFIX` to another absolute prefix without whitespace or colons to keep multiple installations. Add that prefix's `bin` directory to PATH.
 
