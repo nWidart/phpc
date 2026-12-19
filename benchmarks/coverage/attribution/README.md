@@ -4,8 +4,8 @@
 build using the [native timing probe](../timing/README.md). It asks how much of
 one observed application entry ran inside generated C handlers. A single call
 can run a whole loop, so [call coverage](../apps/README.md) answers a different
-question. This directory contains a diagnostic and its tests. It makes no
-performance claim.
+question. The [ten-fixture report](results.md) compares both policies and
+quantifies first-launch stalls and repeat variation.
 
 ## Reproduce the smoke check
 
@@ -113,7 +113,7 @@ observer_delta_ns = instrumented_wall_ns - uninstrumented_wall_ns
   is subtracted. These observations cannot establish an uninstrumented native
   share or a speedup.
 
-The default is one pair, ordinary first. For the follow-up measurement,
+The default is one pair, ordinary first. For repeated measurements,
 `--rounds N` retains all pairs in order and alternates which process runs first
 within each build. Use an even N for balance. There is no in-process warmup.
 Stock and trace preflights can warm filesystem caches. Keep fixture and

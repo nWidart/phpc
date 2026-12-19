@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/attribution/results",
+    "published": "2026-12-19T11:18:12+01:00",
+    "measured": "2026-12-19",
+    "commit": "a3339c4",
+    "group": "native",
+    "outcome": "baseline",
+    "metric": "Million-iteration loop · median % of entry time · higher means more time in successful native handlers",
+    "rows": [["A default", 86.05], ["A cost model", 85.56], ["B default", 85.42], ["B cost model", 85.07]],
+    "note": "One loop call occupied over 85% of the observed entry in both passes. Across four Composer programs, median successful handler share peaked at 0.0130%. These measurements describe where time went and cannot establish a speedup."
+  },
+  {
     "source": "web/costs",
     "published": "2026-12-19T09:26:10+01:00",
     "measured": "2026-12-19",
