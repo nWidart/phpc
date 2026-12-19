@@ -1,9 +1,30 @@
-#!/bin/sh
-# Add the two loader clocks only when linking the instrumented web executable.
-case " $* " in
-    *" web.c "*)
-        if [ "$CLOCKS" = 1 ]; then
-            set -- "$@" /probe/probe.c -Wl,--wrap=zend_file_cache_script_load,--wrap=uncompress
-        fi ;;
-esac
-exec /usr/bin/cc "$@"
+#!/usr/bin/env python3
+"""Wrap only the decompressor referenced by the SDK's embedded loader."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def clocks(args):
+    archive, = [arg for arg in args if Path(arg).name == "libphpc.a"]
+    symbols = subprocess.check_output(["nm", "-Ag", archive], text=True)
+    # PHP extensions in the same archive may use both APIs independently.
+    loader = {tuple(line.split()[-2:]) for line in symbols.splitlines() if ":embedded_cache.o:" in line}
+    if ("T", "zend_file_cache_script_load") not in loader:
+        sys.exit("missing embedded loader")
+    hooks = {name for kind, name in loader if kind == "U" and name.startswith(("inflate", "uncompress"))}
+    if hooks == {"uncompress"}:
+        streaming = 0
+    elif hooks == {"inflateInit_", "inflate", "inflateEnd"}:
+        streaming = 1
+    else:
+        sys.exit(f"unsupported embedded loader hooks: {sorted(hooks)}")
+    return [str(Path(__file__).with_name("probe.c")), f"-DPHPC_PROBE_STREAMING={streaming}",
+            "-Wl,--wrap=zend_file_cache_script_load", *[f"-Wl,--wrap={name}" for name in sorted(hooks)]]
+
+
+args = sys.argv[1:]
+if os.environ.get("CLOCKS") == "1" and "web.c" in args:
+    args = clocks(args) + args
+os.execv("/usr/bin/cc", ["cc", *args])

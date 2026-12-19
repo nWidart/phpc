@@ -5,7 +5,6 @@ import gzip
 import json
 from pathlib import Path
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -13,6 +12,7 @@ import uuid
 
 import compare as bench
 from client import MIX
+from probe.spans import SCHEMA, decode, phases, validate_window
 from report import aggregate
 from run import summarize
 
@@ -41,29 +41,9 @@ def build(dist, php, image, stack):
     return meta
 
 
-def phases(row):
-    # The worker may send END before the supervisor processes the response head.
-    tx, decoded, reply, headers, done, end, load, inflate, calls, inflates = row
-    assert 0 < tx <= decoded <= reply <= headers <= end
-    assert reply <= done <= end and 0 <= inflate <= load <= done - decoded
-    return dict(request=decoded - tx, headers=headers - reply, completion=end - done,
-                loader=load, inflate=inflate, remainder=load - inflate)
-
-
 def read_spans(app, row):
     data = subprocess.check_output(["docker", "exec", app, "cat", "/tmp/spans"], timeout=10)
-    # Row zero is unused. Skip login and five warm cycles, then the final cart check.
-    records = list(struct.iter_unpack("=10Q", data))[1:]
-    records = [item for item in records if any(item)]
-    samples = row["results"][0][1]
-    assert len(records) == 1 + 5 * len(MIX) + len(samples) + 1
-    records = records[1 + 5 * len(MIX):-1]
-    for record, (route, _, _, start, elapsed) in zip(records, samples, strict=True):
-        phases(record)
-        assert start <= record[0] <= record[5] <= start + elapsed
-        assert record[8] == 1 + (route == "quote")
-        assert record[9] == (0 if row["server"].endswith("-raw") else record[8])
-    return records
+    return decode(data, row, MIX)
 
 
 def window(image, name, block, output):
@@ -90,7 +70,7 @@ def run(image, meta, output):
     for name in (*CLOCKS, *LOAD):
         if name != "fpm":
             checks[name] = bench.verify(image, "/" + name, 1 if name in CLOCKS else 2)
-    meta.update(checks=checks, start=datetime.now(timezone.utc).isoformat(),
+    meta.update(span_schema=SCHEMA, checks=checks, start=datetime.now(timezone.utc).isoformat(),
                 revision=subprocess.check_output(["git", "-C", bench.ROOT, "rev-parse", "HEAD"], text=True).strip(),
                 sizes=bench.docker("run", "--rm", "--network=none", *bench.LIMITS, image, "stat", "-c",
                                    "%n %s", *["/" + name for name in LOAD if name != "fpm"]))
@@ -107,6 +87,10 @@ def report(path):
     with gzip.open(path, "rt") as source:
         meta = json.loads(next(source))
         rows = [json.loads(line) for line in source]
+    schema = meta.get("span_schema", 1)
+    hooks = {validate_window(row["spans"], row, schema) for row in rows if row["server"] in CLOCKS}
+    assert len(hooks) == 1, "missing or mixed loader hooks across windows"
+    print("Span schema", schema, "loader hook", hooks.pop())
     print(meta["start"], meta["revision"], meta["sizes"])
     load = [sample[0] for row in rows for sample in row["load"]]
     print("Load", min(load), max(load))
