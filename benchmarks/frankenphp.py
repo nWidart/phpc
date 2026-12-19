@@ -33,6 +33,8 @@ def measure(commands, data, expected, rounds, fresh=False):
         for name, command in commands.items():
             dirs[name].mkdir()
             run(command, dirs[name], data, expected)
+        if "embedded" in dirs and any(dirs["embedded"].iterdir()):
+            raise SystemExit("Embedded checkout left files in its working directory")
         extracted = list(dirs["frankenphp"].glob("frankenphp_*/checkout.php"))
         if len(extracted) != 1 or extracted[0].read_bytes() != (FIXTURE / "checkout.php").read_bytes():
             raise SystemExit("Expected the embedded checkout fixture in TMPDIR")
@@ -56,6 +58,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hybrid", type=Path)
     parser.add_argument("frankenphp", type=Path)
+    parser.add_argument("--embedded", type=Path, help="checkout built with --embedded")
+    parser.add_argument("--previous", type=Path, help="previous extracting launcher")
     parser.add_argument("--rounds", type=int, default=24)
     args = parser.parse_args()
     php = shutil.which("php")
@@ -64,6 +68,10 @@ def main():
     stock = [php, "-n", FIXTURE / "checkout.php"]
     packages = {"hybrid": [args.hybrid.resolve()],
                 "frankenphp": [args.frankenphp.resolve(), "php-cli", "checkout.php"]}
+    if args.embedded:
+        packages["embedded"] = [args.embedded.resolve()]
+    if args.previous:
+        packages["previous"] = [args.previous.resolve()]
     commands = {**packages, "stock": stock}
     single = (FIXTURE / "order.json").read_bytes()
     batch = ((FIXTURE / "orders.ndjson").read_bytes().rstrip(b"\n") + b"\n") * 50000

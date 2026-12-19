@@ -72,6 +72,22 @@ fn scratch(parent: &Path) -> io::Result<Scratch> {
     Ok(Scratch(dir))
 }
 
+fn unpack_runtime(root: &Path) -> io::Result<()> {
+    // Decode the large CLI alongside its libraries. All runtime names are
+    // distinct, flat files. Publish only after both writes have succeeded.
+    // Shared extensions may sort after php in the generated table.
+    let (libraries, cli_files) = RUNTIME.split_at(RUNTIME.partition_point(|f| f.0 < "php"));
+    std::thread::scope(|scope| {
+        let cli = || unpack(root, cli_files);
+        let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, cli) else {
+            return unpack(root, RUNTIME);
+        };
+        let result = unpack(root, libraries);
+        worker.join().unwrap()?;
+        result
+    })
+}
+
 fn unpack(root: &Path, files: &[FileData]) -> io::Result<()> {
     for &(name, bytes, original) in files {
         let path = root.join(name);
@@ -353,7 +369,11 @@ fn cached(parent: &Path, work: &Path, key: &str, files: &[FileData]) -> io::Resu
     }
     let fresh = work.join(key);
     fs::DirBuilder::new().mode(0o700).create(&fresh)?;
-    unpack(&fresh, files)?;
+    if key == RUNTIME_CACHE {
+        unpack_runtime(&fresh)?;
+    } else {
+        unpack(&fresh, files)?;
+    }
     // A timeout or unusable marker keeps the original uncoordinated path.
     // Leave even an empty damaged directory untouched.
     if matches!(fs::symlink_metadata(&cache), Err(e) if e.kind() == io::ErrorKind::NotFound)

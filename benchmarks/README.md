@@ -66,6 +66,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [Checkout first launch](checkout-startup.md) | Historical parallel extraction and embedded checkout comparison. |
 | [FrankenPHP](frankenphp.md) | Checkout CLI startup and batch throughput against FrankenPHP's embedded CLI. |
 | [Bytecode loading and HTTP worker handoffs](web/costs.md) | Separate embedded image loading from worker communication and test raw modules and joined writes on mixed cart traffic. |
 | [PHP-FPM and phpc behind Nginx](web/fpm.md) | Returning carts, native quotes and mixed success and error traffic through the same reverse proxy, including sustained CPU, memory and latency tails. |

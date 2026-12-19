@@ -252,6 +252,16 @@
     "note": "The native loop now includes both pricing helpers. Standalone getters stayed near PHP speed. Empty loops took longer than before."
   },
   {
+    "source": "checkout-startup",
+    "published": "2026-12-19T20:36:44+01:00",
+    "commit": "183cc78",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Historical checkout · median ms per empty-directory launch · lower is better",
+    "rows": [["Previous launcher", 2003.45], ["Parallel launcher", 1824.82], ["Embedded", 5.84], ["FrankenPHP", 30.47]],
+    "note": "Runtime preparation fell from 86.59 to 56.06 ms in a separate trace. Child process time varied. Reused launches were flat and the batch median rose slightly."
+  },
+  {
     "source": "frankenphp",
     "published": "2026-12-18T16:41:49+01:00",
     "commit": "2f650aa",
