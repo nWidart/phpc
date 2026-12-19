@@ -11,6 +11,17 @@
     "note": "The packaged CLI reused the unchanged preview. A Blade edit required a rebuild. Single observations on macOS arm64 with a CI SDK. The report also covers Composer and both Docker launch methods."
   },
   {
+    "source": "coverage/dispatch-apps",
+    "published": "2026-12-19T07:45:08+01:00",
+    "measured": "2026-12-19",
+    "commit": "e35ae06",
+    "group": "runtime",
+    "outcome": "gain",
+    "metric": "Warm time saved with GCC HYBRID versus GCC CALL · paired median % · higher is better",
+    "rows": [["Laravel JSON", 24.9], ["Laravel Blade", 24.6], ["Symfony Console", 29.3], ["Monolog", 26.7], ["Guzzle PSR-7", 25.5]],
+    "note": "HYBRID with global registers won all 120 warm pairs on Apple Silicon. Fresh launch times changed little, with PSR-7 slightly slower."
+  },
+  {
     "source": "coverage/zend-dispatch",
     "published": "2026-12-19T00:33:57+01:00",
     "measured": "2026-12-19",
