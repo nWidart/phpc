@@ -33,7 +33,7 @@ private builds.
 | Native target | Additional build and inspection requirements | Verification here |
 | --- | --- | --- |
 | macOS Apple Silicon | Xcode Command Line Tools, macOS SDK and `otool` | Both probes on macOS 27.2.1 arm64 with networking denied |
-| Debian 12 amd64 and arm64 | [SDK development packages](../../docs/sdk.md#choose-a-target) and GNU `readelf` from binutils | Synthetic ELF header and reader tests only |
+| Debian 12 amd64 and arm64 | [SDK development packages](../../docs/sdk.md#choose-a-target) and GNU `readelf` from binutils | Both probes on Debian 12 arm64 with a separate runtime container, plus synthetic ELF checks |
 
 No downloads, system installs or changes to the caller's toolchain are needed
 during inspection. The tool copies the SDK to a private directory, checks
@@ -42,6 +42,31 @@ verification during each build. It ignores ambient runtime overrides. Composer
 uses a fresh home, a local path package, disabled Packagist and networking,
 and no plugins or scripts. This assumes trusted tools and PATH. The tool
 does not enforce an OS network sandbox.
+
+## Check on a fresh host
+
+The [SDK workflow](../../.github/workflows/web-sdk.yml) transfers the report
+and two probe binaries to a fresh runner for the same target. To reproduce
+the check, build a **new directory** on the SDK host.
+
+```sh
+python3 -B tools/sdk-target/relocate.py probes --build-from "$SDK"
+```
+
+Copy `probes/`, `target.py` and `relocate.py` to a trusted machine with
+Python 3.9+ and the [runtime libraries](../../docs/sdk.md#deploy-and-upgrade).
+Use an ordinary user account. Run from the directory containing those files.
+
+```sh
+python3 -B relocate.py probes
+```
+
+Only accept bundles from trusted builds. A replaced report can describe
+malicious executables. The verifier checks the target and both hashes before
+executing either private copy with an empty PATH. It compares the PHP identity,
+application results and loaded extensions against the build host's observations.
+The Debian runner has no PHP, SDK or compiler. The macOS runner can have
+preinstalled tools. Neither needs a binary inspection tool for this step.
 
 ## Read the [version 1 schema](schema.json)
 
