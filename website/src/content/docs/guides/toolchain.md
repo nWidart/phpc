@@ -134,3 +134,7 @@ cargo test --locked --bin phpc web_worker
 ```
 
 The explanation describes the [internal web worker](../../explanation/embedded-runtime/#internal-web-worker) these tests exercise.
+
+## Inspect embedded module loading
+
+Embedded CLI builds look up packaged files in the sorted module table. Directory iteration creates a listing on first use and reuses it within the request. Set `PHPC_MODULE_PROFILE=1` when running the executable to write a `phpc_modules` JSON record to standard error. It reports filesystem setup and module compilation in nanoseconds, load count, stored and expanded bytes, and the number of listings created. The compile timer excludes PHP execution. Collect profiles separately from wall-clock measurements.

@@ -11,6 +11,13 @@ static zend_op_array *(*previous_compile)(zend_file_handle *, int);
 static zend_result (*previous_open)(zend_file_handle *);
 static zend_string *(*previous_resolve)(zend_string *);
 
+#ifdef PHPC_EMBEDDED
+extern int phpc_profile_enabled;
+extern uint64_t phpc_now(void);
+extern void phpc_profile_report(uint64_t, uint64_t, unsigned);
+static uint64_t index_ns, load_ns;
+#endif
+
 static bool hooks_active;
 static bool paths_active;
 static bool vm_known(zend_string *name);
@@ -207,6 +214,17 @@ static zend_op_array *vm_compile(zend_file_handle *file, int type)
     }
     if (!local_modules && !vm_prepare(file) && paths_active && zend_string_starts_with_literal(file->filename, VM_ROOT) &&
         !vm_known(file->filename)) return compile_file(file, type);
+#ifdef PHPC_EMBEDDED
+    // Include OPcache lookup, expansion, checksum and pointer relocation.
+    // Exclude the module's subsequent PHP execution and caller path search.
+    if (phpc_profile_enabled && file->opened_path &&
+        zend_string_starts_with_literal(file->opened_path, VM_ROOT)) {
+        uint64_t start = phpc_now();
+        zend_op_array *op = previous_compile(file, type);
+        load_ns += phpc_now() - start;
+        return op;
+    }
+#endif
     return previous_compile(file, type);
 }
 
