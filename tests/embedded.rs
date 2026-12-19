@@ -195,23 +195,30 @@ fn embedded_entry_runs_code_before_halt_without_its_payload() {
             .output()
             .unwrap()
     };
-    let result = build("<?php readfile(__FILE__); __halt_compiler();data");
-    assert!(!result.status.success(), "{result:?}");
-    assert!(
-        String::from_utf8_lossy(&result.stderr).contains("payloads read through __FILE__"),
-        "{result:?}"
-    );
-    assert!(!binary.exists());
+    for reader in [
+        "echo substr(file_get_contents($argv[0]), -4);",
+        "$read = 'readfile'; $read($_SERVER['SCRIPT_FILENAME']);",
+        "readfile(__FILE__);",
+        "?>{<?php echo substr(file_get_contents($argv[0]), -4);",
+    ] {
+        let result = build(&format!("<?php {reader} __halt_compiler();DATA"));
+        assert!(!result.status.success(), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("may read it"),
+            "{result:?}"
+        );
+        assert!(!binary.exists());
+    }
 
     // Zend/tests/ns_080.phpt with PHP-looking bytes after the halt.
     let result = build(
-        "<?php\nnamespace foo {\necho \"hi\\n\";\n}\n__HALT_COMPILER();\n\
+        "<?php\nnamespace foo {\necho \"hi pharmacy\\n\";\n}\n__HALT_COMPILER();\n\
          namespace unprocessed {\necho \"PAYLOAD_MARKER\\n\";\n}\n?>\n===DONE===\n",
     );
     assert!(result.status.success(), "{result:?}");
     let stock = Command::new("php").arg("-n").arg(&script).output().unwrap();
     assert!(
-        stock.status.success() && stock.stdout == b"hi\n",
+        stock.status.success() && stock.stdout == b"hi pharmacy\n",
         "{stock:?}"
     );
     fs::remove_file(&script).unwrap();

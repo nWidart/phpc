@@ -178,25 +178,25 @@ fn cache_module(
     Ok(())
 }
 
-// Source-free bundles keep the bytecode before __halt_compiler(), including
-// __COMPILER_HALT_OFFSET__, but never ship the bytes after it. Refuse files
-// that name a way to locate that payload. src/source.php applies the same rule.
-const PAYLOAD_READERS: [&str; 3] = ["__COMPILER_HALT_OFFSET__", "__FILE__", "Phar"];
+// Source-free bundles never ship the bytes after __halt_compiler(). Refuse a
+// file unless src/halt.php proves that its code cannot read them.
+pub(crate) const HALT_PROOF: &str = include_str!("halt.php");
 
-fn check_payload(source: &str, file: &Path) -> Result<()> {
-    let source = source.to_ascii_lowercase();
-    match PAYLOAD_READERS
-        .iter()
-        .find(|name| source.contains(&name.to_ascii_lowercase()))
-    {
-        Some(name) => Err(format!(
-            "cannot pack __halt_compiler() payloads read through {name} in {}: \
-             source-free bundles omit the payload",
-            file.display()
-        )
-        .into()),
-        None => Ok(()),
+fn check_payload(source: &Path, file: &Path) -> Result<()> {
+    let script = format!(
+        "{}\necho phpc_halt_refusal(file_get_contents($argv[1])) ?? '';",
+        HALT_PROOF.strip_prefix("<?php").unwrap()
+    );
+    let refusal = capture(php().args(["-r", &script, "--"]).arg(source))?;
+    if refusal.is_empty() {
+        return Ok(());
     }
+    Err(format!(
+        "cannot pack __halt_compiler() payload in {}: {refusal} may read it, \
+         source-free builds omit the payload",
+        file.display()
+    )
+    .into())
 }
 
 fn compile_entry(entry: &Path, diagnostic: &Path, root: &Path, physical: bool) -> Result<String> {
@@ -221,7 +221,7 @@ fn compile_entry(entry: &Path, diagnostic: &Path, root: &Path, physical: bool) -
         Err(error) => return Err(error.into()),
     };
     if !physical && program.has_payload {
-        check_payload(&program.source, diagnostic)?;
+        check_payload(entry, diagnostic)?;
     }
     let namespace = program.helper_namespace.clone();
     backend::emit(program, root, Target::Vm)?;
@@ -282,7 +282,7 @@ pub fn compile(
             let unit =
                 frontend::parse(fs::read_to_string(path)?).map_err(|e| module_error(path, e))?;
             if unit.has_payload() {
-                check_payload(&unit.source, &diagnostic_dir.join(module))?;
+                check_payload(path, &diagnostic_dir.join(module))?;
             }
             let dest = root.join(format!("unit-{}.php", units.len()));
             units.push((module, dest.clone(), unit));

@@ -35,7 +35,7 @@ phpc pack path/to/main.php app.vm lib/math.php lib/messages.php
 phpc exec app.vm --flag "two words"
 ```
 
-The output directory must be new. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. The default bytecode-only format omits [compiler payloads](#compiler-payloads) and rejects files that may read them. It compiles each file in a fresh CLI process without executing application statements.
+The output directory must be new. The entry must end in `.php`. Explicit dependencies may end in `.php` or `.inc`. The packer accepts ASCII letters, digits, dot, underscore, hyphen and slash in relative filenames. It rejects parent traversal and duplicate modules. The default bytecode-only format omits [compiler payloads](#compiler-payloads) and refuses files unless their code provably cannot read them. It compiles each file in a fresh CLI process without executing application statements.
 
 The default bytecode-only format supports [native kernels and guarded calls across modules](../../explanation/linked-calls/). Local and file-backed bundles compile native kernels only for the entry.
 
@@ -73,9 +73,11 @@ The [virtual path index](../audit/#logical-paths) supports file checks, director
 
 ### Compiler payloads
 
-PHP stops compiling a file at `__halt_compiler()` and leaves the remaining bytes as data. The default format, standalone builds and strict Composer builds compile the code before the halt and never include the bytes after it. Those bytes never run, even if they look like PHP. The bytecode records the `__COMPILER_HALT_OFFSET__` value. The file keeps its virtual name, so a read of its own source fails like any other source read.
+PHP stops compiling a file at `__halt_compiler()` and leaves the remaining bytes as data. The default format, standalone builds and strict Composer builds never include those bytes, so they never run, even if they look like PHP.
 
-PHP code usually reads a payload by opening its own file. The packer cannot prove that a file never does this, so it refuses a file with `__halt_compiler()` that names `__COMPILER_HALT_OFFSET__`, `__FILE__` or `Phar` anywhere, case-insensitively. This also refuses some files that would run correctly. The refusal names the file and the matched text. Other ways to read the file, such as `$argv[0]` or `get_included_files()`, fail at runtime as for any module. Use `--local` to read the payload from the original file, or `--files` to distribute it with readable source.
+A file with a halt packs only when the code before the halt provably cannot read the payload. That code may contain only namespace declarations, blocks, inline HTML, comments and `echo` or `print` of literal strings and numbers. Any other construct is refused, including names, constants, variables, calls, includes and magic constants such as `__FILE__`. The diagnostic names the file and the first unproven token. The check ignores the bytes after the halt. A payload containing `__FILE__` or a Phar stub does not affect it, and neither does literal text such as `"pharmacy"`. Use `--local` to read the payload from the original file, or `--files` to distribute it with readable source.
+
+Accepted code cannot name `__COMPILER_HALT_OFFSET__`, so the omitted payload and its offset are not observable from that file. Another module that reads the file's source fails like any other source read under a virtual path.
 
 A halt inside a block or a bracketed namespace is a compile error. The packer reports the stock diagnostic and creates no bundle.
 

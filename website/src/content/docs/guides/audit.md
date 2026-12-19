@@ -52,7 +52,7 @@ The audit runs [Composer discovery](../composer/#discovery) and PHP tokenization
 - `plan.templates` lists the subset of modules prepared by a [trusted external template compiler](https://github.com/nWidart/phpc/blob/main/examples/templates/README.md). Their logical paths remain unchanged.
 - `plan.resources` lists the original resource bytes that would remain readable.
 - `plan.excluded` lists the paths deliberately omitted by a resource policy. Without a policy it is empty.
-- `plan.blocked` maps each rejected file to its reason. Unprepared Blade, TPL and Twig templates, [compiler payloads](../bundles/#compiler-payloads) that the file may read, any compiler payload in a template, unparseable modules, unsupported paths and possible PHP opening tags in unclassified resources stop the strict build.
+- `plan.blocked` maps each rejected file to its reason. Unprepared Blade, TPL and Twig templates, [compiler payloads](../bundles/#compiler-payloads) after code not proven unable to read them, any compiler payload in a template, unparseable modules, unsupported paths and possible PHP opening tags in unclassified resources stop the strict build.
 
 ### Strict resource check
 
