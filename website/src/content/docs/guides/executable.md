@@ -21,6 +21,8 @@ For an installed Composer project, [check the audit](../audit/) first. Replace t
 phpc standalone --embedded --composer /path/to/bin/console console
 ```
 
+To [limit the final file size](https://github.com/nWidart/phpc/blob/main/docs/embedded.md#limit-the-final-executable-size), put `--binary-budget=BYTES` immediately after `--embedded` or `--web`. Add `--raw-modules=TRACE` alongside it to prioritize modules loaded by a representative run. Every module remains available.
+
 ## macOS launcher
 
 Use the launcher if you need a physical file tree or shared extensions. Install Rust, Apple command line tools and a matching PHP CLI, `php-config` and `opcache.so`. From the phpc checkout with phpc on PATH, run
