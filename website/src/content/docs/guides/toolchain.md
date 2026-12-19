@@ -1,6 +1,6 @@
 ---
 title: Build the embedded toolchain from source
-description: Build the pinned PHP toolchain for embedded executables, select it with PHPC_EMBED_RUNTIME and run its tests.
+description: Build the pinned PHP toolchain and the web builder from source, select them with PHPC_EMBED_RUNTIME and run their tests.
 ---
 
 Most users need none of this. The [phpc SDK](../../getting-started/install/) is the same toolchain, prebuilt for CLI and HTTP, and its `phpc` finds it without any variable. Build from source to work on phpc itself or to test a target without a published SDK.
@@ -71,6 +71,42 @@ x86-64 support.
 ## Runtime profile
 
 The build produces a normal CLI and shared OPcache for generating bytecode, plus a static library for linking applications. The compiler selects that CLI and its php-config for embedded builds. The [available profile](https://github.com/nWidart/phpc/blob/main/experiments/embedded/configure.sh) includes mbstring, OpenSSL, XML, sessions, fileinfo, PDO and SQLite. Add `--web` to `build.py` for curl and PDO MySQL via mysqlnd. On Debian this also needs `libcurl4-openssl-dev` when building and `libcurl4` when running a curl application. Neither profile includes intl or GD. Review discovery warnings and test the code paths you need. The builder does not bundle external data such as CA stores or OpenSSL providers. Review licenses and distribution requirements before shipping any runtime.
+
+## Build the web builder
+
+Web builds also link the Rust server. For development from source, build the [embedded PHP 8.4.29 NTS toolchain](#build-the-toolchain-once) for your target and export `PHPC_EMBED_RUNTIME` as shown there. Use a current v2 SDK. Add `--web` to the builder for curl and PDO MySQL. From the same phpc checkout, build the compiler and Rust server library together.
+
+```sh
+cargo build --release --locked
+cargo build --manifest-path server/Cargo.toml --release --locked
+export PHPC_SERVER_LIB="$PWD/server/target/release/libphpc_server_v1.a"
+export PATH="$PWD/target/release:$PHPC_EMBED_RUNTIME/bin:$PATH"
+```
+
+These settings are for the private build machine. If `PHPC_SERVER_LIB` is unset, phpc looks for `libphpc_server_v1.a` directly inside `PHPC_EMBED_RUNTIME`. Rebuild the archive when updating phpc.
+
+## Run the preview tests
+
+With the builder configured, run `cargo test --locked --test serve`. The linked test needs both private builder variables. To test Composer and Laravel together, use a freshly prepared [Laravel test skeleton](../laravel/#reproduce-the-comparison) and run from the repository root
+
+```sh
+python3 tests/fixtures/web/serve.py "$(command -v phpc)" "$fixture/app"
+```
+
+The test uses disposable copies, local file sessions and a temporary application key. It checks cold and warm pages, CSS, interrupted and concurrent builds, invalidation, failed refreshes, port conflicts and Ctrl-C.
+
+## Run the HTTP tests
+
+From the checkout root with the [builder environment](#build-the-web-builder), Python 3 and Composer 2, run
+
+```sh
+cargo test --locked --test web -- --nocapture
+cargo test --locked --test embedded embedded_cli_runs_in_process
+```
+
+The [HTTP test](https://github.com/nWidart/phpc/blob/main/tests/fixtures/web/verify.py) records stock PHP responses on loopback, builds a plain page and a Composer front controller, moves the executables and removes the application trees. It runs them with an empty PATH. It compares response status, selected headers and exact bodies, checks reuse with one worker and concurrent execution with two, traces native execution and overflow fallback, and kills a worker after a write to check recovery without replay. It checks static responses during a blocked PHP request, private Vite reads and missing paths. Corrupting either an unused module or a public stylesheet must fail startup before readiness. The linked tests skip when `PHPC_EMBED_RUNTIME` is unset.
+
+The pool checks ran with embedded PHP on macOS arm64 and with the C test worker on Debian 12 arm64. Earlier single-worker checks also served the relocated Composer executable as a non-root user in a read-only Debian container with no PHP or Composer installed. Linux x86-64, a clean macOS installation, musl and other targets remain unverified for web builds.
 
 ## Run the embedded tests
 

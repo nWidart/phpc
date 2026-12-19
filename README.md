@@ -97,9 +97,9 @@ Expect `18` on stdout and `phpc_native_0 native` on stderr. The executable conta
 
 **Experimental quickstarts** · [CLI and relocated export](https://nwidart.github.io/phpc/guides/quickstart/#cli-quickstart) · [Compose and plain Docker](https://nwidart.github.io/phpc/guides/quickstart/#docker-quickstart)
 
-With the SDK installed, run [`phpc serve`](https://nwidart.github.io/phpc/guides/web/) in a Composer project with installed dependencies and built assets. Open the printed URL. Stop with Ctrl-C and restart after edits. Preview reuses unchanged builds. For Laravel, [review the inventory and configure runtime state](https://nwidart.github.io/phpc/guides/web/#preview-laravel) before running `phpc serve --trust-laravel`.
+With the SDK installed, run [`phpc serve`](https://nwidart.github.io/phpc/guides/web/) in a Composer project with installed dependencies and built assets. Open the printed URL. Stop with Ctrl-C and restart after edits. Preview reuses unchanged builds. For Laravel, [review the inventory and configure runtime state](https://nwidart.github.io/phpc/guides/laravel/#preview-a-route) before running `phpc serve --trust-laravel`.
 
-After [installing phpc](https://nwidart.github.io/phpc/getting-started/install/) or [building from source](https://nwidart.github.io/phpc/guides/web/#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
+After [installing phpc](https://nwidart.github.io/phpc/getting-started/install/) or [building from source](https://nwidart.github.io/phpc/guides/toolchain/#build-the-web-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
 
 ```sh
 phpc build --web -o ./site
