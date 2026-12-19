@@ -390,7 +390,7 @@ fn cli() -> Result<ExitCode> {
              phpc build --composer --profile <profile.json> <entry> <new-directory>\n\
              phpc init --docker [--trust-laravel] [--images FILE | --local]\n\
              phpc serve [--entry FILE] [--public-root DIR] [--trust-laravel] [--policy FILE] [-d name=value ...] [--port PORT] [--workers N]\n\
-             phpc build --web [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--public-root DIR] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
+             phpc build --web [--binary-budget=BYTES] [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--public-root DIR] [--composer|--trust-laravel [--policy FILE]] [entry.php [relative-module.php ...]] -o <new-executable>\n\
              phpc build --profile <profile.json> <script.php> <new-directory>\n\
              phpc standalone --embedded --profile <profile.json> <script.php> <new-executable> [relative-module.php ...]\n\
              phpc inspect <script.php>\n\
@@ -400,7 +400,7 @@ fn cli() -> Result<ExitCode> {
              phpc build [--composer [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]]] <script.php> <new-directory>\n\
              phpc pack [--local|--files] <script.php> <new-directory> [relative-module.php ...] [--asset file ...]\n\
              phpc exec <directory> [args...]\n\
-             phpc standalone --embedded [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer [--policy FILE]] <script.php> <new-executable> [relative-module.php ...]\n\
+             phpc standalone --embedded [--binary-budget=BYTES] [--raw-modules[=TRACE]] [--auto-extensions [--extension NAME ...]] [-d name=value ...] [--composer [--policy FILE]] <script.php> <new-executable> [relative-module.php ...]\n\
              phpc standalone [--composer|--composer-vm [--no-source [--policy FILE]]] [--laravel-di|--laravel-http[=actions,session,cookies,history,transients,pipeline,routes,wire,guards,factories,injected,gather,cors,dispatch]] <script.php> <new-executable> [relative-module.php ...]"
             .into()),
     }
