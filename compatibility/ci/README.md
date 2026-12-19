@@ -1,6 +1,35 @@
 # Continuous PHP compatibility checks
 
-The [workflow](../../.github/workflows/compatibility.yml) runs an offline Linux arm64 job per PHP minor and a separate PHP 8.4.29 release census on relevant pull requests, matching pushes to `main` and manual runs. The separate [macOS workflow](../../CONTRIBUTING.md#mac-ci) checks standalone builds and relocation on selected pull requests, nightly, manually and before release.
+## When checks run
+
+The [PHP compatibility workflow](../../.github/workflows/compatibility.yml) runs
+the PHP 8.3 and 8.4 offline matrix and fast census, ledger and report controls
+on relevant pull requests and pushes to `main`. New pushes cancel obsolete
+PR runs. The separate [macOS workflow](../../CONTRIBUTING.md#mac-ci) checks
+standalone builds and relocation on selected PRs, nightly and before release.
+
+- Add the `full-census` label to a PR matching the compatibility workflow paths
+  to require the [full Linux census](../../.github/workflows/census.yml) for
+  that run and subsequent pushes. Remove it before the next push to return to
+  the default checks. Other labels do not request a new comparison.
+- Use **Actions → PHP compatibility → Run workflow** on a branch to run
+  offline checks, controls and the full census without opening a PR.
+- The [nightly workflow](../../.github/workflows/nightly-census.yml) checks
+  `main` at 01:43 UTC. It skips an unchanged revision with a retained, successful
+  main certificate. Missing, expired or unreadable history forces a fresh run.
+  **Actions → Nightly PHP census → Run workflow** forces a run even when
+  unchanged. Only main runs update the reference result and incident tracker.
+- Nightly failure opens or updates a tracking issue with the failed run and
+  candidate changes since the last verified revision, when known. Inspect the
+  failed job to distinguish infrastructure problems from behavior changes.
+  After a fix, rerun the nightly workflow on main to verify recovery and
+  close the issue. Release tags require a clear tracker and a fresh full census
+  of the tag before any images, release downloads or crates can be published.
+
+Both paths use the same release census. Certification checks the revision,
+SDK, expected test ownership, exact set of registered paths, mode outcomes
+and totals. Download `compatibility-php-census` for the path-level results
+and `verified-php-census` for a successful summary. Both expire after 30 days.
 
 Each offline job runs in the official `php:<minor>-cli-bookworm` image on `ubuntu-24.04-arm`. That image builds the tokenizer into the CLI and ships a matching `php-config` and shared OPcache. Distribution packages load the tokenizer from an ini file, so `php -n` lacks it. The job installs a C compiler, zlib headers, Python, Composer 2 and stable Rust, and fetches the
 locked Rust dependencies before running the offline check. The jobs use a
@@ -11,10 +40,14 @@ no upstream checkout, shared cache or secrets configured.
 
 On same-repository pull requests, open **Artifacts → PHP-compatibility**.
 The [publisher](../../.github/workflows/report.yml) updates the report for the
-PR head after the offline matrix and census finish. The tested compiler
-revision is the checked-out merge commit.
+PR head when the requested checks finish. The tested revision is the
+checked-out merge commit. The report distinguishes a deliberately skipped
+full run from a requested run that failed to produce results.
 
-The first section reports the [release census](../census/README.md).
+The PR section shows [release census](../census/README.md) results only
+when requested. A separate reference shows the last available successful
+nightly main score with its revision, timestamp and run ID. A missing
+reference stays unavailable. No past result counts toward the current PR.
 
 - **Verified coverage** counts strict matches over all 21,720 PHPT paths
   in PHP 8.4.29. The percentage measures verified tests, not language features.
@@ -75,7 +108,7 @@ concurrently. The runner queues larger selections first by path count, using
 registration order to break ties. The importer always reads reports in
 registration order so scheduling cannot change ownership of shared paths.
 
-The [Linux job](../../.github/workflows/compatibility.yml) allows 100 minutes
+The [Linux job](../../.github/workflows/census.yml) allows 100 minutes
 including SDK setup. The [twelve-selection run](https://github.com/nWidart/phpc/actions/runs/50486170689)
 spent about 28 minutes executing 1,216 cases including duplicates. At that
 rate 3,456 cases would take about 80 minutes before setup. This is a planning
