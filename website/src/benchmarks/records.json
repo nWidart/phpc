@@ -1,5 +1,27 @@
 [
   {
+    "source": "web/module-storage",
+    "published": "2026-12-19T08:57:28+01:00",
+    "measured": "2026-12-19",
+    "commit": "5f2349d",
+    "group": "runtime",
+    "outcome": "gain",
+    "metric": "Laravel JSON · one worker · median requests/s · higher is better",
+    "rows": [["CALL default", 47.16], ["CALL selected", 107.98], ["HYBRID default", 48.31], ["HYBRID selected", 112.77]],
+    "note": "Leaving 466 traced VM modules uncompressed more than doubled throughput with either dispatcher. The executable grew by 11.08 MB. Training and timing used the same route."
+  },
+  {
+    "source": "web/dispatch",
+    "published": "2026-12-19T08:54:37+01:00",
+    "measured": "2026-12-19",
+    "commit": "c5bff9c",
+    "group": "runtime",
+    "outcome": "mixed",
+    "metric": "Packaged Laravel JSON · four workers · median requests/s · higher is better",
+    "rows": [["Clang CALL", 178.13], ["GCC CALL", 180.24], ["GCC HYBRID", 183.47]],
+    "note": "HYBRID gained 1.8–2.3% over GCC CALL across Laravel JSON and Blade on one and four workers. The four-worker native compute control lost 5.5% in paired rounds on this busy Mac."
+  },
+  {
     "source": "web/first-page",
     "published": "2026-12-19T07:51:06+01:00",
     "measured": "2026-12-19",
