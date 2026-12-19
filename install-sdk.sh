@@ -6,7 +6,7 @@ umask 077
 fail() { echo "phpc: $*" >&2; exit 1; }
 usage="usage: sh install-sdk.sh [--switch] --tag vVERSION | --run RUN_ID | --from DIRECTORY | --use vVERSION"
 # Release assets pin their own tag. Keep the checkout on a published SDK.
-default_tag=v0.2.0
+default_tag=v0.2.1
 if [ "$#" = 0 ]; then set -- --tag "$default_tag"; fi
 switch=no
 cached=

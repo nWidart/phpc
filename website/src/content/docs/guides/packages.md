@@ -2,7 +2,7 @@
 title: Install phpc through a package manager
 ---
 
-Both recipes pin the [experimental v0.2.0 SDK](https://github.com/nWidart/phpc/releases/tag/v0.2.0). They provide the released CLI and its private PHP without changing your shell's PHP. Newer commands on the main branch require a newer compiler. Leave `PHPC_EMBED_RUNTIME` and `PHPC_SERVER_LIB` unset.
+Both recipes pin the [experimental v0.2.1 SDK](https://github.com/nWidart/phpc/releases/tag/v0.2.1). They provide the released CLI and its private PHP without changing your shell's PHP. Newer commands on the main branch require a newer compiler. Leave `PHPC_EMBED_RUNTIME` and `PHPC_SERVER_LIB` unset.
 
 Use Apple Silicon macOS or Debian 12 amd64 or arm64. For local compilation and `phpc doctor`, install the [target C toolchain and system libraries](../sdk/#choose-a-target). To [compile a single script for Linux with Docker](../docker/#compile-a-linux-executable), skip `doctor` and the local toolchain.
 
@@ -29,7 +29,7 @@ Existing projects can keep the [GitHub Pages feed](https://nwidart.github.io/php
 Only `--install-sdk` downloads the SDK. It requires curl, tar and either sha256sum or shasum. To install offline, supply the matching release archive instead.
 
 ```sh
-vendor/bin/phpc --install-sdk /path/to/phpc-sdk-v0.2.0-aarch64-apple-darwin.tar.gz
+vendor/bin/phpc --install-sdk /path/to/phpc-sdk-v0.2.1-aarch64-apple-darwin.tar.gz
 ```
 
 The launcher checks the archive against the pinned SHA-256 before extraction. It reuses the installed SDK across projects under `$XDG_CACHE_HOME/phpc` or `$HOME/.cache/phpc`. Use a private, trusted cache with an absolute path without whitespace or colons. A cache hit skips both the download and extraction, even if an archive argument was supplied. To test a fresh install or recover from a damaged cache, export a new `XDG_CACHE_HOME` and rerun the install. Removing the Composer dependency leaves the cache intact.
