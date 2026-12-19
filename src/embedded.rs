@@ -88,6 +88,7 @@ enum Storage {
     Compressed,
     Raw,
     Selected(BTreeMap<String, u32>),
+    Automatic(BTreeMap<String, u32>),
 }
 
 impl Storage {
@@ -152,7 +153,7 @@ impl Storage {
 
     fn compress(&self, name: &str) -> bool {
         match self {
-            Self::Compressed => true,
+            Self::Compressed | Self::Automatic(_) => true,
             Self::Raw => false,
             Self::Selected(names) => !names.contains_key(name),
         }
@@ -358,7 +359,8 @@ pub fn build_web(args: &[OsString]) -> Result<()> {
 
 fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
     let web = web_host.is_some();
-    let (storage, budget) = Storage::parse(&mut args, web)?;
+    let (mut storage, budget) = Storage::parse(&mut args, web)?;
+    let automatic = budget.is_some() && matches!(storage, Storage::Compressed);
     let auto = args.first().is_some_and(|s| s == "--auto-extensions");
     let mut manual = Vec::new();
     if auto {
@@ -448,11 +450,16 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         return Err("--public-root requires a Composer web build".into());
     }
     let (app, mut resources) = if composer {
-        let mut project = if server_build {
+        let mut project = if automatic {
+            crate::project::discover_for_budget(entry, server_build)?
+        } else if server_build {
             crate::project::discover_web(entry)?
         } else {
             crate::project::discover(entry)?
         };
+        if automatic {
+            storage = Storage::Automatic(std::mem::take(&mut project.priorities));
+        }
         if let Some(dir) = public {
             let name = web::document_root(&project.root, dir)?;
             if laravel && name != "public" {
@@ -523,6 +530,9 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
             Vec::new(),
         )
     };
+    if automatic && !composer && !modules.is_empty() {
+        storage = Storage::Automatic(crate::project::explicit_priorities(entry, &app)?);
+    }
     let assets = if let Some(assets) = laravel_assets {
         assets
     } else if let (Some(name), Some(dir)) = (&document_root, public) {
