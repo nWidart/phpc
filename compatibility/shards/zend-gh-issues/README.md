@@ -33,9 +33,20 @@ with the same reported output. Neither target executed. The
 
 In `gh15907`, `gh16293_002` and `gh16799`, an error or assertion callback
 received the entry path as a string argument and the uncaught exception
-printed it in a stack trace. Stock PHP shortened that argument to its
-first 15 bytes. The VM and embedded program both printed the first 72 bytes
-before the ellipsis. Both outputs matched the EXPECTF patterns, so the
+printed it in a stack trace. Stock PHP printed the first 15 bytes of the
+staged physical path, `'/private/tmp/ze...'`. The VM and embedded program
+print the virtual entry path under `/__phpc__` instead. The first stdout
+difference in both targets was inside that shortened argument.
+
+The report holds only the driver's difference sample, not raw target
+output. Before it records a difference, the
+[driver's path translation](../../README.md#reading-results) in
+`compare()` replaces each `/__phpc__` root in target output with the
+case's temporary work directory. The recorded target sample therefore
+shows that directory followed by the target's remaining bytes. Its length
+depends on the temporary root. It does not show the raw argument or the
+length at which the targets shorten string arguments, and this run does
+not establish either. Both outputs matched the EXPECTF patterns, so the
 verdict is `EXPECTATION_MATCH`, but the strict status is `FAIL`.
 `gh16293_002` exited 0; the other two exited 255.
 
