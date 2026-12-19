@@ -264,11 +264,12 @@ def normalize(status, headers, body, jar, strict):
     lines = [str(status)]
     for name, value in headers:
         lower = name.lower()
-        if lower == "date" or (not strict and lower not in ("content-type", "location", "x-echo")):
-            continue
+        # Keep the session cookie even when the loose comparison drops the header.
         if lower == "set-cookie" and value.startswith("PHPSESSID="):
             jar["Cookie"] = value.split(";", 1)[0]
             value = "PHPSESSID=<id>" + value[value.index(";"):]
+        if lower == "date" or (not strict and lower not in ("content-type", "location", "x-echo")):
+            continue
         lines.append(f"{lower}: {value}")
     return "\n".join(lines) + "\n\n" + body.decode("utf-8", "replace")
 
@@ -300,7 +301,7 @@ def verify(args):
                         raise SystemExit(f"round {round} {request[:2]} differs:\n{expected}\n---\n{actual}")
                     for name, url in external:
                         loose = normalize_loose(expected)
-                        other = exchange(url, jars[name], request, False)
+                        other = normalize_loose(exchange(url, jars[name], request, False))
                         if other != loose:
                             raise SystemExit(f"{name} {request[:2]} differs:\n{loose}\n---\n{other}")
         finally:
@@ -390,7 +391,8 @@ def verify_laravel(args, out):
 def normalize_loose(strict):
     head, _, body = strict.partition("\n\n")
     lines = head.split("\n")
-    keep = [lines[0]] + [l for l in lines[1:] if l.split(":", 1)[0] in ("content-type", "location", "x-echo")]
+    # Servers and proxies emit headers in different orders, so compare them sorted.
+    keep = [lines[0]] + sorted(l for l in lines[1:] if l.split(":", 1)[0] in ("content-type", "location", "x-echo"))
     return "\n".join(keep) + "\n\n" + body
 
 
