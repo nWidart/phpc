@@ -53,6 +53,9 @@ in GitHub Feature Preview.
 
 ## Reproduce the release census
 
+See [Distributed PHP release census](distributed.md) for the reusable
+workflow, cache policy, worker limits and verification steps.
+
 Use an isolated arm64 Docker host, Python 3.9+ and Git with `--no-lazy-fetch`.
 From the repository root, build a reviewed commit with the pinned Linux
 SDK recipe. The build and checkout need network access. The test containers
