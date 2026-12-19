@@ -6,6 +6,40 @@ SHA-256 covers the complete PHPT and matches both the [release
 inventory](../../census/README.md#verify-the-inventory) and the checkout.
 Census registration and CI changes await independent review in #193.
 
+## Frozen SDK result
+
+**102 of 103 tests passed all three comparisons.** Stock PHP 8.4.29 NTS
+met every expectation and `phpc run` matched all 103. The relocatable VM
+and linked embedded executable each ran all 103 and matched the same 102.
+The [driver](../../phpt.py) exited 1. There were no skips, unsupported
+cases, timeouts, pack rejections or link failures.
+
+The one strict failure was `ReflectionFunction_getFileName.002.phpt`.
+Both targets first differed from stock at stdout byte 7 (zero-based).
+The first `var_dump` printed `string(119)` on stock and `string(48)` on
+both targets. The stock length depends on the temporary directory.
+The virtual name `/__phpc__/ReflectionFunction_getFileName.002.php` is
+48 bytes. The [driver's path translation](../../README.md#reading-results)
+replaces the virtual root in output but preserves the printed length.
+Both targets matched exit 0 and stderr. The `%d` placeholder in `EXPECTF`
+accepts either length, so the verdict is `EXPECTATION_MATCH`. This counts
+as one tested difference and earns no strict pass.
+
+Four strict passes reproduced stock exit 255 and its fatal diagnostic.
+Cloning a ReflectionClass or XMLWriter fails in `ReflectionClass_CannotClone_basic`
+and `ReflectionClass_isCloneable_001`. Calling an instance method statically
+fails in `ReflectionClass_getName_error1` and `ReflectionClass_isIterateable_001`.
+The other 99 tests exited 0 on stock.
+
+The offline run on 2026-12-19 used macOS 27.2.1 arm64, the driver at
+`639a03691c67b79dd2d63d1bae358fa48ea0227f`, the frozen compiler at
+`bca4c7776a4d53aad7eb1e2016a749a3db92c3ba` and the full
+`phpc-8.4.29-darwin-aarch64-v2` registry. The manifest, compiler and
+archive hashes below matched before and after the run. The report's SDK
+fingerprint matched the [six earlier reports](../../census/README.md#reproduce-the-frozen-import).
+The result measures agreement on these inputs only. It cannot establish
+native execution or coverage of reflection as a whole.
+
 ## Selection and review
 
 The rule and manifest were frozen before execution. Of 453 PHPTs directly
@@ -53,8 +87,6 @@ The prefixes describe filenames. For example, `ReflectionClass_isArray`
 exercises deprecated parameter reflection. The selection also covers
 visibility and inheritance, readonly modifiers, property hooks, closures
 and their captured variables, reference parameters and default expressions.
-`ReflectionFunction_getFileName.002` dumps the entry filename including
-its byte length, which matters for strict output comparison.
 
 ## Reproduce offline
 
