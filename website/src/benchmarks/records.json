@@ -1,5 +1,16 @@
 [
   {
+    "source": "coverage/arena-loader",
+    "published": "2026-12-19T12:36:35+01:00",
+    "measured": "2026-12-19",
+    "commit": "18cd18e",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Compressed 1.75 MiB literal loaded three times · repeat CLI launches · median peak RSS in MiB · lower is better",
+    "rows": [["A parent", 23.73], ["A direct", 22.13], ["B parent", 23.75], ["B direct", 22.13]],
+    "note": "Direct inflation saved about 1.6 MiB on the large literal and less than 0.2 MiB on Symfony and Laravel. Raw controls used slightly more memory. Startup showed no reliable gain and compressed p95 latency rose in both blocks."
+  },
+  {
     "source": "coverage/attribution/results",
     "published": "2026-12-19T11:18:12+01:00",
     "measured": "2026-12-19",
