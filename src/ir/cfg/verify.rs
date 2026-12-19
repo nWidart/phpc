@@ -72,7 +72,7 @@ impl Instruction<'_> {
             }
             Self::Row(RowKind::Integer { slot }) => slot,
             Self::Row(RowKind::Tested { slot }) => return (reads, Some(Fact::Tag(slot))),
-            Self::Interrupt | Self::Row(_) => return (reads, None),
+            Self::Barrier(_) | Self::Interrupt | Self::Row(_) => return (reads, None),
             Self::Step(step) => match *step {
                 Step::Set { dest, value } | Step::Exit { dest, value } => {
                     read(value);
@@ -227,6 +227,6 @@ impl Graph<'_> {
         if let Some(id) = incoming.iter().position(Option::is_none) {
             return Err(Error::Unreachable(id));
         }
-        Ok(())
+        self.verify_effects()
     }
 }

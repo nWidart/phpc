@@ -51,19 +51,9 @@ impl Flow {
             entry[0].insert(fact, Name::Parameter(fact));
         }
         for (from, block) in graph.blocks.iter().enumerate() {
-            if let End::Check { failure, .. } = block.end
-                && (Some(failure) != graph.replay
-                    || !matches!(graph.blocks[failure].end, End::Replay))
-            {
-                return Err(Error::InvalidEdge(from, failure));
-            }
             if let End::Return(result) = block.end
                 && result != body.result
             {
-                return Err(Error::InvalidUse(from));
-            }
-            let replay = matches!(block.end, End::Replay);
-            if replay != (Some(from) == graph.replay) || (replay && !block.operations.is_empty()) {
                 return Err(Error::InvalidUse(from));
             }
             for (to, write) in block.end.edges() {
