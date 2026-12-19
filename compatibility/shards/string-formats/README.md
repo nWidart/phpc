@@ -82,6 +82,13 @@ Counts below are exclusions at each step. No deferral counts as a runtime skip.
 | Unsupported `output_handler` setting, sometimes with charset and filter settings | `htmlentities01`, `htmlentities10` through `htmlentities14` |
 | Driver rejects literal percent sequences as unknown `EXPECTF` placeholders | `convert_uuencode_basic`, `sprintf_variation52`, `utf8` |
 
+The last reason is historical. Since
+[issue 339](https://github.com/nWidart/phpc/issues/339) the driver treats
+these sequences as literal text, as PHP 8.4.29 `run-tests.php` does. This
+selection was not rerun or changed. The
+[additional string tests](../strings-extra/README.md) report all three
+cases.
+
 Every pin has one `TEST`, one `FILE` and either `EXPECT` (111) or `EXPECTF`
 (37). Six also set `precision=14`. There are no other sections. The inputs
 use built-in functions and local declarations. No case needs another file,

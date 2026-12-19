@@ -2,17 +2,43 @@
 
 **Result:** 16,498 of 21,720 tracked PHP 8.4.29 PHPTs are unmeasured. They
 fall into 19 disjoint review scopes and one unscoped remainder. A static
-screen marks 4,961 candidates ready, 5,014 for review and 6,523 blocked.
+screen marks 4,970 candidates ready, 5,027 for review and 6,501 blocked.
 The 30% target needs 6,516 strict matches, 1,634 more than the current
-4,882. The 19 scopes hold 7,074 ready or review candidates, at least 160
+4,882. The 19 scopes hold 7,093 ready or review candidates, at least 160
 in each. At 120 kept cases per scope, the scopes supply 2,280 cases.
 
 **Setup:** Pinned php-src tag `php-8.4.29`
 (`7d70f887545452179c543abf44c97d643498f62d`), the frozen
 [shard manifest](../php-8.4.29.shards) and the 41 selections registered in
-[evidence.py](../evidence.py) at `7339e8f`.
+[evidence.py](../evidence.py) at `7339e8f`. The tiers use the driver from
+[issue 339](https://github.com/nWidart/phpc/issues/339).
 
 **Status:** Current. Candidates are not evidence of agreement.
+
+## Snapshot history
+
+The first snapshot came from
+[`8416401`](https://github.com/nWidart/phpc/blob/841640143c186b2c20fc3c1fe98d5a0c2a764fc8/compatibility/census/candidates/php-8.4.29.candidates).
+It marked 4,961 ready, 5,014 review and 6,523 blocked. Scope selections
+made from it, such as `strings-extra`, keep it as their source. Read their
+pools at that commit.
+
+Issue 339 made the driver treat unknown EXPECTF percent sequences, such as
+`%n`, `%X` and `%E6`, as literal text, as PHP 8.4.29 `run-tests.php` does.
+That removed the 33 `driver:unknown_EXPECTF_placeholder` blockers. Nine of
+those candidates are now ready and 13 are review. Eleven stay blocked by an
+extension or INI directive. Pools, candidates and measured paths are
+unchanged.
+
+| Scope | Before | After |
+| --- | --- | --- |
+| `strings-extra` | 118 ready, 187 review, 34 blocked | 123 ready, 189 review, 27 blocked |
+| `date-extra` | 216 ready, 253 review, 20 blocked | 220 ready, 259 review, 10 blocked |
+| `core-extensions` | 238 ready, 166 review, 77 blocked | 238 ready, 168 review, 75 blocked |
+| Unscoped | 359 ready, 2,542 review, 5,895 blocked | 359 ready, 2,545 review, 5,892 blocked |
+
+The `standard-general` and `mbstring-values` tiers are unchanged. Their
+list hashes changed because blocked candidates lost the driver reason.
 
 ## What this inventory is
 
@@ -93,7 +119,7 @@ earlier pools stay disjoint.
 | `zend-bugs-low` | #315 | Direct `Zend/tests/bug<N>*`, N below 60000 | 384 | 338 | 43 | 3 |
 | `zend-bugs-high` | #316 | Direct `Zend/tests/bug<N>*`, N at least 60000 | 535 | 462 | 66 | 7 |
 | `array-extra` | #317 | `ext/standard/tests/array/` | 443 | 282 | 128 | 33 |
-| `strings-extra` | #318 | `ext/standard/tests/strings/` | 339 | 118 | 187 | 34 |
+| `strings-extra` | #318 | `ext/standard/tests/strings/` | 339 | 123 | 189 | 27 |
 | `zend-gh-issues` | - | Direct `Zend/tests/gh<N>*` | 207 | 170 | 27 | 10 |
 | `zend-direct-a-e` | - | Other direct `Zend/tests/` files starting with a to e | 288 | 225 | 58 | 5 |
 | `zend-direct-f-z` | - | All other direct `Zend/tests/` files | 605 | 380 | 207 | 18 |
@@ -103,13 +129,13 @@ earlier pools stay disjoint.
 | `php-language` | - | `tests/` | 427 | 147 | 128 | 152 |
 | `standard-general` | - | `ext/standard/tests/general_functions/` | 315 | 95 | 142 | 78 |
 | `standard-values` | - | `math`, `serialize`, `url`, `password`, `class_object`, `versioning` and `crypt` under `ext/standard/tests/` | 294 | 140 | 149 | 5 |
-| `date-extra` | - | `ext/date/tests/` | 489 | 216 | 253 | 20 |
+| `date-extra` | - | `ext/date/tests/` | 489 | 220 | 259 | 10 |
 | `spl-extra` | - | `ext/spl/tests/` | 363 | 184 | 158 | 21 |
 | `dom-extra` | - | `ext/dom/tests/` | 611 | 295 | 285 | 31 |
 | `mbstring-values` | - | `ext/mbstring/tests/` | 329 | 81 | 180 | 68 |
-| `core-extensions` | - | `reflection`, `hash`, `tokenizer`, `ctype`, `json`, `bcmath`, `random` and `filter` under `ext/` | 481 | 238 | 166 | 77 |
+| `core-extensions` | - | `reflection`, `hash`, `tokenizer`, `ctype`, `json`, `bcmath`, `random` and `filter` under `ext/` | 481 | 238 | 168 | 75 |
 | `xml-family` | - | `simplexml`, `xml`, `xmlreader`, `xmlwriter` and `libxml` under `ext/` | 241 | 97 | 136 | 8 |
-| Unscoped | - | Everything else | 8,796 | 359 | 2,542 | 5,895 |
+| Unscoped | - | Everything else | 8,796 | 359 | 2,545 | 5,892 |
 
 Some later pools have fewer than 120 ready cases. Reviewers there must
 take some `review` cases or stop short of 120. Earlier selections already

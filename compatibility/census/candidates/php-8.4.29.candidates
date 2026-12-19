@@ -2,7 +2,7 @@ php-8.4.29 7d70f887545452179c543abf44c97d643498f62d paths 21720 measured 5222 ca
 scope zend-bugs-low #315 pool 384 ready 338 review 43 blocked 3 sha256 e742bfc7c4a3de0de87d5535c3ff7d6a5e1dd2bb53187499448f6f1cb19de126
 scope zend-bugs-high #316 pool 535 ready 462 review 66 blocked 7 sha256 2933f66856846047c2df10f5485bf8632be93d72d6bbb1af755943431d9a5c77
 scope array-extra #317 pool 443 ready 282 review 128 blocked 33 sha256 dea5a21ed55124d4a97f2b5fccc8e7b933d49d17ac0b9e600a9ababac43a2ff8
-scope strings-extra #318 pool 339 ready 118 review 187 blocked 34 sha256 e49516efb3a23e06f2eb19c47116f0ee6345fb57e481e32009dbfdf382c6d376
+scope strings-extra #318 pool 339 ready 123 review 189 blocked 27 sha256 ee0fe5aed5e8f99d241f3f2a82cc971d7afe91b84ea32117256be5343f11b26d
 scope zend-gh-issues - pool 207 ready 170 review 27 blocked 10 sha256 5a00f2a558aca97f9fde41bd85bf2de8f1e75a282846c9f184b93f325ea1072d
 scope zend-direct-a-e - pool 288 ready 225 review 58 blocked 5 sha256 fc5ea04c47c465942b87711662b63c8a1b3cb4f877191729a7a4dabcbc7c8f9e
 scope zend-direct-f-z - pool 605 ready 380 review 207 blocked 18 sha256 fafc4e04c9b113deb9bb0a031f6cb94e797e1018cee51822f4b6f547f44e7a38
@@ -10,15 +10,15 @@ scope zend-type-declarations - pool 326 ready 303 review 20 blocked 3 sha256 168
 scope zend-features-a-m - pool 573 ready 457 review 102 blocked 14 sha256 514687b376de1644ec7d24a427f900f0bdfc5143c9fc282d74bab25ce7c88dfe
 scope zend-features-n-z - pool 452 ready 374 review 37 blocked 41 sha256 5cc7b7a693b57483ff362ebb46b89f053897dfe143c5f9e16e20bec170263d0a
 scope php-language - pool 427 ready 147 review 128 blocked 152 sha256 8c0fd09084b8d1674710ff09238dda198bd3c857c86500facf84129fff1b393a
-scope standard-general - pool 315 ready 95 review 142 blocked 78 sha256 3d18eb84b1fd4c9099644ad5380d2c8f8b74c824d3f1388f793b78ee9f0534c7
+scope standard-general - pool 315 ready 95 review 142 blocked 78 sha256 c20f5acf63ea496839b7e063056fc5fa18cfa40becd29f6551596d0d46445eac
 scope standard-values - pool 294 ready 140 review 149 blocked 5 sha256 19331b68e20787710ec5e205f23bff34dbfd83427e5740fd3d0bd6a00f12291f
-scope date-extra - pool 489 ready 216 review 253 blocked 20 sha256 94cfc7467802d2e161f8c2203be8237c58403662d01fbc0665711923b1641009
+scope date-extra - pool 489 ready 220 review 259 blocked 10 sha256 5dfa6e7673c02fc9f959b2f0ea670ac3ea75f51a45bb6ce2fa555b46ada149ef
 scope spl-extra - pool 363 ready 184 review 158 blocked 21 sha256 1d191776d8bf01036690e2f9fe5d3e4cad15b19e5d2d2b74469683007747026c
 scope dom-extra - pool 611 ready 295 review 285 blocked 31 sha256 09cb0b892e444693e1c670b3ce41ae997985251d36abc45a9f0132a1822e19d3
-scope mbstring-values - pool 329 ready 81 review 180 blocked 68 sha256 8e33dfe2fe78e1e4b8da0e8d41fe2beb875c18c7e6bd220a346069aa0d376b1f
-scope core-extensions - pool 481 ready 238 review 166 blocked 77 sha256 7776f6943ab4df9fc1be52acf7863474f7d36842e71835bc528b389d4b9bd69a
+scope mbstring-values - pool 329 ready 81 review 180 blocked 68 sha256 1b9349513a1faf5b9ff821c175cfaac03f6a71883a3fe3da8505e640c8608e27
+scope core-extensions - pool 481 ready 238 review 168 blocked 75 sha256 9b9690447b6da9acff0e86b0f4962296f9edfd43871182fdfdaa1083de5acc0e
 scope xml-family - pool 241 ready 97 review 136 blocked 8 sha256 1c21eb3ede9a060c0d4c61c907b50c84227d1e962de19358a3d0dadfa060b4f5
-scope unscoped - pool 8796 ready 359 review 2542 blocked 5895 sha256 564acd16dab99cd6b2c34b3e28cc60733fb75dee78a0d2aa9ff0c9f1bb3643ac
+scope unscoped - pool 8796 ready 359 review 2545 blocked 5892 sha256 60bd963a784933fb2d68fd88bb69f3f3293166af7526fd9f45d8821c5cb5a8d4
 suite Zend candidates 3370 ready 2709 review 560 blocked 101
 suite ext/bcmath candidates 52 ready 5 review 9 blocked 38
 suite ext/bz2 candidates 27 ready 0 review 0 blocked 27
@@ -26,7 +26,7 @@ suite ext/calendar candidates 54 ready 0 review 0 blocked 54
 suite ext/com_dotnet candidates 35 ready 0 review 0 blocked 35
 suite ext/ctype candidates 16 ready 2 review 13 blocked 1
 suite ext/curl candidates 168 ready 0 review 0 blocked 168
-suite ext/date candidates 489 ready 216 review 253 blocked 20
+suite ext/date candidates 489 ready 220 review 259 blocked 10
 suite ext/dba candidates 63 ready 0 review 0 blocked 63
 suite ext/dl_test candidates 3 ready 0 review 0 blocked 3
 suite ext/dom candidates 611 ready 295 review 285 blocked 31
@@ -40,10 +40,10 @@ suite ext/gd candidates 336 ready 0 review 0 blocked 336
 suite ext/gettext candidates 20 ready 0 review 0 blocked 20
 suite ext/gmp candidates 95 ready 0 review 0 blocked 95
 suite ext/hash candidates 85 ready 61 review 23 blocked 1
-suite ext/iconv candidates 61 ready 15 review 30 blocked 16
+suite ext/iconv candidates 61 ready 15 review 31 blocked 15
 suite ext/imap candidates 1 ready 0 review 0 blocked 1
 suite ext/intl candidates 587 ready 0 review 0 blocked 587
-suite ext/json candidates 22 ready 3 review 16 blocked 3
+suite ext/json candidates 22 ready 3 review 18 blocked 1
 suite ext/ldap candidates 131 ready 0 review 0 blocked 131
 suite ext/libxml candidates 30 ready 9 review 17 blocked 4
 suite ext/mbstring candidates 329 ready 81 review 180 blocked 68
@@ -76,7 +76,7 @@ suite ext/sockets candidates 112 ready 1 review 108 blocked 3
 suite ext/sodium candidates 32 ready 0 review 0 blocked 32
 suite ext/spl candidates 363 ready 184 review 158 blocked 21
 suite ext/sqlite3 candidates 73 ready 5 review 62 blocked 6
-suite ext/standard candidates 2906 ready 723 review 1814 blocked 369
+suite ext/standard candidates 2906 ready 728 review 1817 blocked 361
 suite ext/sysvmsg candidates 8 ready 0 review 0 blocked 8
 suite ext/sysvsem candidates 2 ready 0 review 0 blocked 2
 suite ext/sysvshm candidates 15 ready 0 review 0 blocked 15
@@ -91,7 +91,7 @@ suite ext/zip candidates 126 ready 0 review 0 blocked 126
 suite ext/zlib candidates 169 ready 35 review 116 blocked 18
 suite sapi/apache2handler candidates 20 ready 0 review 0 blocked 20
 suite sapi/cgi candidates 25 ready 0 review 0 blocked 25
-suite sapi/cli candidates 122 ready 0 review 111 blocked 11
+suite sapi/cli candidates 122 ready 0 review 112 blocked 10
 suite sapi/fpm candidates 149 ready 0 review 0 blocked 149
 suite sapi/phpdbg candidates 74 ready 0 review 0 blocked 74
 suite tests candidates 427 ready 147 review 128 blocked 152
@@ -144,7 +144,6 @@ blocker ini:INI_directive_session.use_cookies 38
 blocker extension:com_dotnet 37
 blocker unsupported-section:GET 35
 blocker extension:sodium 34
-blocker driver:unknown_EXPECTF_placeholder 33
 blocker extension:pdo_dblib 33
 blocker ini:INI_directive_sendmail_path 31
 blocker unsupported-section:heredoc 30
@@ -349,13 +348,13 @@ blocker unsupported-section:Milliseconds 1
 blocker unsupported-section:Minutes 1
 blocker unsupported-section:Seconds 1
 blocker unsupported-section:blah 1
-flag filesystem 2632
-flag section:SKIPIF 1925
-flag include 1265
-flag section:INI 1121
-flag process 799
+flag filesystem 2634
+flag section:SKIPIF 1936
+flag include 1266
+flag section:INI 1127
+flag process 801
 flag section:CLEAN 764
-flag network 499
+flag network 502
 flag memory 252
 flag random 163
 flag clock 160
