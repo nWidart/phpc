@@ -51,10 +51,12 @@ before any separate measurement.
 
 ## Import existing private reports
 
-The only profile here is `sdk-full`. Use raw JSON from the reviewed
-[90-case selection](../upstream/README.md) for 8.4.29 and/or the
-[64-case selection](../stdlib/README.md#compare-runtime-baselines) for the
-matching release. Both must use the SDK CLI baseline, full v2 registry,
+The only profile here is `sdk-full`. Use raw JSON from one or more reviewed
+selections for the same release. The [90-case selection](../upstream/README.md),
+[Zend calls](../shards/zend-calls/README.md) and
+[standard arrays](../shards/standard-array/README.md) require 8.4.29.
+The [64-case selection](../stdlib/README.md#compare-runtime-baselines)
+supports both releases. All require the SDK CLI baseline, full v2 registry,
 relocatable VM and linked embedded execution. Keep raw reports, provenance
 and diagnostics outside the checkout. The public JSON projection omits
 evidence required by this importer.
@@ -116,12 +118,13 @@ reports remain the operator's responsibility.
 stock exits and runtime fingerprints. The importer additionally requires
 complete reviewed selections with matching release paths and hashes. The
 90-case wrapper uses one or two workers and a 30-second timeout. The 64-case
-wrapper uses one worker and 45 seconds. Each must match its own policy. All
-reports must share the same compiler digest, revision and complete SDK
-fingerprint, including the stock runtime. The eight paths shared by the two
-selections count once. Conflicting rows, missing identities, duplicate JSON
-keys and incomplete comparisons invalidate the import. Exit 2 means invalid
-input. Exit 0 means the accounting succeeded, even when comparisons failed.
+wrapper uses one worker and 45 seconds. Each 100-case selection requires one
+worker and 30 seconds. All reports must share the same compiler digest,
+revision and complete SDK fingerprint, including the stock runtime. The
+eight paths shared by upstream and stdlib count once. Conflicting rows,
+missing identities, duplicate JSON keys and incomplete comparisons invalidate
+the import. Exit 2 means invalid input. Exit 0 means the accounting succeeded,
+even when comparisons failed.
 
 | Count | Evidence |
 | --- | --- |
@@ -143,6 +146,81 @@ A successful pack alone earns no credit. The importer relies on the
 stock. It uses driver diagnostics conservatively to distinguish comparison
 failures from harness errors. Other modes, reviewed negative contracts
 and CI publication remain future work.
+
+## PHP 8.4.29 frozen result
+
+On 2026-12-19, the four reports gave **332 strict passes in 21,720 release
+paths (1.528545% verified coverage)**. Tested agreement was **332 of 340
+(97.647059%)**. Another 21,374 paths remain unmeasured.
+
+| Selection | Distinct paths | Strict passes | Expectation only | Failed before VM and embedded execution |
+| --- | ---: | ---: | ---: | ---: |
+| Upstream and stdlib together | 146 | 144 | 2 | 0 |
+| Zend calls | 100 | 89 | 5 | 6 |
+| Standard arrays | 100 | 99 | 1 | 0 |
+| Combined | 346 | 332 | 8 | 6 |
+
+All 200 new paths and hashes matched the pinned Git blobs. Neither selection
+overlaps the other or the original 146 paths. The original two-report import
+still produces identical output, including 21,574 unmeasured paths.
+
+`phpc run` matched all 346. VM and embedded each completed 340 comparisons.
+The eight expectation-only differences count as tested but earn no strict
+passes. On six Zend cases VM packing matched the stock diagnostic and
+embedded linking failed. Neither target executed those cases. The census
+records six `harness_error` outcomes. The [ledger](../ledger/README.md)
+shows the six matching diagnostics in the VM view only. All other strict
+failure, skip and unsupported counts are zero.
+
+### Reproduce the frozen import
+
+Use the local tag and private files described above. Verify these identities
+against trusted build records before importing. Keep evidence for any other
+compiler or SDK in a separate snapshot.
+
+| Identity | Value |
+| --- | --- |
+| php-src commit | `7d70f887545452179c543abf44c97d643498f62d` |
+| phpc SHA-256 | `437f7660fd3f71ed595847aa848f97ec00dc1fe9e71d19c88ae9a3855b251437` |
+| SDK | `phpc-8.4.29-darwin-aarch64-v2` |
+| SDK fingerprint including stock runtime | `5eb6cd4cfd54db15dbe75c821d73e4ae474084f8afac5ad6efe3643d0341855b` |
+
+Only upstream and stdlib have null revisions. Keep their two-report sidecar
+and verified census result under `census-verification/` in the private
+directory. For the combined sidecar, use the same verified build record
+and the example above with all four report names and a new filename,
+`combined-provenance.json`. Both new reports record the revision explicitly.
+
+Run the following in Bash with `repo` and `private` set as above. The
+pipeline propagates the ledger's nonzero exit on an ownership conflict.
+
+~~~bash
+set -eo pipefail
+census=compatibility/census
+revision=bca4c7776a4d53aad7eb1e2016a749a3db92c3ba
+set -- --report upstream "$private/upstream.json" \
+       --report stdlib "$private/stdlib.json"
+python3 -B "$census/evidence.py" 8.4.29 "$repo" --profile sdk-full \
+    --revision "$revision" "$@" --provenance "$private/census-verification/provenance.json"
+
+set -- "$@" --report zend-calls "$private/zend-calls.json" \
+       --report standard-array "$private/standard-array.json" \
+       --provenance "$private/combined-provenance.json"
+python3 -B "$census/evidence.py" 8.4.29 "$repo" --profile sdk-full \
+    --revision "$revision" "$@"
+python3 -B compatibility/ledger/ledger.py 8.4.29 "$repo" "$@" \
+    --trust "$private/census-verification/result.json" \
+    --claim legacy compatibility/upstream/php-8.4.29.sha256 \
+    --claim legacy compatibility/stdlib/upstream.sha256 \
+    --claim zend-calls compatibility/shards/zend-calls/php-8.4.29.sha256 \
+    --claim standard-array compatibility/shards/standard-array/php-8.4.29.sha256 \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["totals"]["strict"])'
+~~~
+
+Compare both census identities with the table and revision above. The ledger
+uses the original result for identity only. Its strict totals must match the
+four-report import. Give both original manifests the same owner because they
+share eight paths.
 
 ## Register a reviewed selection
 
