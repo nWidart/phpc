@@ -67,6 +67,60 @@ class FilenameTest(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 inspect((0, actual.replace(dump(name), changed), b""), 0, expected)
 
+    def test_nested_closure_in_static(self):
+        _, fields = CASES["Zend/tests/call_user_func_003.phpt"]
+        path = "/長 parent/call_user_func_003.php".encode()
+        # Same slots as the pinned EXPECTF, without the unchanged indentation.
+        template = (b'string(3) "OK!"\n#%d\nstring(%d) "{closure:%s:%d}"\nstring(%d) "%s"\nint(%d)\n'
+                    b'#%d\nstring(%d) "{closure:%s:%d}"\nstring(%d) "%s"\nint(%d)\n')
+        expected = template % fields(path)
+        outer = b"{closure:" + path + b":3}"
+        inner = b"{closure:" + outer + b":7}"
+        actual = (dump(b"OK!") + b"#1\n" + dump(outer) + dump(path) + b"int(3)\n"
+                  + b"#2\n" + dump(inner) + dump(path) + b"int(7)\n")
+        self.assertEqual(inspect((0, actual, b""), 0, expected),
+                         [3, len(outer), len(path), len(inner), len(path)])
+        self.assertEqual(len(inner) - len(outer), 12)
+        flat = b"{closure:" + path + b":7}"
+        changed = [
+            # Changed lengths, including a character count for UTF-8 bytes.
+            (dump(outer), dump(outer, len(outer) + 1)),
+            (dump(inner), dump(inner, len(outer))),
+            (dump(inner), dump(inner, len(inner.decode()))),
+            # Wrong names: an unnested inner name, swapped or renamed parents.
+            (dump(inner), dump(flat)),
+            (dump(inner), dump(b"{closure:" + outer.replace(b":3}", b":4}") + b":7}")),
+            (dump(outer), dump(outer.replace(b"call_user", b"call_uber"))),
+            (b"#2\n" + dump(inner) + dump(path), b"#2\n" + dump(inner) + dump(path.replace(b"parent", b"Parent"))),
+            # Object IDs and lines.
+            (b"#2\n", b"#3\n"),
+            (b"int(7)\n", b"int(8)\n"),
+        ]
+        for old, new in changed:
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                inspect((0, actual.replace(old, new, 1), b""), 0, expected)
+        for extra in (actual + b"\n", actual + dump(inner), b"Warning\n" + actual, actual.rstrip()):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "unexpected transcript"):
+                inspect((0, extra, b""), 0, expected)
+        with self.assertRaisesRegex(ValueError, "exit or stderr"):
+            inspect((0, actual, b"Deprecated\n"), 0, expected)
+
+    def test_parameter_closure_keeps_literal_line(self):
+        _, fields = CASES["Zend/tests/closure_066.phpt"]
+        path = b"/__phpc__/closure_066.php"
+        template = (b'#1\nstring(%d) "{closure:%s:2}"\nstring(%d) "%s"\nint(%d)\n'
+                    b'string(10) "<required>"\n')
+        expected = template % fields(path)
+        name = b"{closure:" + path + b":2}"
+        actual = b"#1\n" + dump(name) + dump(path) + b"int(2)\n" + dump(b"<required>")
+        self.assertEqual(inspect((0, actual, b""), 0, expected), [37, 25, 10])
+        for old, new in ((dump(name), dump(name, 90)), (dump(path), dump(path, 78)),
+                         (dump(name), dump(name.replace(b"066", b"065"))), (b"int(2)", b"int(3)"),
+                         (dump(b"<required>"), dump(b"<optional>")),
+                         (dump(b"<required>"), dump(b"<required>") + dump(b"<required>"))):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                inspect((0, actual.replace(old, new, 1), b""), 0, expected)
+
     def test_backtrace_oracle_checks_every_site_and_keeps_strict_results(self):
         case = "Zend/tests/named_params/backtrace.phpt"
         virtual = b"/__phpc__/backtrace.php"

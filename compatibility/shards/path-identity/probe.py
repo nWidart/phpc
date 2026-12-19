@@ -1,4 +1,4 @@
-"""Verify seven pinned filename diagnostics without changing any PHPT verdict."""
+"""Verify nine pinned filename diagnostics without changing any PHPT verdict."""
 import argparse
 import hashlib
 import json
@@ -39,6 +39,20 @@ def backtrace(path):
     return (len(path), path, path, len(path), path, path, 6, path, 10)
 
 
+def nested_static(path):
+    # Object IDs, the outer closure, then the inner closure held in a static.
+    # The inner name embeds the complete outer name, so it repeats the path.
+    outer = closure_fields(path, 3)
+    inner = closure_fields(path, 7, b"{closure:%s:3}" % path)
+    return (1, *outer, 2, *inner)
+
+
+def parameter(path):
+    # The pinned template supplies the name's line. Fill the rest.
+    size, owner, _, length, file, line = closure_fields(path, 2)
+    return (size, owner, length, file, line)
+
+
 def json_exception(path):
     return (len(path), path, 4, len(path), path, 4)
 
@@ -58,6 +72,8 @@ CASES = {
     "Zend/tests/closure_034.phpt": (0, recursive),
     "Zend/tests/closure_035.phpt": (0, recursive),
     "Zend/tests/named_params/backtrace.phpt": (0, backtrace),
+    "Zend/tests/call_user_func_003.phpt": (0, nested_static),
+    "Zend/tests/closure_066.phpt": (0, parameter),
 }
 DUMP = re.compile(rb'^ *string\(([0-9]+)\) "([^\n]*)"$', re.M)
 
@@ -136,7 +152,8 @@ def audit(options, path, case, rejection):
 
 def reviewed(root):
     stdlib = (HERE.parents[1] / "stdlib/upstream.sha256").read_text().splitlines()
-    zend = (HERE.parent / "zend-calls/php-8.4.29.sha256").read_text().splitlines()
+    zend = [line for shard in ("zend-calls", "zend-invocation")
+            for line in (HERE.parent / shard / "php-8.4.29.sha256").read_text().splitlines()]
     for name in CASES:
         pins = zend if name.startswith("Zend/") else stdlib
         path = root / name
