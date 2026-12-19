@@ -91,7 +91,7 @@ phpc compile sum.php -o sum
 PHPC_TRACE=1 ./sum 4
 ```
 
-Expect `18` on stdout and `phpc_native_0 native` on stderr. The executable contains PHP. For a quick run without saving an executable, use `phpc run sum.php 4`. See [launch modes](https://nwidart.github.io/phpc/reference/launch-modes/) for directory builds and multi-file applications.
+Expect `18` on stdout and `phpc_native_0 native` on stderr. The executable contains PHP. For a quick run without saving an executable, use `phpc run sum.php 4`. See [launch modes](https://nwidart.github.io/phpc/reference/builds/) for directory builds and multi-file applications.
 
 ## Serve a compiled page
 
