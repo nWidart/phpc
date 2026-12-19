@@ -55,6 +55,17 @@
     "note": "HYBRID gained 1.8–2.3% over GCC CALL across Laravel JSON and Blade on one and four workers. The four-worker native compute control lost 5.5% in paired rounds on this busy Mac."
   },
   {
+    "source": "coverage/module-startup",
+    "published": "2026-12-19T09:57:15+01:00",
+    "measured": "2026-12-19",
+    "commit": "8b61727",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Laravel JSON · run A · median launch ms · lower is better",
+    "rows": [["Compressed", 47.36], ["Size only", 46.30], ["Static", 43.17], ["Trained", 41.57]],
+    "note": "With 4 MiB of headroom, static ranking cut launch time and raised median peak RSS from 45.55 to 47.77 MiB versus size-only selection. Training reached 49.26 MiB. Small library workloads showed no clear advantage."
+  },
+  {
     "source": "web/first-page",
     "published": "2026-12-19T07:51:06+01:00",
     "measured": "2026-12-19",
