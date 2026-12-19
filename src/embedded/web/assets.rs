@@ -118,10 +118,8 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    // Match the source-free packer's checks even for files renamed to .js.
-    if bytes.windows(5).any(|s| s.eq_ignore_ascii_case(b"<?php"))
-        || bytes.windows(3).any(|s| s == b"<?=")
-    {
+    // Public assets and Vite manifests have no reviewed vendor exceptions.
+    if bytes.windows(2).any(|s| s == b"<?") {
         return Err(format!("PHP tag in web asset: {}", path.display()).into());
     }
     Ok(bytes)
@@ -300,7 +298,12 @@ mod tests {
     fn renamed_php_and_hard_links_are_not_packaged() {
         let dir = tempfile::tempdir().unwrap();
         let asset = dir.path().canonicalize().unwrap().join("photo.jpg");
-        for bytes in ["prefix <?PhP echo 1;", "<?= 1 ?>"] {
+        for bytes in [
+            "prefix <?PhP echo 1;",
+            "<?= 1 ?>",
+            "<? echo 42; ?>",
+            "<?style color?>",
+        ] {
             fs::write(&asset, bytes).unwrap();
             assert!(read(&asset).is_err());
         }

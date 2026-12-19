@@ -1,7 +1,7 @@
 # Static assets in strict packages
 
-The [WordPress check](../wordpress/README.md#observed-limits) found five
-blocked assets. Four contain bytes that resemble PHP echo tags. One contains
+The original [WordPress check](../wordpress/README.md#observed-limits) found
+five blocked assets. Four contain bytes that resemble PHP echo tags. One contains
 readable PHP in a documentation example. Strict packaging still blocks all
 five. This probe changes neither the compiler nor the WordPress test.
 
@@ -11,8 +11,8 @@ On macOS arm64 with phpc `3a4be3c`, Composer 2.10.3 and SDK PHP 8.4.29, the
 pinned WordPress 7.1.5 ZIP gave the following results. The original SDK
 and the SDK with the [updated loader](https://github.com/nWidart/phpc/pull/135)
 gave identical probe results. Offsets count bytes from zero in each
-uncompressed file. The [resource check](../../../src/source.php) searches
-for `<?php` case-insensitively and `<?=` literally. It does not interpret
+uncompressed file. The resource check at that revision searched
+for `<?php` case-insensitively and `<?=` literally. It did not interpret
 JavaScript, validate fonts or require a closing tag.
 
 | File | Audit marker and offset | Interpretation |
@@ -31,15 +31,12 @@ even the second, valid snippet uses only an echo tag. A NUL prefix,
 a JavaScript comment, a parse failure or a change of suffix cannot prove
 that a readable resource is free of source.
 
-**Remaining blocker.** The probe only builds readable controls without any
-`<?` byte pair. This conservative boundary covers PHP opening tags in the
-tested configurations. The current audit also accepts `<? echo 42; ?>` in
-`short.js` as a resource. SDK PHP here enables short tags under `php -n`,
-and the snippet parses as PHP with that setting. The runner reports this
-gap and removes the file before any build. The four apparent collisions
-remain blocked pending a safe way to distinguish data from source. The
-loader example needs to stay out of readable resources even if the other
-four can eventually be admitted.
+**Short tags.** At `3a4be3c` the audit admitted `<? echo 42; ?>` in
+`short.js`. SDK PHP recognized it as code under `php -n`. The current
+[resource check](../../../docs/source-free.md#audit-and-build) blocks this
+case with either short-tag setting. All five original WordPress files
+remain blocked, along with [97 additional paths](../wordpress/short-tag-assets.txt).
+The probe builds readable controls without any `<?` byte pair.
 
 ## Run offline
 
@@ -83,7 +80,7 @@ dependencies, plugins, scripts or network access for Composer.
    Require exit 0 and empty stderr on every read. Both fixture modules
    must execute and reject source reads in the moved executable.
 
-Exit 1 reports the known bare short-tag gap after the other checks finish.
+Exit 1 reports an accepted bare short tag after the other checks finish.
 Exit 2 indicates setup failure or an unexpected result. Exit 0 requires the
 short-tag control to be blocked too. Byte parity applies only to admitted
 controls. The test makes no claim about relocating the five rejected files,

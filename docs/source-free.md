@@ -22,7 +22,11 @@ The audit runs [Composer discovery](composer.md#discovery) and PHP tokenization 
 - `plan.templates` lists the subset of modules prepared by a [trusted external template compiler](../examples/templates/README.md). Their logical paths remain unchanged.
 - `plan.resources` lists the original resource bytes that would remain readable.
 - `plan.excluded` lists the paths deliberately omitted by a resource policy. Without a policy it is empty.
-- `plan.blocked` maps each rejected file to its reason. Unprepared Blade, TPL and Twig templates, embedded compiler payloads, unparseable modules, unsupported paths and PHP opening tags in unclassified resources stop the strict build. Even examples in documentation can trigger this conservative check.
+- `plan.blocked` maps each rejected file to its reason. Unprepared Blade, TPL and Twig templates, embedded compiler payloads, unparseable modules, unsupported paths and possible PHP opening tags in unclassified resources stop the strict build.
+
+The audit and strict Composer builds block unreviewed resources containing the byte pair `<?`. This covers `<?php`, `<?=` and short tags even when the builder disables `short_open_tag`. It also blocks XML declarations, processing instructions, documentation examples and incidental matches in binary files. A file extension or a parse error cannot rule out readable PHP elsewhere in the file. The compiler preserves accepted resource bytes and keeps PHP modules on the separate compilation path.
+
+Eight private Composer files from the [production lockfile](../examples/frameworks/laravel/composer.lock) retain their original bytes. Guzzle’s upgrade guide and six Symfony schemas contain XML declarations or a stylesheet instruction. Laravel’s exception renderer uses `<?` inside JavaScript. The [reviewed list](../src/source.php) matches both the exact project-relative path and SHA-256 of the entire file. A renamed or changed file containing `<?` remains blocked. Review the actual bytes again when updating dependencies. Public web assets and private Vite manifests have no exceptions.
 
 The builder repeats the check on staged files after applying native rewrites. Every proposed module must produce bytecode before the executable can be published. Compiler warnings are recorded for replay when a module loads. Unused modules stay quiet. Zend can still run the original logic inside a compiled module if a native check fails. Other build modes keep their existing source policies.
 

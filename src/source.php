@@ -1,4 +1,26 @@
 <?php
+// Reviewed private Composer resources from examples/frameworks/laravel/composer.lock.
+// The XML declarations, stylesheet instruction and JS literals contain no PHP.
+// Keep the original bytes. A new path or different contents require fresh review.
+const REVIEWED_RESOURCES = [
+    'vendor/guzzlehttp/guzzle/UPGRADING.md'
+        => 'dca65bcca2773312fcc18f6221c65ff6558cfece463767547cf20384cfabdbc6',
+    'vendor/laravel/framework/src/Illuminate/Foundation/resources/exceptions/renderer/dist/scripts.js'
+        => '34fa0f2e4c49f0e60cc7fe027f5945fb2924016e2cc144ed628a00bab53f49e8',
+    'vendor/symfony/routing/Loader/schema/routing/routing-1.0.xsd'
+        => '68200e8c531842780cb837348f9d1d78b33834e739c63839b6a7a0271547f40b',
+    'vendor/symfony/translation/Resources/schemas/xliff-core-1.2-subset.xsd'
+        => 'bb524821b976d8e83793fc94f6da8a1f4c51718ab7892efaf2d266549a3af9c1',
+    'vendor/symfony/translation/Resources/schemas/xliff-core-1.2-transitional.xsd'
+        => '9a62c9029ca54f3d4f3e6d1cd3d5cf4decb533b645e5d780d824e326c1ec405f',
+    'vendor/symfony/translation/Resources/schemas/xliff-core-2.0.xsd'
+        => '86869fdd384cc4c0bfda9097ded6b2058ccdc027973d5ce6177fceac17e96f89',
+    'vendor/symfony/translation/Resources/schemas/xliff-core-2.2.xsd'
+        => 'cb614753aa0bdf8aefde0a2440c2dcee266525120fb99f0c6ddc0558953eefe7',
+    'vendor/symfony/translation/Resources/schemas/xml.xsd'
+        => '4811c301144dd763dca0cd9f8d0b4029c0a4ad1d84c73132c2531ec5f06ac340',
+];
+
 // The archive index uses short whitespace-free module names. Treat unfamiliar
 // PHP-bearing resources as blockers instead of copying source into the binary.
 function classify(string $path, string $entry, string $mode, string $prepared): string
@@ -19,7 +41,10 @@ function classify(string $path, string $entry, string $mode, string $prepared): 
         return 'explicit module must start with PHP code or a shebang followed by PHP';
     }
     if (!$template && !$explicit && $path !== $entry && !preg_match('/\.(?:php[0-9]*|phtml|inc)$/iD', $path)) {
-        if (stripos($bytes, '<?php') !== false || str_contains($bytes, '<?=')) {
+        // Any <? can open PHP with short_open_tag enabled, even in XML or binary data.
+        if (str_contains($bytes, '<?') && (
+            !isset(REVIEWED_RESOURCES[$path]) || hash('sha256', $bytes) !== REVIEWED_RESOURCES[$path]
+        )) {
             return 'PHP tag in an unclassified resource';
         }
         return 'resource';

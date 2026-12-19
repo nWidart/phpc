@@ -16,6 +16,8 @@ on:
       - 'tests/web_release/**'
       - 'tools/sdk-target/**'
       - 'examples/frameworks/laravel/composer.lock'
+      - 'src/source.php'
+      - 'src/source.rs'
       - 'src/docker.rs'
       - 'src/docker/**'
       - 'experiments/embedded/**'
