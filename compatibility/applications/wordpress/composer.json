@@ -1,0 +1,19 @@
+{
+    "name": "compat/wordpress-check",
+    "require": {
+        "ext-pdo_sqlite": "*",
+        "compat/wordpress": "7.1.5"
+    },
+    "repositories": [
+        {"packagist.org": false},
+        {
+            "type": "package",
+            "package": {
+                "name": "compat/wordpress",
+                "version": "7.1.5",
+                "dist": {"type": "path", "url": "../wordpress"},
+                "transport-options": {"symlink": false}
+            }
+        }
+    ]
+}
