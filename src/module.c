@@ -20,6 +20,17 @@ static inline bool phpc_internal(const char *name, size_t length) {
     return fn && fn->type == ZEND_INTERNAL_FUNCTION;
 }
 
+static inline bool phpc_ends_with(const zend_string *s, const zend_string *suffix) {
+    size_t n = ZSTR_LEN(suffix);
+    return n <= ZSTR_LEN(s) && !memcmp(ZSTR_VAL(s) + (ZSTR_LEN(s) - n), ZSTR_VAL(suffix), n);
+}
+
+static inline bool phpc_contains(const zend_string *s, const zend_string *needle) {
+    size_t n = ZSTR_LEN(needle);
+    return !n || (n <= ZSTR_LEN(s) &&
+        zend_memnstr(ZSTR_VAL(s), ZSTR_VAL(needle), n, ZSTR_VAL(s) + ZSTR_LEN(s)) != NULL);
+}
+
 // Reading table entries directly avoids autoload, AST evaluation, visibility
 // errors and deprecation callbacks before a possible replay.
 static inline bool phpc_constant(zend_class_entry *ce, zend_string *name, zend_long *out) {

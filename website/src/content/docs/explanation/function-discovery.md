@@ -197,3 +197,7 @@ Standard output keeps the usual array of selected kernels. The environment varia
 | `declare_directive` | Beyond a subsequent compiler directive |
 
 The report covers named declarations encountered by function and method discovery. A selected closure removed by the cost rule also appears as `inline_only`. Unsupported closures, imports, later PHP blocks and payload files are omitted. A skip is a compile-time decision. Use `PHPC_TRACE=1` during execution to distinguish native success from replay in Zend.
+
+## String predicates
+
+Typed string parameters and simple quoted literals support strict equality, strict inequality, `str_starts_with`, `str_ends_with`, `str_contains` and integer `strcmp`. Boolean returns and conditions support short-circuit `&&` and `||`. Use fully qualified builtins in namespaces. Escaped literals and loose comparisons stay in PHP. If a required builtin is disabled or replaced, the original PHP body runs, including its short-circuit behavior.

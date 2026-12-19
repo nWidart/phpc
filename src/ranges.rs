@@ -138,6 +138,7 @@ impl State {
                 | Step::Exit { dest, .. }
                 | Step::Binary { dest, .. }
                 | Step::Lookup { dest, .. }
+                | Step::Strings { dest, .. }
                 | Step::ReadString { dest, .. }
                 | Step::Property { dest, .. }
                 | Step::Field { dest, .. }
@@ -352,6 +353,7 @@ impl Analysis<'_> {
                 Step::FirstByte { dest } => state.slots[dest] = Bounds(0, 255),
                 Step::Constant { dest, .. }
                 | Step::Property { dest, .. }
+                | Step::Strings { dest, .. }
                 | Step::Lookup { dest, .. } => state.slots[dest] = Bounds::ANY,
                 Step::ReadString { dest, offset, .. } => {
                     state.slots[dest] = Bounds(0, if offset.is_some() { 255 } else { MAX });

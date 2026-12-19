@@ -3,13 +3,14 @@ mod constants;
 mod discovery;
 mod json;
 mod reduction;
+mod scalars;
 mod tables;
 
 pub use discovery::{Skipped, report_skipped};
 
 use crate::ir::{
     ArrayKey, Body, Closure, Comparison, Effects, IntegerBody, Kernel, Op, RegionResult, RowKind,
-    Step, Value,
+    Step, StringOp, Text, Value,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -362,7 +363,13 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             if params.len() == 4 {
                 return None;
             }
-            self.expect("int")?;
+            match self.take()?.text.as_str() {
+                "int" => (),
+                "string" => {
+                    self.strings.insert(params.len());
+                }
+                _ => return None,
+            }
             let param = self.variable()?;
             self.define(param)?;
             params.push(param.to_owned());
@@ -389,7 +396,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.expect(")")?;
         }
         self.expect(":")?;
-        self.expect("int")?;
+        self.effects.returns_bool = match self.take()?.text.as_str() {
+            "int" => false,
+            "bool" => true,
+            _ => return None,
+        };
         if arrow {
             self.expect("=>")?;
             self.arrow_captures(&mut params)?;
@@ -488,6 +499,10 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         self.expect(")")?;
         self.expect(":")?;
         let array = match self.take()?.text.as_str() {
+            "bool" => {
+                self.effects.returns_bool = true;
+                false
+            }
             "int" => false,
             "array" => true,
             _ => return None,
@@ -571,7 +586,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
                 self.expect("return")?;
             }
             let expression = self.tokens;
-            let result = self.expression(&mut steps, 0, 0)?;
+            let result = self.return_value(&mut steps)?;
             let last = &expression[expression.len() - self.tokens.len() - 1];
             if steps.is_empty() {
                 return None;
@@ -856,7 +871,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         }
         if self.peek()? == "return" {
             self.expect("return")?;
-            let value = self.expression(steps, 0, 0)?;
+            let value = self.return_value(steps)?;
             self.expect(";")?;
             self.remaining = self.remaining.checked_sub(1)?;
             let dest = self.exit.unwrap_or_else(|| self.slot());
@@ -879,6 +894,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             && self.tokens.get(1).is_some_and(|token| token.text == "[")
         {
             (Comparison::Equal, self.row_prefix(steps)?)
+        } else if self.starts_predicate() {
+            (
+                Comparison::NotEqual,
+                [self.predicate(steps)?, Value::Literal(0)],
+            )
         } else if let Some((slot, non_int)) = self.type_test() {
             let comparison = if non_int {
                 Comparison::Equal
@@ -1244,6 +1264,9 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             self.effects.bare_ord |= name == "ord";
             return Some(Value::Literal(i64::from(*byte)));
         }
+        if self.is_string_builtin(&name, "strcmp") {
+            return self.string_call(steps, "strcmp", StringOp::Compare, false);
+        }
         let byte = self.is_string_builtin(&name, "ord");
         if byte || self.is_string_builtin(&name, "strlen") {
             return Some(Value::Slot(self.string_read(steps, byte, depth)?));
@@ -1292,6 +1315,11 @@ impl<'a, 'scope> Parser<'a, 'scope> {
         arity: usize,
         external: bool,
     ) -> Option<Value> {
+        // A boolean slot stores 0 or 1 internally. PHP still distinguishes
+        // true from 1 at strict comparisons and typed return boundaries.
+        if callee.effects.returns_bool {
+            return None;
+        }
         self.expect("(")?;
         let mut args = Vec::new();
         for i in 0..arity {
@@ -1398,6 +1426,28 @@ impl Inline<'_> {
         *self.remaining = self.remaining.checked_sub(source.len())?;
         for step in source {
             out.push(match *step {
+                Step::Strings {
+                    dest,
+                    op,
+                    ref args,
+                    negate,
+                } => {
+                    let mut args = args.clone();
+                    for arg in &mut args {
+                        if let Text::Param(i) = arg {
+                            let Value::Slot(mapped) = self.remap(Value::Slot(*i)) else {
+                                return None;
+                            };
+                            *i = mapped;
+                        }
+                    }
+                    Step::Strings {
+                        dest: self.local(dest),
+                        op,
+                        args,
+                        negate,
+                    }
+                }
                 Step::ReadString {
                     dest,
                     source,

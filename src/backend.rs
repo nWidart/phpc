@@ -10,6 +10,7 @@ use crate::ir::{
     ArrayKey, Body, Comparison, ConstantName, IntegerBody, JsonField, JsonPlan, Kernel, Op,
     Program, RegionResult, RowKind, Step, Value,
 };
+use crate::ir::{StringOp, Text};
 use crate::laravel::Mode;
 use crate::ranges::{self, Proofs};
 
@@ -516,6 +517,13 @@ fn emit_region(
     Ok(())
 }
 
+fn text_operand(arg: &Text, keys: &mut BTreeMap<String, usize>) -> String {
+    match arg {
+        Text::Param(i) => format!("v{i}"),
+        Text::Literal(bytes) => format!("phpc_keys[{}]", key_id(keys, bytes)),
+    }
+}
+
 fn emit_steps(
     c: &mut String,
     steps: &[Step],
@@ -715,6 +723,26 @@ fn emit_steps(
                 writeln!(c, "{indent}}} ZEND_HASH_FOREACH_END();")?;
                 writeln!(c, "{indent}}}")?;
             }
+            Step::Strings {
+                dest,
+                op,
+                ref args,
+                negate,
+            } => {
+                let a = text_operand(&args[0], fields);
+                let b = text_operand(&args[1], fields);
+                let operation = match op {
+                    StringOp::Starts => format!("zend_string_starts_with({a}, {b})"),
+                    StringOp::Ends => format!("phpc_ends_with({a}, {b})"),
+                    StringOp::Contains => format!("phpc_contains({a}, {b})"),
+                    StringOp::Equal => format!("zend_string_equals({a}, {b})"),
+                    StringOp::Compare => format!(
+                        "zend_binary_strcmp(ZSTR_VAL({a}), ZSTR_LEN({a}), ZSTR_VAL({b}), ZSTR_LEN({b}))"
+                    ),
+                };
+                let invert = if negate { "!" } else { "" };
+                writeln!(c, "{indent}v{dest} = {invert}{operation};")?;
+            }
             Step::ReadString {
                 dest,
                 source,
@@ -851,6 +879,7 @@ fn emit_kernel(
 ) -> std::fmt::Result {
     let n = kernel.params.len();
     let result_type = match body.result {
+        RegionResult::Integer(_) if body.effects.returns_bool => "_IS_BOOL",
         RegionResult::Integer(_) => "IS_LONG",
         RegionResult::Array => "IS_ARRAY",
     };
@@ -947,6 +976,12 @@ fn emit_kernel(
             )?;
         }
     }
+    for name in &body.effects.string_builtins {
+        writeln!(
+            c,
+            r#"    if (!phpc_internal(ZEND_STRL("{name}"))) goto fallback;"#
+        )?;
+    }
     for p in &body.mixed {
         if Some(*p) == body.array_param {
             writeln!(c, "    if (Z_TYPE_P(raw{p}) != IS_ARRAY) goto fallback;")?;
@@ -984,6 +1019,9 @@ fn emit_kernel(
         writeln!(c, "    zval_ptr_dtor(&scratch);")?;
     }
     match body.result {
+        RegionResult::Integer(src) if body.effects.returns_bool => {
+            writeln!(c, "    RETURN_BOOL({});", value(src))?
+        }
         RegionResult::Integer(src) => writeln!(c, "    RETURN_LONG({});", value(src))?,
         RegionResult::Array => writeln!(c, "    RETURN_COPY_VALUE(&output);")?,
     }

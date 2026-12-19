@@ -241,6 +241,7 @@ fn supported(steps: &[Step], fields: &[JsonField; 2]) -> bool {
         | Step::StoreKey(_)
         | Step::Loop { .. }
         | Step::Lookup { .. }
+        | Step::Strings { .. }
         | Step::ReadString { .. }
         | Step::Property { .. } => false,
     })
