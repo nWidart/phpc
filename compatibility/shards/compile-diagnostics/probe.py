@@ -1,9 +1,10 @@
-"""Check six pinned PHP 8.4 compilation diagnostics without awarding execution credit."""
+"""Check pinned PHP 8.4 call and object diagnostics without awarding execution credit."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,8 @@ import phpt
 
 VERSION = "8.4.29"
 TIMEOUT = 30
-# EXPECTF permits any line number. Keep the actual source locations explicit.
-LINES = {
+# Many EXPECTF templates use %d for the line. Pin each source location.
+CALL_LINES = {
     "Zend/tests/arg_unpack/positional_arg_after_unpack_error.phpt": 3,
     "Zend/tests/named_params/attributes_duplicate_named_param.phpt": 4,
     "Zend/tests/named_params/attributes_positional_after_named.phpt": 7,
@@ -24,12 +25,38 @@ LINES = {
     "Zend/tests/named_params/unpack_and_named_2.phpt": 3,
     "Zend/tests/variadic/illegal_variadic_override_ref.phpt": 8,
 }
+OBJECT_LINES = {
+    "Zend/tests/ctor_promotion_abstract.phpt": 4,
+    "Zend/tests/ctor_promotion_additional_modifiers.phpt": 4,
+    "Zend/tests/ctor_promotion_callable_type.phpt": 4,
+    "Zend/tests/ctor_promotion_free_function.phpt": 3,
+    "Zend/tests/ctor_promotion_interface.phpt": 4,
+    "Zend/tests/ctor_promotion_not_a_ctor.phpt": 4,
+    "Zend/tests/ctor_promotion_null_default.phpt": 4,
+    "Zend/tests/ctor_promotion_repeated_prop.phpt": 6,
+    "Zend/tests/ctor_promotion_variadic.phpt": 4,
+    "Zend/tests/property_hooks/backed_invariant.phpt": 7,
+    "Zend/tests/property_hooks/get_by_ref_backed.phpt": 7,
+    "Zend/tests/property_hooks/set_by_ref.phpt": 5,
+    "Zend/tests/property_hooks/set_value_parameter_type_variance_001.phpt": 5,
+    "Zend/tests/property_hooks/set_value_parameter_type_variance_002.phpt": 5,
+    "Zend/tests/property_hooks/set_value_parameter_type_variance_005.phpt": 5,
+    "Zend/tests/property_hooks/set_variadic.phpt": 5,
+    "Zend/tests/readonly_classes/readonly_class_property3.phpt": 5,
+    "Zend/tests/readonly_props/promotion_error1.phpt": 4,
+    "Zend/tests/type_declarations/typed_properties_006.phpt": 6,
+    "Zend/tests/type_declarations/typed_properties_007.phpt": 9,
+    "Zend/tests/type_declarations/typed_properties_008.phpt": 6,
+    "Zend/tests/type_declarations/typed_properties_013.phpt": 3,
+    "Zend/tests/type_declarations/typed_properties_014.phpt": 3,
+    "Zend/tests/type_declarations/typed_properties_015.phpt": 3,
+    "Zend/tests/type_declarations/typed_properties_017.phpt": 3,
+    "Zend/tests/type_declarations/typed_properties_025.phpt": 4,
+}
 
 
-def inputs(root):
-    pins = evidence.reviewed("zend-calls", VERSION, evidence.inventory(root, VERSION))
-    cases = {}
-    for name in LINES:
+def read_cases(root, pins, lines):
+    for name, line in lines.items():
         path = root / name
         if name not in pins or path.resolve(strict=True) != path or not path.is_file():
             raise ValueError(f"unreviewed or symlinked path: {name}")
@@ -39,8 +66,15 @@ def inputs(root):
         sections = phpt.parse(raw)
         if set(sections) != {"TEST", "FILE", "EXPECTF"}:
             raise ValueError(f"unexpected sections: {name}")
-        cases[name] = sections
-    return cases
+        yield name, sections, line
+
+
+def inputs(root):
+    inventory = evidence.inventory(root, VERSION)
+    calls = evidence.reviewed("zend-calls", VERSION, inventory)
+    objects = evidence.reviewed("zend-objects", VERSION, inventory)
+    # Finish checking both groups before running even the valid control.
+    return [*read_cases(root, calls, CALL_LINES), *read_cases(root, objects, OBJECT_LINES)]
 
 
 def exact(stage, actual, expected):
@@ -51,13 +85,18 @@ def exact(stage, actual, expected):
 
 def check_stock(entry, sections, line, stock, lint):
     phpt.check_transcript(sections, stock, entry.parent, TIMEOUT)
-    expected = sections["EXPECTF"].strip()
-    if not expected.startswith(b"Fatal error: ") or not expected.endswith(b" in %s on line %d"):
+    match = re.fullmatch(rb"((?:Fatal|Parse) error): ([^%\r\n]+) in %s on line (%d|[0-9]+)",
+                         sections["EXPECTF"].strip())
+    if not match:
         raise ValueError("unexpected diagnostic template")
+    kind, message, location = match.groups()
+    if location not in (b"%d", str(line).encode()):
+        raise ValueError("pinned line differs from EXPECTF")
     # Keep the leading CLI newline, absolute filename and line number intact.
-    diagnostic = b"\n" + expected % (os.fsencode(entry), line) + b"\n"
+    diagnostic = b"\n%s: %s in %s on line %d\n" % (kind, message, os.fsencode(entry), line)
     exact("stock", stock, (255, diagnostic, b""))
     exact("lint", lint, (255, diagnostic + b"Errors parsing %s\n" % os.fsencode(entry), b""))
+    return kind.decode()
 
 
 def audit(phpc, name, sections, line):
@@ -68,7 +107,7 @@ def audit(phpc, name, sections, line):
         entry.write_bytes(sections["FILE"])
         stock = phpt.invoke("stock", [*phpt.PHP, "-f", entry, "--"], entry.parent, TIMEOUT)
         lint = phpt.invoke("lint", [*phpt.PHP, "-l", entry], entry.parent, TIMEOUT)
-        check_stock(entry, sections, line, stock, lint)
+        kind = check_stock(entry, sections, line, stock, lint)
         stages = {
             "run": [phpc, "run", entry],
             "pack": [phpc, "pack", entry, base / "test.vm"],
@@ -79,7 +118,7 @@ def audit(phpc, name, sections, line):
             exact(stage, actual, stock)
             if stage != "run" and os.path.lexists(command[-1]):
                 raise ValueError(f"{stage}: artifact published on rejection")
-        return dict(test=name, line=line, exit=stock[0], lint="rejected",
+        return dict(test=name, kind=kind, line=line, exit=stock[0], lint="rejected",
                     run="match", pack="match", link="match", artifacts=0)
 
 
@@ -88,8 +127,11 @@ def control(phpc):
     with tempfile.TemporaryDirectory(prefix="control-") as tmp:
         root = Path(tmp).resolve()
         entry, bundle, binary = root / "valid.php", root / "valid.vm", root / "application"
-        entry.write_bytes(b'<?php echo "control\\n"; exit(255);')
+        entry.write_bytes(b'<?php class Status { function __construct(public int $code) {} }\n'
+                          b'echo "control\\n"; exit((new Status(255))->code);')
         expected = (255, b"control\n", b"")
+        exact("lint control", phpt.invoke("lint", [*phpt.PHP, "-l", entry], root, TIMEOUT),
+              (0, b"No syntax errors detected in %s\n" % os.fsencode(entry), b""))
         exact("stock control", phpt.invoke("stock", [*phpt.PHP, "-f", entry, "--"], root, TIMEOUT),
               expected)
         exact("run control", phpt.invoke("run", [phpc, "run", entry], root, TIMEOUT), expected)
@@ -127,8 +169,8 @@ def main():
     name = "valid control"
     try:
         control(phpc)
-        for name, sections in cases.items():
-            report["diagnostics"].append(audit(phpc, name, sections, LINES[name]))
+        for name, sections, line in cases:
+            report["diagnostics"].append(audit(phpc, name, sections, line))
     except (OSError, ValueError, phpt.Failure) as exc:
         print(f"{name}: {exc}", file=sys.stderr)
         return 1
