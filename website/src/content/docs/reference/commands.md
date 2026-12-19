@@ -8,6 +8,7 @@ Run `phpc` with no arguments to print the usage summary. Every command that writ
 
 | Command | What it does |
 |---|---|
+| `phpc compile <script.php> -o <new-executable>` | Packages one CLI script and the embedded PHP runtime. Equivalent to `phpc standalone --embedded <script.php> <new-executable>`. |
 | `phpc inspect <script.php>` | Prints the functions phpc would compile, as JSON. An empty array means Zend runs everything. |
 | `phpc run <script.php> [args...]` | Compiles the script, then runs it with PHP. Compiles again on every launch. |
 | `phpc build <script.php> <new-directory>` | Writes a reusable `main.php` and, when something compiles, a `native.so` extension. |
@@ -43,7 +44,7 @@ Set these when you run phpc or a built application.
 | `PHPC_VM_TRACE=1` | Traces compiled modules loaded by the Composer VM loader. Ordinary `phpc exec` bundles do not emit this trace. |
 | `PHPC_INSPECT_SKIPS=1` | Makes `inspect` print why it skipped each function. |
 | `PHPC_ANALYSIS=1` | Prints integer ranges and remaining checks during a build. See [linked calls](https://github.com/nWidart/phpc/blob/main/docs/linked-calls.md#integer-range-analysis). |
-| `PHPC_EMBED_RUNTIME=DIR` | Points `standalone --embedded` and `build --web` to the PHP toolchain. See [embedded runtime](../../guides/executable/). |
+| `PHPC_EMBED_RUNTIME=DIR` | Selects a private runtime for embedded builds. The phpc SDK automatically locates its own runtime. |
 | `PHPC_SERVER_LIB=FILE` | Locates the Rust archive for web builds. Defaults to `$PHPC_EMBED_RUNTIME/libphpc_server_v1.a`. |
 | `PHPC_HOST`, `PORT` | Set the web executable's bind address and port. Defaults to `127.0.0.1:8000`. Override with `--host` and `--port`. |
 | `PHPC_STARTUP_TRACE=1` | Prints launcher startup intervals in microseconds (macOS launcher). |

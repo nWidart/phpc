@@ -4,7 +4,7 @@
 
 This is an opt-in toolchain for PHP **8.4.29 NTS**. The [existing launcher](standalone.md) remains available for applications that need the installed PHP extension set or a physical resource tree.
 
-For a prebuilt toolchain with both CLI and HTTP support, [install the web SDK](web-sdk.md).
+For a prebuilt toolchain with both CLI and HTTP support, [install the phpc SDK](sdk.md).
 
 ## Build the toolchain once
 

@@ -1,4 +1,4 @@
-"""Run with the matching web SDK. Optionally supply a disposable Laravel skeleton."""
+"""Run with the matching phpc SDK. Optionally supply a disposable Laravel skeleton."""
 import base64
 from contextlib import contextmanager
 from http.client import HTTPConnection

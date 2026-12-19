@@ -14,29 +14,22 @@ Composer builds can also analyze [selected dependencies](docs/composer.md#native
 
 **A typical Laravel or Symfony app gets no speedup today.** Its code rarely matches these patterns, and framework code runs in Zend. The optional Laravel flags add guarded fast paths to Laravel's container and middleware handling. On the benchmark route they served 12% to 21% more requests per second than stock PHP. See [how it works](docs/how-it-works.md) and [the tradeoffs](#tradeoffs).
 
-## Install
+## Try phpc with Docker
 
-You need these on the machine that builds your app:
-
-- PHP 8.3 or 8.4 CLI, NTS build (not thread-safe ZTS), with the matching `php-config`.
-- The `tokenizer` extension compiled into PHP, because phpc runs `php -n`, which loads no shared extensions. Check with `php -n -m | grep tokenizer`. Homebrew PHP and the official `php:8.4-cli` Docker image pass this check. Debian and Ubuntu packages load the tokenizer as a shared extension, so they fail it. Arch Linux's package passes it but ships PHP 8.5, which phpc does not support yet.
-- A C compiler (`cc`) and the zlib headers (`zlib1g-dev` on Debian and Ubuntu).
-- Composer 2, for Composer applications.
-- Rust (stable), to install with Cargo or build from source. If you use rustup without a default toolchain, run `rustup default stable` first.
-
-Install with Cargo:
+From a [source checkout](https://github.com/nWidart/phpc), build the trial image once. Docker supplies PHP, the C compiler and Rust. You don't need to install them on your computer.
 
 ```sh
-cargo install phpc --locked
+docker build -f docker/cli.Dockerfile -t phpc-trial .
+docker run --rm --network none -e PHPC_TRACE=1 -v "$PWD/examples:/app:ro" phpc-trial run demo.php
 ```
 
-You can also download a binary from [GitHub Releases](https://github.com/nWidart/phpc/releases) for macOS arm64 or for Linux x86-64 and arm64 (glibc 2.35 or newer). The [macOS release check](CONTRIBUTING.md#mac-ci) exercises the packaged Apple Silicon compiler. Linux release archives are untested. To build from source:
+Look for `native` and `fallback` on stderr. This image runs scripts inside Linux. To build a web application with Docker, use the [Composer and Laravel starters](docs/first-page.md#docker-quickstart).
 
-```sh
-git clone https://github.com/nWidart/phpc
-cd phpc
-cargo build --release --locked
-```
+## Install the phpc SDK
+
+For CLI executables and HTTP servers, [install the phpc SDK](docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It includes a matching PHP, tokenizer, headers and OPcache. Local builds still require a C toolchain and [platform libraries](docs/sdk.md#choose-a-target). You can use a trusted CI artifact before the first release.
+
+To develop the compiler against a system PHP installation, follow [the source setup](CONTRIBUTING.md#set-up). The compiler-only build requires a separate PHP installation and matching development files.
 
 ## Compile a script
 
@@ -57,29 +50,22 @@ function total(int $n): int {
 echo total((int) ($argv[1] ?? 1000000)), "\n";
 ```
 
-`phpc inspect` lists the functions phpc compiles. `PHPC_TRACE=1` prints a line on stderr for each native call.
+With the SDK, compile once and run the executable on a compatible system. Choose a new output name.
 
 ```sh
-phpc inspect sum.php
-PHPC_TRACE=1 phpc run sum.php
+phpc compile sum.php -o sum
+PHPC_TRACE=1 ./sum 4
 ```
 
-`phpc run` compiles again on every launch. To compile once, build a directory and run it with PHP:
-
-```sh
-phpc build sum.php dist
-php -d "extension=$PWD/dist/native.so" dist/main.php
-```
-
-`native.so` is a PHP extension. Run it with the same PHP minor version (for example 8.4), NTS build, operating system and CPU architecture that compiled it.
+Expect `18` on stdout and `phpc_native_0 native` on stderr. The executable contains PHP. For a quick run without saving an executable, use `phpc run sum.php 4`. See [launch modes](docs/launch-modes.md) for directory builds and multi-file applications.
 
 ## Serve a compiled page
 
 **Experimental quickstarts** · [CLI and relocated export](docs/first-page.md#cli-quickstart) · [Compose and plain Docker](docs/first-page.md#docker-quickstart)
 
-For an installed Composer project, [preview with `phpc serve`](docs/serve.md) after setting up the web SDK. A configured Laravel app requires [explicit trust for Blade preparation](docs/serve.md#preview-laravel). Preview caches the same compiled server you can export below.
+For an installed Composer project, [preview with `phpc serve`](docs/serve.md) after setting up the phpc SDK. A configured Laravel app requires [explicit trust for Blade preparation](docs/serve.md#preview-laravel). Preview caches the same compiled server you can export below.
 
-After [installing a matching web SDK](docs/web-sdk.md) or [building from source](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
+After [installing a matching phpc SDK](docs/sdk.md) or [building from source](docs/web.md#prepare-the-builder), run these commands from a plain PHP or installed Composer project with a `public/index.php` or `index.php` entry.
 
 ```sh
 phpc build --web -o ./site
@@ -163,7 +149,7 @@ php -d variables_order=EGPCS -d "extension=$PWD/../build/web/native.so" -S 127.0
 
 ## Ship one executable
 
-`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console. For HTTP, use [a web build](#serve-a-compiled-page). Use the [web SDK](docs/web-sdk.md) or [build the pinned PHP 8.4.29 toolchain](docs/embedded.md). Both CLI and web builds can [limit the final executable size](docs/embedded.md#limit-the-final-executable-size) with `--binary-budget=BYTES`.
+`phpc standalone --embedded` links PHP, your application and its native code into one file for macOS or Linux. The target machine needs no PHP. It runs CLI entries such as Artisan or Symfony Console. For HTTP, use [a web build](#serve-a-compiled-page). Use the [phpc SDK](docs/sdk.md) or [build the pinned PHP 8.4.29 toolchain](docs/embedded.md). Both CLI and web builds can [limit the final executable size](docs/embedded.md#limit-the-final-executable-size) with `--binary-budget=BYTES`.
 
 ```sh
 phpc standalone --embedded --composer bin/console ../build/my-command

@@ -7,7 +7,7 @@ LABEL org.opencontainers.image.source="https://github.com/nWidart/phpc" \
 
 FROM base AS sdk
 RUN --mount=type=bind,target=/dist \
-    cd /dist && name="phpc-web-sdk-${VERSION}-$(uname -m)-unknown-linux-gnu.tar.gz" && \
+    cd /dist && name="phpc-sdk-${VERSION}-$(uname -m)-unknown-linux-gnu.tar.gz" && \
     test -s "$name" && test "$(sha256sum "$name")" = "$(cat "$name.sha256")" && \
     mkdir /opt/phpc && tar -xzf "$name" --strip-components=1 -C /opt/phpc
 

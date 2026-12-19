@@ -12,5 +12,5 @@ case "${1:-}" in
     --extension-dir) echo "$prefix/lib/php/extensions/no-debug-non-zts-20240924" ;;
     --version) echo 8.4.29 ;;
     --vernum) echo 80429 ;;
-    *) echo "Unsupported web SDK php-config option: ${1:-}" >&2; exit 1 ;;
+    *) echo "Unsupported phpc SDK php-config option: ${1:-}" >&2; exit 1 ;;
 esac
