@@ -2,12 +2,13 @@ use super::super::{
     Comparison, Instruction, Op, RegionResult, Step, Value,
     tests::{Machine, parse, stock},
 };
+use super::ranges::{Interval, Ranges};
 use super::*;
 use serde_json::{Value as Json, json};
 
 // Execute the scalar fixtures using only SSA names. Preserve the raw input
 // behind a tag until a successful refinement makes its payload available.
-fn run(ssa: &Ssa, graph: &Graph<'_>, body: &IntegerBody, args: &Json) -> Json {
+fn run(ssa: &Ssa, graph: &Graph<'_>, body: &IntegerBody, args: &Json, ranges: &Ranges) -> Json {
     let mut values = BTreeMap::new();
     for (i, arg) in args.as_array().unwrap().iter().enumerate() {
         values.insert(Name::Parameter(Fact::parameter(body, i)), arg.as_i64());
@@ -17,6 +18,7 @@ fn run(ssa: &Ssa, graph: &Graph<'_>, body: &IntegerBody, args: &Json) -> Json {
     for _ in 0..1000 {
         let block = &graph.blocks[id];
         let names = &ssa.blocks[id];
+        let bounds = ranges.at(id).expect("executed block marked unreachable");
         // Phi assignments are simultaneous, including on a back edge.
         let merged: Vec<_> = names
             .phis
@@ -39,11 +41,36 @@ fn run(ssa: &Ssa, graph: &Graph<'_>, body: &IntegerBody, args: &Json) -> Json {
                     read(&values, pos, *value)
                 }
                 Instruction::Step(Step::Join { .. }) => continue,
+                Instruction::Step(Step::Binary {
+                    op: Op::And, args, ..
+                }) => {
+                    let [a, b] = args.map(|arg| read(&values, pos, arg));
+                    a & b
+                }
                 Instruction::Initialize(_, start) => start,
                 Instruction::Increment(i) => read(&values, pos, Value::Slot(i)) + 1,
                 _ => panic!("operation outside scalar fixtures"),
             };
             values.insert(Name::Write(id, pos), Some(value));
+            assert!(bounds.contains_key(&Name::Write(id, pos)));
+        }
+        // Check every visit, including intermediate and loop-carried values.
+        // The concrete machine stores the raw parameter behind a tag.
+        for (&name, &Interval(lo, hi)) in bounds {
+            let actual = match name {
+                Name::Parameter(Fact::Tag(_)) => i128::from(values[&name].is_none()),
+                _ => i128::from(values[&name].unwrap()),
+            };
+            assert!(
+                (lo..=hi).contains(&actual),
+                "{args} block {id} {name:?}: {actual} outside [{lo}, {hi}]"
+            );
+        }
+        for name in names.uses.iter().flat_map(|uses| uses.values()) {
+            assert!(bounds.contains_key(name));
+        }
+        for &fact in names.phis.keys() {
+            assert!(bounds.contains_key(&Name::Phi(id, fact)));
         }
         let pos = block.operations.len();
         let value = |arg| read(&values, pos, arg);
@@ -98,17 +125,26 @@ fn run(ssa: &Ssa, graph: &Graph<'_>, body: &IntegerBody, args: &Json) -> Json {
             End::Replay => return json!("replay"),
             _ => panic!("terminator outside scalar fixtures"),
         };
+        assert!(
+            ranges.edges.contains(&(previous, id)),
+            "{args} edge {previous} to {id}"
+        );
+        let edge = Name::Edge(previous, id);
+        if values.contains_key(&edge) {
+            assert!(ranges.at(id).unwrap().contains_key(&edge));
+        }
     }
     panic!("SSA fixture did not terminate")
 }
 
-fn compare(source: &str, cases: Json) -> Ssa {
+pub(super) fn compare(source: &str, cases: Json) -> Ssa {
     let (body, n) = parse(source);
     let graph = Graph::lower(&body, n).unwrap();
     let ssa = Ssa::build(&graph, &body, n).unwrap();
+    let ranges = ssa.ranges(&graph);
     let expected = stock(source, &cases);
     for (i, args) in cases.as_array().unwrap().iter().enumerate() {
-        let actual = run(&ssa, &graph, &body, args);
+        let actual = run(&ssa, &graph, &body, args, &ranges);
         assert_eq!(actual, Machine::run(&graph, body.slots, args), "{args}");
         assert_eq!(actual, expected[i], "{args}");
     }
@@ -275,9 +311,10 @@ fn an_unused_overflow_still_replays() {
     let (body, n) = parse("function sample(int $x): int { $unused = $x - 1; return 7; }");
     let graph = Graph::lower(&body, n).unwrap();
     let ssa = Ssa::build(&graph, &body, n).unwrap();
+    let ranges = ssa.ranges(&graph);
     for (x, expected) in [(0, json!(7)), (i64::MIN, json!("replay"))] {
         let args = json!([x]);
-        assert_eq!(run(&ssa, &graph, &body, &args), expected);
+        assert_eq!(run(&ssa, &graph, &body, &args, &ranges), expected);
         assert_eq!(Machine::run(&graph, body.slots, &args), expected);
     }
 }
@@ -337,6 +374,17 @@ fn row_guards_and_continue_edges_do_not_carry_payloads_into_the_next_row() {
         .unwrap();
     assert_eq!(flow.predecessors[header].len(), 4);
     assert!(ssa.blocks.iter().all(|block| block.phis.is_empty()));
+    let ranges = ssa.ranges(&graph);
+    assert_eq!(ssa.back_edges.len(), 3);
+    assert!(ssa.back_edges.is_subset(&ranges.edges));
+    // Each new row starts without the previous tag or its integer payload.
+    assert_eq!(ranges.at(header).unwrap().len(), 1);
+    assert!(
+        ranges
+            .at(header)
+            .unwrap()
+            .contains_key(&Name::Parameter(Fact::Slot(0)))
+    );
 }
 
 #[test]

@@ -2,15 +2,15 @@
 //!
 //! The graph borrows straight-line steps. Checked operations end a block and
 //! define their result only on success. Failure discards private state and
-//! replays the original PHP body. Arithmetic checks are conservative here,
-//! before range proofs remove redundant checks.
+//! replays the original PHP body. All checks stay in the graph.
 //!
 //! The verifier checks definite assignment. PHP types, aliasing and replay
 //! safety still depend on the parser and the runtime guards.
 //! Row/key and output storage remain implicit as in Step. Nested loops, arbitrary
 //! jumps, exception handlers and JSON plans are outside this representation.
 //! The test-only SSA overlay names live values across joins and loop back
-//! edges. It neither proves ranges nor removes guards. Selecting native
+//! edges. Its signed intervals describe reachable values after successful
+//! checks. They do not authorize guard removal. Selecting native
 //! subregions still needs effect analysis and a model of observable state
 //! at each exit. Replay here always restarts the entire original body.
 

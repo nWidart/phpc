@@ -5,6 +5,7 @@
 use super::{End, Error, Graph, Id, IntegerBody, Result, verify::Fact};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod ranges;
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,6 +28,8 @@ struct SsaBlock {
 
 struct Ssa {
     blocks: Vec<SsaBlock>,
+    parameters: Names,
+    back_edges: BTreeSet<(Id, Id)>,
 }
 
 struct Flow {
@@ -208,7 +211,21 @@ impl Ssa {
             }
             blocks[id].phis.insert(fact, inputs);
         }
-        let ssa = Self { blocks };
+        // A return join may have a smaller block ID than its predecessors.
+        // Only a jump back to a dominator closes a structured loop.
+        let mut back_edges = BTreeSet::new();
+        for (to, preds) in flow.predecessors.iter().enumerate() {
+            for &from in preds {
+                if flow.dominators[from].contains(&to) {
+                    back_edges.insert((from, to));
+                }
+            }
+        }
+        let ssa = Self {
+            blocks,
+            parameters: flow.entry[0].clone(),
+            back_edges,
+        };
         ssa.verify(graph, &flow)?;
         Ok(ssa)
     }
