@@ -1,8 +1,6 @@
 # Single-call overhead
 
-**Result:** None yet. This directory holds the harness and its methodology. Timings will follow from a quiet, coordinated run.\
-**Setup:** [`run.py`](run.py) builds [`fixture.php`](fixture.php) with a release `phpc` and times it against stock PHP with `php -n` in plain, OPcache and tracing JIT modes.\
-**Status:** Harness only. Smoke runs on a busy host checked correctness. Do not cite their timings.
+This directory holds a harness and its methodology, with no results yet. [`run.py`](run.py) builds [`fixture.php`](fixture.php) with a release `phpc` and times it against stock PHP with `php -n` in plain, OPcache and tracing JIT modes. Smoke runs on a busy host checked correctness only. Do not cite their timings. Measured runs will be published as separate dated reports, each with its own Result, Setup and Status headings and a website record.
 
 The harness separates three costs of one PHP call to a function that phpc compiles:
 
