@@ -6,6 +6,8 @@ on:
       - 'website/**'
       - '!website/README.md'
       - 'benchmarks/**/*.md'
+      - 'packages/composer/**'
+      - 'packages/test-feed.sh'
       - '.github/workflows/docs.yml'
 
   push:
@@ -37,6 +39,13 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm ci
       - run: npm run build
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+      - name: Verify the Composer feed against a local mirror
+        run: sh ../packages/test-feed.sh
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

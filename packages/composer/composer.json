@@ -1,0 +1,6 @@
+{
+    "name": "nwidart/phpc",
+    "description": "Project launcher for the phpc SDK",
+    "license": "MIT",
+    "bin": ["bin/phpc"]
+}

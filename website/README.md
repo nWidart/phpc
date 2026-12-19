@@ -27,9 +27,15 @@ Register new pages in [the sidebar](astro.config.mjs). Use relative links with t
 
 ## Publish to GitHub Pages
 
-The [Documentation workflow](../.github/workflows/docs.yml) builds pull requests that change the website, benchmark Markdown or the workflow itself. Edits to this README alone skip the build.
+The [Documentation workflow](../.github/workflows/docs.yml) builds pull requests that change the website, benchmark Markdown, the Composer launcher, its feed test or the workflow itself. Edits to this README alone skip the build.
 
 Merging those changes into `main` automatically publishes [the site](https://nwidart.github.io/phpc/). To rebuild without a commit, run **Documentation** from `main` in GitHub Actions. Other branches can only preview the build.
+
+## Composer repository
+
+The static build serves [Composer package metadata](src/pages/composer/packages.json.ts) at `/phpc/composer/packages.json`. It pins the [launcher](../packages/composer/bin/phpc) at the checkout commit, ignoring uncommitted launcher edits. The build uses the GitHub Actions repository name or the local GitHub origin. Source archives and checkouts without a GitHub origin produce an empty feed. Use the [path repository](../docs/packages.md#test-a-local-checkout) to test edits directly.
+
+After building in a GitHub checkout, run `sh ../packages/test-feed.sh` from `website/` with Composer 2 installed. The test resolves the release offline and installs the launcher from a local mirror using the generated checksum.
 
 ## Add a benchmark
 
