@@ -1,9 +1,14 @@
-# When the test graph can restart PHP
+# When a graph can restart PHP
 
-The [test-only graph](../src/ir/cfg.rs) starts after the wrapper guards for one
+The [graph](../src/ir/cfg.rs) starts after the wrapper guards for one
 integer or array builder body. Restarting means discarding the private state
 and running the original body from the beginning with its original arguments.
-This is safe only while every path to the exit has been silent.
+Replay is safe only while every path to the exit has been silent.
+
+For the opt-in [bounded reduction](bounded-reduction.md) the graph covers
+only the loop. Its two inputs are live values at loop entry. This lowering
+requires graph verification before emitting the helper. Other lowerings use
+the graph in tests only.
 
 ## What counts as an effect
 

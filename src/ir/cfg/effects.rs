@@ -5,9 +5,11 @@
 use super::{End, Error, Graph, Id, Instruction, Op, Result, Step};
 use std::collections::{BTreeMap, VecDeque};
 
+#[cfg(test)]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) enum Barrier {
     VisibleWrite,
     DynamicCall,

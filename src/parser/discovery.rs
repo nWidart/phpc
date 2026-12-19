@@ -226,6 +226,7 @@ pub(super) fn independent(
         in_use && token.kind == Kind::Function
     });
     let bare_builtins = namespace.is_empty() && allow_unqualified;
+    let reductions = std::env::var_os("PHPC_BOUNDED_REDUCTION").as_deref() == Some("1".as_ref());
     let mut braces = 0usize;
     let mut controls = 0usize;
     let mut class = None;
@@ -306,7 +307,13 @@ pub(super) fn independent(
                         parser.properties = Some(&fields);
                         parser.array_properties = Some(&arrays);
                     }
-                    if let Some(mut kernel) = parser.function() {
+                    if let Some(mut kernel) = parser.function().or_else(|| {
+                        if reductions && member.is_none() {
+                            Parser::new(rest, &no_callees, &[], scope, imports).reduction()
+                        } else {
+                            None
+                        }
+                    }) {
                         if member.is_some() && inline_only(&kernel) {
                             if let Some(report) = &mut skipped {
                                 report.push(Skipped {

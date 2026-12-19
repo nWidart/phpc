@@ -149,7 +149,7 @@ pub struct Kernel {
     pub line: usize,
     pub params: Vec<String>,
     pub body: Body,
-    // Original expression for a leaf, or whole body for a larger region.
+    // The exact PHP replay span (expression, bounded loop or whole body).
     pub on_overflow: Range<usize>,
 }
 
@@ -259,6 +259,9 @@ pub enum RegionResult {
 }
 
 pub struct IntegerBody {
+    // Only the bounded reduction resumes PHP after the loop. Its helper
+    // arguments are the limit and accumulator, both guarded as raw values.
+    pub reduction_index: Option<String>,
     pub closure: Option<Closure>,
     pub public_static: bool,
     pub effects: Effects,
@@ -334,6 +337,4 @@ pub struct Program {
     pub native: Vec<Kernel>,
 }
 
-// Verify the structured IR independently before using a graph for code generation.
-#[cfg(test)]
 mod cfg;

@@ -1,7 +1,8 @@
-// PHP validates the grammar. Only complete bodies may be lowered.
+// PHP validates the grammar. Each lowering must recognize the complete body.
 mod constants;
 mod discovery;
 mod json;
+mod reduction;
 mod tables;
 
 pub use discovery::{Skipped, report_skipped};
@@ -621,6 +622,7 @@ impl<'a, 'scope> Parser<'a, 'scope> {
             params,
             body: Body::Integer(Box::new(IntegerBody {
                 closure,
+                reduction_index: None,
                 public_static: false,
                 effects: std::mem::take(&mut self.effects),
                 strings: self.strings.clone(),

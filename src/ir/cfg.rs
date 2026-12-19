@@ -10,15 +10,17 @@
 //! jumps, exception handlers and JSON plans are outside this representation.
 //! The test-only SSA overlay names live values across joins and loop back
 //! edges. Its signed intervals describe reachable values after successful
-//! checks. They do not authorize guard removal. Selecting native subregions
-//! still needs a model of observable state at each exit. Replay here
-//! always restarts the entire original body.
+//! checks. They do not authorize guard removal. For a bounded reduction,
+//! the entire graph describes just the loop. The parser proves the live
+//! inputs and the wrapper publishes the sum and final index on success.
 
 use super::{Comparison, IntegerBody, Op, RegionResult, RowKind, Step, Value};
 use std::collections::BTreeMap;
 
 mod effects;
+#[cfg(test)]
 mod ssa;
+#[cfg(test)]
 mod tests;
 mod verify;
 
@@ -27,11 +29,12 @@ type Id = usize;
 #[derive(Clone, Copy)]
 enum Instruction<'a> {
     Step(&'a Step),
-    Initialize(usize, i64),
+    Initialize(usize, #[cfg_attr(not(test), allow(dead_code))] i64),
     Increment(usize),
     Interrupt,
     Row(RowKind),
     // Synthetic negative controls only. No PHP step lowers to this.
+    #[cfg_attr(not(test), allow(dead_code))]
     Barrier(effects::Barrier),
 }
 
@@ -41,6 +44,7 @@ enum End<'a> {
     Branch(Comparison, [Value; 2], Id, Id),
     Next {
         array: usize,
+        #[cfg_attr(not(test), allow(dead_code))]
         keyed: bool,
         row: Id,
         done: Id,
@@ -94,6 +98,7 @@ enum Error {
     BadSlot(usize),
     Undefined(usize),
     InvalidEdge(Id, Id),
+    #[cfg(test)]
     InvalidInputs(Id),
     InvalidUse(Id),
     InvalidCheck(Id),
@@ -102,6 +107,12 @@ enum Error {
 }
 
 type Result<T> = std::result::Result<T, Error>;
+
+impl IntegerBody {
+    pub fn verify_replay(&self, parameters: usize) -> Option<()> {
+        Graph::lower(self, parameters).is_ok().then_some(())
+    }
+}
 
 impl<'a> Graph<'a> {
     fn lower(body: &'a IntegerBody, parameters: usize) -> Result<Self> {
