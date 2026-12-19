@@ -18,7 +18,7 @@ export default defineConfig({
         'guides/executable', 'guides/bundles', 'guides/extensions', 'guides/audit',
         { label: 'In depth', collapsed: true, items: ['guides/quickstart', 'guides/preview',
           'guides/web-builds', 'guides/web-operations', 'guides/composer-reachability',
-          'guides/explicit-extensions', 'guides/profile-guided', 'guides/sdk', 'guides/packages'] }] },
+          'guides/profile-guided', 'guides/sdk', 'guides/packages'] }] },
       { label: 'Reference', items: ['reference/commands', 'reference/web', 'reference/builds',
         'reference/launch-modes'] },
       { label: 'Benchmarks', items: [
