@@ -1,4 +1,4 @@
-"""Diagnose two pinned filename dumps without changing any PHPT verdict."""
+"""Verify seven pinned filename diagnostics without changing any PHPT verdict."""
 import argparse
 import hashlib
 import json
@@ -12,13 +12,54 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 import phpt
 
-# The exception and its first trace frame both carry the filename.
+
+def closure_fields(path, line, scope=None):
+    # EXPECTF prints the name, the file, then the line in a Closure object.
+    owner = path if scope is None else scope
+    name = b"{closure:%s:%d}" % (owner, line)
+    return len(name), owner, line, len(path), path, line
+
+
+def private_property(path):
+    # Object IDs, closure, fatal error site and "thrown in" site.
+    return (1, 2, *closure_fields(path, 9, b"foo::x()"), path, 20, path, 20)
+
+
+def constructor(path):
+    fields = closure_fields(path, 8, b"foo::__construct()")
+    return (1, 2, *fields, 2, *fields, 1)
+
+
+def recursive(path):
+    return (1, *closure_fields(path, 3))
+
+
+def backtrace(path):
+    # Two dumped frames, the printed frame, throw site and exception trace.
+    return (len(path), path, path, len(path), path, path, 6, path, 10)
+
+
+def json_exception(path):
+    return (len(path), path, 4, len(path), path, 4)
+
+
+def reflection(path):
+    # The pinned template supplies the literal suffix after %s.
+    return (len(path), path.removesuffix(b"ReflectionClass_FileInfo_basic.php"))
+
+
+# Each reviewed EXPECTF uses only %d and %s. Fill every slot independently
+# of the candidate, including the ones that do not change with relocation.
 CASES = {
-    "ext/json/tests/json_decode_exceptions.phpt": 2,
-    "ext/reflection/tests/ReflectionClass_FileInfo_basic.phpt": 1,
+    "ext/json/tests/json_decode_exceptions.phpt": (0, json_exception),
+    "ext/reflection/tests/ReflectionClass_FileInfo_basic.phpt": (0, reflection),
+    "Zend/tests/closure_020.phpt": (255, private_property),
+    "Zend/tests/closure_026.phpt": (0, constructor),
+    "Zend/tests/closure_034.phpt": (0, recursive),
+    "Zend/tests/closure_035.phpt": (0, recursive),
+    "Zend/tests/named_params/backtrace.phpt": (0, backtrace),
 }
-# Only the filename fields in these two reviewed dumps contain absolute paths.
-DUMP = re.compile(rb'string\(([0-9]+)\) "(/[^"\n]*)"(?=\n)')
+DUMP = re.compile(rb'^ *string\(([0-9]+)\) "([^\n]*)"$', re.M)
 
 
 def require(condition, message):
@@ -26,29 +67,56 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def inspect(outcome, expected, count):
+def inspect(outcome, expected_exit, expected_stdout):
     code, stdout, stderr = outcome
-    require(code == 0 and not stderr, "unexpected exit or stderr")
-    fields = DUMP.split(stdout)
-    require(len(fields) == 1 + 3 * count, "missing or extra filename")
-    for size, name in zip(fields[1::3], fields[2::3]):
-        require(name == expected, "wrong filename")
-        require(size == str(len(name)).encode(), "wrong filename byte length")
-    # Keep every intervening byte, including unrelated string(N) fields.
-    return fields[::3]
+    require(code == expected_exit and not stderr, "unexpected exit or stderr")
+    lengths = []
+    for size, value in DUMP.findall(stdout):
+        require(size == str(len(value)).encode(), "wrong string byte length")
+        lengths.append(len(value))
+    require(lengths and stdout == expected_stdout, "unexpected transcript")
+    return lengths
 
 
-def audit(options, path, count, rejection):
+def audit(options, path, case, rejection):
+    expected_exit, fields = case
     observations, result = {}, {}
     status, reason = phpt.run_case(path, options, set(), result, observations)
     result["status"] = status
     verdict = phpt.verdict(result)
+    stages = ["stock", "run"]
+    if not rejection:
+        stages.append("exec")
+        if options.embedded:
+            stages.append("embedded")
+    require(set(observations) == set(stages), reason or "missing or unexpected execution")
+
+    entry = path.relative_to(options.root).with_suffix(".php")
+    suffix = Path("moved/files") / entry.name if options.files else Path("work") / entry
+    prefix = os.fsencode(Path(tempfile.gettempdir()).resolve())
+    stock = observations["stock"]
+    physical = next((value for _, value in DUMP.findall(stock[1]) if value.startswith(b"/")), None)
+    staged = re.escape(prefix) + rb"/phpt-[^/]+/" + re.escape(os.fsencode(suffix))
+    require(physical and re.fullmatch(staged, physical), "unexpected stock path")
+    virtual = b"/__phpc__/" + os.fsencode(entry.name)
+    template = phpt.parse(path.read_bytes())["EXPECTF"]
+    lengths, dumps, raw_equal = {}, {}, {}
+    for stage in stages:
+        name = virtual if options.embedded and stage in ("exec", "embedded") else physical
+        # Render the oracle at this exact path. Never rewrite an observed stream.
+        expected = template % fields(name)
+        try:
+            dumps[stage] = inspect(observations[stage], expected_exit, expected)
+        except ValueError as exc:
+            raise ValueError(f"{stage}: {exc}") from exc
+        lengths[stage] = len(name)
+        raw_equal[stage] = observations[stage] == stock
+
     require(result.get("run") == "PASS", reason or "missing run")
     expected_mode = "FAIL" if rejection or options.embedded else "PASS"
     require(result.get("vm") == expected_mode and
             (not options.embedded or result.get("embedded") == expected_mode),
             reason or "unexpected mode result")
-    stages = ["stock", "run"]
     if rejection:
         stderr = f"phpc: {rejection}\n".encode()
         error = f"exit 1, stdout b'', stderr {stderr!r}"
@@ -56,34 +124,21 @@ def audit(options, path, count, rejection):
         if options.embedded:
             expected += " | embedded link " + error
         require(reason == expected and verdict == "FAIL", reason or "expected rejection")
+        diagnosis = "rejected"
     else:
-        stages.append("exec")
-        if options.embedded:
-            stages.append("embedded")
         expected = "EXPECTATION_MATCH" if options.embedded else "PASS"
         require(verdict == expected, reason or "unexpected strict pass")
-    require(set(observations) == set(stages), "missing or unexpected execution")
-
-    entry = path.relative_to(options.root).with_suffix(".php")
-    suffix = Path("moved/files") / entry.name if options.files else Path("work") / entry
-    prefix = os.fsencode(Path(tempfile.gettempdir()).resolve())
-    match = DUMP.search(observations["stock"][1])
-    require(match and re.fullmatch(re.escape(prefix) + rb"/phpt-[^/]+/" + re.escape(os.fsencode(suffix)),
-                                   match[2]), "unexpected stock path")
-    physical = match[2]
-    virtual = b"/__phpc__/" + os.fsencode(entry.name)
-    stock = inspect(observations["stock"], physical, count)
-    lengths = {"stock": len(physical)}
-    for stage in stages[1:]:
-        name = virtual if options.embedded and stage in ("exec", "embedded") else physical
-        require(inspect(observations[stage], name, count) == stock, "unrelated output changed")
-        lengths[stage] = len(name)
-    return dict(strict=status, verdict=verdict, bytes=lengths, rejected=rejection)
+        diagnosis = "exact" if all(raw_equal.values()) else "path representation"
+    return dict(strict=status, verdict=verdict, diagnosis=diagnosis, stock_exit=stock[0], bytes=lengths,
+                dump_bytes=dumps, raw_equal=raw_equal, rejected=rejection,
+                modes={mode: result[mode] for mode in phpt.modes(options.embedded)})
 
 
 def reviewed(root):
-    pins = (HERE.parents[1] / "stdlib/upstream.sha256").read_text().splitlines()
+    stdlib = (HERE.parents[1] / "stdlib/upstream.sha256").read_text().splitlines()
+    zend = (HERE.parent / "zend-calls/php-8.4.29.sha256").read_text().splitlines()
     for name in CASES:
+        pins = zend if name.startswith("Zend/") else stdlib
         path = root / name
         require(path.resolve(strict=True) == path, f"symlinked input: {name}")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -97,7 +152,7 @@ def matrix(options):
         for variant in ("original", "longer root with spaces", "長", "spaced file"):
             directory = base / variant
             directory.mkdir()
-            for name, count in CASES.items():
+            for name, case in CASES.items():
                 path = options.root / name
                 if variant == "spaced file":
                     # Preserve the suffix required by Reflection's EXPECTF.
@@ -120,7 +175,9 @@ def matrix(options):
                     try:
                         if variant != "original":
                             tempfile.tempdir = str(directory)
-                        row = audit(args, path, count, rejection)
+                        row = audit(args, path, case, rejection)
+                    except ValueError as exc:
+                        raise ValueError(f"{name} ({variant}, {mode}): {exc}") from exc
                     finally:
                         tempfile.tempdir = previous
                     yield dict(case=name, variant=variant, mode=mode, **row)
