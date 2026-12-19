@@ -1,0 +1,88 @@
+# Targeted PHP checks
+
+Call [targeted.yml](../../.github/workflows/targeted.yml) from a pull request job
+with `contents: read` and no inputs. The job checks out the tested merge with
+both parents. It compares the first parent’s tree with the merge tree, so base
+changes already present in both trees do not expand the sample. Git returns
+NUL-separated names with rename detection disabled. Moves contribute both
+names, including the deleted source. A missing parent or wrong revision fails
+the job.
+
+## What runs
+
+The [selector](targeted.py) uses the current [reviewed registry](../census/evidence.py).
+It verifies the PHP 8.4.29 tag, inventory, manifest digests, scopes, overlaps
+and staged bytes with the same checks as the census. New files at
+`compatibility/shards/<name>/php-8.4.29.sha256` can precede registration.
+The job checks each LF-terminated digest and path against the pinned release
+and rejects duplicates and overlaps with registered or pending selections.
+It marks valid additions as awaiting registration and runs the broad sample
+without staging the new cases. Edits or deletions of unregistered pins and
+unsupported changes to compatibility manifests or inventory pins fail the job.
+Deleting or corrupting a registered manifest also fails verification.
+
+1. Four fixed upstream cases cover addition, argument unpacking, array
+   unpacking and arrow functions in run, VM and embedded modes.
+2. Known paths in `FOCUS` add 16 cases per affected selection. For example,
+   table parsing selects standard arrays and, when registered, array functions.
+   JSON changes also include all JSON cases from the two legacy manifests.
+   Files under a registered selection directory target that selection.
+   A changed registered manifest requests all its cases in all modes.
+3. The VM test file adds four cases per selection in run and VM modes.
+   Shared inputs, including VM loaders,
+   unknown paths and an empty diff add four per selection with at least one
+   embedded case per selection. Focused samples also include at least one
+   embedded case. Markdown alone adds nothing to the smoke sample.
+4. Requests combine by union. Cases rank by SHA-256 of their upstream path,
+   independent of manifest order or PR revision. The first requesting selection
+   owns a shared case. The strongest mode request wins. Reviewed diagnostic
+   and dump exceptions always run in all modes when sampled.
+
+The driver runs the smoke batch first, then the cheaper run and VM batch,
+then remaining embedded comparisons. Every batch uses a fresh unprivileged,
+network-disabled, read-only container with temporary scratch storage and a
+read-only mount of verified cases. The two-mode driver uses the SDK CLI on
+PATH. Its runtime and compiler fingerprints must match the smoke batch.
+Full batches additionally require the same Linux ARM64 SDK. The check rejects
+missing rows, changed hashes, inconsistent exits, skips, unsupported tests
+and unexpected failures. Only full batches can use the census gate’s reviewed
+exceptions.
+
+## Read the artifact
+
+Download `compatibility-php-targeted/targeted.json`. Schema 1 uses
+`kind: targeted` and records the merge `revision`, `base` and `head`.
+Status is `ok`, `regression` or `error`. Setup errors can omit parent and
+selection details. Inspect the job log for raw diagnostics.
+
+- `changed`, `broad_inputs`, `vm_inputs` and `invalid_pins` explain the diff.
+  `selected` and `skipped` give reasons and excluded counts per manifest.
+  Sample counts precede overlap removal. Planned mode counts use unique owners.
+- `counts` records unique selected, reported and unexpected cases.
+  `results` and `outcomes` retain strict outcomes even for accepted exceptions.
+  A two-mode failure is recorded as `driver_failure`. A null mode has no result.
+- `modes` counts driver PASS and FAIL flags. `executed` is a lower bound on
+  confirmed executions. It includes strict passes and completed behavioral
+  comparisons. It excludes failed pack or link attempts and ambiguous failures.
+  Never add these partial results to census totals or coverage percentages.
+- `timing.seconds` measures wall time from the first job step through validation,
+  including checkout, controls, cache lookup, image build and PHP checkout.
+  Queue time, runner provisioning, artifact upload and sibling jobs are outside
+  this interval. `within_goal` compares completed runs to 600 seconds. Errors
+  have no goal verdict. A slow run alone does not fail compatibility.
+  `batches` reports individual container and validation times. Compare warm
+  and cold builds separately using the BuildKit log. PRs only read the cache.
+
+## Verify locally
+
+Run the offline controls with `python3 -B compatibility/ci/test_targeted.py`.
+For a Linux ARM64 integration check, use a disposable checkout of a tested
+two-parent merge and a clean checkout of the PHP 8.4.29 tag. Build the
+`phpc-census` image from that merge using the workflow’s tracked inputs, then run
+
+```sh
+python3 -B compatibility/ci/targeted.py /path/to/php-src "$(git rev-parse HEAD)" /tmp/targeted.json
+```
+
+Without `--start`, the clock starts at driver invocation and omits image
+preparation. Local driver times cannot establish hosted PR turnaround.

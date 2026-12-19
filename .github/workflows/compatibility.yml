@@ -15,15 +15,13 @@ on:
       - 'examples/demo.php'
       - 'examples/templates/**'
       - 'examples/frameworks/laravel/bootstrap/compiled-views.php'
-      - 'tests/extensions.rs'
-      - 'tests/extensions/**'
-      - 'tests/fixtures/**'
-      - 'tests/standalone.rs'
-      - 'tests/vm.rs'
+      - 'tests/**'
       - '!**/*.md'
       - '!**/*.mdx'
       - '.github/workflows/compatibility.yml'
       - '.github/workflows/census.yml'
+      - '.github/workflows/census-parallel.yml'
+      - '.github/workflows/targeted.yml'
       - '.github/workflows/nightly-census.yml'
       - '.github/workflows/release.yml'
       - '.github/workflows/report.yml'
@@ -108,7 +106,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-census') }}
-        run: python3 -B compatibility/ci/history.py scope
+        run: |
+          python3 -B compatibility/ci/history.py scope
+          jq '.targeted = (.full | not)' scope.json > scope.tmp
+          mv scope.tmp scope.json
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'pull_request'
         with:
@@ -122,8 +123,15 @@ jobs:
           python3 -B compatibility/ledger/test_ledger.py
           for test in compatibility/shards/*/test_*.py; do python3 -B "$test"; done
           python3 -B compatibility/ci/test_reviewed.py
+          python3 -B compatibility/ci/test_targeted.py
           python3 -B .github/reports/test_report.py
           python3 -B compatibility/ci/test_policy.py
+
+  targeted:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'labeled' &&
+      !contains(github.event.pull_request.labels.*.name, 'full-census')
+    uses: ./.github/workflows/targeted.yml
 
   census:
     if: >-
@@ -133,7 +141,7 @@ jobs:
     uses: ./.github/workflows/census.yml
 
   report:
-    needs: [offline, controls, census]
+    needs: [offline, controls, targeted, census]
     if: >-
       !cancelled() && github.event_name == 'pull_request' && needs.controls.result != 'skipped' &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -143,4 +151,4 @@ jobs:
     uses: ./.github/workflows/report.yml
     with:
       report: compatibility
-      status: Linux offline ${{ needs.offline.result }} · Controls ${{ needs.controls.result }} · PHP 8.4.29 census ${{ needs.census.result }}
+      status: Linux offline ${{ needs.offline.result }} · Controls ${{ needs.controls.result }} · Targeted ${{ needs.targeted.result }} · PHP 8.4.29 census ${{ needs.census.result }}

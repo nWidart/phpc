@@ -120,17 +120,86 @@ def census_ratio(ratio):
     return f'<strong>{matches:,d} / {total:,d}</strong> ({100 * matches / total:.3f}%)'
 
 
+def targeted(root, revision):
+    heading = '<h2>Targeted upstream checks · partial sample</h2>'
+    path = root / 'compatibility-php-targeted/targeted.json'
+    try:
+        data = read(path)
+        if data['schema'] != 1 or data['kind'] != 'targeted' or data['revision'] != revision:
+            raise ValueError('wrong report or merge revision')
+        return heading + targeted_summary(data)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return heading + '<p class="warn">Targeted results unavailable for this merge. See the targeted job log.</p>'
+
+
+def targeted_summary(data):
+    counts, timing, rows = data['counts'], data['timing'], data['results']
+    status = data['status']
+    selected = counts['selected']
+    reported = len(rows)
+    outcomes = Counter(row['outcome'] for row in rows)
+    unexpected = sum(row['unexpected'] for row in rows)
+    if (status not in ('ok', 'regression', 'error') or reported != counts['reported']
+            or reported != len({row['test'] for row in rows}) or reported > selected
+            or unexpected != counts['unexpected'] or outcomes != data['outcomes']
+            or status != 'error' and (not reported or selected != reported
+                                      or bool(unexpected) != (status == 'regression'))):
+        raise ValueError('inconsistent targeted totals')
+    goal = {True: 'met', False: 'missed', None: 'unavailable'}[timing['within_goal']]
+    parts = [f'<p>Gate <strong>{escape(status)}</strong> · {reported:,d} of {selected:,d} cases reported · '
+             f'{unexpected:,d} unexpected · {selected - reported:,d} unavailable</p>',
+             f'<p>Job time {timing["seconds"]:.1f} s · {timing["goal_seconds"]:d} s goal {goal}. '
+             'Includes setup and build. Excludes queue time and artifact upload.</p>']
+    if status == 'error':
+        parts.append(f'<p class="warn">Incomplete check. {escape(data["reason"])}. See the job log.</p>')
+    if reported:
+        modes = []
+        for mode in ('run', 'vm', 'embedded'):
+            planned = sum(item['planned'][mode] for item in data['selected'])
+            flags = data['modes'][mode]
+            executed = data['executed'][mode]
+            if (any(flags[s] != sum(row[mode] == s for row in rows) for s in ('PASS', 'FAIL'))
+                    or not flags['PASS'] <= executed <= flags['PASS'] + flags['FAIL'] <= planned):
+                raise ValueError('inconsistent targeted mode counts')
+            modes.append(f'<tr><td>{mode}</td><td>{planned:,d}</td><td>{executed:,d}</td>'
+                         f'<td>{flags["PASS"]:,d}</td><td>{flags["FAIL"]:,d}</td></tr>')
+        parts.append(table(['Mode', 'Planned', 'Confirmed executions', 'Strict passes', 'Failure flags'], modes))
+        parts.append('<p>Pack and link rejections can flag failure before execution. '
+                     'Outcomes cover only the requested modes.</p>')
+        parts.append('<p>' + ' · '.join(f'{escape(key.replace("_", " "))} {value:,d}'
+                                        for key, value in sorted(outcomes.items())) + '</p>')
+        for row in rows:
+            if row['unexpected']:
+                parts.append(f'<p class="warn">{escape(row["test"])} · {escape(row["outcome"])}</p>')
+    selections = []
+    for group in ('selected', 'skipped'):
+        for item in data[group]:
+            planned = item.get('planned', {})
+            cells = ''.join(f'<td>{planned.get(mode, 0):,d}</td>' for mode in ('run', 'vm', 'embedded'))
+            selections.append(f'<tr><td>{escape(item["selection"])}</td><td>{group}</td>'
+                              f'<td>{escape(item["reason"])}</td>{cells}<td>{item["excluded"]:,d}</td></tr>')
+    if selections:
+        parts.append(table(['Selection', 'Decision', 'Reason', 'Run', 'VM', 'Embedded', 'Excluded'], selections))
+        parts.append('<p>Mode plans count each path once. Exclusions count unsampled paths per manifest.</p>')
+    return ''.join(parts)
+
+
 def compatibility_scope(root):
     path = root / 'compatibility-php-scope/scope.json'
     if not path.is_file():
+        if (root / 'compatibility-php-targeted/targeted.json').is_file():
+            return '<p class="warn">Targeted results unavailable. Missing merge scope.</p>'
         return census(root)
     scope = read(path)
     summary = ('<h2>Pull request checks</h2>'
                f'<p>Tested merge revision <code>{escape(scope["revision"])}</code>. '
                'The offline matrix checks PHP 8.3 and 8.4. Separate controls check the census and reporting rules.</p>')
     if scope["full"]:
+        summary += '<p>Targeted sample skipped for the requested full census.</p>'
         summary += census(root)
     else:
+        if scope.get("targeted"):
+            summary += targeted(root, scope["revision"])
         summary += ('<p>Full census skipped for this PR. Apply the <code>full-census</code> label '
                     'to run every registered selection.</p>')
     summary += '<h2>Latest verified nightly census on main</h2>'

@@ -35,6 +35,55 @@ class Reports(unittest.TestCase):
         for marker in ('5.198%', 'b' * 40, '2026-12-19', '1,208 distinct', 'run 123'):
             self.assertIn(marker, history)
 
+    def targeted(self):
+        self.write('compatibility-php-scope/scope.json',
+                   dict(revision='a' * 40, full=False, targeted=True, baseline=None))
+        return dict(schema=1, kind='targeted', revision='a' * 40, status='regression',
+                    counts=dict(selected=1, reported=1, unexpected=1),
+                    outcomes=dict(driver_failure=1), executed=dict(run=1, vm=0, embedded=0),
+                    modes=dict(run=dict(PASS=1, FAIL=0), vm=dict(PASS=0, FAIL=1),
+                               embedded=dict(PASS=0, FAIL=0)),
+                    results=[dict(test='<unsafe>.phpt', selection='calls', outcome='driver_failure',
+                                  unexpected=True, run='PASS', vm='FAIL', embedded=None, reason='/private')],
+                    selected=[dict(selection='calls', reason='focused path', excluded=99,
+                                   planned=dict(run=1, vm=1, embedded=0))],
+                    skipped=[dict(selection='<new>', reason='awaiting registration', excluded=20)],
+                    timing=dict(seconds=620.4, goal_seconds=600, within_goal=False))
+
+    def test_targeted_is_separate_from_offline_and_census(self):
+        data = self.targeted()
+        self.write('compatibility-php-targeted/targeted.json', data)
+        page = render('compatibility', self.root, 'failure')
+        current, history = page.split('Latest verified nightly census on main')
+        for label in ('partial sample', '1 unexpected', '620.4 s', '600 s goal missed',
+                      'driver failure 1', 'focused path', 'awaiting registration', '&lt;new&gt;',
+                      '&lt;unsafe&gt;.phpt', '<td>vm</td><td>1</td><td>0</td><td>0</td><td>1</td>'):
+            self.assertIn(label, current)
+        for label in ('/private', '<unsafe>', 'Verified coverage'):
+            self.assertNotIn(label, page)
+        self.assertNotIn('driver failure', history)
+        self.write('compatibility-php-scope/scope.json',
+                   dict(revision='a' * 40, full=True, targeted=False, baseline=None))
+        full = render('compatibility', self.root, 'failure')
+        self.assertIn('Targeted sample skipped', full)
+        self.assertNotIn('driver failure', full)
+
+    def test_targeted_missing_stale_inconsistent_or_failed(self):
+        path = 'compatibility-php-targeted/targeted.json'
+        data = self.targeted()
+        self.assertIn('Targeted results unavailable', render('compatibility', self.root, 'failure'))
+        for override in (dict(revision='b' * 40), dict(status='ok'), dict(results=[]),
+                         dict(kind='census'), dict(executed=dict(run=2, vm=0, embedded=0))):
+            self.write(path, {**data, **override})
+            self.assertIn('Targeted results unavailable', render('compatibility', self.root, 'failure'))
+        data.update(status='error', reason='driver <failed>', outcomes={}, results=[],
+                    counts=dict(selected=1, reported=0, unexpected=0))
+        data['timing']['within_goal'] = None
+        self.write(path, data)
+        page = render('compatibility', self.root, 'failure')
+        for label in ('1 unavailable', 'goal unavailable', 'driver &lt;failed&gt;', 'focused path'):
+            self.assertIn(label, page)
+
     def test_comparison(self):
         stats = dict(p50=20, p95=30)
         rows = [dict(name='stock', verdict='slower', base=dict(p50=10, p95=12),
