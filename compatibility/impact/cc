@@ -1,0 +1,6 @@
+#!/bin/sh
+# Preserve the object and source map before phpc removes the build directory.
+set -eu
+dir=$(mktemp -d "$IMPACT_ROOT/object.XXXXXXXX")
+clang -fprofile-instr-generate="$dir/%p.profraw" -fcoverage-mapping "$@"
+cp native.c native.so "$dir/"
