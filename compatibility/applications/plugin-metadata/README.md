@@ -94,6 +94,6 @@ file. The prefix can include executable code, partial lines and unrelated
 strings, even an entire small plugin. Returning a reconstructed comment
 would change offsets, length and contents for other readers. Arbitrary
 reads, seeks and source inspection require the original bytes. Shipping
-them would violate the [source-free contract](https://nwidart.github.io/phpc/guides/source-free/#logical-paths).
+them would violate the [source-free contract](https://nwidart.github.io/phpc/guides/audit/#logical-paths).
 Compiled modules remain includable, and their strings and bytecode can
 still be inspected. This experiment provides no secrecy guarantee.

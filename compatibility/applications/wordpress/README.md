@@ -101,7 +101,7 @@ and phpc at `a3840b0`.
 
 1. Strict audit still rejected three bundled theme fonts, `customize-loader.js`
    and `vips/worker.min.js`. At `f8b343a` these were the only five blockers.
-   The [short-tag check](https://nwidart.github.io/phpc/guides/source-free/#audit-and-build) also
+   The [short-tag check](https://nwidart.github.io/phpc/guides/audit/#audit-and-build) also
    blocked 50 WOFF2, 28 WebP, 12 PNG, five JavaScript and two SVG files.
    All 102 came from the core ZIP. A match can be incidental or part of an
    XML declaration. It does not establish that the file executes PHP.
@@ -129,7 +129,7 @@ compilation of WordPress methods.
 checks file metadata and performs the same bounded read without loading
 WordPress, Composer or a database. Stock prints `header found`. The moved
 binary sees the file but emits a stream warning and exits 5, consistent
-with the [virtual path contract](https://nwidart.github.io/phpc/guides/source-free/#logical-paths).
+with the [virtual path contract](https://nwidart.github.io/phpc/guides/audit/#logical-paths).
 
 ~~~sh
 (

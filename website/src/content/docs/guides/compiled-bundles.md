@@ -2,7 +2,7 @@
 title: Experimental compiled bundles
 ---
 
-For automatic dependency discovery, filesystem reads and Blade views, see [Composer builds](../composer/). The [strict Composer option](../source-free/) also supports compiled application and autoload files. This page covers the separate compiled VM format.
+For automatic dependency discovery, filesystem reads and Blade views, see [Composer builds](../composer/). The [strict Composer option](../audit/) also supports compiled application and autoload files. This page covers the separate compiled VM format.
 
 A bundle holds native kernels and Zend opcodes for a specific local PHP build. Use the same CLI toolchain that built it. The current loader targets a Unix PHP CLI with OPcache available through `-n -d zend_extension=opcache` and an `opcache.so` file in the extension directory.
 
@@ -41,7 +41,7 @@ Format 3 records the initial output path because OPcache uses absolute keys. At 
 
 The default bundle sees `/__phpc__/main.php` as its filename and first argument. Use `require __DIR__ . '/lib/math.php';` for a bundled module. The loader normalizes dot segments under `/__phpc__/` and preserves include-once identity. A private launcher file satisfies the CLI's initial open. Zend compiles the virtual entry as the primary script so there is no extra require frame in backtraces.
 
-The [virtual path index](../source-free/#logical-paths) supports file checks, directory iteration and sibling module lookup. PHP source reads, arbitrary resources and writable paths still require physical files. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
+The [virtual path index](../audit/#logical-paths) supports file checks, directory iteration and sibling module lookup. PHP source reads, arbitrary resources and writable paths still require physical files. No dependency scanner, assets or writable state are bundled. Never package secrets. Bytecode can contain string literals.
 
 INI parsing uses PHP's normal file loader. A virtual path has no readable source behind it. Keep INI files and other data on disk and pass a physical path. Repack existing bundles and rebuild standalone binaries to pick up changes to the embedded loader.
 
