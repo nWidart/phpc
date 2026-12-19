@@ -1,5 +1,74 @@
 # Language operators, classes and inheritance on PHP 8.4.29
 
+**112 of 149 tests passed all three comparisons.** Stock PHP met all 149
+expectations and `phpc run` matched stock every time. The relocatable VM
+and linked embedded executable each matched 112 cases, differed on one
+filename length and could not run 36 cases. The [manifest](php-8.4.29.sha256)
+retains all 149 paths. Census registration awaits independent review.
+
+## Frozen SDK result
+
+| Area | Strict pass, exit 0 | Strict pass, exit 255 | Expectation only | Pack and link failed |
+| --- | ---: | ---: | ---: | ---: |
+| Operators | 36 | 0 | 0 | 0 |
+| Classes and inheritance | 53 | 23 | 1 | 36 |
+| Total | 89 | 23 | 1 | 36 |
+
+Strict passes match stock exit status, stdout and stderr under the
+[driver's path rules](../../README.md#reading-results). These include 23
+expected errors. For example, instantiating an abstract class and calling
+a private parent constructor both produced the expected fatal errors.
+The driver exited 1 with 112 PASS, 37 FAIL and no skips, unsupported
+cases, timeouts or signals. This measures observable behavior on the
+selected inputs only. It does not establish native execution.
+
+The offline run on 2026-12-19 used macOS 27.2.1 arm64, the driver at
+`187710426480589fd0bd4a8fd391920052c48059` and the compiler built from
+`bca4c7776a4d53aad7eb1e2016a749a3db92c3ba`. Stock, run and VM used the
+PHP 8.4.29 NTS CLI from `phpc-8.4.29-darwin-aarch64-v2`. Embedded used
+the same SDK with its full registry. The manifest, compiler and archive
+hashes below matched before and after the run. The report matched the
+full SDK fingerprint and all 149 pins.
+
+### Filename length
+
+In `tests/classes/constants_basic_001.phpt`, a class constant holds
+`__FILE__`. The first stdout difference in each virtual target was at
+byte offset 269. Stock and run printed `string(95)` for the staged filename.
+Both virtual targets printed `string(33)`, the byte length of
+`/__phpc__/constants_basic_001.php`. The physical length depends on the
+temporary directory. The driver translates the displayed root but leaves
+the printed count intact, as in the [path investigation](../path-identity/README.md).
+
+All modes exited 255 with matching stderr. Both virtual transcripts
+satisfied `EXPECTF`, which accepts variable lengths. The verdict remains
+`EXPECTATION_MATCH`, a strict failure classified as `expectation_only`.
+
+### Compile rejections
+
+In each of the other 36 failures, packing exited 255 without a bundle
+and matched stock exit status and both output streams (`pack_diagnostic=MATCH`).
+Embedded linking also exited 255. Neither target executed. The driver
+requires every other mode to pass for `EXPECTED_REJECTION`, so all 36
+remain `FAIL` and count as `harness_error` under the
+[census rules](../../census/README.md#read-the-counts).
+
+These are all 36 rejected paths under `tests/classes/`. Append each
+suffix to its prefix and add `.phpt`.
+
+| Prefix | Suffixes |
+| --- | --- |
+| `abstract_` | `derived`, `final`, `not_declared`, `redeclare` |
+| `class_` | `final` |
+| `clone_` | `005` |
+| `constants_error_` | `001`, `005`, `006`, `007` |
+| `constants_visibility_` | `005`, `006`, `error_003`, `error_004` |
+| `final_` | `abstract`, `ctor1`, `private_ctor`, `redeclare` |
+| `inheritance_` | `003`, `004` |
+| `interface_` | `and_extends`, `constant_inheritance_006`, `constant_inheritance_007`, `member`, `method`, `method_final`, `method_private` |
+| `method_override_optional_arg_` | `001`, `002` |
+| `visibility_` | `000a`, `000b`, `001a`, `001b`, `002a`, `002b`, `003b` |
+
 ## Selection and review
 
 The selection rule was fixed before execution. Start with regular PHPTs
