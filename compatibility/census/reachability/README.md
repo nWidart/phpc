@@ -1,19 +1,21 @@
 # PHP 8.4.29 verification paths
 
 **Result:** All 21,720 tracked PHP 8.4.29 PHPTs have exactly one verification
-path. The Linux certificate has 4,882 strict passes (22.476980%). Under the
-current scoring rules, driver and SDK, at most **14,867 paths (68.448435%)**
-can earn strict credit. A static compile-diagnostic signal lowers the
-estimate to about 14,416 (66.372007%). Strict 100% is impossible under any
-rules that keep the strict definition. Compile-time rejections never execute
-a VM program, so they need a separate evidence class.
+path. The Linux certificate has 4,882 strict passes (22.476980%). The census
+rules give a rigorous bound: the 318 certified compile-time rejections can
+never earn strict credit, so strict coverage cannot exceed **21,402
+(98.535912%)**. Every lower figure below depends on uncertified local reports
+or on static heuristics, and is labeled as such. Alternate evidence is
+reported beside strict coverage and never completes it.
 
 **Setup:** Pinned php-src tag `php-8.4.29`
 (`7d70f887545452179c543abf44c97d643498f62d`), the frozen
 [shard manifest](../php-8.4.29.shards), the 41 selections registered in
-[evidence.py](../evidence.py), three pinned manifests awaiting registration
-and the sanitized [baseline](baseline.json) of Linux certificate
-`04c870d183691bcde231366b64d76c37806f5be8`.
+[evidence.py](../evidence.py) at `7339e8f`, seven pinned manifests awaiting
+registration and the sanitized [baseline](baseline.json) of Linux certificate
+`04c870d183691bcde231366b64d76c37806f5be8`. The
+[snapshot](php-8.4.29.reachability) was generated on 2026-12-19 from `main`
+at `83d995498afc1a9a9d89d951c20a607d1548589a` plus this directory.
 
 **Status:** Current. A plan, not evidence. Nothing here changes the census
 denominator, the published scores, the registry or the driver.
@@ -22,93 +24,107 @@ denominator, the published scores, the registry or the driver.
 
 The [census](../README.md) counts strict agreement in imported reports. The
 [candidate inventory](../candidates/README.md) groups the unmeasured paths
-into review scopes. This analysis puts both into one partition and adds every
-other kind of evidence the project holds. It answers three questions:
+into review scopes. This analysis puts both into one partition and adds the
+other evidence the project holds. It answers three questions:
 
 - What evidence exists for each path, and is it strict?
-- How far can strict coverage go under the current rules?
-- Which changes unlock the most paths after the 19 assigned review batches?
+- What bounds strict coverage, and what only suggests a limit?
+- Which changes affect the most paths after the 19 assigned review batches?
 
 [reachability.py](reachability.py) reads Git objects and repository files
 only. It never checks out files, fetches objects, invokes PHP or runs a PHPT
-section. Like the candidate tiers, a path's class grants no permission to
-run it.
+section. A path's class grants no permission to run it.
 
-## Verify the analysis
+## Reproduce the snapshot
 
 Use Python 3.9+ and Git with `--no-lazy-fetch` from the repository root.
 Supply a trusted local php-src repository containing the tag and its objects.
+Later merges change the registry and the pending manifests, so check out the
+commit that last changed the snapshot in a temporary worktree:
 
 ~~~sh
 reachability=compatibility/census/reachability
 repo="$HOME/Sites/php/php-src-8.4.29"
-python3 -B "$reachability/reachability.py" "$repo" | cmp - "$reachability/php-8.4.29.reachability"
-python3 -B "$reachability/test_reachability.py"
+rev=$(git log -1 --format=%H -- "$reachability/php-8.4.29.reachability")
+tree=$(mktemp -d)
+git worktree add --detach "$tree" "$rev"
+python3 -B "$tree/$reachability/reachability.py" "$repo" |
+    cmp - "$tree/$reachability/php-8.4.29.reachability"
+python3 -B "$tree/$reachability/test_reachability.py"
+git worktree remove "$tree"
 ~~~
 
-The tool checks the release against the frozen shard manifest and every
-registered manifest against its hash. It then reads each pinned blob and
-checks its SHA-256. It does not compare its output with a frozen file, so
-registry changes never break it. The [snapshot](php-8.4.29.reachability)
-records the state at publication. Its second line holds a fingerprint of
-the registry. A different fingerprint explains a difference from the
-snapshot. Regenerate the snapshot in a later analysis, not in a selection PR.
+Run the same tool from the current checkout to see the present state. It
+never compares itself with a frozen file, so registry and manifest changes
+do not break it. The `input` lines name every input besides php-src and the
+code: a canonical hash of the baseline, a fingerprint of the registry, and
+each pending manifest with its file hash and whether a reported result
+applies. `input all` hashes these lines. Different `input` lines explain a
+difference from the snapshot.
 
 The tests need no php-src checkout. They check the classification rules,
-the baseline arithmetic, the partition, robustness to registry growth and
-the published snapshot.
+the baseline arithmetic and hash bindings, the partition, robustness to
+registry growth and the published snapshot.
 
 ## Inputs
 
-The [baseline](baseline.json) holds counts only. It contains no rows,
-provenance or raw reports. Every number also appears in the public census
-tables and selection READMEs:
+The [baseline](baseline.json) holds counts and manifest hashes only. It
+contains no rows, provenance or raw reports. Every count also appears in the
+public census tables and selection READMEs.
 
-- `certificate` repeats the outcome counts and the 41 per-selection rows
-  (paths, strict passes, expectation only, harness errors). Rows count
-  distinct paths, so `stdlib` omits the eight paths it shares with `upstream`.
-- `evidence` divides the 340 non-passing certified paths by their published
-  follow-up evidence.
-- `compile_signal` calibrates the static signal below on certified paths.
-- `reported` repeats the local macOS results in the READMEs of
-  [zend-bugs-low](../../shards/zend-bugs-low/README.md),
-  [zend-bugs-high](../../shards/zend-bugs-high/README.md) and
-  [strings-extra](../../shards/strings-extra/README.md). They are pinned
-  but not registered, imported or certified.
+- `certificate.selections` repeats the 41 per-selection rows with the SHA-256
+  of each registered manifest. Rows count distinct paths, so `stdlib` omits
+  the eight paths it shares with `upstream`. The tool refuses to run if a
+  certified selection is missing or its registered manifest hash differs, even
+  when the size is the same.
+- `certificate.evidence` divides the 340 non-passing certified paths by
+  their published follow-up evidence.
+- `certificate.compile_signal` calibrates the static signal below.
+- `reported` repeats the local macOS results of seven pinned selections from
+  their READMEs, with the SHA-256 of each manifest file. A result applies
+  only to a byte-identical manifest. A changed or new pending manifest is
+  `pending:unreported`. A newly registered selection without baseline rows
+  is `registered-uncertified`.
 
-The tool refuses a baseline whose counts do not add up, or one that
-names a selection missing from the registry. It reports newly registered
-selections without baseline rows as `registered-uncertified`. It finds
-pending manifests under `compatibility/shards/` for planning only. The
-census never discovers selections.
+The tool finds pending manifests under `compatibility/shards/` for planning
+only. The census never discovers selections.
 
 ## Every path
 
 | Path | Paths | Share | Strict credit |
 | --- | ---: | ---: | --- |
 | `strict-pass` | 4,882 | 22.476980% | Yes |
-| `expectation-only` | 21 | 0.096685% | No. 11 relocated filename lengths with exact probes, 9 without, 1 literal ownership probe |
-| `harness-error` | 319 | 1.468692% | No. 69 compile diagnostics with exact transcripts, 213 awaiting full transcripts, 36 with previews only, 1 `__halt_compiler()` payload |
-| `pending` | 463 | 2.131676% | No. 440 local strict passes, 6 expectation only, 12 compile diagnostics, 5 driver refusals |
-| `ready` | 4,553 | 20.962247% | Not measured |
-| `review` | 4,964 | 22.854512% | Not measured |
-| `blocked` | 6,518 | 30.009208% | Not measured. Rejected by the current driver or SDK |
+| `certified-expectation-only` | 21 | 0.096685% | No. 11 relocated filename lengths with exact probes, 9 without, 1 literal ownership probe |
+| `certified-harness-error` | 319 | 1.468692% | No. 282 compile rejections with exact transcripts, 36 with previews only, 1 `__halt_compiler()` payload |
+| `pending` | 1,100 | 5.064457% | No. Local results: 1,008 strict passes, 12 expectation only, 75 compile rejections, 5 driver refusals |
+| `static-ready` | 3,916 | 18.029466% | Not measured |
+| `static-review` | 4,964 | 22.854512% | Not measured |
+| `static-blocked` | 6,518 | 30.009208% | Not measured |
 | Total | 21,720 | 100% | |
 
-The 69 exact compile diagnostics are the 32 in the
+The 282 exact compile rejections are the 245 in the
 [compile diagnostics probe](../../shards/compile-diagnostics/README.md) and
 the 37 [focused class and BCMath checks](../README.md#focused-checks-on-the-six-additions).
-[Pull request 351](https://github.com/nWidart/phpc/pull/351) checks the 213
-from the 41-report snapshot. The 36 preview-only cases came from the
-[26-report snapshot](../README.md#twenty-six-report-snapshot). The 11
-probed relocations are in the
-[filename length probe](../../shards/path-identity/README.md) and the
-focused checks. The literal ownership case is in its
-[own diagnostic](../../shards/literal-ownership/README.md).
+The 36 preview-only cases came from the
+[26-report snapshot](../README.md#twenty-six-report-snapshot). The 11 probed
+relocations are in the [filename length probe](../../shards/path-identity/README.md)
+and the focused checks. The literal ownership case has its
+[own diagnostic](../../shards/literal-ownership/README.md). The pending
+results are in the READMEs of `zend-bugs-low`, `zend-bugs-high`,
+`strings-extra`, `array-extra`, `zend-gh-issues`, `zend-direct-f-z` and
+`zend-type-declarations` under [shards](../../shards/).
 
-Tiers follow the [candidate inventory](../candidates/README.md#tiers).
-The snapshot splits `review` by its most environment-dependent flag and
-`blocked` by its most expensive blocker.
+### Static tiers are heuristics
+
+The `static-` classes reuse the [candidate tiers](../candidates/README.md#tiers).
+They come from file text alone and can be wrong in either direction. For
+example, `Zend/tests/bug40236.phpt` is `static-blocked` by
+`extension:readline`, yet its SKIPIF skips when readline **is** loaded. A
+`ready` path can likewise fail or skip. Every figure derived from these
+tiers is a conditional scenario, not a bound.
+
+The snapshot splits `static-review` by its most environment-dependent flag
+and `static-blocked` by its most expensive blocker category.
 
 | Review flag | Paths | Blocker category | Paths |
 | --- | ---: | --- | ---: |
@@ -132,59 +148,49 @@ The snapshot splits `review` by its most environment-dependent flag and
 - `sapi`: SAPIs other than the CLI and the web request sections `POST`,
   `GET`, `COOKIE`, `EXPECTHEADERS`, `CGI` and `PHPDBG`.
 - `service`: database, LDAP, SNMP and IMAP extensions that need a server.
-- `platform`: `com_dotnet`, which is Windows only.
+- `platform`: `com_dotnet` by suite or declared requirement.
 - `test-extension`: `zend_test`, `dl_test` and the skeleton.
 - `library-extension`: every other extension outside the full SDK.
 
-## Limits under current rules
+## Bounds, reported limits and scenarios
 
-Current rules mean the census scoring, the [driver](../../phpt.py) and the
-full SDK profile stay as they are. The compiler may improve.
+The snapshot separates three kinds of figure.
 
-| Limit | Paths | Share |
-| --- | ---: | ---: |
-| Strict passes now | 4,882 | 22.476980% |
-| Compile diagnostics, certified and pending | 330 | 1.519337% |
-| Driver refusals, pending | 5 | 0.023020% |
-| Blocked by the driver or SDK | 6,518 | 30.009208% |
-| **Strict ceiling** | **14,867** | **68.448435%** |
-| Estimated compile diagnostics among 601 flagged open paths | 451 | 2.076427% |
-| **Estimated strict ceiling** | **14,416** | **66.372007%** |
+| Kind | Figure | Paths | Share | Depends on |
+| --- | --- | ---: | ---: | --- |
+| `bound` | Strict passes now | 4,882 | 22.476980% | Linux certificate |
+| `bound` | Strict maximum | 21,402 | 98.535912% | 318 certified compile rejections and the census rule that a rejection earns no strict credit |
+| `reported` | Strict maximum | 21,322 | 98.167587% | Also 75 local compile rejections and 5 refusals by the current driver, not yet certified on Linux |
+| `scenario` | Static blocked paths stay unmeasurable | 14,804 | 68.158379% | Reported maximum less all 6,518 `static-blocked` paths |
+| `scenario` | Also apply the compile signal to open paths | 14,422 | 66.399632% | Less 382 expected rejections among 510 flagged `static-ready` and `static-review` paths |
+| `scenario` | Compile signal only | 20,928 | 96.353591% | Reported maximum less 394 expected rejections among 525 flagged unmeasured paths |
+| `scenario` | Compile signal, without `com_dotnet` | 20,891 | 96.183241% | Also less the 37 `platform` paths |
 
-The ceiling is an upper bound. It assumes every ready and review path
-passes. Many network, process and stdio tests will skip or depend on the
-host in a hermetic run.
+Only the `bound` rows are rigorous. A driver change could remove the five
+refusals, and #339 examines them. The scenarios assume every remaining path
+passes, so they are optimistic about review paths and depend on static
+tiers that can misclassify.
 
 The compile signal flags a PHPT whose whole expectation consists of
 diagnostics ending in a fatal or parse error, other than uncaught exceptions
 and resource limits. On the 5,222 certified paths it flagged 424. Those
 include 318 of the 319 harness errors. The missed case is the
 `__halt_compiler()` payload. The other 106 flagged paths passed, mostly
-classes linked at run time. The estimate scales the 601 open flags by the
+classes linked at run time. The scenarios scale each flagged count by the
 observed precision of 318/424.
 
-Beyond current rules, the strict definition still caps coverage:
+No exclusion counts as verification. Compile rejections, SAPI tests,
+out-of-profile extensions and Windows-only tests need their own evidence
+columns. Report them beside strict coverage and never fold them into it.
+An extension or SAPI outside the full SDK requires a different SDK. Its
+results form a new profile. Never add percentages across profiles.
 
-- The 330 known compile rejections can never execute a VM program. Even if
-  every other path passed, strict coverage would stop at 21,390
-  (98.480663%). With the estimated 451, the cap is about 20,902 (96.233886%).
-- The 37 `com_dotnet` paths cannot pass on Linux. A Linux certificate
-  therefore also stops at 21,353 (98.310313%) or less.
-- `sapi` paths test a SAPI rather than a program. phpc builds CLI programs,
-  so these 546 paths need stock-only evidence or new phpc targets.
-- An extension or SAPI outside the full SDK requires a different SDK. Its
-  results form a new profile. Never add percentages across profiles.
+## Static unlock order
 
-Reaching 100% therefore needs strict passes plus separately reported
-evidence classes: verified compile diagnostics, out-of-profile results and
-justified exclusions. Keep each class in its own column and never fold it
-into strict coverage.
-
-## Unlock order
-
-Each blocked path belongs to its most expensive category. Removing the
-categories from cheapest to most expensive makes paths reviewable in this
-order. `Sole` counts paths blocked by that category alone.
+Each `static-blocked` path belongs to its most expensive category. Removing
+the categories from cheapest to most expensive would make paths reviewable
+in this order, if the static reasons are right. `Sole` counts paths blocked
+by that category alone.
 
 | Category | Primary | Sole | Cumulative |
 | --- | ---: | ---: | ---: |
@@ -210,34 +216,36 @@ The snapshot lists every single-reason blocker. The largest are
 
 The 19 assigned batches are the candidate scopes in
 #315 to #318, #324 to #335 and #345 to #347. At up to 160 cases each,
-they leave 4,039 ready or review paths in those scopes. Another 2,901
-ready or review paths sit outside every scope. The follow-ups below
-are independent of those batches and of each other. They are ordered
-by the paths they can affect.
+they leave 4,039 `static-ready` or `static-review` paths in those scopes.
+Another 2,901 sit outside every scope. The follow-ups below are independent
+of those batches and of each other. They are ordered by the paths they can
+affect, which are static estimates.
 
 | # | Follow-up | Paths | Owner | Strict effect |
 | ---: | --- | ---: | --- | --- |
 | 1 | Second review pass over the 19 scopes. Start with `zend-direct-f-z` (427), `dom-extra` (420), `zend-features-a-m` (399), `zend-bugs-high` (368) and `date-extra` (309). | 4,039 | `compatibility/shards/<scope>-2/` | Direct |
-| 2 | Hermetic filesystem fixtures in the driver: per-case scratch directories, `__DIR__` fixtures and includes that move with the bundle. Then review `ext/standard/tests/file/` (772), `streams/` (156) and `dir/` (73). | 2,328 | `compatibility/phpt.py` | Unlocks review |
-| 3 | INI support by family, each checked in run, VM and embedded: OPcache, including `opcache.file_update_protection` (427 alone); Phar (`phar.readonly`, `phar.require_hash`); session; core directives such as `output_handler`, `open_basedir` and `default_charset`. | 1,623 | `compatibility/phpt.py` | Unlocks blocked |
+| 2 | Hermetic filesystem fixtures in the driver: per-case scratch directories, `__DIR__` fixtures and includes that move with the bundle. Then review `ext/standard/tests/file/` (772), `streams/` (156) and `dir/` (73). | 2,328 | `compatibility/phpt.py` | Makes review paths measurable |
+| 3 | INI support by family, each checked in run, VM and embedded: OPcache, including `opcache.file_update_protection` (427 alone); Phar (`phar.readonly`, `phar.require_hash`); session; core directives such as `output_handler`, `open_basedir` and `default_charset`. | 1,623 | `compatibility/phpt.py` | Makes blocked paths measurable |
 | 4 | New scopes for unscoped SDK suites: `opcache-values` (278), `zlib-iconv-pcre` (244), `sqlite-pdo` (201), `fileinfo-exif-shmop` (119), `session-values` (112). | 954 | `compatibility/shards/` | Direct |
-| 5 | Compile diagnostic evidence class: verify the 36 preview-only and 12 pending cases with full transcripts like #351, then report a separate verified count. Use the static signal only to choose cases. | 330 known, about 451 more | `compatibility/shards/compile-diagnostics/` | None by design |
-| 6 | Driver parity with `run-tests.php`: section header grammar, `CONFLICTS` as a scheduling hint, `CAPTURE_STDIO`, `XLEAK`, `REDIRECTTEST` and external expectations. Placeholders remain with #339. | 194 | `compatibility/phpt.py` | Unlocks blocked |
-| 7 | Relocated filename lengths: make printed lengths match the physical path, following #308 and #348. | 26 | compiler | Converts expectation only |
-| 8 | A test-extension profile with `zend_test`, measured separately. | 258 | SDK, new profile | Separate profile |
-| 9 | A broader library-extension profile, starting with `intl`, `soap`, `gd`, `curl`, `zip` and `gmp`. | 2,586 | SDK, new profile | Separate profile |
-| 10 | Service containers for databases, LDAP and SNMP. Record SAPI and Windows paths as justified exclusions or stock-only evidence. | 1,751 | CI | Separate profile or none |
+| 5 | Compile rejection evidence: verify the 36 preview-only and 75 pending cases with full transcripts like #351, then report a separate verified count. Use the static signal only to choose cases. | 111 | `compatibility/shards/compile-diagnostics/` | None by design |
+| 6 | Driver parity with `run-tests.php`: section header grammar, `CONFLICTS` as a scheduling hint, `CAPTURE_STDIO`, `XLEAK`, `REDIRECTTEST` and external expectations. Placeholders remain with #339. | 194 | `compatibility/phpt.py` | Makes blocked paths measurable |
+| 7 | Audit static blockers against SKIPIF logic, such as `bug40236`, before planning around them. | 6,518 | `compatibility/census/candidates/` | Corrects scenarios |
+| 8 | Relocated filename lengths: make printed lengths match the physical path, following #308 and #348. Confirm the cause of each pending expectation-only path first. | Up to 32 | compiler | Converts expectation-only paths |
+| 9 | A test-extension profile with `zend_test`, measured separately. | 258 | SDK, new profile | Separate profile |
+| 10 | A broader library-extension profile, starting with `intl`, `soap`, `gd`, `curl`, `zip` and `gmp`. | 2,586 | SDK, new profile | Separate profile |
+| 11 | Service containers for databases, LDAP and SNMP. Separate evidence columns for SAPI and Windows-only tests. | 1,751 | CI | Separate profile or none |
 
 Follow-up 1 needs no tooling and adds strict passes soonest. Follow-ups 2,
 3 and 6 change the shared driver. Each needs its own controls for stock and
-fallback paths before any selection relies on it. Follow-ups 8 to 10 change
+fallback paths before any selection relies on it. Follow-ups 9 to 11 change
 the SDK or environment. Their results belong in new profiles with their own
 certificates.
 
 ## Limitations
 
 - The tiers, flags and compile signal are static. They cannot see helpers
-  loaded at run time or dynamic calls. Every selection still needs manual review.
+  loaded at run time, dynamic calls or SKIPIF conditions. Every selection
+  still needs manual review.
 - The signal's precision comes from certified Zend and language tests.
   Extension tests may differ.
 - `reported` rows are local macOS results. Linux certification may differ.

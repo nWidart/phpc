@@ -1,234 +1,246 @@
-php-8.4.29 7d70f887545452179c543abf44c97d643498f62d paths 21720 baseline linux 04c870d183691bcde231366b64d76c37806f5be8
-registry selections 41 paths 5222 certified 41 sha256 6e297464668b8c12d762a5b385cc928445455029aa6d20a90e3dc503460cb9f3
-pending manifests 3 paths 463 reported 3
+php-8.4.29 7d70f887545452179c543abf44c97d643498f62d paths 21720
+certificate linux 04c870d183691bcde231366b64d76c37806f5be8 registry 7339e8f4ae7ac97a55ac6b713748094d94d7f099 selections 41 paths 5222
+input baseline sha256 7b12ac369f6b2e9d3c5c55127143fe6053d59edef3696740fee53261e3d90995
+input registry selections 41 sha256 6e297464668b8c12d762a5b385cc928445455029aa6d20a90e3dc503460cb9f3
+input pending array-extra paths 160 sha256 61a787271128900959330202256ec9749de3e3b78e299973fd1915d4dc67700e reported yes
+input pending strings-extra paths 143 sha256 b6b40b3634f1d6b210ff900c2b9f7341914405cd25de0823067749ce828bf6a2 reported yes
+input pending zend-bugs-high paths 160 sha256 a06c02a6c51b09f08017eaadbcf85242055b59ae82f4beec1e45ac5ad32464ce reported yes
+input pending zend-bugs-low paths 160 sha256 6038658dd2f39926006eabfc8c1320c95a642a5822738937042dfa283fe3a1c1 reported yes
+input pending zend-direct-f-z paths 160 sha256 159b7b0cf94249e3e3c1dd7cdf0a6dca7c052ba7c1bf76cf9c4da427b5126360 reported yes
+input pending zend-gh-issues paths 160 sha256 21a11c8a1c416e1f7869a79325bbbb065a1bded7c79b8288b304d0e95c03aeff reported yes
+input pending zend-type-declarations paths 157 sha256 e734cbc72ba2913640a39d5f09352d341c8e51dd2c3fe401eb70619cab6b5e08 reported yes
+input all sha256 7edc8958834e2f2ee2e59f659a7da40d7c4e30a400a4e453718293647b8f6d8b
 path strict-pass 4882 22.476980%
-path expectation-only:relocated-length-probed 11 0.050645%
-path expectation-only:relocated-length-unprobed 9 0.041436%
-path expectation-only:literal-ownership-probed 1 0.004604%
-path harness-error:compile-diagnostic-exact 69 0.317680%
-path harness-error:compile-diagnostic-full-transcript-pending 213 0.980663%
-path harness-error:compile-diagnostic-preview-only 36 0.165746%
-path harness-error:halt-compiler-payload 1 0.004604%
+path certified-expectation-only:relocated-length-probed 11 0.050645%
+path certified-expectation-only:relocated-length-unprobed 9 0.041436%
+path certified-expectation-only:literal-ownership-probed 1 0.004604%
+path certified-harness-error:compile-diagnostic-exact 282 1.298343%
+path certified-harness-error:compile-diagnostic-preview-only 36 0.165746%
+path certified-harness-error:halt-compiler-payload 1 0.004604%
 path registered-uncertified 0 0.000000%
-path pending:pass 440 2.025783%
-path pending:expectation-only 6 0.027624%
-path pending:compile-diagnostic 12 0.055249%
+path pending:pass 1008 4.640884%
+path pending:expectation-only 12 0.055249%
+path pending:compile-diagnostic 75 0.345304%
 path pending:unsupported 5 0.023020%
 path pending:unreported 0 0.000000%
-path ready 4553 20.962247%
-path review:network 497 2.288214%
-path review:process 740 3.406998%
-path review:stdio 50 0.230203%
-path review:filesystem 2031 9.350829%
-path review:include 297 1.367403%
-path review:clock 43 0.197974%
-path review:random 99 0.455801%
-path review:memory 131 0.603131%
-path review:sections 1076 4.953959%
-path blocked:driver-header 39 0.179558%
-path blocked:driver-section 136 0.626151%
-path blocked:driver-parse 19 0.087477%
-path blocked:env 55 0.253223%
-path blocked:ini 1674 7.707182%
-path blocked:test-extension 258 1.187845%
-path blocked:library-extension 2586 11.906077%
-path blocked:sapi 546 2.513812%
-path blocked:service 1168 5.377532%
-path blocked:platform 37 0.170350%
-limit strict-now 4882 22.476980%
-limit excluded-compile-diagnostic 330
-limit excluded-unsupported 5
-limit excluded-blocked 6518
-limit ceiling-current-rules 14867 68.448435%
-limit compile-signal certified 424 baseline 424 rejections 318 missed 1
-limit compile-signal-open 601 expected-rejections 451
-limit ceiling-estimated 14416 66.372007%
-unlock category driver-header primary 39 sole 39 cumulative 39
-unlock category driver-section primary 136 sole 136 cumulative 175
-unlock category driver-parse primary 19 sole 19 cumulative 194
-unlock category env primary 55 sole 55 cumulative 249
-unlock category ini primary 1674 sole 1623 cumulative 1923
-unlock category test-extension primary 258 sole 183 cumulative 2181
-unlock category library-extension primary 2586 sole 2138 cumulative 4767
-unlock category sapi primary 546 sole 301 cumulative 5313
-unlock category service primary 1168 sole 1041 cumulative 6481
-unlock category platform primary 37 sole 34 cumulative 6518
-unlock reason extension:intl library-extension sole 577
-unlock reason extension:mysqli service sole 449
-unlock reason ini:INI_directive_opcache.file_update_protection ini sole 427
-unlock reason extension:soap library-extension sole 361
-unlock reason extension:gd library-extension sole 335
-unlock reason extension:zend_test test-extension sole 178
-unlock reason ini:INI_directive_phar.readonly ini sole 178
-unlock reason extension:pdo_mysql service sole 167
-unlock reason extension:curl library-extension sole 164
-unlock reason ini:INI_directive_phar.require_hash ini sole 155
-unlock reason sapi:fpm sapi sole 145
-unlock reason extension:zip library-extension sole 128
-unlock reason extension:ldap service sole 124
-unlock reason unsupported-section:CONFLICTS driver-section sole 112
-unlock reason extension:gmp library-extension sole 103
-unlock reason extension:pgsql service sole 96
-unlock reason ini:JIT_conflicts_with_file_cache_mode ini sole 91
-unlock reason extension:xsl library-extension sole 85
-unlock reason ini:INI_directive_output_handler ini sole 73
-unlock reason ini:INI_directive_open_basedir ini sole 69
-unlock reason extension:ftp library-extension sole 65
-unlock reason extension:pdo_pgsql service sole 65
-unlock reason ini:INI_directive_opcache.opt_debug_level ini sole 61
-unlock reason ini:INI_directive_opcache.preload ini sole 61
-unlock reason extension:odbc service sole 52
-unlock reason extension:calendar library-extension sole 49
-unlock reason extension:tidy library-extension sole 47
-unlock reason extension:dba library-extension sole 44
-unlock reason ini:INI_directive_default_charset ini sole 39
-unlock reason ini:INI_directive_bcmath.scale ini sole 38
-unlock reason ini:INI_directive_session.use_cookies ini sole 38
-unlock reason extension:snmp service sole 37
-unlock reason extension:com_dotnet platform sole 34
-unlock reason extension:sodium library-extension sole 34
-unlock reason extension:readline library-extension sole 33
-unlock reason ini:INI_directive_sendmail_path ini sole 30
-unlock reason extension:enchant library-extension sole 29
-unlock reason extension:pdo_dblib service sole 28
-unlock reason ini:INI_directive_session.name ini sole 28
-unlock reason env:ENV_variable_XML_FILE env sole 26
-unlock reason extension:bz2 library-extension sole 26
-unlock reason ini:INI_directive_session.save_path ini sole 23
-unlock reason unsupported-section:heredoc driver-header sole 22
-unlock reason sapi:apache2handler sapi sole 20
-unlock reason extension:gettext library-extension sole 19
-unlock reason extension:pdo_odbc service sole 19
-unlock reason ini:INI_directive_opcache.jit_buffer_size ini sole 19
-unlock reason unsupported-section:CAPTURE_STDIO driver-section sole 19
-unlock reason ini:INI_directive_include_path ini sole 18
-unlock reason driver:unknown_EXPECTF_placeholder driver-parse sole 17
-unlock reason ini:INI_memory_limit_outside_1_byte_to_256_MiB ini sole 17
-unlock reason unsupported-section:POST sapi sole 16
-unlock reason ini:INI_directive_assert.active ini sole 15
-unlock reason ini:INI_directive_session.use_strict_mode ini sole 15
-unlock reason sapi:cgi sapi sole 15
-unlock reason extension:ffi library-extension sole 14
-unlock reason extension:sysvshm library-extension sole 14
-unlock reason ini:INI_directive_register_argc_argv ini sole 13
-unlock reason ini:INI_directive_pcre.jit ini sole 11
-unlock reason ini:INI_directive_iconv.internal_charset ini sole 9
-unlock reason ini:INI_directive_session.gc_probability ini sole 9
-unlock reason unsupported-section:EXPECTHEADERS sapi sole 9
-unlock reason env:ENV_variable_SCRIPT_NAME env sole 8
-unlock reason extension:sysvmsg library-extension sole 8
-unlock reason ini:INI_directive_browscap ini sole 8
-unlock reason ini:VM_requires_opcache.enable_cli=1 ini sole 8
-unlock reason ini:INI_directive_SMTP ini sole 7
-unlock reason ini:INI_directive_mbstring.http_output_conv_mimetypes ini sole 7
-unlock reason ini:INI_directive_mbstring.language ini sole 7
-unlock reason ini:INI_directive_output_buffering ini sole 7
-unlock reason ini:INI_directive_date.timezone ini sole 6
-unlock reason ini:INI_directive_opcache.file_cache ini sole 6
-unlock reason ini:INI_directive_opcache.file_cache_only ini sole 6
-unlock reason ini:INI_directive_opcache.interned_strings_buffer ini sole 6
-unlock reason ini:INI_directive_session.use_trans_sid ini sole 6
-unlock reason env:ENV_variable_USE_ZEND_ALLOC env sole 5
-unlock reason ini:INI_directive_session.serialize_handler ini sole 5
-unlock reason ini:INI_directive_arg_separator.input ini sole 4
-unlock reason ini:INI_directive_error_reporting ini sole 4
-unlock reason ini:INI_directive_input_encoding ini sole 4
-unlock reason ini:INI_directive_opcache.record_warnings ini sole 4
-unlock reason ini:INI_directive_pcre.backtrack_limit ini sole 4
-unlock reason ini:INI_directive_session.cookie_lifetime ini sole 4
-unlock reason ini:VM_requires_opcache.enable=1 ini sole 4
-unlock reason unsupported-section:GET sapi sole 4
-unlock reason env:ENV_variable_HTTP_ACCEPT_ENCODING env sole 3
-unlock reason ini:INI_directive_default_socket_timeout ini sole 3
-unlock reason ini:INI_directive_display_errors ini sole 3
-unlock reason ini:INI_directive_enable_dl ini sole 3
-unlock reason ini:INI_directive_mbstring.strict_detection ini sole 3
-unlock reason ini:INI_directive_opcache.protect_memory ini sole 3
-unlock reason ini:INI_directive_session.sid_length ini sole 3
-unlock reason unsupported-section:c driver-header sole 3
-unlock reason driver:expected_--TEST--_first driver-parse sole 2
-unlock reason env:ENV_variable_LC_ALL env sole 2
-unlock reason env:ENV_variable_OPENSSL_CONF env sole 2
-unlock reason extension:dl_test test-extension sole 2
-unlock reason ini:INI_directive_auto_globals_jit ini sole 2
-unlock reason ini:INI_directive_filter.default ini sole 2
-unlock reason ini:INI_directive_implicit_flush ini sole 2
-unlock reason ini:INI_directive_max_input_vars ini sole 2
-unlock reason ini:INI_directive_mbstring.internal_encoding ini sole 2
-unlock reason ini:INI_directive_memory_hard_limit_percent ini sole 2
-unlock reason ini:INI_directive_opcache.blacklist_filename ini sole 2
-unlock reason ini:INI_directive_opcache.fast_shutdown ini sole 2
-unlock reason ini:INI_directive_opcache.log_verbosity_level ini sole 2
-unlock reason ini:INI_directive_phar.cache_list ini sole 2
-unlock reason ini:INI_directive_session.save_handler ini sole 2
-unlock reason ini:INI_directive_session.upload_progress.freq ini sole 2
-unlock reason ini:INI_directive_session.use_only_cookies ini sole 2
-unlock reason ini:INI_directive_sys_temp_dir ini sole 2
-unlock reason sapi:phpdbg sapi sole 2
-unlock reason unsupported-section:CGI sapi sole 2
-unlock reason unsupported-section:COOKIE sapi sole 2
-unlock reason unsupported-section:PHPDBG sapi sole 2
-unlock reason unsupported-section:resource driver-header sole 2
-unlock reason env:ENV_variable_F env sole 1
-unlock reason env:ENV_variable_FOO env sole 1
-unlock reason env:ENV_variable_HTTP_X_FORWARDED_FOR env sole 1
-unlock reason env:ENV_variable_LC_CTYPE env sole 1
-unlock reason env:ENV_variable_PATH env sole 1
-unlock reason env:ENV_variable_PHP_CLI_SERVER_WORKERS env sole 1
-unlock reason env:ENV_variable_PHP_DL_TEST_USE_OLD_REGISTER_INI_ENTRIES env sole 1
-unlock reason env:ENV_variable_PHP_DL_TEST_USE_REGISTER_FUNCTIONS_DIRECTLY env sole 1
-unlock reason env:ENV_variable_TZ env sole 1
-unlock reason extension:imap service sole 1
-unlock reason extension:pdo_firebird service sole 1
-unlock reason extension:sysvsem library-extension sole 1
-unlock reason ini:INI_directive_ary_a ini sole 1
-unlock reason ini:INI_directive_auto_detect_line_endings ini sole 1
-unlock reason ini:INI_directive_error_log ini sole 1
-unlock reason ini:INI_directive_from ini sole 1
-unlock reason ini:INI_directive_ignore_user_abort ini sole 1
-unlock reason ini:INI_directive_log_errors ini sole 1
-unlock reason ini:INI_directive_magic_quotes_gpc ini sole 1
-unlock reason ini:INI_directive_mbstring.http_input ini sole 1
-unlock reason ini:INI_directive_mbstring.regex_retry_limit ini sole 1
-unlock reason ini:INI_directive_opcache.enabled ini sole 1
-unlock reason ini:INI_directive_opcache.jit_debug ini sole 1
-unlock reason ini:INI_directive_opcache.jit_hot_loop ini sole 1
-unlock reason ini:INI_directive_opcache.max_wasted_percentage ini sole 1
-unlock reason ini:INI_directive_opcache.memory_consumption ini sole 1
-unlock reason ini:INI_directive_opcache.revalidate_freq ini sole 1
-unlock reason ini:INI_directive_opcache.validate_timestamps ini sole 1
-unlock reason ini:INI_directive_output_encoding ini sole 1
-unlock reason ini:INI_directive_pcre.recursion_limit ini sole 1
-unlock reason ini:INI_directive_serialize_precisiion ini sole 1
-unlock reason ini:INI_directive_session.cache_expire ini sole 1
-unlock reason ini:INI_directive_session.cache_limiter ini sole 1
-unlock reason ini:INI_directive_session.cookie_domain ini sole 1
-unlock reason ini:INI_directive_session.cookie_httponly ini sole 1
-unlock reason ini:INI_directive_session.cookie_path ini sole 1
-unlock reason ini:INI_directive_session.cookie_samesite ini sole 1
-unlock reason ini:INI_directive_session.cookie_secure ini sole 1
-unlock reason ini:INI_directive_session.gc_maxlifetime ini sole 1
-unlock reason ini:INI_directive_session.trans_sid_tags ini sole 1
-unlock reason ini:INI_directive_session.upload_progress.enabled ini sole 1
-unlock reason ini:INI_directive_sqlite3.defensive ini sole 1
-unlock reason ini:INI_directive_sqlite3.extension_dir ini sole 1
-unlock reason ini:INI_directive_user_agent ini sole 1
-unlock reason ini:INI_directive_zlib.output_compression ini sole 1
-unlock reason unsupported-section:EXPECTF_EXTERNAL driver-section sole 1
-unlock reason unsupported-section:EXPECTREGEX_EXTERNAL driver-section sole 1
-unlock reason unsupported-section:EXPECT_EXTERNAL driver-section sole 1
-unlock reason unsupported-section:Milliseconds driver-header sole 1
-unlock reason unsupported-section:POST_RAW sapi sole 1
-unlock reason unsupported-section:REDIRECTTEST driver-section sole 1
-unlock reason unsupported-section:XLEAK driver-section sole 1
+path static-ready 3916 18.029466%
+path static-review:network 497 2.288214%
+path static-review:process 740 3.406998%
+path static-review:stdio 50 0.230203%
+path static-review:filesystem 2031 9.350829%
+path static-review:include 297 1.367403%
+path static-review:clock 43 0.197974%
+path static-review:random 99 0.455801%
+path static-review:memory 131 0.603131%
+path static-review:sections 1076 4.953959%
+path static-blocked:driver-header 39 0.179558%
+path static-blocked:driver-section 136 0.626151%
+path static-blocked:driver-parse 19 0.087477%
+path static-blocked:env 55 0.253223%
+path static-blocked:ini 1674 7.707182%
+path static-blocked:test-extension 258 1.187845%
+path static-blocked:library-extension 2586 11.906077%
+path static-blocked:sapi 546 2.513812%
+path static-blocked:service 1168 5.377532%
+path static-blocked:platform 37 0.170350%
+bound strict-now 4882 22.476980%
+bound certified-compile-rejections 318
+bound strict-max 21402 98.535912%
+reported compile-rejections 75
+reported driver-refusals 5
+reported strict-max 21322 98.167587%
+scenario compile-signal certified 424 baseline 424 rejections 318 missed 1
+scenario compile-signal-unmeasured 525 static-open 510 expected-rejections 394 static-open-expected 382
+scenario strict-max-if-static-blocked-stay 14804 68.158379%
+scenario strict-max-if-static-blocked-stay-and-signal 14422 66.399632%
+scenario strict-max-if-signal 20928 96.353591%
+scenario strict-max-if-signal-without-platform 20891 96.183241%
+static-unlock category driver-header primary 39 sole 39 cumulative 39
+static-unlock category driver-section primary 136 sole 136 cumulative 175
+static-unlock category driver-parse primary 19 sole 19 cumulative 194
+static-unlock category env primary 55 sole 55 cumulative 249
+static-unlock category ini primary 1674 sole 1623 cumulative 1923
+static-unlock category test-extension primary 258 sole 183 cumulative 2181
+static-unlock category library-extension primary 2586 sole 2138 cumulative 4767
+static-unlock category sapi primary 546 sole 301 cumulative 5313
+static-unlock category service primary 1168 sole 1041 cumulative 6481
+static-unlock category platform primary 37 sole 34 cumulative 6518
+static-unlock reason extension:intl library-extension sole 577
+static-unlock reason extension:mysqli service sole 449
+static-unlock reason ini:INI_directive_opcache.file_update_protection ini sole 427
+static-unlock reason extension:soap library-extension sole 361
+static-unlock reason extension:gd library-extension sole 335
+static-unlock reason extension:zend_test test-extension sole 178
+static-unlock reason ini:INI_directive_phar.readonly ini sole 178
+static-unlock reason extension:pdo_mysql service sole 167
+static-unlock reason extension:curl library-extension sole 164
+static-unlock reason ini:INI_directive_phar.require_hash ini sole 155
+static-unlock reason sapi:fpm sapi sole 145
+static-unlock reason extension:zip library-extension sole 128
+static-unlock reason extension:ldap service sole 124
+static-unlock reason unsupported-section:CONFLICTS driver-section sole 112
+static-unlock reason extension:gmp library-extension sole 103
+static-unlock reason extension:pgsql service sole 96
+static-unlock reason ini:JIT_conflicts_with_file_cache_mode ini sole 91
+static-unlock reason extension:xsl library-extension sole 85
+static-unlock reason ini:INI_directive_output_handler ini sole 73
+static-unlock reason ini:INI_directive_open_basedir ini sole 69
+static-unlock reason extension:ftp library-extension sole 65
+static-unlock reason extension:pdo_pgsql service sole 65
+static-unlock reason ini:INI_directive_opcache.opt_debug_level ini sole 61
+static-unlock reason ini:INI_directive_opcache.preload ini sole 61
+static-unlock reason extension:odbc service sole 52
+static-unlock reason extension:calendar library-extension sole 49
+static-unlock reason extension:tidy library-extension sole 47
+static-unlock reason extension:dba library-extension sole 44
+static-unlock reason ini:INI_directive_default_charset ini sole 39
+static-unlock reason ini:INI_directive_bcmath.scale ini sole 38
+static-unlock reason ini:INI_directive_session.use_cookies ini sole 38
+static-unlock reason extension:snmp service sole 37
+static-unlock reason extension:com_dotnet platform sole 34
+static-unlock reason extension:sodium library-extension sole 34
+static-unlock reason extension:readline library-extension sole 33
+static-unlock reason ini:INI_directive_sendmail_path ini sole 30
+static-unlock reason extension:enchant library-extension sole 29
+static-unlock reason extension:pdo_dblib service sole 28
+static-unlock reason ini:INI_directive_session.name ini sole 28
+static-unlock reason env:ENV_variable_XML_FILE env sole 26
+static-unlock reason extension:bz2 library-extension sole 26
+static-unlock reason ini:INI_directive_session.save_path ini sole 23
+static-unlock reason unsupported-section:heredoc driver-header sole 22
+static-unlock reason sapi:apache2handler sapi sole 20
+static-unlock reason extension:gettext library-extension sole 19
+static-unlock reason extension:pdo_odbc service sole 19
+static-unlock reason ini:INI_directive_opcache.jit_buffer_size ini sole 19
+static-unlock reason unsupported-section:CAPTURE_STDIO driver-section sole 19
+static-unlock reason ini:INI_directive_include_path ini sole 18
+static-unlock reason driver:unknown_EXPECTF_placeholder driver-parse sole 17
+static-unlock reason ini:INI_memory_limit_outside_1_byte_to_256_MiB ini sole 17
+static-unlock reason unsupported-section:POST sapi sole 16
+static-unlock reason ini:INI_directive_assert.active ini sole 15
+static-unlock reason ini:INI_directive_session.use_strict_mode ini sole 15
+static-unlock reason sapi:cgi sapi sole 15
+static-unlock reason extension:ffi library-extension sole 14
+static-unlock reason extension:sysvshm library-extension sole 14
+static-unlock reason ini:INI_directive_register_argc_argv ini sole 13
+static-unlock reason ini:INI_directive_pcre.jit ini sole 11
+static-unlock reason ini:INI_directive_iconv.internal_charset ini sole 9
+static-unlock reason ini:INI_directive_session.gc_probability ini sole 9
+static-unlock reason unsupported-section:EXPECTHEADERS sapi sole 9
+static-unlock reason env:ENV_variable_SCRIPT_NAME env sole 8
+static-unlock reason extension:sysvmsg library-extension sole 8
+static-unlock reason ini:INI_directive_browscap ini sole 8
+static-unlock reason ini:VM_requires_opcache.enable_cli=1 ini sole 8
+static-unlock reason ini:INI_directive_SMTP ini sole 7
+static-unlock reason ini:INI_directive_mbstring.http_output_conv_mimetypes ini sole 7
+static-unlock reason ini:INI_directive_mbstring.language ini sole 7
+static-unlock reason ini:INI_directive_output_buffering ini sole 7
+static-unlock reason ini:INI_directive_date.timezone ini sole 6
+static-unlock reason ini:INI_directive_opcache.file_cache ini sole 6
+static-unlock reason ini:INI_directive_opcache.file_cache_only ini sole 6
+static-unlock reason ini:INI_directive_opcache.interned_strings_buffer ini sole 6
+static-unlock reason ini:INI_directive_session.use_trans_sid ini sole 6
+static-unlock reason env:ENV_variable_USE_ZEND_ALLOC env sole 5
+static-unlock reason ini:INI_directive_session.serialize_handler ini sole 5
+static-unlock reason ini:INI_directive_arg_separator.input ini sole 4
+static-unlock reason ini:INI_directive_error_reporting ini sole 4
+static-unlock reason ini:INI_directive_input_encoding ini sole 4
+static-unlock reason ini:INI_directive_opcache.record_warnings ini sole 4
+static-unlock reason ini:INI_directive_pcre.backtrack_limit ini sole 4
+static-unlock reason ini:INI_directive_session.cookie_lifetime ini sole 4
+static-unlock reason ini:VM_requires_opcache.enable=1 ini sole 4
+static-unlock reason unsupported-section:GET sapi sole 4
+static-unlock reason env:ENV_variable_HTTP_ACCEPT_ENCODING env sole 3
+static-unlock reason ini:INI_directive_default_socket_timeout ini sole 3
+static-unlock reason ini:INI_directive_display_errors ini sole 3
+static-unlock reason ini:INI_directive_enable_dl ini sole 3
+static-unlock reason ini:INI_directive_mbstring.strict_detection ini sole 3
+static-unlock reason ini:INI_directive_opcache.protect_memory ini sole 3
+static-unlock reason ini:INI_directive_session.sid_length ini sole 3
+static-unlock reason unsupported-section:c driver-header sole 3
+static-unlock reason driver:expected_--TEST--_first driver-parse sole 2
+static-unlock reason env:ENV_variable_LC_ALL env sole 2
+static-unlock reason env:ENV_variable_OPENSSL_CONF env sole 2
+static-unlock reason extension:dl_test test-extension sole 2
+static-unlock reason ini:INI_directive_auto_globals_jit ini sole 2
+static-unlock reason ini:INI_directive_filter.default ini sole 2
+static-unlock reason ini:INI_directive_implicit_flush ini sole 2
+static-unlock reason ini:INI_directive_max_input_vars ini sole 2
+static-unlock reason ini:INI_directive_mbstring.internal_encoding ini sole 2
+static-unlock reason ini:INI_directive_memory_hard_limit_percent ini sole 2
+static-unlock reason ini:INI_directive_opcache.blacklist_filename ini sole 2
+static-unlock reason ini:INI_directive_opcache.fast_shutdown ini sole 2
+static-unlock reason ini:INI_directive_opcache.log_verbosity_level ini sole 2
+static-unlock reason ini:INI_directive_phar.cache_list ini sole 2
+static-unlock reason ini:INI_directive_session.save_handler ini sole 2
+static-unlock reason ini:INI_directive_session.upload_progress.freq ini sole 2
+static-unlock reason ini:INI_directive_session.use_only_cookies ini sole 2
+static-unlock reason ini:INI_directive_sys_temp_dir ini sole 2
+static-unlock reason sapi:phpdbg sapi sole 2
+static-unlock reason unsupported-section:CGI sapi sole 2
+static-unlock reason unsupported-section:COOKIE sapi sole 2
+static-unlock reason unsupported-section:PHPDBG sapi sole 2
+static-unlock reason unsupported-section:resource driver-header sole 2
+static-unlock reason env:ENV_variable_F env sole 1
+static-unlock reason env:ENV_variable_FOO env sole 1
+static-unlock reason env:ENV_variable_HTTP_X_FORWARDED_FOR env sole 1
+static-unlock reason env:ENV_variable_LC_CTYPE env sole 1
+static-unlock reason env:ENV_variable_PATH env sole 1
+static-unlock reason env:ENV_variable_PHP_CLI_SERVER_WORKERS env sole 1
+static-unlock reason env:ENV_variable_PHP_DL_TEST_USE_OLD_REGISTER_INI_ENTRIES env sole 1
+static-unlock reason env:ENV_variable_PHP_DL_TEST_USE_REGISTER_FUNCTIONS_DIRECTLY env sole 1
+static-unlock reason env:ENV_variable_TZ env sole 1
+static-unlock reason extension:imap service sole 1
+static-unlock reason extension:pdo_firebird service sole 1
+static-unlock reason extension:sysvsem library-extension sole 1
+static-unlock reason ini:INI_directive_ary_a ini sole 1
+static-unlock reason ini:INI_directive_auto_detect_line_endings ini sole 1
+static-unlock reason ini:INI_directive_error_log ini sole 1
+static-unlock reason ini:INI_directive_from ini sole 1
+static-unlock reason ini:INI_directive_ignore_user_abort ini sole 1
+static-unlock reason ini:INI_directive_log_errors ini sole 1
+static-unlock reason ini:INI_directive_magic_quotes_gpc ini sole 1
+static-unlock reason ini:INI_directive_mbstring.http_input ini sole 1
+static-unlock reason ini:INI_directive_mbstring.regex_retry_limit ini sole 1
+static-unlock reason ini:INI_directive_opcache.enabled ini sole 1
+static-unlock reason ini:INI_directive_opcache.jit_debug ini sole 1
+static-unlock reason ini:INI_directive_opcache.jit_hot_loop ini sole 1
+static-unlock reason ini:INI_directive_opcache.max_wasted_percentage ini sole 1
+static-unlock reason ini:INI_directive_opcache.memory_consumption ini sole 1
+static-unlock reason ini:INI_directive_opcache.revalidate_freq ini sole 1
+static-unlock reason ini:INI_directive_opcache.validate_timestamps ini sole 1
+static-unlock reason ini:INI_directive_output_encoding ini sole 1
+static-unlock reason ini:INI_directive_pcre.recursion_limit ini sole 1
+static-unlock reason ini:INI_directive_serialize_precisiion ini sole 1
+static-unlock reason ini:INI_directive_session.cache_expire ini sole 1
+static-unlock reason ini:INI_directive_session.cache_limiter ini sole 1
+static-unlock reason ini:INI_directive_session.cookie_domain ini sole 1
+static-unlock reason ini:INI_directive_session.cookie_httponly ini sole 1
+static-unlock reason ini:INI_directive_session.cookie_path ini sole 1
+static-unlock reason ini:INI_directive_session.cookie_samesite ini sole 1
+static-unlock reason ini:INI_directive_session.cookie_secure ini sole 1
+static-unlock reason ini:INI_directive_session.gc_maxlifetime ini sole 1
+static-unlock reason ini:INI_directive_session.trans_sid_tags ini sole 1
+static-unlock reason ini:INI_directive_session.upload_progress.enabled ini sole 1
+static-unlock reason ini:INI_directive_sqlite3.defensive ini sole 1
+static-unlock reason ini:INI_directive_sqlite3.extension_dir ini sole 1
+static-unlock reason ini:INI_directive_user_agent ini sole 1
+static-unlock reason ini:INI_directive_zlib.output_compression ini sole 1
+static-unlock reason unsupported-section:EXPECTF_EXTERNAL driver-section sole 1
+static-unlock reason unsupported-section:EXPECTREGEX_EXTERNAL driver-section sole 1
+static-unlock reason unsupported-section:EXPECT_EXTERNAL driver-section sole 1
+static-unlock reason unsupported-section:Milliseconds driver-header sole 1
+static-unlock reason unsupported-section:POST_RAW sapi sole 1
+static-unlock reason unsupported-section:REDIRECTTEST driver-section sole 1
+static-unlock reason unsupported-section:XLEAK driver-section sole 1
 scope zend-bugs-low pinned 160 ready 191 review 30 blocked 3 residual 221
 scope zend-bugs-high pinned 160 ready 310 review 58 blocked 7 residual 368
-scope array-extra pinned 0 ready 282 review 128 blocked 33 residual 250
+scope array-extra pinned 160 ready 122 review 128 blocked 33 residual 250
 scope strings-extra pinned 143 ready 9 review 158 blocked 29 residual 150
-scope zend-gh-issues pinned 0 ready 170 review 27 blocked 10 residual 37
+scope zend-gh-issues pinned 160 ready 10 review 27 blocked 10 residual 37
 scope zend-direct-a-e pinned 0 ready 225 review 58 blocked 5 residual 123
-scope zend-direct-f-z pinned 0 ready 380 review 207 blocked 18 residual 427
-scope zend-type-declarations pinned 0 ready 303 review 20 blocked 3 residual 163
+scope zend-direct-f-z pinned 160 ready 220 review 207 blocked 18 residual 427
+scope zend-type-declarations pinned 157 ready 146 review 20 blocked 3 residual 163
 scope zend-features-a-m pinned 0 ready 457 review 102 blocked 14 residual 399
 scope zend-features-n-z pinned 0 ready 374 review 37 blocked 41 residual 251
 scope php-language pinned 0 ready 147 review 128 blocked 152 residual 115
@@ -273,7 +285,7 @@ unscoped ext/standard/tests/directory/ ready 2 review 3 signal 0 process 1 secti
 unscoped ext/standard/tests/hrtime/ ready 0 review 2 signal 0 clock 2
 unscoped ext/standard/tests/ini_info/ ready 0 review 2 signal 0 process 2
 unscoped ext/standard/tests/mail/ ready 0 review 2 signal 0 network 2
-suite Zend paths 5086 certified 1716 uncertified 0 pending 320 ready 2410 review 539 blocked 101
+suite Zend paths 5086 certified 1716 uncertified 0 pending 797 ready 1933 review 539 blocked 101
 suite ext/bcmath paths 169 certified 117 uncertified 0 pending 0 ready 5 review 9 blocked 38
 suite ext/bz2 paths 27 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 27
 suite ext/calendar paths 54 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 54
@@ -330,7 +342,7 @@ suite ext/sockets paths 112 certified 0 uncertified 0 pending 0 ready 1 review 1
 suite ext/sodium paths 32 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 32
 suite ext/spl paths 783 certified 420 uncertified 0 pending 0 ready 184 review 158 blocked 21
 suite ext/sqlite3 paths 100 certified 27 uncertified 0 pending 0 ready 5 review 62 blocked 6
-suite ext/standard paths 3883 certified 977 uncertified 0 pending 143 ready 614 review 1785 blocked 364
+suite ext/standard paths 3883 certified 977 uncertified 0 pending 303 ready 454 review 1785 blocked 364
 suite ext/sysvmsg paths 8 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 8
 suite ext/sysvsem paths 2 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 2
 suite ext/sysvshm paths 15 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 15
