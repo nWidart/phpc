@@ -1,8 +1,6 @@
 # Application baseline: Laravel, Symfony and WordPress against stock PHP
 
-**Result:** None yet. This directory holds the harness and methodology only. No timing from it has been published.\
-**Setup:** macOS or Linux with Python 3.9+, the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/), a phpc build and the pinned inputs below.\
-**Status:** Harness. A coordinator-controlled quiet run will produce the first report.
+This page describes a benchmark harness, not a report. No timing from it has been published yet. A quiet run controlled by the coordinator will produce the first report as a separate page. Run it on macOS or Linux with Python 3.9+, the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/), a phpc build and the pinned inputs below.
 
 The [runner](run.py) sends the same offline requests to three framework fixtures under stock PHP and under a moved `phpc build --composer`. It checks every response before it times anything. It separates cold process latency from warm in-process request latency and writes raw samples to a private JSON file.
 
