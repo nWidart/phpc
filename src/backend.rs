@@ -205,10 +205,10 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
                         continue;
                     }
                     function_guard = true;
-                    let bytes: String = name.bytes().map(|b| format!("\\x{b:02x}")).collect();
+                    let key = key_id(&mut fields, name);
                     writeln!(
                         guards,
-                        r#"    if (!phpc_bound(ZEND_STRL("{bytes}"), ZEND_STRL("{namespace}\\phpc_native_{id}"))) goto fallback;"#
+                        r#"    if (!phpc_bound(phpc_keys[{key}], ZEND_STRL("{namespace}\\phpc_native_{id}"))) goto fallback;"#
                     )?;
                 }
                 emit_kernel(&mut kernels, i, kernel, body, &guards, &mut fields)?;
