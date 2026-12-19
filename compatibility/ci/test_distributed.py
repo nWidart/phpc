@@ -94,7 +94,7 @@ class DistributedTests(unittest.TestCase):
                 self.fixture.inputs["zend-calls"][0].update(self.fixture.rejection("wrong", "Fatal", 1))
             self.raw = self.fixture.reports()
             batches = self.batches()
-            for private in ("/private", "/tmp/", "reason", "stdout", "stderr", "stock_exit"):
+            for private in ("/private/", "/tmp/", "reason", "stdout", "stderr", "stock_exit"):
                 self.assertNotIn(private, json.dumps(batches))
             result, history = dist.merge(".", self.candidate, batches)
             self.assertEqual(result, public_census(".", REVISION, self.raw))

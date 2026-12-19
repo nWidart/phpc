@@ -23,9 +23,12 @@ Deleting or corrupting a registered manifest also fails verification.
 
 1. Four fixed upstream cases cover addition, argument unpacking, array
    unpacking and arrow functions in run, VM and embedded modes.
-2. Known paths in `FOCUS` add 16 cases per affected selection. For example,
-   table parsing selects standard arrays and, when registered, array functions.
-   JSON changes also include all JSON cases from the two legacy manifests.
+2. Known paths in `FOCUS` add 16 cases per affected selection. Combine
+   every matching group. For example, the table parser exercises array
+   transformations and Zend offsets alongside the earlier array selections.
+   Property tests cover reflection, class behavior, lazy objects and property
+   hooks. Method tests also cover traits and dynamic invocation. JSON changes
+   include all JSON cases from the two legacy manifests.
    Files under a registered selection directory target that selection.
    A changed registered manifest requests all its cases in all modes.
 3. The VM test file adds four cases per selection in run and VM modes.

@@ -12,6 +12,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "census"))
 import evidence
 from compare import require
+from reviewed_diagnostics import COMPILE_ERRORS
 
 VERSION = "8.4.29"
 # Preserve strict failures. Permit only these reviewed exception shapes in CI.
@@ -19,13 +20,23 @@ PATH_DUMPS = {
     "tests/classes/constants_basic_001.phpt": 255,
     "ext/reflection/tests/ReflectionFunction_getFileName.002.phpt": 0,
 }
+# The first differing byte starts a 100-byte window. These dumps include
+# a second printed length, sometimes cut immediately after its digits.
+CLOSURE_FILES = {
+    "Zend/tests/call_user_func_003.phpt",
+    "Zend/tests/closure_066.phpt",
+}
 CLOSURE_SUFFIXES = {
+    "Zend/tests/call_user_func_003.phpt": ":3}",
+    "Zend/tests/closure_066.phpt": ":2}",
     "Zend/tests/type_declarations/callable_001.phpt": ":10}",
     "Zend/tests/generators/generator_closure_collection.phpt": ":3}",
 }
 # Virtual byte count and start of the dumped value. A method description
 # can extend past the driver's 100-byte window after the first difference.
 VALUE_DUMPS = {
+    "Zend/tests/call_user_func_003.phpt": (44, "{closure:"),
+    "Zend/tests/closure_066.phpt": (37, "{closure:"),
     "ext/json/tests/json_encode_exceptions.phpt": (36, ""),
     "Zend/tests/return_types/011.phpt": (17, ""),
     "Zend/tests/return_types/012.phpt": (17, ""),
@@ -56,7 +67,7 @@ PARSE_ERRORS = {
     "Zend/tests/type_declarations/typed_properties_025.phpt",
     "tests/classes/constants_error_006.phpt",
     "tests/classes/constants_error_007.phpt",
-}
+} | {path for path, (kind, _, _) in COMPILE_ERRORS.items() if kind == "Parse"}
 ZEND_REJECTIONS = {
     # Zend objects and properties, reviewed in the zend-objects shard.
     "Zend/tests/ctor_promotion_abstract.phpt",
@@ -207,8 +218,23 @@ DIAGNOSTICS = {
         3, 'The "yield" expression can only be used inside a function'),
     "Zend/tests/generators/yield_from_by_reference.phpt": (
         4, 'Cannot use "yield from" inside a by-reference generator'),
+    **{path: (line, message) for path, (_, line, message) in COMPILE_ERRORS.items()},
 }
-REJECTIONS = ZEND_REJECTIONS | REJECTION_LINES.keys() | DIAGNOSTICS.keys()
+
+# A prior declaration or warning includes the same staged filename twice.
+MULTI_LOCATION = {
+    "Zend/tests/function_redecl.phpt": (
+        '\nFatal error: Cannot redeclare function f() (previously declared in <entry>:2) in <entry> on line 3\n'),
+    "Zend/tests/magic_methods_008.phpt": (
+        '\nWarning: The magic method a::__set() must have public visibility in <entry> on '
+        'line 8\n\nFatal error: Access level to a::__set() must be public (as in class b) '
+        'in <entry> on line 8\n'),
+}
+# Stock runs this valid PHP script. Both source-free targets refuse its
+# trailing payload by policy. This is a coverage gap, not a PHP diagnostic.
+HALT_PAYLOAD = "Zend/tests/ns_080.phpt"
+REJECTIONS = (ZEND_REJECTIONS | REJECTION_LINES.keys() | DIAGNOSTICS.keys()
+              | MULTI_LOCATION.keys() | {HALT_PAYLOAD})
 
 
 # tempfile.TemporaryDirectory(prefix="phpt-") in the Linux container.
@@ -235,7 +261,14 @@ def value_length_difference(reason, path):
         value = re.escape(marker) + WORK + re.escape(f'{entry}{suffix}"')
         if not re.search(value, stock):
             return False
-    return candidate == stock.replace(f"string({physical})", f"string({virtual})", 1)
+    expected = stock.replace(f"string({physical})", f"string({virtual})", 1)
+    if path in CLOSURE_FILES:
+        length = len(f"/__phpc__/{entry.name}")
+        filename = rf'["file"]=>\n  string({len(root) + 1 + len(entry.name)}'
+        if filename not in stock:
+            return False
+        expected = expected.replace(filename, rf'["file"]=>\n  string({length}', 1)
+    return candidate == expected
 
 
 def path_length_difference(reason, path):
@@ -267,10 +300,25 @@ def accepted(row, outcome):
                 and row.get("expectations") == {"vm": "MATCH", "embedded": "MATCH"}
                 and (path not in VALUE_DUMPS or value_length_difference(row["reason"], path))
                 and (path not in PATH_DUMPS or path_length_difference(row["reason"], path)))
+    if path == HALT_PAYLOAD:
+        refusal = r"exit 1, stdout b'', stderr b'phpc: cannot pack __halt_compiler() payloads\n'"
+        return (outcome == "harness_error" and row.get("stock_exit") == 0
+                and "pack_diagnostic" not in row
+                and row["reason"] == f"vm pack {refusal} | embedded link {refusal}")
     if path in REJECTIONS and row.get("pack_diagnostic") == "MATCH":
         # The driver records the pack comparison and only a preview for link.
         # Require matching previews here. Neither target executed.
         kind = "Parse" if path in PARSE_ERRORS else "Fatal"
+        if path in MULTI_LOCATION:
+            pack, _, link = row["reason"].partition(" | ")
+            root = re.search(WORK, pack)
+            if not root:
+                return False
+            entry = root[0] + str(Path(path).with_suffix(".php"))
+            output = MULTI_LOCATION[path].replace("<entry>", entry).encode()
+            return (outcome == "harness_error" and row.get("stock_exit") == 255
+                    and pack == f"vm pack exit 255, stdout {output!r}, stderr b''"
+                    and link == pack.replace("vm pack ", "embedded link ", 1))
         if path in DIAGNOSTICS:
             line, message = DIAGNOSTICS[path]
             entry = Path(path).with_suffix(".php")

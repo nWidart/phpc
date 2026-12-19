@@ -68,10 +68,25 @@ class TargetedTests(unittest.TestCase):
         self.assertEqual((plan, cases), self.plan(*reversed(paths)))
         self.assertEqual({s["selection"] for s in plan["selected"]},
                          self.manifests.keys() & {"upstream", "standard-array", "array-functions",
+                                                  "array-transforms", "zend-dimensions", "string-formats",
                                                   "standard-strings", "string-functions", "unicode-text"})
         self.assertTrue(plan["skipped"])
         self.assertTrue(all(s["reason"] for s in plan["selected"] + plan["skipped"]))
         self.assertTrue(any(not c["embedded"] for c in cases.values()))
+
+    def test_related_topics_extend_existing_groups_without_selecting_everything(self):
+        for path, related in (
+                ("src/parser/constants.rs", {"zend-names", "class-semantics", "reflection-api"}),
+                ("tests/properties.rs", {"lazy-objects", "property-hooks", "zend-objects"}),
+                ("tests/methods.rs", {"trait-composition", "zend-invocation", "language-classes"}),
+                ("tests/closures.rs", {"zend-invocation", "zend-types", "zend-calls"})):
+            with self.subTest(path=path):
+                plan, cases = self.plan(path)
+                self.assertFalse(plan["broad_inputs"])
+                for name in related:
+                    paths = self.manifests[name].keys() & cases.keys()
+                    self.assertEqual(len(paths), 16)
+                    self.assertTrue(any(cases[p]["embedded"] for p in paths))
 
     def test_json_includes_legacy_cases(self):
         _, cases = self.plan("src/parser/json.rs")
@@ -178,12 +193,12 @@ class TargetedTests(unittest.TestCase):
         identity = self.driver("smoke", targeted.SMOKE)
         path = targeted.SMOKE[0]
         for status in ("SKIP", "UNSUPPORTED", "FAIL"):
-            row = dict(test=path, sha256=self.cases[path]["sha256"], status=status, reason="private")
+            row = dict(test=path, sha256=self.cases[path]["sha256"], status=status, reason="raw-diagnostic-canary")
             data = report("upstream", [row])
             data.update(jobs=2, timeout=45, runtime=identity["runtime"], sdk=identity["sdk"])
             rows = targeted.check(data, "smoke", [path], self.cases, REVISION, identity)
             self.assertTrue(rows[0]["unexpected"])
-            self.assertNotIn("private", json.dumps(rows))
+            self.assertNotIn("raw-diagnostic-canary", json.dumps(rows))
             result = dict(results=rows, counts={})
             targeted.finish(result, 601)
             self.assertFalse(result["timing"]["within_goal"])
@@ -226,12 +241,12 @@ class TargetedTests(unittest.TestCase):
                 self.assertLess(data["modes"]["embedded"]["PASS"], len(self.cases))
                 self.assertNotIn("verified_coverage", data)
                 self.assertNotIn("tested_agreement", data)
-                self.assertNotIn("/private", output.read_text())
+                self.assertNotIn("/private/", output.read_text())
                 def mismatch(batch, paths, *args):
                     result = self.driver(batch, paths)
                     if batch == "run-vm":
                         result["results"][0].update(status="FAIL", verdict="FAIL", vm="FAIL",
-                                                    reason="vm stdout byte 0, private")
+                                                    reason="vm stdout byte 0, raw-diagnostic-canary")
                         for counts in (result["summary"], result["verdicts"], result["modes"]["vm"]):
                             counts["PASS"] -= 1
                             counts["FAIL"] += 1
@@ -242,12 +257,12 @@ class TargetedTests(unittest.TestCase):
                 data = json.loads(output.read_text())
                 self.assertEqual(data["status"], "regression")
                 self.assertEqual(data["counts"]["unexpected"], 1)
-                self.assertNotIn("private", output.read_text())
-                run.side_effect = ValueError("private failure")
+                self.assertNotIn("raw-diagnostic-canary", output.read_text())
+                run.side_effect = ValueError("raw-diagnostic-canary failure")
                 with self.assertRaises(ValueError):
                     targeted.main()
                 self.assertEqual(json.loads(output.read_text())["status"], "error")
-                self.assertNotIn("private", output.read_text())
+                self.assertNotIn("raw-diagnostic-canary", output.read_text())
 
 
 if __name__ == "__main__":
