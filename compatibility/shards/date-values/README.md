@@ -6,6 +6,31 @@ SHA-256 covers the complete file. All pins matched the tag through the
 [release inventory](../../census/README.md#verify-the-inventory) and the
 working files. Registration and CI await independent review.
 
+## Frozen SDK result
+
+**All 86 tests passed all three comparisons.** Stock PHP 8.4.29 NTS met
+every expectation and exited 0 in each case. `phpc run`, the relocatable
+VM and the linked embedded executable each matched stock exit status,
+stdout and stderr under the [driver's path rules](../../README.md#reading-results).
+The driver exited 0 with no failures, skips, unsupported cases, timeouts,
+pack rejections or expectation-only matches.
+
+Five tests expect warnings, four expect deprecations and one expects a
+notice. These counts overlap. For example, passing null to
+`date_interval_create_from_date_string` produces both a deprecation and
+a warning before returning false. The invalid time zone in
+`date_default_timezone_set_error` produces a notice and returns false.
+The results cover these inputs on this build only. They do not establish
+native execution or coverage of the entire date extension.
+
+The offline run on 2026-12-19 used macOS 27.2.1 arm64, the
+[driver](../../phpt.py) at `99cd88808837bdf7e50a04a54257eb5d8bdcd5ac`
+and compiler `bca4c7776a4d53aad7eb1e2016a749a3db92c3ba`. All modes used
+the full `phpc-8.4.29-darwin-aarch64-v2` SDK with time zone database
+`2026.6`. The compiler, SDK archive and manifest matched the hashes below
+before and after the run. The report's SDK fingerprint matched the
+[standard strings run](../standard-strings/README.md).
+
 ## Selection and review
 
 The rule and manifest were fixed before measurement. Start with the 708
