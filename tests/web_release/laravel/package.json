@@ -1,0 +1,7 @@
+{
+    "name": "first-page",
+    "private": true,
+    "type": "module",
+    "scripts": { "build": "vite build" },
+    "devDependencies": { "vite": "^8.0.0", "laravel-vite-plugin": "^3.1" }
+}

@@ -50,6 +50,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [First working web page](web/first-page.md) | Install, build, restart, edit, relocation and rollback for plain Composer and Laravel with the packaged CLI, Compose and Docker. |
 | [Compact archives](compact.md) | Executable size, cache verification and cached launch time for Symfony and Laravel. |
 | [Embedded runtime](../docs/embedded.md#earlier-fixed-profile-macos-startup-measurement) | Single executable vs the extracting launcher: 35 ms vs 108 ms per Laravel request. |
 

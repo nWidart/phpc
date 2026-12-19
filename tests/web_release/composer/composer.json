@@ -1,0 +1,4 @@
+{
+    "name": "phpc/first-page",
+    "require": { "psr/container": "2.0.2" }
+}

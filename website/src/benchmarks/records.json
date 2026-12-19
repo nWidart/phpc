@@ -1,5 +1,16 @@
 [
   {
+    "source": "web/first-page",
+    "published": "2026-12-19T07:51:06+01:00",
+    "measured": "2026-12-19",
+    "commit": "207438b",
+    "group": "startup",
+    "outcome": "baseline",
+    "metric": "Laravel CLI preview to verified page and assets · ms · lower is better",
+    "rows": [["Cold build", 21267.5], ["Warm restart", 998.3], ["Blade edit", 21450.2]],
+    "note": "The packaged CLI reused the unchanged preview. A Blade edit required a rebuild. Single observations on macOS arm64 with a CI SDK. The report also covers Composer and both Docker launch methods."
+  },
+  {
     "source": "coverage/dispatch-apps",
     "published": "2026-12-19T07:45:08+01:00",
     "measured": "2026-12-19",

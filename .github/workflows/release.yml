@@ -113,6 +113,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: phpc-*
@@ -144,6 +147,10 @@ jobs:
             tar -czf "$name.tar.gz" -C "$work" "$name"
             sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           done
+      - name: Exercise the exact starter downloads with the published image digests
+        run: |
+          python3 -Bu tests/web_release/check.py compose dist
+          python3 -Bu tests/web_release/check.py docker dist
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
