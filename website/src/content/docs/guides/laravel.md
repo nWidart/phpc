@@ -34,7 +34,7 @@ The audit inspects files without booting Laravel. **Check `plan.blocked` even wh
 
 ## Preview a route
 
-For a configured application with an existing key and external state, [preview locally with `phpc serve --trust-laravel`](../preview/#preview-laravel).
+For a configured application with an existing key and external state, [preview locally with `phpc serve --trust-laravel`](../web/#preview-laravel).
 
 Supply the existing `APP_KEY`, `APP_URL`, database, session and cache settings through your environment manager. phpc excludes the project's `.env`. Use production settings with debugging off. Use an existing schema and the drivers your app expects. phpc never generates a key, migrates a database or switches drivers.
 

@@ -64,7 +64,7 @@ The destination needs phpc, matching PHP and OPcache. See [Pack Zend bytecode](.
 
 ## Preview a Composer app
 
-Use [`phpc serve`](../../guides/preview/) to preview an installed Composer project.
+Use [`phpc serve`](../../guides/web/) to preview an installed Composer project.
 
 The destination needs the local SDK and installed dependencies. See [Serve a Composer app](../../guides/web/).
 
