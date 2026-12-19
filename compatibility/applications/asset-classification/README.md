@@ -41,7 +41,7 @@ The probe builds readable controls without any `<?` byte pair.
 ## Run offline
 
 Use Python 3.9+, Composer 2.4+ on PATH (a PHP script or PHAR), a C toolchain,
-cached Cargo dependencies and an [embedded SDK](https://nwidart.github.io/phpc/guides/executable/).
+cached Cargo dependencies and an [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/).
 From the repository root, set `PHPC_EMBED_RUNTIME` to the SDK installation.
 
 ~~~sh

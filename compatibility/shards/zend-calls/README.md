@@ -92,7 +92,7 @@ Use a trusted, stable checkout on macOS with `sandbox-exec`, Python 3.9+
 and Git with `--no-lazy-fetch`. From the repository root, set `PHP_SRC` to
 the local php-src checkout, `PHPC` to the absolute path of the frozen
 compiler and `PHPC_EMBED_RUNTIME` to the matching
-[embedded SDK installation](https://nwidart.github.io/phpc/guides/executable/). Verify the compiler
+[embedded SDK installation](https://nwidart.github.io/phpc/guides/toolchain/). Verify the compiler
 build record before setting its revision. Keep other builds separate.
 Review every section again before changing a pin.
 
