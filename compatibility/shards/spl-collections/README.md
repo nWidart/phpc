@@ -6,6 +6,36 @@ The [manifest](php-8.4.29.sha256) reserves 150 distinct paths directly in
 whole PHPT. All pins matched the [release inventory](../../census/README.md#verify-the-inventory)
 and the checkout. Census and CI registration await independent review.
 
+## Frozen SDK result
+
+**All 150 paths passed all three comparisons.** Stock PHP 8.4.29 NTS met
+every expectation. It exited 0 in 138 cases and 255 in 12. For both groups,
+`phpc run`, relocatable VM and linked embedded execution matched stock on
+exit status, stdout and stderr under the [driver's path rules](../../README.md#reading-results).
+The driver exited 0 with no failures, skips, unsupported cases, timeouts,
+pack rejections or expectation-only matches.
+
+The 12 expected fatal errors all occurred during execution. Names below
+omit `.phpt`.
+
+| Diagnostic | Cases |
+| --- | --- |
+| Invalid argument types | `SplDoublyLinkedList_offsetGet_param_array`, `SplDoublyLinkedList_offsetGet_param_string`, `iterator_count`, `iterator_to_array` |
+| Missing extraction flags or cached string | `SplPriorityQueue_setExtractFlags_zero`, `iterator_036` |
+| Invalid reference assignment or iteration by reference | `iterator_035`, `iterator_069`, `spl_iterator_recursive_getiterator_error` |
+| Private property access | `arrayObject_setFlags_basic2` |
+| Reserved class name during iteration | `RecursiveIteratorIterator_dtor_order` |
+| Exception from a generator after its first yield | `iterator_count_exception` |
+
+The offline run on 2026-12-19 used macOS 27.2.1 arm64, the
+[driver](../../phpt.py) at `aa05df128021c3fc49da78f62af1546b5b435fe7`,
+compiler `bca4c7776a4d53aad7eb1e2016a749a3db92c3ba` and the full
+`phpc-8.4.29-darwin-aarch64-v2` registry. The compiler and archive hashes
+below matched before and after the run. The report's SDK fingerprint
+matched the [standard strings run](../standard-strings/README.md).
+These results establish agreement for this sample and build only.
+They do not establish native dispatch or coverage of all SPL behavior.
+
 ## Selection and review
 
 The rule and manifest were frozen before execution. Start with the 661
