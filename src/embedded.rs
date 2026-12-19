@@ -579,7 +579,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         web::link(&mut cc, &root, host)?;
     }
     if auto {
-        cc.arg("selected.c");
+        cc.arg("selected.o");
     }
     cc.args(["-O2", "-DPHPC_EMBEDDED=1"])
         .arg(if cfg!(target_os = "macos") {

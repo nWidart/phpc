@@ -27,6 +27,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 
 | Page | Measures |
 |---|---|
+| [Embedded CLI build cost](embedded-link.md) | Separate compiler and linker time across independent builds of three PHPTs. |
 | [Native time in ten CLI fixtures](coverage/attribution/results.md) | Successful and failed handler time, remaining entry time and observer overhead under default and cost-model selection. |
 | [Laravel HTTP under a binary size cap](web/module-budget.md) | Compare automatic and JSON-trained module selection with 4 MiB of headroom on JSON and Blade. |
 | [Laravel HTTP with uncompressed hot modules](web/module-storage.md) | Compare default storage with a shared module trace under GCC CALL and HYBRID dispatch. |

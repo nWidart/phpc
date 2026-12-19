@@ -72,6 +72,45 @@ fn assert_rejected(dir: &Path, mut build: Command, expected: &[&str]) {
 }
 
 #[test]
+fn rebuild_replaces_the_registry_and_rejects_invalid_source() {
+    let Some((dir, mut build)) = fixture("echo bcadd('20', '22');") else {
+        return;
+    };
+    let root = dir.path();
+    let source = root.join("src/main.php");
+    let app = root.join("app");
+    build.args(["src/main.php", "app"]);
+    let first = build.output().unwrap();
+    assert!(first.status.success(), "{first:?}");
+    fs::rename(&app, root.join("first")).unwrap();
+
+    fs::write(&source, "<?php function broken(").unwrap();
+    let bad = build.output().unwrap();
+    assert!(!bad.status.success() && !app.exists(), "{bad:?}");
+
+    fs::write(
+        &source,
+        "<?php echo mb_strlen('café', 'UTF-8'), implode(',', get_loaded_extensions());",
+    )
+    .unwrap();
+    let second = build.output().unwrap();
+    assert!(second.status.success(), "{second:?}");
+    fs::remove_dir_all(root.join("src")).unwrap();
+    for (name, prefix, required, absent) in [
+        ("first", "42", "bcmath", "mbstring"),
+        ("app", "4", "mbstring", "bcmath"),
+    ] {
+        let run = Command::new(root.join(name)).env_clear().output().unwrap();
+        assert!(run.status.success() && run.stderr.is_empty(), "{run:?}");
+        let output = String::from_utf8(run.stdout).unwrap();
+        assert!(
+            output.starts_with(prefix) && output.contains(required) && !output.contains(absent),
+            "{output}"
+        );
+    }
+}
+
+#[test]
 fn detects_classes_in_entry_and_functions_in_extra_modules() {
     let Some((dir, build)) = fixture(
         r#"require __DIR__ . '/helper.php';
