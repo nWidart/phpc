@@ -8,7 +8,7 @@
     "outcome": "mixed",
     "metric": "Embedded CLI with automatic extension selection · median build time in ms · lower is better",
     "rows": [["Foreach parent", 983], ["Foreach reuse", 910], ["Generators parent", 977], ["Generators reuse", 872], ["JSON parent", 962], ["JSON reuse", 913]],
-    "note": "Compiling the extension registry once per build won 14 of 18 pairs. Linker time stayed flat, the worst JSON build took about 8 ms longer and first launches were mixed."
+    "note": "Compiling the extension registry once per build won 14 of 18 pairs. The reviewed PHPT census uses the full SDK registry and sees no benefit. Linker time stayed flat, the worst JSON build took about 8 ms longer and first launches were mixed."
   },
   {
     "source": "coverage/arena-loader",

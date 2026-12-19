@@ -1,9 +1,15 @@
 # Embedded CLI build cost
 
-**Result:** Compiling the selected PHP extension registry once per build cut
+**Result:** With `--auto-extensions`, compiling the registry once per build cut
 median standalone build time from 983 to 910 ms on integer foreach, 977 to
 872 ms on generators and 962 to 913 ms on JSON. The candidate won 14 of 18
 pairs. The slowest JSON build rose by about 8 ms. First launches were mixed.
+
+The [reviewed PHPT census](../compatibility/ci/reviewed.py) runs
+`phpt.py --baseline sdk --embedded` without `--auto-extensions`. It uses
+the full SDK registry and the existing SDK PHP producer. There is no
+`selected.c` to compile, so this change does not speed up that census.
+The full-registry measurements below tested a separate, rejected change.
 
 **Setup:** On 19 December 2026, we compared `25a5195` with `d477b79` on a 16-core
 Apple M3 Max, macOS 27.2.1 arm64, Apple Clang 21.0.0, Rust 1.99.0 release,
