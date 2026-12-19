@@ -70,7 +70,10 @@ def trace(path, entry, oracle):
             dispatch[line[:-1]] += 1
         else:
             raise ValueError(f"{path}: unexpected trace line {line[:200]!r}")
-    if entry not in modules or "vendor/autoload.php" not in modules or not dispatch:
+    # Before string predicate lowering, both PHP-Parser helpers stay in Zend.
+    # Require identical dispatch (including zero) across all four executables.
+    if (entry not in modules or "vendor/autoload.php" not in modules
+            or (not dispatch and entry != "php-parser.php")):
         raise ValueError(f"{path}: incomplete VM or dispatch trace")
     return dict(vm_loads=len(modules), modules=modules, dispatch=dispatch)
 
