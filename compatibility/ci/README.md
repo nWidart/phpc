@@ -8,10 +8,18 @@ on relevant pull requests and pushes to `main`. New pushes cancel obsolete
 PR runs. The separate [macOS workflow](../../CONTRIBUTING.md#mac-ci) checks
 standalone builds and relocation on selected PRs, nightly and before release.
 
+- By default, relevant PRs also run [targeted upstream checks](targeted.md)
+  against the tested merge. Compiler, test, compatibility and workflow changes
+  can trigger this job. Shared or unknown inputs within the workflow paths
+  sample every registered selection. New shard pins await registration.
+  Download `compatibility-php-targeted` for selections, exclusions, confirmed
+  mode executions and timing against the ten-minute job goal. The PR report
+  keeps these partial results separate from certified main coverage.
 - Add the `full-census` label to a PR matching the compatibility workflow paths
   to require the [full Linux census](../../.github/workflows/census.yml) for
-  that run and subsequent pushes. Remove it before the next push to return to
-  the default checks. Other labels do not request a new comparison.
+  that run and subsequent pushes in place of the targeted sample. Remove it
+  before the next push to return to the default checks. Other labels do not
+  request a new comparison.
 - Use **Actions → PHP compatibility → Run workflow** on a branch to run
   offline checks, controls and the full census without opening a PR.
 - The [nightly workflow](../../.github/workflows/nightly-census.yml) checks
