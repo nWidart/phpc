@@ -1,0 +1,9 @@
+#!/bin/sh
+# Record only explicitly requested libraries. Keep paths and source flags private.
+set -eu
+for arg do
+    case "$arg" in
+        -l?*) printf '%s\n' "${arg#-l}" >> "$LINK_INPUTS" ;;
+    esac
+done
+exec "$REAL_CC" "$@"
