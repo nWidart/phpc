@@ -17,24 +17,66 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 pub use web::laravel::audit as audit_laravel;
 
-fn toolchain(web: bool) -> Result<(PathBuf, PathBuf)> {
-    let dir = env::var_os("PHPC_EMBED_RUNTIME")
-        .ok_or("set PHPC_EMBED_RUNTIME to the extracted SDK or private PHP install directory")?;
-    let dir = PathBuf::from(dir)
-        .canonicalize()
-        .map_err(|e| format!("cannot open PHPC_EMBED_RUNTIME: {e}"))?;
+// A packaged compiler can be invoked through a symlink outside its SDK.
+// Never infer a runtime from the application directory or a bare phpc on PATH.
+pub fn activate_sdk() -> Result<()> {
+    let exe = env::current_exe()?.canonicalize()?;
+    let Some(bin) = exe.parent().filter(|p| p.ends_with("bin")) else {
+        return Ok(());
+    };
+    let Some(dir) = bin.parent() else {
+        return Ok(());
+    };
+    if !dir.join("sdk.json").is_file() && !dir.join("embedded.version").is_file() {
+        return Ok(());
+    }
+    // Explicit overrides are validated by the embedded build as before.
+    if let Some(selected) = env::var_os("PHPC_EMBED_RUNTIME")
+        && Path::new(&selected).canonicalize().ok().as_deref() != Some(dir)
+    {
+        return Ok(());
+    }
+    if !["sdk.json", "embedded.version", "bin/php", "bin/php-config"]
+        .iter()
+        .all(|file| dir.join(file).is_file())
+    {
+        return Err("incomplete phpc SDK. Reinstall the whole archive".into());
+    }
+    if dir.to_string_lossy().contains(char::is_whitespace) {
+        return Err("extract the phpc SDK to a path without whitespace".into());
+    }
+    activate(dir)
+}
+
+fn activate(dir: &Path) -> Result<()> {
     let bin = dir.join("bin");
     // The existing tokenizer, lint probes and extension builder all use PATH.
     // Scope the toolchain to this build, without changing the caller's environment.
     let path = env::var_os("PATH").unwrap_or_default();
-    if env::split_paths(&path).next().as_ref() != Some(&bin) {
-        let path = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path)))?;
+    if env::var_os("PHPC_EMBED_RUNTIME").is_none()
+        || env::split_paths(&path).next().as_ref() != Some(&bin)
+    {
+        let path = env::join_paths(
+            std::iter::once(bin.clone()).chain(env::split_paths(&path).filter(|p| p != &bin)),
+        )?;
         return Err(Command::new(env::current_exe()?)
             .args(env::args_os().skip(1))
+            .env("PHPC_EMBED_RUNTIME", dir)
             .env("PATH", path)
             .exec()
             .into());
     }
+    Ok(())
+}
+
+fn toolchain(web: bool) -> Result<(PathBuf, PathBuf)> {
+    let dir = env::var_os("PHPC_EMBED_RUNTIME").ok_or(
+        "use the phpc SDK binary or set PHPC_EMBED_RUNTIME to a private PHP install directory",
+    )?;
+    let dir = PathBuf::from(dir)
+        .canonicalize()
+        .map_err(|e| format!("cannot open PHPC_EMBED_RUNTIME: {e}"))?;
+    activate(&dir)?;
     let opcache = sdk::opcache(&dir, web)?;
     Ok((dir, opcache))
 }
@@ -471,7 +513,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         })
         .arg(format!(r#"-DPHPC_ENTRY="{}""#, app.entry))
         .arg(format!(r#"-DPHPC_ID="{}""#, app.system_id))
-        .args(extensions::includes()?)
+        .args(crate::backend::includes()?)
         .args(["native.c", "embedded.c", "images.s"]);
     if let Some(server) = server {
         cc.arg(server);
@@ -479,8 +521,7 @@ fn build_for(mut args: &[OsString], web_host: Option<web::Host>) -> Result<()> {
         cc.args(["-lrt", "-lutil"]);
     }
     extensions::link(&mut cc, &runtime)?;
-    let status = cc.arg("-o").arg(&pending).status()?;
-    if !status.success() {
+    if !crate::backend::run_cc(cc.arg("-o").arg(&pending))? {
         return Err("cannot link embedded executable".into());
     }
     pending.persist_noclobber(output)?;

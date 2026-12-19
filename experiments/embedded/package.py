@@ -111,7 +111,7 @@ def stage(export, sdk, target):
                     sha256={str(file.relative_to(sdk)): sha256(file)
                             for file in sdk.rglob("*") if file.is_file()})
     (sdk / "sdk.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    return f"phpc-web-sdk-v{version}-{target}"
+    return f"phpc-sdk-v{version}-{target}"
 
 
 def package(sdk, name, output):

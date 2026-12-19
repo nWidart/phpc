@@ -29,7 +29,7 @@ fn verify(dir: &Path, system: &str, web: bool) -> Result<()> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(dir.join("sdk.json"))?)?;
     let arch = env::consts::ARCH;
     if manifest.format != 3 || manifest.platform != system || manifest.arch != arch {
-        return Err(format!("expected web SDK v3 for {system}-{arch}").into());
+        return Err(format!("expected phpc SDK v3 for {system}-{arch}").into());
     }
     if manifest.php_abi != "8.4.29-20240924-nts-no-debug" {
         return Err("expected PHP 8.4.29 NTS, non-debug module API 20240924".into());
@@ -73,7 +73,7 @@ fn verify(dir: &Path, system: &str, web: bool) -> Result<()> {
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)))
         {
-            return Err("invalid web SDK file name".into());
+            return Err("invalid phpc SDK file name".into());
         }
         let bytes = fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
         if digest(&bytes) != *expected {
@@ -112,10 +112,10 @@ pub(super) fn opcache(dir: &Path, web: bool) -> Result<PathBuf> {
     let version = version.trim();
     if version == format!("{expected}-v3") {
         if dir.to_string_lossy().contains(char::is_whitespace) {
-            return Err("extract the web SDK to a path without whitespace".into());
+            return Err("extract the phpc SDK to a path without whitespace".into());
         }
         verify(dir, system, web).map_err(|e| {
-            format!("invalid web SDK: {e}. Reinstall the matching {expected}-v3 SDK")
+            format!("invalid phpc SDK: {e}. Reinstall the matching {expected}-v3 SDK")
         })?;
         return Ok(dir.join(OPCACHE));
     }
@@ -128,7 +128,7 @@ pub(super) fn opcache(dir: &Path, web: bool) -> Result<PathBuf> {
             .iter()
             .all(|p| dir.join(p).is_file())
     {
-        return Err(format!("unsupported embedded PHP toolchain {version}, expected {expected}-v2 or matching web SDK v3").into());
+        return Err(format!("unsupported embedded PHP toolchain {version}, expected {expected}-v2 or matching phpc SDK v3").into());
     }
     Ok("opcache".into())
 }

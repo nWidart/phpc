@@ -104,6 +104,8 @@ fn inspect(program: &ir::Program) -> Result<()> {
 }
 
 fn cli() -> Result<ExitCode> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    embedded::activate_sdk()?;
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     let extensions = extensions::Selection::parse(&mut args)?;
     match args.as_slice() {
@@ -183,6 +185,17 @@ fn cli() -> Result<ExitCode> {
         return Err("standalone --composer-vm --no-source requires an entry and output".into());
     }
     match args.as_slice() {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        [cmd, rest @ ..] if cmd == "compile" => {
+            let [input, flag, output] = rest else {
+                return Err("usage: phpc compile <script.php> -o <new-executable>".into());
+            };
+            if flag != "-o" || input.to_string_lossy().starts_with('-') {
+                return Err("usage: phpc compile <script.php> -o <new-executable>".into());
+            }
+            embedded::build(&[input.clone(), output.clone()])?;
+            Ok(ExitCode::SUCCESS)
+        }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         [cmd, rest @ ..] if cmd == "serve" => {
             embedded::serve(rest)?;
@@ -327,7 +340,8 @@ fn cli() -> Result<ExitCode> {
             let status = php.arg("-f").arg(input).arg("--").args(rest).status()?;
             Ok(php_exit(status))
         }
-        _ => Err("usage: phpc extensions [--extension-dir DIR]\n\
+        _ => Err("usage: phpc compile <script.php> -o <new-executable>\n\
+             phpc extensions [--extension-dir DIR]\n\
              phpc run|discover|pack|standalone [--extensions name[,name...] [--extension-dir DIR]] ...\n\
              phpc profile [--embedded] <script.php> <new-profile.json> [relative-module.php ...] [-- args...]\n\
              phpc profile --composer <entry> <new-profile.json> [-- args...]\n\

@@ -201,8 +201,9 @@ pub fn serve(args: &[OsString]) -> Result<()> {
     }
     let app = App::locate(Options::parse(args)?)?;
     // toolchain can re-exec with the SDK first on PATH. Do it before locking.
-    let (runtime, _) = toolchain(true)
-        .map_err(|e| format!("{e}. Install a matching web SDK and set PHPC_EMBED_RUNTIME"))?;
+    let (runtime, _) = toolchain(true).map_err(|e| {
+        format!("{e}. Use the matching phpc SDK binary or check PHPC_EMBED_RUNTIME")
+    })?;
     let library = web::library(&runtime)?;
     let site = cache::resolve(&app, &runtime, &library)?;
     let mut server = Command::new(site);

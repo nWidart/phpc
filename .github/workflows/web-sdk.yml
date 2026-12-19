@@ -1,4 +1,4 @@
-name: Web SDK
+name: phpc SDK
 
 on:
   workflow_call:
@@ -11,6 +11,7 @@ on:
     paths:
       - '.github/workflows/web-sdk.yml'
       - '.github/workflows/release.yml'
+      - 'install-sdk.sh'
       - 'docker/**'
       - 'tests/web_release/**'
       - 'examples/frameworks/laravel/composer.lock'
@@ -74,10 +75,10 @@ jobs:
           test "$(git -C php-src rev-parse FETCH_HEAD)" = "$rev"
           python3 -B experiments/embedded/build.py --web php-src php-build
           python3 -B experiments/embedded/package.py php-build dist
-          test -f dist/phpc-web-sdk-v*-${{ matrix.target }}.tar.gz
+          test -f dist/phpc-sdk-v*-${{ matrix.target }}.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: phpc-web-sdk-${{ matrix.target }}
+          name: phpc-sdk-${{ matrix.target }}
           path: dist/*.tar.gz*
           if-no-files-found: error
           compression-level: 0
@@ -93,13 +94,14 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            /install-sdk.sh
             /experiments/embedded/smoke.py
             /tests/web_release/
             /examples/frameworks/laravel/composer.lock
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
-          name: phpc-web-sdk-${{ matrix.target }}
+          name: phpc-sdk-${{ matrix.target }}
           path: dist
       - name: Install application build prerequisites
         if: runner.os == 'Linux'
@@ -173,8 +175,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: phpc-web-sdk-${{ matrix.target }}
+          name: phpc-sdk-${{ matrix.target }}
           path: dist
+      - name: Try a script with only the Docker CLI image
+        run: |
+          docker build -f docker/cli.Dockerfile -t phpc-trial .
+          docker run --rm --network none -e PHPC_TRACE=1 -v "$PWD/examples:/app:ro" phpc-trial run demo.php >result.txt 2>trace.txt
+          grep -Fx 'Direct call: 42' result.txt
+          grep -Fx 'phpc_native_0 native' trace.txt
+          grep -Fx 'phpc_native_0 fallback' trace.txt
       - name: Test the image pair on the native runner
         env:
           EXPORT_IMAGES: ${{ inputs.export-images }}
