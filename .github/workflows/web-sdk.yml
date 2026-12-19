@@ -155,9 +155,10 @@ jobs:
       - name: Verify runtime libraries and exercise relocated HTTP and CLI executables
         run: python3 -B experiments/embedded/smoke.py apps
 
-  images:
-    needs: package
-    strategy:
+  # Export early so a maintainer can promote both native archives to Docker
+  # Hub while the SDK and web application checks run.
+  trial:
+    strategy: &linux-images
       fail-fast: false
       matrix:
         include:
@@ -173,17 +174,38 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test the trial image on the native runner
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/v\1/p' Cargo.toml | head -n1)
+          image="nwidart/phpc-trial:$GITHUB_SHA-${{ matrix.arch }}"
+          docker build --provenance=false -f docker/cli.Dockerfile --build-arg VERSION="$version" -t "$image" .
+          bash docker/test-trial.sh "$image"
+      - name: Save the tested Docker Hub image
+        if: inputs.export-images
+        run: |
+          image="nwidart/phpc-trial:$GITHUB_SHA-${{ matrix.arch }}"
+          docker save -o trial.tar "$image"
+      - uses: actions/upload-artifact@v4
+        if: inputs.export-images
+        with:
+          name: trial-${{ matrix.arch }}
+          path: trial.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  images:
+    needs: package
+    strategy: *linux-images
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: phpc-sdk-${{ matrix.target }}
           path: dist
-      - name: Try a script with only the Docker CLI image
-        run: |
-          docker build -f docker/cli.Dockerfile -t phpc-trial .
-          docker run --rm --network none -e PHPC_TRACE=1 -v "$PWD/examples:/app:ro" phpc-trial run demo.php >result.txt 2>trace.txt
-          grep -Fx 'Direct call: 42' result.txt
-          grep -Fx 'phpc_native_0 native' trace.txt
-          grep -Fx 'phpc_native_0 fallback' trace.txt
       - name: Test the image pair on the native runner
         env:
           EXPORT_IMAGES: ${{ inputs.export-images }}

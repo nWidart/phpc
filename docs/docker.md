@@ -2,6 +2,23 @@
 
 Use Docker with BuildKit and Linux containers. The experimental images target **linux/amd64** and **linux/arm64**. Use a native builder for the deployment platform. Docker runs Composer, PHP, phpc and the linker inside the builder. The app runs in a single container with a Rust listener and PHP workers.
 
+## Try a script
+
+The Docker Hub image includes PHP, a compiler and a demo. Docker picks the native Linux amd64 or arm64 image. To verify the exact release, use the `trial=` reference in `phpc-trial-image.txt` from [GitHub Releases](https://github.com/nWidart/phpc/releases) in place of the tag.
+
+```sh
+docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0
+```
+
+Expect two calls returning 42 and an overflow handled by Zend. Follow the [script tutorial](../website/src/content/docs/tutorials/first-compile.md) to mount your own code. The trial supports `run` and `inspect`. Use the SDK or the web builder for embedded executables.
+
+To try an unreleased revision, run these commands from a phpc checkout. Use `phpc-trial:local` in place of the published image in the tutorials.
+
+```sh
+docker build -f docker/cli.Dockerfile -t phpc-trial:local .
+docker run --rm --network none -e PHPC_TRACE=1 phpc-trial:local
+```
+
 ## Start an existing app with Compose
 
 Use a trusted checkout with `public/index.php`, `composer.json` and `composer.lock`. For [Laravel 13](laravel-web.md), also commit `package.json`, `package-lock.json` and the Vite sources. The Laravel starter expects `npm run build` to produce `public/build/manifest.json`. Check [extension requirements](sdk.md#check-extension-requirements) first. Use modern Docker Compose with raw env files and `--wait`.

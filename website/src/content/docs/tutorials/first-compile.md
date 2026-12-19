@@ -29,14 +29,15 @@ echo total((int) ($argv[1] ?? 1000000)), "\n";
 
 ## Try it with Docker
 
-With Docker running, build the trial image once from the public repository. The first build downloads the compiler dependencies. Then run the script with the directory mounted read-only and networking disabled.
+Run this command from your test directory. Docker downloads the [trial image](https://hub.docker.com/r/nwidart/phpc-trial) for Linux amd64 or arm64 on the first run. The script runs with a read-only mount and no network access.
 
 ```sh
-docker build -f docker/cli.Dockerfile -t phpc-trial https://github.com/nWidart/phpc.git#main
-docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 phpc-trial run sum.php 4
+docker run --rm --network none -v "$PWD:/app:ro" -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0 run sum.php 4
 ```
 
 Expect `18` on stdout. The line `phpc_native_0 native` on stderr confirms that the loop ran natively. Try [overflow fallback](../fallback/) with the same image.
+
+If the [release](https://github.com/nWidart/phpc/releases) is unavailable, [build the image from source](https://github.com/nWidart/phpc/blob/main/docs/docker.md#try-a-script) and substitute `phpc-trial:local` for `nwidart/phpc-trial:v0.1.0`.
 
 ## Reuse the build
 

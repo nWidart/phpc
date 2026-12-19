@@ -16,18 +16,19 @@ Composer builds can also analyze [selected dependencies](docs/composer.md#native
 
 ## Try phpc with Docker
 
-From a [source checkout](https://github.com/nWidart/phpc), build the trial image once. Docker supplies PHP, the C compiler and Rust. You don't need to install them on your computer.
+With Docker running, try the [v0.1.0 release](https://github.com/nWidart/phpc/releases) on Linux amd64 or arm64, including Docker Desktop. The image includes a [demo](examples/demo.php). You need no checkout, PHP installation or compiler.
 
 ```sh
-docker build -f docker/cli.Dockerfile -t phpc-trial .
-docker run --rm --network none -e PHPC_TRACE=1 -v "$PWD/examples:/app:ro" phpc-trial run demo.php
+docker run --rm --network none -e PHPC_TRACE=1 nwidart/phpc-trial:v0.1.0
 ```
 
-Look for `native` and `fallback` on stderr. This image runs scripts inside Linux. To build a web application with Docker, use the [Composer and Laravel starters](docs/first-page.md#docker-quickstart).
+Expect `Direct call: 42` on stdout and both `native` and `fallback` on stderr. [Run your own script](website/src/content/docs/tutorials/first-compile.md) with a read-only mount. For web applications use the [Composer and Laravel starters](docs/first-page.md#docker-quickstart).
+
+If the release is unavailable, [build the trial locally](docs/docker.md#try-a-script).
 
 ## Install the phpc SDK
 
-For CLI executables and HTTP servers, [install the phpc SDK](docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It includes a matching PHP, tokenizer, headers and OPcache. Local builds still require a C toolchain and [platform libraries](docs/sdk.md#choose-a-target). You can use a trusted CI artifact before the first release.
+For CLI executables and HTTP servers, [install the phpc SDK](docs/sdk.md) on Apple Silicon or Linux amd64/arm64. It includes a matching PHP, tokenizer, headers and OPcache. Local builds still require a C toolchain and [platform libraries](docs/sdk.md#choose-a-target). Run [`phpc doctor`](docs/cli.md#check-the-installation) to test native compilation after installation.
 
 To develop the compiler against a system PHP installation, follow [the source setup](CONTRIBUTING.md#set-up). The compiler-only build requires a separate PHP installation and matching development files.
 
