@@ -39,7 +39,7 @@ def serve(cwd, env, *cmd):
 
 
 def cli(root, app, view, kind, config, dist):
-    archive, = dist.glob("phpc-web-sdk-*.tar.gz")
+    archive, = dist.glob("phpc-sdk-*.tar.gz")
     start = monotonic()
     sdk = unpack(archive, root)
     env = dict(PATH=f"{sdk}/bin:{os.environ['PATH']}", PHPC_EMBED_RUNTIME=str(sdk),

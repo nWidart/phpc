@@ -60,8 +60,8 @@ def negative_checks(sdk, app, env):
 
     (app / "index.php").write_text("<?php echo 1;")
     for field, value, message in [
-            ("arch", "wrong", "expected web SDK"),
-            ("platform", "wrong", "expected web SDK"),
+            ("arch", "wrong", "expected phpc SDK"),
+            ("platform", "wrong", "expected phpc SDK"),
             ("php_abi", "zts", "NTS"),
             ("phpc", "wrong", "compiler"),
             ("sha256", {}, "missing checksum"),
@@ -102,7 +102,7 @@ def negative_checks(sdk, app, env):
 
 
 def build(dist, output):
-    archive, = dist.glob("phpc-web-sdk-*.tar.gz")
+    archive, = dist.glob("phpc-sdk-*.tar.gz")
     expected = Path(f"{archive}.sha256").read_text().split()
     assert expected == [hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name]
     output.mkdir()
@@ -113,9 +113,42 @@ def build(dist, output):
         libraries(sdk / "bin/phpc")
         libraries(sdk / "bin/php", curl=True)
         libraries(next(sdk.glob("lib/php/extensions/*/opcache.so")))
-        env = {"PHPC_EMBED_RUNTIME": str(sdk), "PATH": "/usr/bin:/bin"}
+        # Install only the phpc symlink. The client should never need to put
+        # our private PHP first on PATH or set PHPC_EMBED_RUNTIME.
+        env = {"PATH": "/usr/bin:/bin"}
+        installer = Path(__file__).resolve().parents[2] / "install-sdk.sh"
+        prefix = root / "prefix"
+        damaged = root / "damaged"
+        damaged.mkdir()
+        (damaged / archive.name).write_bytes(b"corrupt")
+        shutil.copyfile(f"{archive}.sha256", damaged / f"{archive.name}.sha256")
+        bad = subprocess.run(["sh", installer, "--from", damaged],
+                             env=dict(env, PHPC_PREFIX=str(prefix)), capture_output=True)
+        assert bad.returncode and b"checksum mismatch" in bad.stderr, bad
+        assert not (prefix / "bin/phpc").is_symlink()
+        install = ["sh", installer, "--from", dist]
+        subprocess.run(install, env=dict(env, PHPC_PREFIX=str(prefix)), check=True)
+        conflict = subprocess.run(install, env=dict(env, PHPC_PREFIX=str(prefix)),
+                                  capture_output=True)
+        assert conflict.returncode and b"already exists" in conflict.stderr, conflict
+        compiler = prefix / "bin/phpc"
+        assert compiler.is_symlink() and list(compiler.parent.iterdir()) == [compiler]
         app = root / "app"
         app.mkdir()
+        (app / "add.php").write_text("""<?php
+declare(strict_types=1);
+function add(int $a, int $b): int { return $a + $b; }
+echo add(40, 2);
+try { add(PHP_INT_MAX, 1); } catch (TypeError $e) { echo ' replay'; }
+""")
+        run = subprocess.run([compiler, "run", "add.php"], cwd=app,
+                             env=dict(env, PHPC_TRACE="1"), capture_output=True)
+        assert run.returncode == 0, run
+        assert run.stdout == b"42 replay" and b"phpc_native_0 native" in run.stderr, run
+        assert b"phpc_native_0 fallback" in run.stderr, run
+        subprocess.run([compiler, "compile", "add.php", "-o", output / "add"],
+                       cwd=app, env=env, check=True)
+        (app / "add.php").unlink()
         negative_checks(sdk, app, env)
         entry = app / "index.php"
         for name, args in [("plain", ["--auto-extensions"]), ("full", []),
@@ -132,7 +165,7 @@ def build(dist, output):
 
 def check(output):
     with tempfile.TemporaryDirectory() as work:
-        for name in ["plain", "full", "selected", "cli"]:
+        for name in ["plain", "full", "selected", "cli", "add"]:
             binary = Path(work) / f"moved {name}"
             shutil.copyfile(output / name, binary)
             binary.chmod(0o755)
@@ -142,6 +175,11 @@ def check(output):
                 cmd = ["/usr/bin/sandbox-exec", "-p",
                        '(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew") (subpath "/usr/local"))',
                        binary]
+            if name == "add":
+                result = subprocess.run(cmd, cwd=work, env=ENV, capture_output=True, check=True)
+                assert result.stdout == b"42 replay" and b"phpc_native_0 native" in result.stderr, result
+                assert b"phpc_native_0 fallback" in result.stderr, result
+                continue
             if name == "cli":
                 assert subprocess.check_output(cmd, cwd=work, env=dict(ENV, DSN="sqlite::memory:")) == b"42"
                 continue

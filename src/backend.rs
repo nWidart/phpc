@@ -345,14 +345,51 @@ pub fn build_module(program: &Program, out: &Path, target: Target, laravel: Mode
         .replace("/* kernels */", &kernels)
         .replace("/* entries */", &entries);
     fs::write(out.join("native.c"), c)?;
-    compile_extension(out, target)
+    let probe_load = target != Target::Vm;
+    compile_extension(out, target)?;
+    // A module API mismatch is a startup warning. PHP can still execute the
+    // unmodified script and exit successfully. Probe before running user code.
+    if probe_load {
+        let probe = Command::new("php")
+            .args(["-n", "-d", "display_errors=stderr", "-d"])
+            .arg(format!(
+                "extension={}",
+                out.canonicalize()?.join("native.so").display()
+            ))
+            .args(["-r", "exit(extension_loaded('phpc') ? 0 : 1);"])
+            .output()?;
+        if !probe.status.success() {
+            return Err(format!("PHP could not load native.so. Check that PHP and php-config match or use the phpc SDK. {}",
+                String::from_utf8_lossy(&probe.stderr).trim()).into());
+        }
+    }
+    Ok(())
 }
 
-pub fn compile_extension(out: &Path, target: Target) -> Result<()> {
-    let includes = Command::new("php-config").arg("--includes").output()?;
+pub fn includes() -> Result<Vec<String>> {
+    let includes = Command::new("php-config").arg("--includes").output()
+        .map_err(|e| format!("cannot run php-config: {e}. Use the phpc SDK or install matching PHP development headers"))?;
     if !includes.status.success() {
         return Err("php-config --includes failed".into());
     }
+    Ok(String::from_utf8(includes.stdout)?
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect())
+}
+
+pub fn run_cc(cc: &mut Command) -> Result<bool> {
+    Ok(cc
+        .status()
+        .map_err(|e| {
+            format!(
+                "cannot run C compiler cc: {e}. Install a C toolchain or use the Docker builder"
+            )
+        })?
+        .success())
+}
+
+pub fn compile_extension(out: &Path, target: Target) -> Result<()> {
     let mut cc = Command::new("cc");
     cc.current_dir(out).args(["-O2", "-fPIC"]);
     if target == Target::Run {
@@ -373,8 +410,8 @@ pub fn compile_extension(out: &Path, target: Target) -> Result<()> {
     } else {
         cc.arg("-shared");
     }
-    cc.args(std::str::from_utf8(&includes.stdout)?.split_whitespace());
-    if !cc.args(["native.c", "-o", "native.so"]).status()?.success() {
+    cc.args(includes()?);
+    if !run_cc(cc.args(["native.c", "-o", "native.so"]))? {
         return Err("failed to compile PHP extension".into());
     }
     Ok(())
