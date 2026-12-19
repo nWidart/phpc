@@ -279,3 +279,131 @@ fn budget_relinks_reuse_the_original_resources_and_rebuild_integrity() {
     budget::repack(root, &app, true, &layout, &Default::default()).unwrap();
     assert_eq!(snapshot(), packed);
 }
+
+// Build the same application with a fresh entry and a persistent entry, then
+// drive one request sequence through both. Responses must match byte for byte.
+fn worker_run(root: &Path, entry: &str) -> (String, String) {
+    let fixture = Path::new("tests/fixtures/web/worker");
+    let out = root.join(entry);
+    let app = out.join("app");
+    fs::create_dir_all(&app).unwrap();
+    for file in ["app.php", entry] {
+        fs::copy(fixture.join(file), app.join(file)).unwrap();
+    }
+    let args: Vec<std::ffi::OsString> = vec![
+        "-d".into(),
+        "precision=5".into(),
+        app.join(entry).into(),
+        out.join("worker").into(),
+        "app.php".into(),
+    ];
+    super::super::build_for(&args, Some(super::Host::Harness(fixture.join("host.c")))).unwrap();
+    fs::remove_dir_all(&app).unwrap();
+    let output = Command::new(out.join("worker"))
+        .current_dir(&out)
+        .env_clear()
+        .env("TMPDIR", &out)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{entry}: {output:?}");
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn web_persistent_worker_matches_fresh_requests() {
+    let Some(runtime) = env::var_os("PHPC_EMBED_RUNTIME") else {
+        eprintln!("skipping persistent worker test: PHPC_EMBED_RUNTIME is unset");
+        return;
+    };
+    let bin = Path::new(&runtime).canonicalize().unwrap().join("bin");
+    let path = env::var_os("PATH").unwrap_or_default();
+    if env::split_paths(&path).next().as_ref() != Some(&bin) {
+        let path = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env("PATH", path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (fresh, fresh_log) = worker_run(&root, "index.php");
+    let (worker, worker_log) = worker_run(&root, "worker.php");
+    let split = |out: &str| -> Vec<String> {
+        out.strip_prefix("ready\n")
+            .unwrap()
+            .split("request ")
+            .skip(1)
+            .map(str::to_owned)
+            .collect()
+    };
+    let (fresh, worker) = (split(&fresh), split(&worker));
+    assert_eq!(fresh.len(), 79, "{fresh:?}\n{fresh_log}");
+    assert_eq!(worker.len(), fresh.len(), "{worker:?}\n{worker_log}");
+    // Static properties persist within one lifecycle and upload names are
+    // random. Every other response, including status codes, headers, exits
+    // and errors, must match.
+    assert_eq!(
+        fresh[20],
+        "/static\nstatus 200\nheader X-Powered-By=PHP/8.4.29\nheader Content-type=text/html; charset=UTF-8\nchunk static 1\ncomplete 0\n"
+    );
+    assert_eq!(worker[20], fresh[20].replace("static 1", "static 2"));
+    for (i, (a, b)) in fresh.iter().zip(&worker).enumerate() {
+        if i != 5 && i != 20 {
+            assert_eq!(a, b, "request {i}\n{worker_log}");
+        }
+    }
+    let expect = |i: usize, text: &str| assert!(fresh[i].contains(text), "{i}: {}", fresh[i]);
+    expect(
+        1,
+        "status 201\nheader X-List=first\nheader X-List=second\nheader Set-Cookie=one=a\n",
+    );
+    expect(
+        2,
+        r#""status":200,"headers":["X-Powered-By: PHP\/8.4.29"],"sent":false,"level":0"#,
+    );
+    expect(3, "chunk outer INNER\ncomplete 0");
+    expect(10, "chunk session 2");
+    expect(11, r#""session":[1,"",false]"#);
+    expect(13, r#""precision":"5""#);
+    expect(13, r#""cwd":true"#);
+    expect(15, r#""error":null"#);
+    expect(16, "chunk early\nchunk  late\ncomplete 0");
+    expect(17, r#""files":[]"#);
+    expect(21, "chunk bye\ncomplete 7");
+    expect(23, "status 500\n");
+    expect(23, "complete 255");
+    expect(25, "chunk before\ncomplete 255");
+    expect(28, r#""globals":false"#);
+    for (reply, entry) in [(&fresh[5], "index.php"), (&worker[5], "worker.php")] {
+        let upload = reply
+            .lines()
+            .find_map(|l| l.strip_prefix("chunk "))
+            .unwrap();
+        assert_eq!(Path::new(upload).parent(), Some(root.join(entry).as_path()));
+        assert!(!Path::new(upload).exists(), "upload survived the request");
+    }
+    // One boot per fresh request. The worker boots again only after changed
+    // settings, exit, an uncaught exception, a fatal error and a changed
+    // global variable.
+    assert_eq!(fresh_log.matches("boot fresh").count(), 79, "{fresh_log}");
+    assert_eq!(worker_log.matches("boot worker").count(), 6, "{worker_log}");
+    for log in [&fresh_log, &worker_log] {
+        assert_eq!(
+            log.matches("Uncaught RuntimeException: worker fixture exception")
+                .count(),
+            1,
+            "{log}"
+        );
+        assert_eq!(
+            log.matches("Fatal error:  Allowed memory size").count(),
+            1,
+            "{log}"
+        );
+    }
+}

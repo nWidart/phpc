@@ -126,6 +126,7 @@ pub(super) fn library(runtime: &Path) -> Result<PathBuf> {
 pub(super) fn link(cc: &mut Command, root: &Path, host: Host) -> Result<()> {
     fs::write(root.join("web.h"), include_str!("web/web.h"))?;
     fs::write(root.join("web.c"), include_str!("web/web.c"))?;
+    fs::write(root.join("worker.h"), include_str!("web/worker.h"))?;
     // web.h includes libc headers before php.h can enable GNU prototypes.
     #[cfg(target_os = "linux")]
     cc.arg("-D_GNU_SOURCE");
