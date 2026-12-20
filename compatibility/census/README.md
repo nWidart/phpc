@@ -532,8 +532,14 @@ A selection is a set of reviewed tests that may span several inventory shards.
 
 1. Reserve new PHP 8.4.29 paths under explicit upstream directories. Review each
    complete PHPT and its prerequisites. Use only self-contained cases covered
-   by the current driver schema. External fixtures and XFAIL need separate
-   support. Save the SHA-256 manifest under
+   by the current driver schema. Fixtures and XFAIL need separate support.
+   A `FILE_EXTERNAL` source needs a reviewed entry in `EXTERNAL_SOURCES` in
+   [evidence.py](evidence.py). The entry binds the PHPT hash to one sibling
+   `.php` or `.inc` file and its SHA-256. The import rejects a row for that
+   PHPT without exactly this `source_sha256`, and any other row with one. It
+   also checks the source against the release blob. The
+   [reviewed CI gate](../ci/README.md) copies the source only after checking
+   the release blob and the checkout bytes. Save the SHA-256 manifest under
    `compatibility/shards/<name>/php-8.4.29.sha256`, with one lowercase digest,
    two spaces and the exact release path per line. Use UTF-8 and LF.
 2. Independently compare every pin with the full inventory above. Review

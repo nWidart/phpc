@@ -9,11 +9,18 @@ import subprocess
 import sys
 from typing import NamedTuple
 
-from inventory import HERE, RELEASES, inventory
+from inventory import HERE, RELEASES, inventory, release_digest
 from scopes import SCOPES, scope_of
 
 sys.path.insert(0, str(HERE.parent / "ci"))
 from compare import hazards, require, validate
+
+
+class External(NamedTuple):
+    """A reviewed FILE_EXTERNAL dependency, bound to the PHPT bytes that name it."""
+    phpt_sha256: str
+    path: str
+    sha256: str
 
 
 class Selection(NamedTuple):
@@ -221,6 +228,15 @@ ZEND_TOPICS = {
     "zend-invocation": r"function|arg|call|closure|variadic|param|reference|method|ref_",
     "zend-names": r"^(ns_|namespace|const|use_|lsb_|self_)",
 }
+# Each entry was reviewed against the release blob and a clean checkout. A row
+# for one of these PHPTs must record exactly this source hash. Every other row
+# must record none. Never add an entry without reviewing both files.
+EXTERNAL_SOURCES = {
+    "Zend/tests/php_tag_only.phpt": External(
+        "05f9f4a715cb3487b2a655bad9269366030bfd30f610446a9482e1aa6dbe976d",
+        "Zend/tests/php_tag_only.inc",
+        "fe5bcb54c56e0b9f456a060364dd28b2248f3a0e21c168d4ce9d009b73e83e3c"),
+}
 LEGACY = {"upstream", "stdlib"}
 SCOPED = {scope.name for scope in SCOPES}
 MODES = ("run", "vm", "embedded")
@@ -317,9 +333,28 @@ def validate_report(report, name, version, expected):
     return rows
 
 
+def external_source(path):
+    """The reviewed dependency of one PHPT, beside it in the same directory."""
+    external = EXTERNAL_SOURCES[path]
+    parent, _, name = external.path.rpartition("/")
+    require(parent == path.rpartition("/")[0] and path.endswith(".phpt")
+            and re.fullmatch(r"[A-Za-z0-9_.-]+[.](?:php|inc)", name) is not None,
+            f"unsafe external source for {path}")
+    return external
+
+
 def classify(row):
-    # These selections have no XFAIL, external source or fixture dependencies.
-    require(row.keys() <= ROW_FIELDS, "unexpected result fields")
+    # These selections have no XFAIL or fixture dependencies. Only reviewed
+    # FILE_EXTERNAL cases may record a source, and only its exact hash.
+    require(row.keys() <= ROW_FIELDS | {"source_sha256"}, "unexpected result fields")
+    path = row.get("test")
+    if path in EXTERNAL_SOURCES:
+        external = external_source(path)
+        require(row.get("sha256") == external.phpt_sha256
+                and row.get("source_sha256") == external.sha256,
+                f"missing or changed external source for {path}")
+    else:
+        require("source_sha256" not in row, f"unreviewed external source for {path}")
     if row["status"] == "PASS":
         # compare.validate requires stock_exit and strict PASS in every mode.
         require("reason" not in row and "expectations" not in row, "contradictory pass")
@@ -395,6 +430,13 @@ def census(version, repo, revision, reports, provenance=None):
             require(path not in rows or rows[path] == row, f"conflicting evidence for {path}")
             rows[path] = row
             outcomes[path] = classify(row)
+
+    # Bind each recorded dependency to the release, not only to the report.
+    for path in rows.keys() & EXTERNAL_SOURCES.keys():
+        external = external_source(path)
+        require(pins.get(path) == external.phpt_sha256
+                and release_digest(repo, version, external.path) == external.sha256,
+                f"external source differs from php-{version}: {external.path}")
 
     compiler, sdk = identity
     return dict(version=version, commit=RELEASES[version][0], profile="sdk-full",

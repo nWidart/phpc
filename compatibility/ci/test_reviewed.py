@@ -351,6 +351,53 @@ class ReviewedTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unsafe path"):
                     reviewed.stage_cases(root, dest)
 
+    def test_stage_reviewed_external_source_from_verified_checkout(self):
+        phpt_digest = hashlib.sha256(b"ok").hexdigest()
+        source_digest = hashlib.sha256(b"<?php").hexdigest()
+        trusted = {"Zend/a.phpt": evidence.External(phpt_digest, "Zend/a.inc", source_digest)}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "Zend").mkdir()
+            (root / "Zend/a.phpt").write_bytes(b"ok")
+            source = root / "Zend/a.inc"
+            with patch.object(evidence, "reviewed_manifests", return_value={"t": {"Zend/a.phpt": phpt_digest}}), \
+                    patch.dict(evidence.EXTERNAL_SOURCES, trusted, clear=True), \
+                    patch.object(evidence, "release_digest", return_value=source_digest) as release:
+                with self.assertRaises(FileNotFoundError):
+                    reviewed.stage_cases(root, root / "missing")
+                source.write_bytes(b"<?php\n")
+                with self.assertRaisesRegex(ValueError, "changed PHPT or source"):
+                    reviewed.stage_cases(root, root / "changed")
+                source.unlink()
+                (root / "other.inc").write_bytes(b"<?php")
+                source.symlink_to("../other.inc")
+                with self.assertRaisesRegex(ValueError, "unsafe path"):
+                    reviewed.stage_cases(root, root / "symlink")
+                source.unlink()
+                source.write_bytes(b"<?php")
+                release.return_value = "f" * 64
+                with self.assertRaisesRegex(ValueError, "differs from release"):
+                    reviewed.stage_cases(root, root / "release")
+                release.return_value = source_digest
+                dest = root / "cases"
+                reviewed.stage_cases(root, dest)
+                release.assert_called_with(root, reviewed.VERSION, "Zend/a.inc")
+                self.assertEqual((dest / "Zend/a.inc").read_bytes(), b"<?php")
+                self.assertEqual(sorted(str(p.relative_to(dest)) for p in dest.rglob("*") if p.is_file()),
+                                 ["Zend/a.inc", "Zend/a.phpt"])
+                with patch.dict(evidence.EXTERNAL_SOURCES, {"Zend/a.phpt": trusted["Zend/a.phpt"]._replace(
+                        phpt_sha256="e" * 64)}), self.assertRaisesRegex(ValueError, "differs from release"):
+                    reviewed.stage_cases(root, root / "phpt")
+                with patch.dict(evidence.EXTERNAL_SOURCES, {"Zend/a.phpt": trusted["Zend/a.phpt"]._replace(
+                        path="Zend/../a.inc")}), self.assertRaisesRegex(ValueError, "unsafe external"):
+                    reviewed.stage_cases(root, root / "unsafe")
+            # Without a reviewed entry nothing beside the PHPT is staged.
+            with patch.object(evidence, "reviewed_manifests", return_value={"t": {"Zend/a.phpt": phpt_digest}}), \
+                    patch.dict(evidence.EXTERNAL_SOURCES, {}, clear=True):
+                dest = root / "plain"
+                reviewed.stage_cases(root, dest)
+                self.assertFalse((dest / "Zend/a.inc").exists())
+
     def test_large_selections_start_first_but_reports_keep_registration_order(self):
         manifests = {"small": ["a"], "large": ["b", "c", "d"],
                      "medium": ["e", "f"], "tie": ["g", "h"]}

@@ -57,6 +57,24 @@ def scan(repo, version):
     return pins
 
 
+def release_digest(repo, version, path):
+    """SHA-256 of one tracked regular file at the pinned release, from Git objects only."""
+    commit = RELEASES[version][0]
+    if not path.isprintable() or set(path.split("/")) & {"", ".", ".."}:
+        raise ValueError(f"unsafe release path: {path}")
+    entry = git(repo, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", commit, "--", path)
+    if not entry.endswith(b"\0") or entry.count(b"\0") != 1:
+        raise ValueError(f"missing or ambiguous release file: {path}")
+    metadata, _, raw_path = entry[:-1].partition(b"\t")
+    mode, kind, oid = metadata.split()
+    if raw_path != path.encode() or kind != b"blob" or mode not in (b"100644", b"100755"):
+        raise ValueError(f"not a regular release file: {path}")
+    blob = git(repo, "cat-file", "blob", oid.decode())
+    if hashlib.sha1(b"blob %d\0" % len(blob) + blob).hexdigest().encode() != oid:
+        raise ValueError(f"invalid Git blob for {path}")
+    return hashlib.sha256(blob).hexdigest()
+
+
 def shards(pins):
     suites = defaultdict(list)
     for path in sorted(pins):

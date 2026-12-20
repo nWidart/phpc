@@ -64,6 +64,28 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "complete reviewed selection"):
             self.snapshot()
 
+    def test_external_source_requires_reviewed_hash(self):
+        before = self.snapshot()["totals"]
+        shared = {r["test"] for r in self.inputs["upstream"]}
+        index, row = next((i, dict(r)) for i, r in enumerate(self.inputs["stdlib"])
+                          if r["test"] not in shared)
+        sibling = row["test"].rpartition("/")[0] + "/source.inc"
+        trusted = {row["test"]: evidence.External(row["sha256"], sibling, "e" * 64)}
+        with patch.dict(evidence.EXTERNAL_SOURCES, trusted, clear=True):
+            with self.assertRaisesRegex(ValueError, "external source"):
+                ledger.project(row)
+            with self.assertRaisesRegex(ValueError, "external source"):
+                ledger.project(dict(row, source_sha256="f" * 64))
+            self.assertEqual(ledger.project(dict(row, source_sha256="e" * 64))["strict"], "pass")
+            self.inputs["stdlib"][index]["source_sha256"] = "e" * 64
+            with patch.object(evidence, "release_digest", return_value="e" * 64):
+                self.assertEqual(self.snapshot()["totals"], before)
+            with patch.object(evidence, "release_digest", return_value="f" * 64), \
+                    self.assertRaisesRegex(ValueError, "differs from php-8.4.29"):
+                self.snapshot()
+        with self.assertRaisesRegex(ValueError, "unreviewed external source"):
+            ledger.project(dict(row, source_sha256="e" * 64))
+
     def test_dropping_a_whole_selection_keeps_the_release_denominator(self):
         before = self.snapshot()
         del self.inputs["upstream"]
