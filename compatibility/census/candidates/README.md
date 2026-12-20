@@ -211,6 +211,10 @@ digest. Each `scope` line gives the pool, the union of that scope's batches
 and the paths that would remain. The check changes no selection, pool,
 denominator or score. It runs no PHPT.
 
+The [second-batch Linux probe](../../ci/second-batches.md) repeats these
+checks in CI. It then measures all twelve batches together on one Linux
+ARM64 build, without registering them.
+
 ### Offline check of the twelve batches
 
 On 2026-12-20 all twelve batches passed against the tagged PHP 8.4.29

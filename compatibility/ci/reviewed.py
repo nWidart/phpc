@@ -514,8 +514,13 @@ def stage_cases(repo, dest):
     return manifests
 
 
-def run_selection(name, names, directory, revision):
-    policy = evidence.SELECTIONS[name]
+def run_selection(name, names, directory, revision, policy=None, extra=(), stderr=None):
+    """Run one selection under its scheduling policy.
+
+    Pass `policy` only for a reviewed batch before registration. `extra` adds
+    driver flags and `stderr` can discard driver output that may quote paths.
+    """
+    policy = policy or evidence.SELECTIONS[name]
     print(f"{name}: {len(names)} reviewed paths", flush=True)
     command = [
         "docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only", "--cap-drop", "ALL",
@@ -525,9 +530,9 @@ def run_selection(name, names, directory, revision):
         "-e", f"PHPC_COMPILER_REVISION={revision}", "phpc-census",
         "python3", "-B", "compatibility/phpt.py", "--php-src", "/cases",
         "--phpc", "/work/target/release/phpc", "--baseline", "sdk", "--embedded",
-        "--jobs", str(policy.jobs[0]), "--timeout", str(policy.timeout), "--json", *names,
+        "--jobs", str(policy.jobs[0]), "--timeout", str(policy.timeout), "--json", *extra, *names,
     ]
-    proc = subprocess.run(command, stdout=subprocess.PIPE)
+    proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=stderr)
     require(proc.returncode in (0, 1), f"{name}: driver exit {proc.returncode}")
     counts = evidence.decode(proc.stdout)["summary"]
     require(proc.returncode == int(bool(counts["FAIL"] or not counts["PASS"])),
