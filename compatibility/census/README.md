@@ -370,7 +370,10 @@ The other five have no pin and stay unexpected:
 `UNREPEATABLE_EXPECTATIONS`. Their uncaught stack traces cut the staged
 file argument to 15 bytes, which keeps five random characters of the
 staging directory. The digest cannot split out a partial directory name, so
-their stock and run digests change on every run.
+their stock and run digests change on every run. The
+[second-batch probe](../ci/second-batches.md#truncated-traces) repeats them
+with a separate trace digest that cuts out only that argument in verified
+stack frames. It changes no outcome, acceptance or pin here.
 
 The four unexecuted cases join `UNEXECUTED` in
 [reviewed.py](../ci/reviewed.py) with their exact reasons, through

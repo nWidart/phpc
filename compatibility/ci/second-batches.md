@@ -4,9 +4,10 @@ The twelve reviewed second batches hold 1,507 PHPT paths. They come from
 #441 and are not registered yet. Their review reports and the offline
 preflight in #450 come from macOS. That preflight lists the Darwin SDK as a
 registration blocker. The probe measures all twelve batches once, together,
-with one Linux ARM64 compiler and one full SDK. It publishes sanitized
-evidence. It registers nothing, grants no credit and accepts no new
-exception.
+with one Linux ARM64 compiler and one full SDK. It checks every row against
+the reviewed Linux exceptions and repeats the five truncated Zend traces
+twice more (#462). It publishes sanitized evidence. It registers nothing,
+grants no credit and accepts no new exception.
 
 ## When it runs
 
@@ -57,18 +58,70 @@ On one `ubuntu-24.04-arm` runner, the job takes these steps:
    selection: 1 job and a 30 s timeout. The full SDK baseline and embedded
    mode are on. The driver also gets `--transcript-digests` (#447). Two
    containers run at a time, largest batches first.
+6. Check each row against the reviewed Linux exceptions with the census
+   functions and the Linux SDK: the 257 refusals (`evidence.refusal`), the
+   23 expectation-only pins (`evidence.pattern_only`), the four unexecuted
+   cases (`reviewed.accepted`) and the 20 known failures
+   (`evidence.known_failure`).
+7. Run the five [truncated traces](#truncated-traces) twice more, each run
+   in a new container with a new staging directory, under the same policy.
 
 The driver's stderr is discarded, because it can quote transcripts and
 paths. Raw reports stay in memory and are never written to the runner or
 uploaded.
 
+### Truncated traces
+
+Five expectation-only results of #460 print an uncaught stack trace whose
+error handler received the staged file as an argument:
+`Zend/tests/bug41209.phpt`, `bug45805.phpt`, `bug51394.phpt`,
+`bug72101.phpt` and `bug74164.phpt`. PHP prints a string argument longer
+than `zend.exception_string_param_max_len` (15 bytes) as its first 15 bytes
+and `...`. The staged path starts with `/tmp/phpt-` and eight random
+characters, so stock and run print five of them, for example
+`'/tmp/phpt-k3x9a...'`. The driver's digest splits out only the whole
+staging directory, so these stock and run digests change on every run.
+
+The trace repeats run the unchanged driver through a short `python3 -c`
+wrapper (`trace_driver`) in the same hardened container. The wrapper wraps
+`phpt.transcript_digest`, keeps every driver digest as it is, and records a
+second digest, `trace_digest`, only for the five PHPT hashes. That digest
+frames the transcript like the driver's, and in addition cuts out exactly
+those 15 bytes, only where all of these hold:
+
+- the line is a stack frame: `#N`, then the staged entry with its line
+  (`<entry>(N)`) or `[internal function]`
+- the cut argument is the frame's last string argument, followed by an
+  integer line and the end of the frame
+- the argument is the staged entry's first 15 bytes followed by exactly
+  `...'`
+
+Nothing else is normalized. A different suffix, length or prefix, another
+file in the frame, the same text outside a frame and any other byte keep
+their bytes in the hash. The digest also returns how many spans it cut in
+each stage.
+
+A trace counts as repeated only when both repeats:
+
+- reproduce the probe's row: PHPT hash, `expectation_only`, `FAIL`,
+  `EXPECTATION_MATCH`, stock exit 255, run passing, both targets failing and
+  meeting the PHPT expectation
+- reproduce the probe's VM and embedded digests as they are: the targets
+  print the virtual path
+- cut exactly one span in stock and run and none in the targets
+- produce the same four trace digests
+
+The repeats give independent evidence for a later review. They change no
+outcome, acceptance or pin, and the census never reads trace digests.
+
 ### Time budget
 
-The job has a 75-minute limit. The probe has not run on Linux yet. Each
-distributed census worker has 45 minutes for about 1,347 of the 8,081
-registered manifest rows, with two lanes. The probe gives one runner 1,507
-paths with two lanes, which is about 1.12 times that share, plus the image
-build. Each later push to a pull request that still changes a probe file
+The job has a 75-minute limit. Each distributed census worker has 45
+minutes for about 1,347 of the 8,081 registered manifest rows, with two
+lanes. The probe gives one runner 1,507 paths with two lanes, which is
+about 1.12 times that share, plus the image build. In #453 the batches took
+about 31 minutes. Each trace repeat holds five paths, a small fraction of
+the smallest batch (29 paths, about 75 s). Each later push to a pull request that still changes a probe file
 runs it again. A new push cancels the previous run.
 
 ## What it publishes
@@ -77,8 +130,10 @@ The job uploads `compatibility-php-second-batches`, which keeps
 `second-batches.json` for 30 days. The probe builds it field by field and
 checks it against a closed schema before writing. It holds:
 
+- `schema: 2`. The #453 artifact has schema 1, without link diagnostics,
+  review or traces, and `check_public` still accepts it.
 - The tested revision, the PHP tag and commit, and the policy: 1 job, 30 s,
-  2 lanes and transcript digests.
+  2 lanes, transcript digests and 2 trace repeats.
 - The compiler hash, the SDK identity and fingerprint, and the runtime. All
   twelve reports must share one identity, with the
   `phpc-8.4.29-linux-aarch64-v2` SDK on Linux arm64.
@@ -91,13 +146,22 @@ checks it against a closed schema before writing. It holds:
 - For each path: the batch, the test hash, status, verdict and census
   outcome. It also holds `unexpected`, which is true when the public census
   would not accept the row. Then come the `run`, `vm` and `embedded`
-  results, the stock exit code, the pack diagnostic, the reviewed external
-  source hash and the per-mode expectation results. Last come the XFAIL
-  flags, one complete-transcript digest per stage (`null` when the stage
-  left none) and the SHA-256 of the canonical driver row.
+  results, the stock exit code, the pack and link diagnostics, the reviewed
+  external source hash and the per-mode expectation results. Then come the
+  XFAIL flags and one complete-transcript digest per stage (`null` when the
+  stage left none). `review` names the reviewed Linux exception the path
+  belongs to (`refusal`, `expectation`, `unexecuted`, `known_failure` or
+  `null`), and `verified` says whether the row met it exactly with the
+  Linux SDK. Last comes the SHA-256 of the canonical driver row.
+- `traces`: the five paths, both repeats with their status, seconds and
+  rows (hash, status, verdict, outcome, modes, stock exit, expectations,
+  driver digests, trace digests, cut spans per stage and row hash), and
+  `repeated` per path.
+- `review`: per class, the probe's rows and how many were verified, and for
+  `trace` how many repeated.
 - Totals: outcomes, unexpected rows, unexpected rows whose pack diagnostic
-  matched stock, statuses, mode results, digests per stage and
-  `credited: 0`.
+  matched stock and those whose link diagnostic did, statuses, mode
+  results, digests per stage and `credited: 0`.
 
 It holds no driver reason, excerpt, stdout, stderr, XFAIL reason or path
 other than release test names. Errors publish and log only a fixed reason
@@ -105,11 +169,11 @@ code: `setup`, `stage`, `driver`, `evidence` or `identity`.
 
 ### Reading the result
 
-- `complete`: all twelve batches ran and validated, and all 1,507 paths have
-  an outcome. Failures, skips and mismatches remain in the cases and counts
+- `complete`: all twelve batches and both trace repeats ran and validated,
+  and all 1,507 paths have an outcome. Failures, skips and mismatches remain in the cases and counts
   exactly as the census would classify them. They do not fail the job.
-- `incomplete`: at least one batch failed in the driver, in validation or on
-  identity. The other batches keep their evidence. The job fails.
+- `incomplete`: at least one batch or trace repeat failed in the driver, in
+  validation or on identity. The others keep their evidence. The job fails.
 - `error`: setup, release or batch checks, or staging failed before any
   evidence. The summary holds no cases. The job fails.
 
@@ -143,15 +207,23 @@ applies the same rule as the census.
 The same holds for the 257
 [reviewed refusals](../census/README.md#reviewed-second-batch-refusals).
 Their stock and run digests come from this probe's #453 run, which did not
-record a link comparison. The probe keeps them `unexpected` and does not
-publish the driver's `link_diagnostic`.
+record a link comparison. The probe keeps them `unexpected`. Since #462 it
+publishes the driver's `link_diagnostic` and sets `verified` only when the
+row meets the whole census refusal check, including pack and link `MATCH`.
 
 The 23 pinned
 [expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
 also come from #453 and also stay `unexpected` here. So do the four
 reviewed skips and unsupported case: the census accepts them only on the
 Linux SDK. The probe's outcomes, unexpected counts and #450 comparison stay
-as frozen.
+as frozen. `verified` and `review` show which rows the census would accept
+on the Linux SDK. They are evidence only.
+
+`check_public` rechecks each `verified` row from its public fields: the
+reviewed PHPT hash, outcome, verdict, stock exit, modes, diagnostics and
+pinned digests. For an unexecuted case it rebuilds the row hash from the
+reviewed reason. It rejects any verified row without that evidence and
+recomputes every count, review total and repeat result.
 
 ## Verify locally
 
@@ -177,10 +249,31 @@ They check:
   missing digests and unreviewed external sources
 - error paths that must not leak private text
 - 40 forged public fields
+- a run where every reviewed exception is exact: 257, 23, 4 and 20
+  verified, 257 pack and link matches, frozen unexpected counts and no
+  credit, with private rows that miss the link or a digest left unverified
+  and 16 forged review fields rejected
+- the trace digest across two staging directories, against changed
+  suffixes, lengths and prefixes, wrong files, unrelated strings and
+  drift, and the container wrapper against a stand-in driver
+- trace repeats with drift, wrong span counts, changed target digests,
+  failed, missing or extra evidence, and 12 forged trace fields
+- schema 1 summaries, including mixed-in schema 2 fields
 
 To check the pinned macOS baseline against the private review reports,
 point `PHPC_SECOND_BATCH_REPORTS` at a directory with one `<batch>.json` per
-batch. Without it, the test reports itself as skipped.
+batch. To check that the frozen #453 artifact still validates, point
+`PHPC_SECOND_BATCH_PROBE` at its `second-batches.json`. Without them, the
+tests report themselves as skipped.
+
+The repeats are not run locally: they need the Linux census image. After CI,
+download `compatibility-php-second-batches` and check it:
+
+~~~sh
+python3 -B -c 'import json, sys; sys.path.insert(0, "compatibility/ci"); import second_batches as p
+d = p.check_public(json.load(open(sys.argv[1]))); print(d["status"], d["review"], d["traces"]["repeated"])' \
+  second-batches.json
+~~~
 
 ## Before registration
 

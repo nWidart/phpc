@@ -580,11 +580,14 @@ def stage_cases(repo, dest):
     return manifests
 
 
-def run_selection(name, names, directory, revision, policy=None, extra=(), stderr=None):
+def run_selection(name, names, directory, revision, policy=None, extra=(), stderr=None,
+                  driver=("compatibility/phpt.py",)):
     """Run one selection under its scheduling policy.
 
     Pass `policy` only for a reviewed batch before registration. `extra` adds
     driver flags and `stderr` can discard driver output that may quote paths.
+    `driver` replaces the driver's Python arguments, only for the second-batch
+    probe's trace evidence, in the same isolated container.
     """
     policy = policy or evidence.SELECTIONS[name]
     if evidence.COMPLETE_EVIDENCE & set(names) and "--transcript-digests" not in extra:
@@ -597,7 +600,7 @@ def run_selection(name, names, directory, revision, policy=None, extra=(), stder
         "--tmpfs", "/tmp:exec,size=1g,mode=1777",
         "--mount", f"type=bind,source={directory},target=/cases,readonly",
         "-e", f"PHPC_COMPILER_REVISION={revision}", "phpc-census",
-        "python3", "-B", "compatibility/phpt.py", "--php-src", "/cases",
+        "python3", "-B", *driver, "--php-src", "/cases",
         "--phpc", "/work/target/release/phpc", "--baseline", "sdk", "--embedded",
         "--jobs", str(policy.jobs[0]), "--timeout", str(policy.timeout), "--json", *extra, *names,
     ]
