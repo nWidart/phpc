@@ -172,8 +172,9 @@ manifest, checkout files, compiler and SDK archive hashes held across the
 run. The commands below include the input and SDK metadata hashes. The raw
 report and the review log stay private.
 
-This is local evidence only. Registration and Linux validation await
-independent review. The published census is unchanged. These comparisons
+This is local macOS evidence only. Since #470 the batch is
+[registered](../../census/README.md#registered-second-batches). Its strict
+credit awaits a certified Linux census. These comparisons
 do not measure native dispatch.
 
 ## Selection and manual review
@@ -533,7 +534,7 @@ denominator, earns no credit, and no longer counts as unexpected. Any
 other transcript or result blocks as before. A genuine fix keeps its
 strict pass. See
 [known Linux comparison failures](../../census/README.md#known-linux-comparison-failures)
-for the exact rule. This shard is still not registered.
+for the exact rule. Since #470 this shard is registered.
 
 The two artifacts stay private. To compare them with the pins, put
 `source-read-probe.json` and `second-batches.json` in one directory and run:

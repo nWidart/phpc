@@ -12,6 +12,7 @@ import zipfile
 import certify
 from certify import evidence
 import history
+import test_reviewed
 
 
 SHA = 'a' * 40
@@ -20,18 +21,25 @@ REPO = 'example/phpc'
 
 class Certification(unittest.TestCase):
     def setUp(self):
-        rows = [dict(test=path, selection=owner, outcome='pass', unexpected=False,
-                     run='PASS', vm='PASS', embedded='PASS') for path, owner in certify.owners().items()]
+        # The public census of synthetic Linux reports for the whole registry:
+        # first selections pass, second batches keep their reviewed exceptions.
+        fixture = test_reviewed.ReviewedTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
         commit, total = evidence.RELEASES[certify.VERSION]
-        self.data = dict(compiler_revision=SHA, version=certify.VERSION, commit=commit,
-                         sdk='phpc-8.4.29-linux-aarch64-v2', profile='sdk-full',
-                         provenance='report', status='ok', phpc_sha256='b' * 64, sdk_fingerprint='c' * 64,
-                         selections=sorted(evidence.SELECTIONS), results=rows,
-                         **evidence.summarize(range(total), {r['test']: r['outcome'] for r in rows}))
+        fixture.pins.update({f'other-{i}.phpt': 'a' * 64 for i in range(total - len(fixture.pins))})
+        self.data = fixture.census()
+        self.assertEqual((self.data['compiler_revision'], self.data['status']), (SHA, 'ok'))
+        # The first row is an ordinary pass that later tests relabel.
+        rows = self.data['results']
+        self.assertEqual((rows[0]['outcome'], rows[0]['selection']), ('pass', 'upstream'))
 
     def test_complete(self):
         result = certify.certificate(self.data, SHA)
-        self.assertEqual(result['matches'], sum(s.size for s in evidence.SELECTIONS.values()) - 8)
+        # 313 second-batch rows are reviewed exceptions without credit.
+        self.assertEqual(result['matches'], sum(s.size for s in evidence.SELECTIONS.values()) - 8 - 313)
+        self.assertEqual((result['paths'], result['refusals'], result['known_failures'],
+                          result['expectation_only']), (9580, 257, 20, 28))
 
     def test_reviewed_exceptions_are_never_counted_as_matches(self):
         rows = self.data["results"]
@@ -51,6 +59,7 @@ class Certification(unittest.TestCase):
 
     def test_upstream_xfail_is_never_counted_as_a_match(self):
         rows = self.data["results"]
+        passes = self.data["counts"]["pass"]
         path = rows[0]["test"]
         rows[0]["outcome"] = "xfail"
         total = self.data["verified_coverage"]["total"]
@@ -58,7 +67,7 @@ class Certification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "XFAIL"):
             certify.certificate(self.data, SHA)
         with patch.dict(evidence.XFAILS, {path: evidence.Xfail("e" * 64, "reviewed")}):
-            self.assertEqual(certify.certificate(self.data, SHA)["matches"], len(rows) - 1)
+            self.assertEqual(certify.certificate(self.data, SHA)["matches"], passes - 1)
             # Relabeling the reviewed XFAIL as a pass, with matching totals, still fails.
             relabeled = [dict(rows[0], outcome="pass"), *rows[1:]]
             totals = evidence.summarize(range(total), {r["test"]: r["outcome"] for r in relabeled})
@@ -69,6 +78,7 @@ class Certification(unittest.TestCase):
 
     def test_unseeded_diagnostic_is_never_counted_as_a_match(self):
         rows = self.data["results"]
+        passes = self.data["counts"]["pass"]
         path = rows[0]["test"]
         rows[0].update(outcome="diagnostic_only", vm="FAIL")
         total = self.data["verified_coverage"]["total"]
@@ -76,10 +86,10 @@ class Certification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unseeded diagnostic"):
             certify.certificate(self.data, SHA)
         with patch.dict(evidence.UNSEEDED, {path: evidence.Unseeded("e" * 64, "value")}):
-            self.assertEqual(certify.certificate(self.data, SHA)["matches"], len(rows) - 1)
+            self.assertEqual(certify.certificate(self.data, SHA)["matches"], passes - 1)
             chance = [dict(rows[0], vm="PASS"), *rows[1:]]
             self.assertEqual(certify.certificate(dict(self.data, results=chance), SHA)["matches"],
-                             len(rows) - 1)
+                             passes - 1)
             # Relabeling the chance match as a pass, with recomputed totals, still fails.
             relabeled = [dict(rows[0], outcome="pass", vm="PASS"), *rows[1:]]
             totals = evidence.summarize(range(total), {r["test"]: r["outcome"] for r in relabeled})

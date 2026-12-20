@@ -230,6 +230,24 @@ SELECTIONS = {
         ("core-extensions", 138, "ad16afd6c40cc73fc4a59a1a1c6c987597c847f56a26eab34fe9c45a31c1da34"),
         ("xml-family", 138, "fd2034cc8cd15ab720a0cb008ab3b76d9fb5e2424b5eaa244a6ae2766e3aed05"),
     )},
+    # Each second batch was reviewed from the pool its scope left after the
+    # first selection (#441) and replayed on Linux ARM64 (#453, #463, #469).
+    # Counts and digests come from the batch reviews. Keep this order: the
+    # frozen second-batch probe artifacts list the batches in it.
+    **{name: scoped(name, size, sha256) for name, size, sha256 in (
+        ("zend-bugs-low-2", 160, "cd7f5c253148f59936e5fa409d2e4cc4765057d512f8491e701e5ee7ad32f5b5"),
+        ("zend-bugs-high-2", 160, "9e45da61711cfe281a66b9c2f4b39362363df9d34919dcba251c958999043fc3"),
+        ("array-extra-2", 123, "0d273fae7c543f5cc34957e7d5c87745ccaea4651c52f2b7a4a427312d599cd3"),
+        ("zend-direct-f-z-2", 160, "9dd65d14e40b5352318a6d937f3eb5777b1c1409d23ff1c82bdeba60e928796f"),
+        ("zend-type-declarations-2", 143, "e6bb7daa154eabe3000819ecf7650bfb8f0c64b71e068bab53ee645c809f808c"),
+        ("zend-features-a-m-2", 160, "50701f5ddcecfb4f5f4b31a69a5c11a3046cf94bb6c617222a75c8282a9ba38d"),
+        ("zend-features-n-z-2", 160, "86146ac91825fdc77aba8d0746ce7dbfe42d1a50ee7ee23c42691fb674863a7f"),
+        ("standard-values-2", 48, "2e44906b0a722adbf1ee4e7326a772185b242d9de525ea16450f78fb7a38d9fb"),
+        ("date-extra-2", 44, "740d447235520590d83b91ffe1480111ecc99e249ef09da4d12a85b63224aada"),
+        ("spl-extra-2", 29, "ab598d7eb524c2b42263741150764c9d492e9b83b33edc50f0c901afb2362fef"),
+        ("dom-extra-2", 160, "250602eac936f6215592c566671424e03e63bd53756bc6f972cdf92a2422c31e"),
+        ("core-extensions-2", 160, "baf203259ab80d14a89cea19399cfaa83d61a6869cdde0a574e94c5b9bee8eca"),
+    )},
 }
 # These three selections partition direct children of Zend/tests in priority
 # order. An invocation mentioning an offset belongs to the first group.

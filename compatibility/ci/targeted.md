@@ -102,8 +102,11 @@ stops being unexpected only on the Linux SDK, with all four digests equal
 to the pins. It stays `comparison_failure` with its failed modes and earns
 no credit. Missing, changed or swapped digests, a relabeled outcome or a
 pass that still shows the reviewed failure transcript stay unexpected. The
-artifact records the four digests for these rows only. No registered
-selection contains these paths yet, so current samples do not change.
+artifact records the four digests for these rows only. Since #470 the
+`zend-direct-f-z-2` batch is registered, so a sample can include these
+paths. A narrow change samples `array-extra-2` with its first batch's
+array focus and `zend-type-declarations-2` with the call focus. Shared or
+unknown inputs sample every second batch.
 
 The [reviewed second-batch refusals](../census/README.md#reviewed-second-batch-refusals)
 follow the same rule. A sampled refusal path runs in all modes, and its

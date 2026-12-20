@@ -137,9 +137,19 @@ class InputTests(unittest.TestCase):
 
 
 class SecondBatchTests(unittest.TestCase):
-    """Unregistered second batches, checked against synthetic pools before registration."""
+    """The pre-registration check of second batches against synthetic pools.
+
+    All twelve batches are registered now. These tests remove them from the
+    registry in memory, as it stood before registration, to keep the check
+    that admitted them.
+    """
 
     def setUp(self):
+        registry = patch.dict(evidence.SELECTIONS, {
+            name: policy for name, policy in evidence.SELECTIONS.items() if name not in scopes.SECOND_BATCHES},
+            clear=True)
+        registry.start()
+        self.addCleanup(registry.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
@@ -243,7 +253,9 @@ class FrozenTests(unittest.TestCase):
             paths.update(line.split("  ", 1)[1] for line in policy.manifest.read_text().splitlines())
         self.assertEqual(header, ["php-8.4.29", commit, "paths", str(total), "measured",
                                   str(len(paths)), "candidates", str(total - len(paths))])
-        self.assertEqual(len(paths), 8073)
+        # 60 first selections (8,073 paths) and twelve second batches (1,507 paths).
+        self.assertEqual((len(evidence.SELECTIONS), len(paths), total - len(paths)), (72, 9580, 12140))
+        self.assertLessEqual(set(scopes.SECOND_BATCHES), evidence.SELECTIONS.keys())
         remaining = int(header[-1])
         self.assertEqual(sum(counts(f)["pool"] for f in groups["scope"].values()), remaining)
         self.assertEqual(sum(counts(f)["candidates"] for f in groups["suite"].values()), remaining)

@@ -15,11 +15,10 @@ standalone builds and relocation on selected PRs, nightly and before release.
   Download `compatibility-php-targeted` for selections, exclusions, confirmed
   mode executions and timing against the ten-minute job goal. The PR report
   keeps these partial results separate from certified main coverage.
-- A PR that changes the [second-batch Linux probe](second-batches.md) runs it
-  in a separate workflow. The probe measures the 1,507 paths of the twelve
-  unregistered second batches on one Linux ARM64 build. It publishes a
-  sanitized `compatibility-php-second-batches` artifact with no credit. Other
-  changes never start it.
+- A PR that changes the [second-batch Linux probe](second-batches.md) runs
+  its offline controls in a separate workflow. Since #470 all twelve second
+  batches are registered, so the probe itself reports `registered` and
+  measures nothing. The full census measures those 1,507 paths instead.
 - Add the `full-census` label to a PR matching the compatibility workflow paths
   to require the [full Linux census](../../.github/workflows/census.yml) for
   that run and subsequent pushes in place of the targeted sample. Remove it
@@ -143,8 +142,8 @@ SHA-256 against the build output and load it with
 the resulting `census.json` with the hosted artifact, including fingerprints.
 
 Registration in the [census policy](../census/evidence.py)
-automatically expands CI. The [60 selections](../census/README.md#sixty-report-snapshot)
-submit 8,081 rows covering 8,073 distinct paths. Upstream owns all eight
+automatically expands CI. The [72 selections](../census/README.md#registered-second-batches)
+submit 9,588 rows covering 9,580 distinct paths. Upstream owns all eight
 cases shared with stdlib. The result
 depends on the tested build. Each submission must cover its complete selection
 with the same compiler, revision and SDK identity. Keep this Linux result
@@ -205,15 +204,20 @@ differences and 11 cases that never run:
   reviewed reason, or pass strictly if the Linux libraries let it run.
   Neither earns credit. Merge and certification accept only these reviewed
   paths with their reviewed outcome and no executed mode.
+
+The twelve [second batches](../census/README.md#registered-second-batches),
+registered since #470, add 1,507 cases. Their reviewed exceptions are bound
+to the Linux SDK and to exact digests:
+
 - The 20 [known Linux comparison failures](../census/README.md#known-linux-comparison-failures)
   stay `comparison_failure` with zero credit. The gate stops treating them
   as unexpected only when all four complete transcript digests equal the
-  reviewed Linux pins. Their batch is not registered yet.
+  reviewed Linux pins.
 - The 257 [reviewed second-batch refusals](../census/README.md#reviewed-second-batch-refusals)
   stay `harness_error` with no executed target and zero credit. The gate
   stops treating them as unexpected only when the stock and run digests
   equal the reviewed Linux pins and the driver found both the pack and the
-  link output equal to stock. Their batches are not registered yet.
+  link output equal to stock.
 - [28 second-batch expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
   stay `expectation_only` with zero credit. The gate stops treating them as
   unexpected only when the stock exit status and all four complete
@@ -222,7 +226,10 @@ differences and 11 cases that never run:
   are bound by the driver's trace digests instead. Three second-batch skips
   and one unsupported case join the
   unexecuted cases above with their exact reasons, accepted only on the
-  Linux SDK. Their batches are not registered yet.
+  Linux SDK.
+- The reviewed upstream XFAIL in `spl-extra-2` stays `xfail` and the three
+  unseeded transcripts in `core-extensions-2` stay `diagnostic_only`, both
+  without credit.
 
 All of these remain incomplete or failed comparisons with zero credit.
 The local macOS evidence predates #340, so it recorded both payload cases

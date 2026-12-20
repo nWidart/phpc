@@ -1,7 +1,7 @@
 """Reviewed second-batch refusals: complete link evidence, no execution, no credit.
 
-The six batches that hold the 257 refusals are not registered. These tests
-add them to the registry in memory only, with synthetic driver reports.
+Six registered second batches hold the 257 refusals. These tests use
+synthetic driver reports for the whole registry.
 """
 from collections import Counter
 from copy import deepcopy
@@ -20,7 +20,8 @@ import reviewed
 import second_batches
 import test_reviewed
 from reviewed import evidence
-from test_census import encode, report, REVISION
+from test_census import encode, REVISION
+from test_reviewed import synthetic
 
 STAGES = evidence.STAGES
 REFUSALS = evidence.REFUSALS
@@ -29,11 +30,6 @@ BATCHES = {name: unexpected["harness_error"] for name, (_, unexpected, _) in sec
            if "harness_error" in unexpected}
 PATH = "Zend/tests/bug41117_1.phpt"
 OTHER = next(path for path in sorted(REFUSALS) if path != PATH)
-OUTPUT = "\\nFatal error: Cannot redeclare class in %s on line 2\\n"
-
-
-def synthetic(path, stage, salt=""):
-    return hashlib.sha256(f"{path}\0{stage}\0{salt}".encode()).hexdigest()
 
 
 def pinned(path):
@@ -41,23 +37,14 @@ def pinned(path):
     return dict(stock=pin.stock, run=pin.run, vm=None, embedded=None)
 
 
-def refused(path):
-    """The driver row of a reviewed refusal: both targets refused, as stock did, and none ran."""
-    output = OUTPUT % path
-    pack = f"vm pack exit 255, stdout b'{output}', stderr b''"
-    return dict(status="FAIL", stock_exit=255, run="PASS", vm="FAIL", embedded="FAIL",
-                pack_diagnostic="MATCH", link_diagnostic="MATCH",
-                reason=f"{pack} | {pack.replace('vm pack ', 'embedded link ', 1)}",
-                transcripts=dict(stock=REFUSALS[path].stock, run=REFUSALS[path].run))
-
-
 def manifest(name):
-    path = evidence.HERE.parent / "shards" / name / f"php-{reviewed.VERSION}.sha256"
+    """The pins of one registered selection."""
+    path = evidence.SELECTIONS[name].manifest
     return {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in path.read_text().splitlines()}
 
 
 class PinTests(unittest.TestCase):
-    def test_pins_are_the_exact_reviewed_refusals_of_six_unregistered_batches(self):
+    def test_pins_are_the_exact_reviewed_refusals_of_six_registered_batches(self):
         self.assertEqual(len(REFUSALS), 257)
         self.assertEqual(sum(BATCHES.values()), 257)
         owners = Counter()
@@ -70,10 +57,11 @@ class PinTests(unittest.TestCase):
         self.assertEqual(sum(owners.values()), len(REFUSALS))
         self.assertTrue(all(pin.stock != pin.run for pin in REFUSALS.values()))
         self.assertEqual(evidence.REFUSAL_SDK, dist.SDK)
-        registered = {line.split("  ", 1)[1] for policy in evidence.SELECTIONS.values()
-                      for line in policy.manifest.read_text().splitlines()}
-        self.assertFalse(registered & REFUSALS.keys())
-        self.assertFalse(BATCHES.keys() & evidence.SELECTIONS.keys())
+        # Each refusal belongs to exactly one registered selection: its second batch.
+        for name in BATCHES:
+            self.assertEqual(evidence.SELECTIONS[name], evidence.scoped(name, *second_batches.BATCHES[name]))
+        owners = {name: manifest(name).keys() & REFUSALS.keys() for name in evidence.SELECTIONS}
+        self.assertEqual({name: len(paths) for name, paths in owners.items() if paths}, BATCHES)
 
     def test_pins_stay_separate_from_every_other_exception(self):
         others = (evidence.KNOWN_FAILURES, evidence.EXPECTATION_ONLY, evidence.XFAILS, evidence.UNSEEDED,
@@ -136,14 +124,14 @@ class PinTests(unittest.TestCase):
 
 
 class SecondBatchFixture:
-    """Register `batches` in memory with synthetic reports: refusals and known failures exact, others pass."""
+    """Synthetic Linux reports for the whole registry, from test_reviewed.
+
+    Every reviewed second-batch exception has its exact Linux shape and the
+    other rows pass. `rows` holds the driver rows of `batches`.
+    """
     batches = BATCHES
 
     def setUp(self):
-        registry = patch.dict(evidence.SELECTIONS, {
-            name: evidence.scoped(name, *second_batches.BATCHES[name]) for name in self.batches})
-        registry.start()
-        self.addCleanup(registry.stop)
         fixture = test_reviewed.ReviewedTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
@@ -152,37 +140,10 @@ class SecondBatchFixture:
         fixture.pins.update({f"other-{i}.phpt": "a" * 64 for i in range(total - len(fixture.pins))})
         self.rows = {row["test"]: row for name in self.batches for row in fixture.inputs[name]}
         self.assertLessEqual(REFUSALS.keys(), self.rows.keys())
-        for path, row in self.rows.items():
-            row["transcripts"] = {stage: synthetic(path, stage) for stage in STAGES}
-            if path in evidence.TRACE_EXPECTATIONS:
-                # The driver records trace digests only for the truncated traces.
-                row["traces"] = {stage: synthetic(path, stage, "trace") for stage in STAGES}
-            if path in evidence.EXTERNAL_SOURCES:
-                row["source_sha256"] = evidence.EXTERNAL_SOURCES[path].sha256
-            if path in evidence.KNOWN_FAILURES:
-                row.update(status="FAIL", stock_exit=0, vm="FAIL", embedded="FAIL",
-                           reason="vm stdout byte 40, expected b'a' | embedded stdout byte 40, expected b'a'",
-                           transcripts=dict(zip(STAGES, evidence.KNOWN_FAILURES[path].transcripts)))
-            if path in REFUSALS:
-                row.update(refused(path))
-        external = {source.path: source.sha256 for source in evidence.EXTERNAL_SOURCES.values()}
-        release = patch.object(evidence, "release_digest", side_effect=lambda repo, version, path: external[path])
-        release.start()
-        self.addCleanup(release.stop)
         self.manifests = evidence.reviewed_manifests(reviewed.VERSION, fixture.pins, evidence.SELECTIONS)
 
     def reports(self, digests=True):
-        raw = {}
-        for name, rows in self.fixture.inputs.items():
-            if name in self.batches and not digests:
-                rows = [{k: v for k, v in row.items() if k not in ("transcripts", "traces")} for row in rows]
-            data = report(name, rows)
-            data["runtime"]["machine"] = "aarch64"
-            data["sdk"]["version"] = dist.SDK
-            if name in self.batches and digests:
-                data["transcript_digests"] = True
-            raw[name] = encode(data)
-        return raw
+        return self.fixture.reports(digests)
 
     def distributed(self, raw):
         data = evidence.decode(raw["upstream"])
@@ -222,7 +183,8 @@ class RefusalTests(SecondBatchFixture, unittest.TestCase):
         self.assertEqual(counts["harness_error"], 257)
         # A refusal is neither a strict match nor a tested comparison.
         self.assertEqual(result["verified_coverage"]["matches"], counts["pass"])
-        self.assertEqual(result["tested_agreement"]["total"], counts["pass"] + counts["comparison_failure"])
+        self.assertEqual(result["tested_agreement"]["total"],
+                         counts["pass"] + counts["comparison_failure"] + counts["expectation_only"])
         self.assertEqual({row["test"] for row in result["results"] if "diagnostics" in row}, REFUSALS.keys())
         certificate = certify.certificate(result, REVISION)
         self.assertEqual((certificate["matches"], certificate["refusals"], certificate["known_failures"]),

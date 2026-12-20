@@ -103,7 +103,7 @@ class DistributedTests(unittest.TestCase):
             self.assertEqual(result, public_census(".", REVISION, self.raw))
             self.assertEqual(result["status"], status)
             if status == "ok":
-                self.assertEqual((result["counts"]["skip"], result["counts"]["unsupported"]), (4, 7))
+                self.assertEqual((result["counts"]["skip"], result["counts"]["unsupported"]), (4 + 3, 7 + 1))
                 certificate = certify.certificate(result, REVISION)
                 self.assertEqual(certificate["paths"], paths)
                 self.assertEqual(certificate["matches"], result["counts"]["pass"])

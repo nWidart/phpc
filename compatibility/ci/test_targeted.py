@@ -10,8 +10,8 @@ from unittest.mock import patch
 import targeted
 from targeted import evidence, reviewed
 from test_census import report, REVISION
-import second_batches
-from test_refusals import refused
+import test_reviewed
+from test_reviewed import refused
 
 
 class TargetedTests(unittest.TestCase):
@@ -73,7 +73,8 @@ class TargetedTests(unittest.TestCase):
                          self.manifests.keys() & {"upstream", "standard-array", "array-functions",
                                                   "array-transforms", "zend-dimensions", "string-formats",
                                                   "standard-strings", "string-functions", "unicode-text",
-                                                  "array-extra", "strings-extra", "mbstring-values"})
+                                                  "array-extra", "array-extra-2", "strings-extra",
+                                                  "mbstring-values"})
         self.assertTrue(plan["skipped"])
         self.assertTrue(all(s["reason"] for s in plan["selected"] + plan["skipped"]))
         self.assertTrue(any(not c["embedded"] for c in cases.values()))
@@ -84,9 +85,9 @@ class TargetedTests(unittest.TestCase):
                 ("tests/properties.rs", {"lazy-objects", "property-hooks", "zend-objects"}),
                 ("tests/methods.rs", {"trait-composition", "zend-invocation", "language-classes"}),
                 ("tests/closures.rs", {"zend-invocation", "zend-types", "zend-calls",
-                                       "zend-type-declarations"}),
+                                       "zend-type-declarations", "zend-type-declarations-2"}),
                 ("tests/byte_strings.rs", {"strings-extra", "mbstring-values"}),
-                ("tests/table_loops.rs", {"array-extra"})):
+                ("tests/table_loops.rs", {"array-extra", "array-extra-2"})):
             with self.subTest(path=path):
                 plan, cases = self.plan(path)
                 self.assertFalse(plan["broad_inputs"])
@@ -171,6 +172,15 @@ class TargetedTests(unittest.TestCase):
         data.update(jobs=2, timeout=45)
         data["runtime"]["machine"] = "aarch64"
         data["sdk"]["version"] = "phpc-8.4.29-linux-aarch64-v2"
+        if targeted.digests(batch, paths):
+            # A sampled reviewed second-batch exception needs complete digests. Fresh ones pass.
+            data["transcript_digests"] = True
+            for row in data["results"]:
+                row["transcripts"] = {stage: test_reviewed.synthetic(row["test"], stage, "targeted")
+                                      for stage in evidence.STAGES}
+                if row["test"] in evidence.TRACE_EXPECTATIONS:
+                    row["traces"] = {stage: test_reviewed.synthetic(row["test"], stage, "trace")
+                                     for stage in evidence.STAGES}
         if batch == "run-vm":
             del data["sdk"], data["modes"]["embedded"]
             data["baseline"] = "host"
@@ -286,13 +296,7 @@ class TargetedExceptionTests(unittest.TestCase):
     """Sampled reviewed exceptions run all modes. Known failures need exact digests."""
 
     def setUp(self):
-        # Register the known failure batch in memory only, as test_known_failures does.
-        size, sha256 = second_batches.BATCHES[NAME]
-        policy = evidence.scoped(NAME, size, sha256)
-        for registry in (patch.dict(evidence.SELECTIONS, {NAME: policy}),
-                         patch.dict(targeted.REGISTRY, {policy.manifest.relative_to(targeted.ROOT).as_posix(): NAME})):
-            registry.start()
-            self.addCleanup(registry.stop)
+        self.assertIn(NAME, targeted.REGISTRY.values())
         pins = {}
         for item in evidence.SELECTIONS.values():
             for line in item.manifest.read_text().splitlines():

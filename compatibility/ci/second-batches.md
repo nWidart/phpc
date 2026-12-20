@@ -1,8 +1,15 @@
 # Second-batch Linux probe
 
+**Status:** Retired. Since #470 all twelve batches are
+[registered](../census/README.md#registered-second-batches) and the
+[full Linux census](README.md#reproduce-the-release-census) measures them.
+The scope step reports `registered` and the probe runs nothing. The module
+stays to validate its frozen artifacts and to share the exception checks
+with the census tests.
+
 The twelve reviewed second batches hold 1,507 PHPT paths. They come from
-#441 and are not registered yet. Their review reports and the offline
-preflight in #450 come from macOS. That preflight lists the Darwin SDK as a
+#441. Before #470 they were not registered. Their review reports and the
+offline preflight in #450 come from macOS. That preflight lists the Darwin SDK as a
 registration blocker. The probe measures all twelve batches once, together,
 with one Linux ARM64 compiler and one full SDK. It checks every row against
 the reviewed Linux exceptions and repeats the five truncated Zend traces
@@ -206,7 +213,7 @@ The probe does not apply the
 It removes the digests before classification and checks acceptance without
 the SDK binding, so the 20 script reads stay `unexpected` here, as in its
 #450 baseline. Its per-path digests remain the evidence that the pins
-repeat. After registration, the
+repeat. Since registration, the
 [targeted sample](targeted.md#known-failures-in-the-sample) requests digests
 for a batch with these paths and applies the census rule. The
 [report preflight](../census/candidates/README.md#report-preflight)
@@ -286,10 +293,14 @@ d = p.check_public(json.load(open(sys.argv[1]))); print(d["status"], d["review"]
   second-batches.json
 ~~~
 
-## Before registration
+## After registration
 
-The probe does not replace registration. Registration remains a separate
-change: see
-[Before registration](../census/candidates/README.md#before-registration).
-After all twelve batches are registered, the scope step reports
-`registered` and the probe stops running. Delete it in the same change.
+#470 registered all twelve batches. See
+[Registration](../census/candidates/README.md#registration). The scope
+step now reports `registered`, and a forced `run` fails at setup before it
+stages anything. The offline controls simulate the earlier registry in
+memory, so they still check the run, the public schema and the frozen
+#453, #463 and #469 artifacts. The workflow keeps running these controls
+when a pull request changes a probe file. The probe module stays because
+`check_public` validates those artifacts and the exception tests use its
+helpers.
