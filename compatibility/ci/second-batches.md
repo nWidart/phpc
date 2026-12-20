@@ -146,6 +146,13 @@ Their stock and run digests come from this probe's #453 run, which did not
 record a link comparison. The probe keeps them `unexpected` and does not
 publish the driver's `link_diagnostic`.
 
+The 23 pinned
+[expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
+also come from #453 and also stay `unexpected` here. So do the four
+reviewed skips and unsupported case: the census accepts them only on the
+Linux SDK. The probe's outcomes, unexpected counts and #450 comparison stay
+as frozen.
+
 ## Verify locally
 
 The controls run offline in about two seconds. They need no PHP, Docker or

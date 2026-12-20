@@ -321,6 +321,89 @@ directory with the #453 `second-batches.json`, the twelve macOS
 `php-8.4.29` tag under `php-src/`. Without it, that test reports itself as
 skipped.
 
+### Reviewed second-batch expectation-only and unexecuted cases
+
+The Linux ARM64 probe in #453 found 28 expectation-only comparisons, three
+skips and one unsupported case in the unregistered second batches. The
+macOS review behind #450 found the same outcome, stock exit and modes for
+each. Issue #460 reviewed all 32 against the `php-8.4.29` release PHPTs and
+the [driver](../phpt.py).
+
+In each expectation-only case stock and phpc run agreed. VM and embedded
+changed only stdout and still met the PHPT's own EXPECTF pattern, with the
+stock exit status and stderr. Each script prints its staged path, or a
+value built from it, with its byte count or as a trace argument. Stock
+prints the staging path, `/tmp/phpt-` plus eight random characters on the
+Linux runner. Both targets print the shorter virtual `/__phpc__` path.
+
+`EXPECTATION_ONLY` in [evidence.py](evidence.py) pins 23 of them: the PHPT
+hash, the stock exit status and all four complete transcript digests from
+#453. The staging directory always has the same length, and the digest
+splits out its exact bytes, so these digests should repeat across runs.
+Only #453 measured these paths. A second Linux run has yet to confirm the
+pins. Until then, a digest that does not repeat keeps its row unexpected,
+which fails closed. Only
+`phpc-8.4.29-linux-aarch64-v2` qualifies. A pinned row keeps the
+`expectation_only` outcome, its failed VM and embedded modes and its place
+in the tested denominator. It earns no credit. The gate stops treating it
+as unexpected only when all of these hold:
+
+- the report is from the Linux SDK above and was run with transcript digests
+- the PHPT hash and the stock exit status match
+- run passed, and both VM and embedded failed and met the PHPT expectation
+- the verdict is `EXPECTATION_MATCH`
+- there is no pack or link diagnostic, XFAIL or external source
+- all four digests equal the pins
+
+Anything else keeps its ordinary outcome and stays unexpected. A genuine fix
+stays a strict pass with full credit only when it carries a digest for every
+stage and neither target digest equals its pin. The census runner, the
+targeted sample, the distributed merge and the
+[certificate](../ci/certify.py) treat these paths like the
+[known failures](#known-linux-comparison-failures): only their rows carry
+the four digests, and missing, changed or relabeled evidence fails. The
+certificate reports how many it accepted.
+
+The other five have no pin and stay unexpected:
+`Zend/tests/bug41209.phpt`, `bug45805.phpt`, `bug51394.phpt`,
+`bug72101.phpt` and `bug74164.phpt`, listed as
+`UNREPEATABLE_EXPECTATIONS`. Their uncaught stack traces cut the staged
+file argument to 15 bytes, which keeps five random characters of the
+staging directory. The digest cannot split out a partial directory name, so
+their stock and run digests change on every run.
+
+The four unexecuted cases join `UNEXECUTED` in
+[reviewed.py](../ci/reviewed.py) with their exact reasons, through
+`LINUX_UNEXECUTED`. Unlike the earlier unexecuted cases, they are accepted
+only on `phpc-8.4.29-linux-aarch64-v2`, the SDK that reported them:
+
+| Path | Outcome | Reason |
+| --- | --- | --- |
+| `Zend/tests/traits/constant_016.phpt` | unsupported | INI `variables_order` is outside the embedded runtime profile |
+| `ext/dom/tests/gh17145.phpt` | skip | SKIPIF requires libxml 2.13.0 or later |
+| `ext/standard/tests/password/password_get_info_argon2.phpt` | skip | SKIPIF finds no Argon2 support |
+| `ext/standard/tests/password/password_hash_error_argon2.phpt` | skip | SKIPIF finds no Argon2 support |
+
+The #453 artifact publishes no reason text. Each reason string was rebuilt
+from the release PHPT and the driver. It then reproduced the `row_sha256`
+that #453 published, which hashes the complete driver row. The macOS
+reports printed the same text. That proves what the driver reported. The
+cause behind each skip, an older libxml and a PHP build without Argon2 on
+both runners, is inferred from the SKIPIF code. A skip that runs instead
+must pass strictly. None of these cases earns credit. The #453 probe and
+the macOS preflight check acceptance without that SDK, so these four rows
+stay unexpected there, and the probe's frozen #450 counts still hold.
+
+No registered selection contains these 32 paths yet, so current reports,
+scores and gates do not change. Registering the batches stays a separate
+change. [`test_exceptions.py`](../ci/test_exceptions.py) runs offline and
+checks the pins, the reasons against the published row hashes, the gate,
+the merge, the certificate, the targeted check and negative controls. To
+check the pins against the private evidence, point `PHPC_EXCEPTION_EVIDENCE`
+at a directory with the #453 `second-batches.json` and a checkout of the
+`php-8.4.29` tag under `php-src/`. Without it, that test reports itself as
+skipped.
+
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
 stock. It uses driver diagnostics conservatively to distinguish comparison

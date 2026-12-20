@@ -112,6 +112,15 @@ SDK, with the pinned stock and run digests, no target digest and both the
 pack and the link output equal to stock. It stays `harness_error` and earns
 no credit. Its artifact row also records the two comparisons.
 
+The 23 pinned
+[second-batch expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
+follow the known failure rule too. Their row stops being unexpected only on
+the Linux SDK, with the pinned stock exit status and all four digests. It
+stays `expectation_only` and earns no credit. The four reviewed second-batch
+skips and unsupported case run in all modes like the other unexecuted
+exceptions. They need their exact reason and the Linux SDK, which every
+full batch checks, with or without digests.
+
 ## Verify locally
 
 Run the offline controls with `python3 -B compatibility/ci/test_targeted.py`.

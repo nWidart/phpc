@@ -37,8 +37,9 @@ FOCUS = {
     "upstream stdlib json-filter": ("src/json.c", "src/parser/json.rs", "tests/json.rs"),
 }
 VM = {"tests/vm.rs"}  # The actual VM loaders are shared with embedded applications.
-# Reviewed exceptions need the full SDK profile that produced them. Known
-# failures, refusals, upstream XFAILs and unseeded values are judged on all three modes.
+# Reviewed exceptions need the full SDK profile that produced them. Known failures,
+# pinned expectation-only comparisons, refusals, upstream XFAILs and unseeded values
+# are judged on all three modes.
 EXCEPTIONS = (reviewed.REJECTIONS | reviewed.DUMPS.keys() | reviewed.UNEXECUTED.keys()
               | evidence.COMPLETE_EVIDENCE | evidence.XFAILS.keys() | evidence.UNSEEDED.keys())
 NEW_SHARD = re.compile(r"compatibility/shards/([a-z0-9]+(?:-[a-z0-9]+)*)/php-8\.4\.29\.sha256")
@@ -180,7 +181,7 @@ def batches(cases):
 
 
 def digests(batch, paths):
-    """Whether a batch needs complete transcript digests: a full batch with a known failure or refusal path."""
+    """Whether a batch needs complete transcript digests: a full batch with a COMPLETE_EVIDENCE path."""
     return batch != "run-vm" and bool(evidence.COMPLETE_EVIDENCE & set(paths))
 
 
@@ -198,7 +199,7 @@ def run(batch, paths, directory, revision, image, extra=(), stderr=None):
     if batch != "run-vm":
         command.extend(["--baseline", "sdk", "--embedded"])
     if digests(batch, paths) and "--transcript-digests" not in extra:
-        # A known failure or refusal is accepted only with complete transcript evidence.
+        # A COMPLETE_EVIDENCE path is accepted only with complete transcript evidence.
         extra = ("--transcript-digests", *extra)
     command.extend(extra)
     proc = subprocess.run([*command, *paths], stdout=subprocess.PIPE, stderr=stderr)
@@ -212,7 +213,7 @@ def run(batch, paths, directory, revision, image, extra=(), stderr=None):
 def check(report, batch, paths, cases, revision, identity):
     full = batch != "run-vm"
     require(full or not EXCEPTIONS & set(paths), "reviewed exception outside a full batch")
-    # Digests exactly when the batch holds a known failure or refusal path. validate() checks their shape.
+    # Digests exactly when the batch holds a COMPLETE_EVIDENCE path. validate() checks their shape.
     requested = digests(batch, paths)
     fields = evidence.REPORT_FIELDS | ({"transcript_digests"} if requested else set())
     rows = evidence.validate(report)
@@ -236,9 +237,10 @@ def check(report, batch, paths, cases, revision, identity):
         # Two-mode failures always fail this gate. Never infer embedded behavior.
         outcome = ("driver_failure" if not full and row["status"] == "FAIL"
                    else evidence.classify(row))
-        # Only a full batch with digests binds the SDK, so only there can a
-        # known failure or refusal be accepted. It keeps its failed outcome and modes.
-        sdk = report["sdk"]["version"] if requested else None
+        # Only a full batch binds the checked Linux SDK. A known failure,
+        # expectation-only comparison or refusal also needs the digests that only
+        # a requesting batch records. It keeps its outcome and modes.
+        sdk = report["sdk"]["version"] if full else None
         results.append(dict(test=path, selection=cases[path]["selection"], outcome=outcome,
                             unexpected=not reviewed.accepted(row, outcome, sdk),
                             **{m: row.get(m) for m in evidence.MODES},

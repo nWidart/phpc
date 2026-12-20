@@ -299,6 +299,7 @@ HALT_REFUSALS = {
 INI_ERROR_REPORTING = 'INI directive error_reporting outside embedded runtime profile'
 INI_REPORT_MEMLEAKS = 'INI directive report_memleaks outside embedded runtime profile'
 INI_SHORT_OPEN_TAG = 'INI directive short_open_tag outside embedded runtime profile'
+INI_VARIABLES_ORDER = 'INI directive variables_order outside embedded runtime profile'
 UNEXECUTED = {
     "ext/ctype/tests/001.phpt": ("unsupported", INI_ERROR_REPORTING),
     "ext/ctype/tests/bug25745.phpt": ("unsupported", INI_ERROR_REPORTING),
@@ -316,6 +317,22 @@ UNEXECUTED = {
     "ext/xml/tests/xml007.phpt": (
         "skip", 'skip strtoupper on non-ascii not supported on this platform'),
 }
+# Reviewed unexecuted second-batch cases (#460), accepted only on the Linux SDK
+# that reported them. The Linux probe in #453 publishes no reason text, so
+# each reason was rebuilt from the release PHPT and the driver, then
+# confirmed against that run's row_sha256, which hashes the complete driver
+# row. The macOS review in #450 printed the same text. Without the SDK
+# binding, as in the #453 probe and the macOS preflight, they stay unexpected.
+LINUX_UNEXECUTED = {
+    "Zend/tests/traits/constant_016.phpt": ("unsupported", INI_VARIABLES_ORDER),
+    "ext/dom/tests/gh17145.phpt": (
+        "skip", 'skip Upstream libxml bug causes incorrect output, fixed in GNOME/libxml2@b8597f4'),
+    "ext/standard/tests/password/password_get_info_argon2.phpt": (
+        "skip", 'skip password_get_info not built with Argon2'),
+    "ext/standard/tests/password/password_hash_error_argon2.phpt": (
+        "skip", 'skip password_hash not built with Argon2'),
+}
+UNEXECUTED.update(LINUX_UNEXECUTED)
 REJECTIONS = (ZEND_REJECTIONS | REJECTION_LINES.keys() | DIAGNOSTICS.keys()
               | MULTI_LOCATION.keys() | NO_FILE.keys() | INVALID_UTF8.keys() | HALT_REFUSALS.keys())
 
@@ -392,8 +409,9 @@ def same_target_reason(reason, pack):
 def accepted(row, outcome, sdk=None):
     """Whether the gate accepts a classified row.
 
-    Pass the report's SDK version only where the row carries complete
-    transcript digests. Only then can a reviewed known failure be accepted.
+    Pass the report's SDK version only for a full Linux SDK report. A reviewed
+    known failure is accepted only when its row also carries complete
+    transcript digests.
     """
     path = row["test"]
     if path in evidence.KNOWN_FAILURES:
@@ -401,6 +419,15 @@ def accepted(row, outcome, sdk=None):
             # The row stays a failure in the tested denominator. Only the
             # exact reviewed Linux transcripts stop it being unexpected.
             return evidence.known_failure(row, outcome, sdk)
+        if (outcome == "pass" and sdk is not None
+                and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
+            # A genuine fix keeps its strict pass, but needs complete new evidence.
+            return False
+    if path in evidence.EXPECTATION_ONLY:
+        if outcome == "expectation_only":
+            # The row stays a failed comparison and earns no credit. Only the
+            # exact reviewed Linux transcripts stop it being unexpected.
+            return evidence.pattern_only(row, outcome, sdk)
         if (outcome == "pass" and sdk is not None
                 and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
             # A genuine fix keeps its strict pass, but needs complete new evidence.
@@ -424,6 +451,7 @@ def accepted(row, outcome, sdk=None):
         return path in evidence.UNSEEDED
     if outcome in ("skip", "unsupported"):
         return (UNEXECUTED.get(path) == (outcome, row["reason"])
+                and (path not in LINUX_UNEXECUTED or sdk == evidence.EXPECTATION_SDK)
                 and all(row.get(mode) is None for mode in evidence.MODES))
     if (row.get("run"), row.get("vm"), row.get("embedded")) != ("PASS", "FAIL", "FAIL"):
         return False
@@ -490,7 +518,7 @@ def accepted(row, outcome, sdk=None):
 
 
 def known_evidence(row):
-    """The public evidence of a known failure or refusal path, so later checks can repeat the gate.
+    """The public evidence of a COMPLETE_EVIDENCE path, so later checks can repeat the gate.
 
     A refusal path also carries the driver's raw pack and link comparisons.
     """
@@ -560,7 +588,7 @@ def run_selection(name, names, directory, revision, policy=None, extra=(), stder
     """
     policy = policy or evidence.SELECTIONS[name]
     if evidence.COMPLETE_EVIDENCE & set(names) and "--transcript-digests" not in extra:
-        # A known failure or refusal is accepted only with complete transcript evidence.
+        # A COMPLETE_EVIDENCE path is accepted only with complete transcript evidence.
         extra = ("--transcript-digests", *extra)
     print(f"{name}: {len(names)} reviewed paths", flush=True)
     command = [

@@ -124,7 +124,7 @@ def worker(repo, candidate, index):
 
 
 def validate_row(path, row):
-    """Check one sanitized row. Only a known failure or refusal path may carry driver evidence."""
+    """Check one sanitized row. Only a COMPLETE_EVIDENCE path may carry driver evidence."""
     fields = {"outcome", "unexpected", "row_sha256", *evidence.MODES}
     extra = {"transcripts", "diagnostics"} if path in evidence.REFUSALS else {"transcripts"}
     require((row.keys() == fields or path in evidence.COMPLETE_EVIDENCE and row.keys() == fields | extra)
@@ -165,7 +165,9 @@ def validate_row(path, row):
         unexecuted = reviewed.UNEXECUTED.get(path, ("",))[0] == row["outcome"]
         # A known failure stays a comparison failure and needs its exact reviewed transcripts.
         known = row["outcome"] == "comparison_failure" and evidence.known_transcripts(path, transcripts)
-        require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection or known or refused))
+        # So does a reviewed expectation-only comparison, which stays expectation_only.
+        pattern = row["outcome"] == "expectation_only" and evidence.pattern_transcripts(path, transcripts)
+        require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection or known or pattern or refused))
                 or (modes == (None,) * 3 and unexecuted), "invalid accepted outcome")
 
 
@@ -194,7 +196,7 @@ def merge(repo, candidate, batches):
         history[name] = dict(ms=item["ms"], controls=controls(name))
         require(item["rows"].keys() == manifests[name].keys(), "incomplete selection")
         for path, row in item["rows"].items():
-            # Complete evidence: every known failure or refusal path carries its digests, no other path does.
+            # Complete evidence: every COMPLETE_EVIDENCE path carries its digests, no other path does.
             require(("transcripts" in row) == (path in evidence.COMPLETE_EVIDENCE)
                     and ("diagnostics" in row) == (path in evidence.REFUSALS), "missing transcript evidence")
             validate_row(path, row)

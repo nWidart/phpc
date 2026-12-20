@@ -471,8 +471,186 @@ def refusal_pins(raw):
 
 
 REFUSALS = refusal_pins(REFUSAL_PINS.read_bytes())
+
+
+class PatternOnly(NamedTuple):
+    """A reviewed Linux expectation-only comparison, bound to its PHPT bytes and complete transcripts."""
+    phpt_sha256: str
+    stock_exit: int
+    transcripts: tuple[str, str, str, str]
+
+
+# The only SDK whose transcripts these pins describe.
+EXPECTATION_SDK = KNOWN_FAILURE_SDK
+# Reviewed expectation-only comparisons of the second batches (#460). Each
+# entry holds the PHPT SHA-256, the stock exit status and the four complete
+# transcript digests from the Linux ARM64 probe in #453, in STAGES order.
+# Stock and phpc run agreed. VM and embedded changed only stdout, kept the
+# exit status and stderr, and still met the PHPT's own EXPECTF pattern.
+# Each prints the staged script path, or a value that contains it, with its
+# byte count: stock prints the staging path and both targets print the
+# shorter virtual /__phpc__ path. The staging directory always has the same
+# length and transcript_digest() splits it out, so these digests should
+# repeat. Only #453 measured them: a second Linux run has yet to confirm it.
+# A digest that does not repeat leaves its row unexpected.
+# The macOS review in #450 reported the same outcome, exit and modes.
+#
+# A row that reproduces exactly these transcripts stays expectation_only:
+# a failed comparison in the tested denominator with no credit. The CI
+# gate, distributed merge and certificate only stop treating it as
+# unexpected. Any other result keeps its ordinary outcome and acceptance.
+#
+# Never add an entry without reviewing the release PHPT and a Linux run.
+EXPECTATION_ONLY = {
+    "Zend/tests/attributes/005_objects.phpt": PatternOnly(
+        "9d87ae7b4b44d1c6eff1880c75da19fb10e55b77f8c92eca297982740ce3faf2", 0,
+        ("9d9d8b369f8d420f2a642260975e2ac85605acf389cbff2086f6c7c07054e037",
+         "83422fbf8773af4f09543231af2de63b00a29077ff7bccd342bb5d23e8adf2d4",
+         "c6761ff9819d71cca0dc3b0111acfaf907f84f9ab2d48b36129718fcc7d2bdc3",
+         "8c829fefa93e2eadcbb6458ab6e85f99a756d8b2de71e6fb837a3a52c486a6e4")),
+    "Zend/tests/attributes/031_backtrace.phpt": PatternOnly(
+        "586a3e60a999a01bbead1df6e1fb877aae3ff7929058597275be65d105400709", 0,
+        ("e7b66f73ffdf6d1205ca5589820e0d81c7d8e5b70e351fe323ca667a055ed521",
+         "2b85012b505693ba236557b870c3c25ab2840aaadfb108f8697a2c50ce9f7c42",
+         "a15d829c7c4096772a8441e1360d47e9fd91cda1c1320fec8ab9ca30132009bb",
+         "6803d82719a008eb78d053730547a295a8b7ef8d1a41c14c320254a16daa69ab")),
+    "Zend/tests/bug52193.phpt": PatternOnly(
+        "c9cd5a195533f57eab1a6b63729628bc177571f7de5b79781592bf16c0819ab9", 0,
+        ("5a24aacda79df35734c7a1547a9a7c4075572a03788143be5f748d29a9ebc425",
+         "6ae6e3d641d3ae9c851d415a30e16e320d5ed68da5428536a23ce28f919e88ad",
+         "d9f4650d332fc74591c15027f8ac100e1ce03fba49ada86f88443b0b2a2b358c",
+         "bb6f92d9d8f39335b2cb64696eb9e47e0ca8174b533b7ee953c935f3d022a029")),
+    "Zend/tests/bug70321.phpt": PatternOnly(
+        "864cc00a0e367dfe3b3febf21b934207230a5b09e812caf784c357f8b78202c0", 0,
+        ("2caef534bd871f655cd6094ccdd7b62e86084d271ff8c73598185002053d16f5",
+         "6d7e70a56cbb4bb2753fb67c03bc0b9a5f04d30ed5288c9ca0d926ef83796e10",
+         "42eff92adb26bdce998cd35d0dc173b8ea1b74481d27ab8c91481ce7ec43cb18",
+         "2bc17c24838b33b4813cd74f8fd8991f1e3af20c1196e31fa9fd9123ba168f53")),
+    "Zend/tests/bug70944.phpt": PatternOnly(
+        "f4d4065014bc449a2e91ae13006ca904772a84314f8f460077509464233ee584", 0,
+        ("97ba6d493d7875d05a1c2b70148e37d142e5e65a60096ce40229aadead0c2d19",
+         "c7eb4488721d29d260a8280b9056c1d49ed76a7837ee46643725bce78b05f7e0",
+         "6d21040917d1de69851780cf9e22de1f87ad2450ac5ac1b85c0cd5b2be6ad83d",
+         "f50998714089ab2d3ddd267cd5aba56fa78e00e8208f5336c35dbb467f52540e")),
+    "Zend/tests/bug72581.phpt": PatternOnly(
+        "aaecf166f5918e8b9b5165fa8033860c8fa53b80e10f3a9b9b417da2140e737a", 0,
+        ("806c13f7549c04d2d1a77d8ee287c551529ac3fc490884997027597f9cac007a",
+         "07dbaeb42d9c6f384e118ade99a2f77aae3a2d4c25d59c570e8593f0bef2a9ad",
+         "bdb9ccb26c3179d281344782c60420bb0c6d411773dde620d7b5d3abf7a44609",
+         "6256fb09160d489c1fa1328641cbdc5b733f45ce6ccc28f990f23230e3bb9c56")),
+    "Zend/tests/constexpr/new_arg_eval.phpt": PatternOnly(
+        "8b5a3c42cae16a62939a31aaf4b58ca3d630a8dccda754bd1cafd4dad3e9c184", 0,
+        ("8bb79cceb495d0e0c05b6e5ea4e69515c2efca4b18c1e2596f875be98d37c721",
+         "4103bbc56393838eaa6e4a51efe2cfe148d9026c98e82b03942e66f2401622b3",
+         "b5681a0d90c087ecd0d6fb5f953a371e7057ea770e1c9e8ea6546ec6e9da3b11",
+         "27b4bad33c6fc2656c3513f126ba86d3262b9c06047afc2bedaf2f6b7776be51")),
+    "Zend/tests/magic_const_in_global_scope.phpt": PatternOnly(
+        "2ef849b94011d4701d1ab30cb5d24d02505498bc0a3e770ceca46c2773a2af6f", 0,
+        ("7b9163e00d286d7cde0d614f4326dc93f889cced586388d4e9e378ed0d9669d7",
+         "667a50d5a429f65bc41fec7736ccbd26704943d1311dfb2a5aef365834b4a1fa",
+         "6db98363420d352e556788f3f018b6d1726a1f6579035f0f0021f8e7d333d92c",
+         "ecfd52cd2a0a13dbcfa8027cf78dda333fc4b50b7a5f63914c2c7b8415e7a650")),
+    "ext/dom/tests/dom_set_attr_node.phpt": PatternOnly(
+        "a93e2fb453ca4acc698ca0b38ca87c944ec8f2406952ff5f718a5b4d39ea6e7c", 0,
+        ("1df51293483713a8884f6260d777e6f53e3ea2f276fd564dac158309f5c2d01a",
+         "b52a53dca481511f8efee32308761fce68999c6695210f5ecc98155793fced48",
+         "4f7e7f91f27dc7c632d3d3665ed9c120ade1c5a8bcdbdffcc2154e0df3382558",
+         "f3646b93971d88804924a47460557beae1c79cbf81329b475ea5981d6406c5ee")),
+    "ext/reflection/tests/ReflectionFiber_backtrace.phpt": PatternOnly(
+        "33c0243c02dda1f9f478ed73e3035c66c521c287a8aa39b5a801ddcbf96f274c", 0,
+        ("e42ad9bfd2539a952b2abf1cd4906f47fb94bcc38cf2bab584515bcd677fb4b1",
+         "1320f43f9c2ea3480dde165c297f668d985e399e87ab4dbb3ebce55b4df15345",
+         "5081f52ed24359a978cbfef8c62216e3b496848dcb9f82e42f00841489790b73",
+         "a3e210618492ac83372dd63da786612a859017acde71fb5a1ecdbcac2d30a2c9")),
+    "ext/reflection/tests/ReflectionFiber_basic.phpt": PatternOnly(
+        "19899da3ae719b81ce300033ef28eecc67f142c2b41345a56dd7852bc9bdc97a", 255,
+        ("6fa24563759e3c1a935434669a8b517dc295b11fe72b550e9b106ae18898b7b6",
+         "e77291266b2ad6a43c133afca6ff25520871cd4c6576ca3db0ecd49de0c111c0",
+         "b2f1d0d35b8274d7d1a6cc334db8179809e7ba70ad1de7246f720e500b627b4b",
+         "1690c17ffaf6b51fed2ecbf7f47d95d56f216af9ba3b33a34c6c3b1f3ce23377")),
+    "ext/reflection/tests/ReflectionFiber_bug_gh11121_1.phpt": PatternOnly(
+        "c65679daf34e6743ba0f491c362fb0a99dbacaa611ff3c42266711b332e330f5", 0,
+        ("737245ab44d6b69fe403be6ad72efb23a5ccf54d71fd570e3470fbad63c80cff",
+         "7b688b0e32b85e56ba0eecd1d1232218df56495d6488b9c8c64e6cfc7b6f0645",
+         "00b174c95239d3e3ec29024ccd892b08af23f05e2a6a7235489b916eb4085947",
+         "5812b58d77056b599654aaaf8c4adc24921aad822a1ea9f898b376d1ff101e04")),
+    "ext/reflection/tests/ReflectionFiber_bug_gh11121_2.phpt": PatternOnly(
+        "3307781f4a011eeff3b4ec42061283bc68ec25881b02fa3c1e2aaa3e518d1cc2", 0,
+        ("6bed341a1cfeb7c96ca9599d13a6859bc90ee7844e1d114668765c179209f2d2",
+         "05a45a38aaa1e87798cfcf7689b642934e044c9492705dda26e9ddc0116c94dc",
+         "99ad563f4df683dd1d6d596d3f99c4e0464b79820ad26b95dd5e27a8e1999bc4",
+         "dceba6ec28cb2c3145ce08e59d94ddc10315fd7dc44ad8e034686af39500f09c")),
+    "ext/reflection/tests/ReflectionFiber_errors.phpt": PatternOnly(
+        "6501294a123fbe3c18b9ebc9ada67d2d55c69ce78497304782dc33a2c84bac30", 0,
+        ("e3f61fa1b2033ad858d22753e7ea288266fdd72e4487dd60c6eaba6fdb5a854b",
+         "9175600cd2726b959d7c50d2e69de7794e5b90ba838bd6437ec3b8fb16345db6",
+         "19be02819854875ef56766fd28d4f2d6082b760f3c8026d550a7e3416516d1a3",
+         "0eb66d691fae9dd502278523f515ee8b67d42bc1f43d01bbd1431f90627a6fe9")),
+    "ext/reflection/tests/ReflectionFiber_notrace_2.phpt": PatternOnly(
+        "0258c2bf548829e8be387af9eaebf0c2caa24dc6f4d8013dc021ab3b2afea8e7", 0,
+        ("d1f5bc83de02c9fd57c289976a441d5a96f408e206489f25265248ef954db5da",
+         "8b71b9f7a9db4aaa9d59db5d31353cd0976369d443eeea2a81d38fadbf6b59a1",
+         "d8d0bd52eaeefbc033d20ae4b0a8ca9df98756084196517dfc9dd79ff13e0ccc",
+         "cd70c338525045971e322206c57e87e2405606894d5aa442feabead9ed39e606")),
+    "ext/reflection/tests/ReflectionGenerator_basic.phpt": PatternOnly(
+        "3bafd5096ded0d937f7d60342f4b9c317684ee0b699b5250d6a566771f221903", 0,
+        ("07f5b806639901862fcda437eb1b9ef29d6d99c861642f8db0deead808cf9acd",
+         "897028006a86faf4bf64f524cc873070f0d44f98532454347e3b3d2de429ed3c",
+         "008b1ef4cb950497947bddae1a505bff64be3b31045bf0a99c2b674209eadbe0",
+         "9f88245cb6f4d5d7d7e2427e64b528e8df76c933a535594fe84710eef3c09385")),
+    "ext/reflection/tests/ReflectionGenerator_getTrace.phpt": PatternOnly(
+        "3b78796f6b02d63b74ff89e88c7a6745b5b181960a04f8cf798278210232fced", 0,
+        ("90fd12ca1ee45e7143a602c7abadfde1612b5704aae7497bb1f374f9c7e96f03",
+         "7d28ff13b917b5a79c34a859b44b320923ceb2148207437b2fc448ffc4249b28",
+         "232fed8f2c3d28ea8322ac285b2d1cf250606f195af681597fe93b98bf925348",
+         "fa437558c249a17f805985ffc88af406469ca6ee0156994667055b86b7f6dc54")),
+    "ext/reflection/tests/ReflectionGenerator_in_Generator.phpt": PatternOnly(
+        "677bf7a21e3c0dc064d1483212fb57a0e84fcc094e53f68de9eb50ecaa795c59", 0,
+        ("91b4f430fd730a105e17133ddf82dce2bcd3842408c7b18b3a6093699edf127c",
+         "2bac6e1ce90d71f4638f9ece4bc826b07d9c692334ffe5a35444cfd4e225ba2c",
+         "4aa746647d8e6c4bc0f0a3813759f561664146223534b1588306e3770876ccf2",
+         "01c1f155a2115dae6b0366e1f2493ba95a9b06d332bb6c8cd807792e27d9a8f9")),
+    "ext/reflection/tests/gh22681/ReflectionClass_name.phpt": PatternOnly(
+        "ac4f3ce563961f52bb67ee584fc008388779313566015dc5b8173a9b4fe2c8c2", 0,
+        ("d7095a298411c45b639280a41885066bbb977fdeb8f1c85366fbf90ce18a45f3",
+         "c89c08ca2219e02c69f82b212e8f19622a7d317d9edfc12391e1e7d3fe4dec25",
+         "9e1ca5c7a7f861852db6f5bc46ef1fa31d201073aea03cddbbb3fde4ac732e8f",
+         "fedf60488a810e662cef3a0b78b78bd47f4df7b2e133058fe52cb0171ce4b11b")),
+    "ext/reflection/tests/gh22681/ReflectionFunctionAbstract_name.phpt": PatternOnly(
+        "0851055d9c3b81ec6fa69878a10d0ec30e61909aea1b71ead427600bfee5d2ca", 0,
+        ("3277252d148405776e0f79abb56d8c6fc1e7acce0554e093310e99bbaa6d3a6a",
+         "51920b03a7869d5d554e657c1b08d3ab3b7ec559b57bb291862d756d271cfd18",
+         "679f04a8c3db5469d7006e979a22c9d9de9d5d603c1f73edf7d7970434748c51",
+         "17cacd23cd8a91f9586909d6dc22915138bf86be3f0cc5796736e2c8e311f52e")),
+    "ext/spl/tests/bug46051.phpt": PatternOnly(
+        "d60b220874bcc4f3ce86cd395efa7afc29bc81dcb29a4d5fc5b6f8509410ea04", 0,
+        ("24ea6c88a2edc860ff9eec18c07097b7791a0fddc3f58a738c06c9849e0e7fc1",
+         "99c6abc782743ee32adae66d1ad82b32cceb70c172258d2931a4760fc8d867a5",
+         "2fe77b6087883ab1fbc3cb086bb1cb4d92283d6cd4c510b7fefbae7a075972e3",
+         "bbc8ae617d5aa460467623efc8a2540deb145d4bf1436ac06a7dc7d394c5f86a")),
+    "ext/standard/tests/array/array_walk_closure.phpt": PatternOnly(
+        "86c375e602f8bd41e5c1d08543f2fdf5f4cce91662c6339f12d9e1b46abb1be2", 0,
+        ("6b965d071d48f4d7b0240037e2b59649d16b9391c080c2e73d9386b538bbad29",
+         "fdfe20b76f66b5a25025d6906fc969a9e5a38d485ecedd9862a4173d23160c8a",
+         "08f7db3be302826ff633949494ce7e07b507ed25cf24eb94c307dc9e065df7fb",
+         "83f3f1314b4e69ebd8f318ce2d2c23025c63b9e3ba0ad47468cd43e46b86e9ff")),
+    "ext/standard/tests/serialize/bug81111.phpt": PatternOnly(
+        "563cd4bc1cc12a0e72a6848d415cfc9b89a8e5ded67e8f8c446a6867f5ace8ae", 0,
+        ("5897c6e79cb13617822c359c0c313f53b93bb33a4db336e3910941d6c3f92862",
+         "6e74e98d3425a0a133f8413d1e03332ae28c57ed36fcacc23fa235efd087cffb",
+         "49a834347cad9322f40570df194aec5cade4f5b86fc55780dd6c07740ef985ec",
+         "88409a0c3c75e24f4d2908232c4493e04d95d70e83295b30f28e81ade91e3541")),
+}
+# The other five expectation-only results of #453 have no pin. Each stack
+# trace cuts the staged file argument to 15 bytes, which keeps five random
+# characters of the staging directory in stock and run output, so their
+# digests cannot repeat. They keep their outcome and stay unexpected.
+UNREPEATABLE_EXPECTATIONS = frozenset({
+    "Zend/tests/bug41209.phpt", "Zend/tests/bug45805.phpt", "Zend/tests/bug51394.phpt",
+    "Zend/tests/bug72101.phpt", "Zend/tests/bug74164.phpt",
+})
 # Paths whose acceptance needs complete driver evidence in every check.
-COMPLETE_EVIDENCE = frozenset(KNOWN_FAILURES.keys() | REFUSALS.keys())
+COMPLETE_EVIDENCE = frozenset(KNOWN_FAILURES.keys() | REFUSALS.keys() | EXPECTATION_ONLY.keys())
 OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
             "xfail", "diagnostic_only", "skip", "unsupported", "harness_error")
 REPORT_FIELDS = set("""
@@ -649,13 +827,13 @@ def known_transcripts(path, transcripts):
 
 
 def fixed_transcripts(path, transcripts):
-    """True when a strict pass of a known failure carries complete, new target evidence.
+    """True when a strict pass of a known failure or expectation-only path carries complete, new target evidence.
 
     The driver proves a pass. A digest cannot, because targets print the
     virtual entry where stock prints the staging path. It can only expose a
-    pass that still printed the reviewed failure transcript.
+    pass that still printed the reviewed transcript.
     """
-    known = KNOWN_FAILURES[path]
+    known = KNOWN_FAILURES.get(path) or EXPECTATION_ONLY[path]
     return (isinstance(transcripts, dict) and list(transcripts) == list(STAGES)
             and all(digest(value) for value in transcripts.values())
             and all(transcripts[stage] != pinned for stage, pinned in zip(STAGES[2:], known.transcripts[2:])))
@@ -674,6 +852,30 @@ def known_failure(row, outcome, sdk):
             and tuple(row.get(mode) for mode in MODES) == ("PASS", "FAIL", "FAIL")
             and not {"pack_diagnostic", "xfail", "stock_expectation", "source_sha256"} & row.keys()
             and "transcripts" in row and known_transcripts(row["test"], stage_digests(row["transcripts"])))
+
+
+def pattern_transcripts(path, transcripts):
+    """True when every stage reproduced the reviewed Linux expectation-only transcript exactly."""
+    pin = EXPECTATION_ONLY.get(path)
+    return pin is not None and transcripts == dict(zip(STAGES, pin.transcripts))
+
+
+def pattern_only(row, outcome, sdk):
+    """True only for the exact reviewed Linux expectation-only comparison of a pinned path.
+
+    The caller keeps the expectation_only outcome. Without the reviewed SDK,
+    the pinned PHPT, stock exit and transcripts, and both targets meeting
+    the PHPT expectation with only a stdout difference, the row stays unexpected.
+    """
+    pin = EXPECTATION_ONLY.get(row.get("test"))
+    return (pin is not None and sdk == EXPECTATION_SDK and outcome == "expectation_only"
+            and row.get("sha256") == pin.phpt_sha256 and row.get("status") == "FAIL"
+            and row.get("verdict") == "EXPECTATION_MATCH" and row.get("stock_exit") == pin.stock_exit
+            and tuple(row.get(mode) for mode in MODES) == ("PASS", "FAIL", "FAIL")
+            and row.get("expectations") == dict(vm="MATCH", embedded="MATCH")
+            and not {"pack_diagnostic", "link_diagnostic", "xfail", "stock_expectation",
+                     "source_sha256"} & row.keys()
+            and "transcripts" in row and pattern_transcripts(row["test"], stage_digests(row["transcripts"])))
 
 
 def refused_transcripts(path, transcripts):

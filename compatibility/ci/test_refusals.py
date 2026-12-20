@@ -76,12 +76,14 @@ class PinTests(unittest.TestCase):
         self.assertFalse(BATCHES.keys() & evidence.SELECTIONS.keys())
 
     def test_pins_stay_separate_from_every_other_exception(self):
-        others = (evidence.KNOWN_FAILURES, evidence.XFAILS, evidence.UNSEEDED, evidence.EXTERNAL_SOURCES,
+        others = (evidence.KNOWN_FAILURES, evidence.EXPECTATION_ONLY, evidence.XFAILS, evidence.UNSEEDED,
+                  evidence.EXTERNAL_SOURCES,
                   reviewed.REJECTIONS, reviewed.DUMPS, reviewed.UNEXECUTED, reviewed.INVALID_UTF8,
                   reviewed.HALT_REFUSALS, reviewed.MULTI_LOCATION, reviewed.NO_FILE, reviewed.DIAGNOSTICS)
         for table in others:
             self.assertFalse(set(table) & REFUSALS.keys())
-        self.assertEqual(evidence.COMPLETE_EVIDENCE, evidence.KNOWN_FAILURES.keys() | REFUSALS.keys())
+        self.assertEqual(evidence.COMPLETE_EVIDENCE,
+                         evidence.KNOWN_FAILURES.keys() | evidence.EXPECTATION_ONLY.keys() | REFUSALS.keys())
 
     def test_changed_pin_bytes_fail_closed(self):
         raw = evidence.REFUSAL_PINS.read_bytes()
@@ -133,10 +135,13 @@ class PinTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(blob).hexdigest(), pin.phpt_sha256, path)
 
 
-class RefusalTests(unittest.TestCase):
+class SecondBatchFixture:
+    """Register `batches` in memory with synthetic reports: refusals and known failures exact, others pass."""
+    batches = BATCHES
+
     def setUp(self):
         registry = patch.dict(evidence.SELECTIONS, {
-            name: evidence.scoped(name, *second_batches.BATCHES[name]) for name in BATCHES})
+            name: evidence.scoped(name, *second_batches.BATCHES[name]) for name in self.batches})
         registry.start()
         self.addCleanup(registry.stop)
         fixture = test_reviewed.ReviewedTests()
@@ -145,7 +150,7 @@ class RefusalTests(unittest.TestCase):
         self.fixture = fixture
         total = evidence.RELEASES[reviewed.VERSION][1]
         fixture.pins.update({f"other-{i}.phpt": "a" * 64 for i in range(total - len(fixture.pins))})
-        self.rows = {row["test"]: row for name in BATCHES for row in fixture.inputs[name]}
+        self.rows = {row["test"]: row for name in self.batches for row in fixture.inputs[name]}
         self.assertLessEqual(REFUSALS.keys(), self.rows.keys())
         for path, row in self.rows.items():
             row["transcripts"] = {stage: synthetic(path, stage) for stage in STAGES}
@@ -166,12 +171,12 @@ class RefusalTests(unittest.TestCase):
     def reports(self, digests=True):
         raw = {}
         for name, rows in self.fixture.inputs.items():
-            if name in BATCHES and not digests:
+            if name in self.batches and not digests:
                 rows = [{k: v for k, v in row.items() if k != "transcripts"} for row in rows]
             data = report(name, rows)
             data["runtime"]["machine"] = "aarch64"
             data["sdk"]["version"] = dist.SDK
-            if name in BATCHES and digests:
+            if name in self.batches and digests:
                 data["transcript_digests"] = True
             raw[name] = encode(data)
         return raw
@@ -195,6 +200,8 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(merged, result)
         return result
 
+
+class RefusalTests(SecondBatchFixture, unittest.TestCase):
     def refusal_rows(self, result):
         return {row["test"]: row for row in result["results"] if row["test"] in REFUSALS}
 
