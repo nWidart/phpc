@@ -165,8 +165,9 @@ class KnownFailureTests(unittest.TestCase):
         self.assertEqual(counts["comparison_failure"], 20)
         self.assertEqual(result["verified_coverage"]["matches"], counts["pass"])
         self.assertEqual(result["tested_agreement"]["total"], counts["pass"] + 20)
-        # Only known failure paths carry digests in the public census.
-        self.assertEqual({row["test"] for row in result["results"] if "transcripts" in row}, KNOWN.keys())
+        # Only known failure and refusal paths carry digests in the public census.
+        self.assertEqual({row["test"] for row in result["results"] if "transcripts" in row},
+                         evidence.COMPLETE_EVIDENCE & self.rows.keys())
         certificate = certify.certificate(result, REVISION)
         self.assertEqual((certificate["matches"], certificate["known_failures"]), (counts["pass"], 20))
 
@@ -224,8 +225,14 @@ class KnownFailureTests(unittest.TestCase):
                     certify.certificate(result, REVISION)
         self.rows[path].clear()
         self.rows[path].update(good)
-        # Reports without digests keep every known failure unexpected.
-        result = self.census(digests=False)
+        # Reports without digests keep every known failure unexpected. The
+        # passes of refusal paths in this batch lack evidence that every target
+        # ran, so the distributed merge refuses them.
+        raw = self.reports(digests=False)
+        result = reviewed.public_census(".", REVISION, raw)
+        candidate, batches = self.distributed(raw)
+        with self.assertRaisesRegex(ValueError, "unexpected strict pass"), patch("builtins.print"):
+            dist.merge(".", candidate, batches)
         self.assertEqual(result["status"], "regression")
         rows = self.known_rows(result)
         self.assertTrue(all(row["unexpected"] and row["outcome"] == "comparison_failure" for row in rows.values()))

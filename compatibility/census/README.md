@@ -261,6 +261,65 @@ failures it accepted. No registered selection contains these paths yet, so
 current reports, scores and gates do not change. Registering the batch
 stays a separate change.
 
+### Reviewed second-batch refusals
+
+[`php-8.4.29.refusals`](php-8.4.29.refusals) lists 257 reviewed
+pre-execution refusals from six unregistered second batches:
+`zend-type-declarations-2` (115), `zend-features-n-z-2` (75),
+`zend-direct-f-z-2` (29), `zend-bugs-high-2` (15), `zend-features-a-m-2`
+(15) and `zend-bugs-low-2` (8). Each line holds the release PHPT hash, which
+the batch manifest also pins, the complete stock and run transcript digests
+from the Linux ARM64 probe in #453, and the path. In both the macOS review
+behind #450 and that probe, stock exited 255 with a compile-time diagnostic,
+phpc run matched it, and pack refused with the same output as stock. Neither
+run compared the complete link output with stock, so the pins say nothing
+about the embedded link. `REFUSALS` in [evidence.py](evidence.py) loads the
+file only when its SHA-256 equals `REFUSAL_PINS_SHA256` and it holds exactly
+257 sorted, unique entries. Only `phpc-8.4.29-linux-aarch64-v2` qualifies.
+
+A refusal changes acceptance only. Its row keeps the `harness_error`
+outcome and the failed VM and embedded modes. No target ran, so it is
+neither a strict match nor a tested comparison and earns no credit. The gate
+stops treating it as unexpected only when all of these hold:
+
+- the report is from the Linux SDK above and was run with transcript digests
+- the PHPT hash matches
+- stock exited 255, run passed, and both VM and embedded failed
+- the reason starts with the refused pack and holds the refused link
+- the driver recorded `pack_diagnostic` and `link_diagnostic` as `MATCH`:
+  the complete raw exit status, stdout and stderr of both refusals equal
+  stock, and neither left any output
+- there is no expectation result, XFAIL or external source
+- the verdict is `FAIL`
+- the stock and run digests equal the pins, and no target has a digest
+
+Anything else keeps its ordinary outcome and stays unexpected. That
+includes output that differs only after the 300-byte reason preview, a link
+that left a file behind, a link timeout, a changed or missing digest, a
+failed run, the macOS SDK and reports without digests. A genuine fix stays a
+strict pass with full credit only when it carries a digest for every stage.
+
+The census runner and the targeted sample request digests for a selection
+or batch that contains a refusal path, as for known failures. Worker rows
+and `census.json` rows for these paths, and only these, carry the four stage
+digests and a `diagnostics` object with the `pack` and `link` comparisons.
+The distributed merge and the [certificate](../ci/certify.py) repeat the
+check and reject missing, extra or changed evidence, a refusal relabeled as
+another outcome and a pass without a digest for every target. The
+certificate reports how many refusals it accepted. These pins are separate
+from `REJECTIONS` and every other reviewed exception, which keep their own
+checks. No registered selection contains these paths yet, so current
+reports, scores and gates do not change. Registering the batches stays a
+separate change.
+
+[`test_refusals.py`](../ci/test_refusals.py) runs offline and checks the
+pins, the gate, the merge, the certificate and negative controls. To check
+the pins against the private evidence, point `PHPC_REFUSAL_EVIDENCE` at a
+directory with the #453 `second-batches.json`, the twelve macOS
+`<batch>.json` reports from #450 under `macos/` and a checkout of the
+`php-8.4.29` tag under `php-src/`. Without it, that test reports itself as
+skipped.
+
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
 stock. It uses driver diagnostics conservatively to distinguish comparison

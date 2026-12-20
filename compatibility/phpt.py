@@ -461,6 +461,27 @@ def transcript_digest(outcome, base, test_sha256, stage):
     return hashlib.sha256(b"".join(b"%d:" % len(part) + part for part in frame)).hexdigest()
 
 
+def tree(base):
+    """Every name below the case directory, without following links."""
+    names = set()
+    for parent, directories, files in os.walk(base):
+        names.update(os.path.join(parent, name) for name in directories + files)
+    return names
+
+
+def link_diagnostic(linked, stock, binary, before, base):
+    """Compare a refused link with stock. None when the refusal left any output.
+
+    MATCH needs the complete raw exit status, stdout and stderr, before any
+    preview truncation and without path translation. Nothing may remain:
+    neither the application nor a new name anywhere below the case directory.
+    """
+    code, out, err = linked
+    if code != 255 or not (out or err) or os.path.lexists(binary) or tree(base) != before:
+        return None
+    return "MATCH" if linked == stock else "DIFFER"
+
+
 def check_transcript(sections, outcome, root, timeout):
     # PHP's CLI transcript uses stderr only when stdout is empty.
     code, stdout, stderr = outcome
@@ -635,8 +656,14 @@ def run_case(path, options, extensions, result, observations=None):
                             extensions_args.extend(["--extension", name.decode()])
                     command = [options.phpc, "standalone", "--embedded", *extensions_args,
                                *flags, entry, binary, *modules]
-                    code, out, err = invoke("link", command, root, timeout)
+                    before = tree(base)
+                    linked = invoke("link", command, root, timeout)
+                    code, out, err = linked
                     if code or err:
+                        # Keep a matching refusal separate from an executed embedded pass.
+                        diagnostic = link_diagnostic(linked, stock, binary, before, base)
+                        if diagnostic:
+                            result["link_diagnostic"] = diagnostic
                         raise Failure(f"link exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
                     if getattr(options, "auto_extensions", False):
                         # phpc prints the producer's verified module set before linking.

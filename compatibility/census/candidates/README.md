@@ -333,6 +333,12 @@ Registration is a separate change. It must still do the following:
   [known Linux comparison failures](../README.md#known-linux-comparison-failures)
   only when a Linux report carries their exact transcript digests. They
   stay failures with zero credit.
+- Keep the 257 pack refusals in six batches as harness errors with zero
+  credit. The census and this preflight accept them as
+  [reviewed refusals](../README.md#reviewed-second-batch-refusals) only
+  when a Linux report carries their exact stock and run digests and the
+  driver found the complete pack and link output equal to stock. The macOS
+  reports predate the link comparison, so the preflight still counts them.
 - Measure all twelve batches with one compiler revision and one SDK in the
   [Linux census](../../ci/README.md#reproduce-the-release-census). The
   census rejects mixed fingerprints. The batch reviews are macOS evidence

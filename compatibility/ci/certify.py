@@ -32,14 +32,16 @@ def certificate(data, revision):
     require(data["selections"] == sorted(evidence.SELECTIONS), "incomplete registry")
     expected = owners()
     outcomes = {}
-    known = 0
+    known = refused = 0
     for row in data["results"]:
         path, outcome = row["test"], row["outcome"]
         require(path in expected and path not in outcomes and expected[path] == row["selection"],
                 "unexpected path, duplicate or wrong owner")
         require(row["unexpected"] is False, "unexpected result")
-        # Every known failure path carries its transcript digests, and no other path does.
-        require(("transcripts" in row) == (path in evidence.KNOWN_FAILURES), "missing transcript evidence")
+        # Every known failure or refusal path carries its transcript digests, and no other path does.
+        # Only a refusal path also carries the driver's pack and link comparisons.
+        require(("transcripts" in row) == (path in evidence.COMPLETE_EVIDENCE)
+                and ("diagnostics" in row) == (path in evidence.REFUSALS), "missing transcript evidence")
         modes = tuple(row[mode] for mode in evidence.MODES)
         if outcome == "pass":
             # Stock misses a reviewed XFAIL expectation, so it can never be a strict pass.
@@ -47,7 +49,10 @@ def certificate(data, revision):
                     and path not in evidence.UNSEEDED,
                     "missing strict comparison or relabeled upstream XFAIL or unseeded diagnostic")
             # A fixed known failure keeps its pass only with new target transcripts.
-            require("transcripts" not in row or evidence.fixed_transcripts(path, row["transcripts"]),
+            # A pass of a refusal path needs evidence that every target executed.
+            require("transcripts" not in row
+                    or (evidence.executed_transcripts(path, row["transcripts"]) if path in evidence.REFUSALS
+                        else evidence.fixed_transcripts(path, row["transcripts"])),
                     "strict pass with missing or reviewed failure transcripts")
         elif outcome == "comparison_failure":
             # A known failure stays a failure in the tested denominator and earns no credit.
@@ -64,6 +69,12 @@ def certificate(data, revision):
         elif outcome in ("skip", "unsupported"):
             require(modes == (None,) * 3 and reviewed.UNEXECUTED.get(path, ("",))[0] == outcome,
                     "unrecognized exception")
+        elif outcome == "harness_error" and path in evidence.REFUSALS:
+            # A refusal never executed a target. It stays a harness_error and earns no credit.
+            require(modes == ("PASS", "FAIL", "FAIL")
+                    and evidence.refused_evidence(path, row["transcripts"], row["diagnostics"]),
+                    "unrecognized refusal")
+            refused += 1
         else:
             require(modes == ("PASS", "FAIL", "FAIL") and (
                 (outcome == "expectation_only" and path in reviewed.DUMPS) or
@@ -74,7 +85,8 @@ def certificate(data, revision):
     for key, value in evidence.summarize(range(total), outcomes).items():
         require(data[key] == value, f"inconsistent {key}")
     return dict(revision=revision, matches=data["counts"]["pass"], total=total,
-                paths=len(expected), known_failures=known, version=VERSION)
+                paths=len(expected), known_failures=known, refusals=refused,
+                version=VERSION)
 
 
 if __name__ == "__main__":
@@ -83,4 +95,5 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"PHP {VERSION} · {result['matches']:,} / {result['total']:,} strict matches "
               f"({100 * result['matches'] / result['total']:.3f}%) · {result['paths']:,} reviewed paths "
-              f"· {result['known_failures']} known comparison failures at `{result['revision']}`", file=summary)
+              f"· {result['known_failures']} known comparison failures · {result['refusals']} reviewed refusals "
+              f"at `{result['revision']}`", file=summary)

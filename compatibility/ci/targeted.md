@@ -105,6 +105,13 @@ pass that still shows the reviewed failure transcript stay unexpected. The
 artifact records the four digests for these rows only. No registered
 selection contains these paths yet, so current samples do not change.
 
+The [reviewed second-batch refusals](../census/README.md#reviewed-second-batch-refusals)
+follow the same rule. A sampled refusal path runs in all modes, and its
+batch requests digests. The row stops being unexpected only on the Linux
+SDK, with the pinned stock and run digests, no target digest and both the
+pack and the link output equal to stock. It stays `harness_error` and earns
+no credit. Its artifact row also records the two comparisons.
+
 ## Verify locally
 
 Run the offline controls with `python3 -B compatibility/ci/test_targeted.py`.

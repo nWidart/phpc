@@ -124,15 +124,20 @@ def worker(repo, candidate, index):
 
 
 def validate_row(path, row):
-    """Check one sanitized row. Only a known failure path may carry transcript digests."""
+    """Check one sanitized row. Only a known failure or refusal path may carry driver evidence."""
     fields = {"outcome", "unexpected", "row_sha256", *evidence.MODES}
-    require((row.keys() == fields or path in evidence.KNOWN_FAILURES and row.keys() == fields | {"transcripts"})
+    extra = {"transcripts", "diagnostics"} if path in evidence.REFUSALS else {"transcripts"}
+    require((row.keys() == fields or path in evidence.COMPLETE_EVIDENCE and row.keys() == fields | extra)
             and digest(row["row_sha256"]) and type(row["unexpected"]) is bool
             and row["outcome"] in evidence.OUTCOMES, "invalid sanitized evidence")
     transcripts = row.get("transcripts")
     require("transcripts" not in row or isinstance(transcripts, dict) and list(transcripts) == list(evidence.STAGES)
             and all(value is None or digest(value) for value in transcripts.values()),
             "invalid transcript evidence")
+    diagnostics = row.get("diagnostics")
+    require("diagnostics" not in row or isinstance(diagnostics, dict) and list(diagnostics) == ["pack", "link"]
+            and all(value in (None, "MATCH", "DIFFER") for value in diagnostics.values()),
+            "invalid diagnostic evidence")
     modes = tuple(row[m] for m in evidence.MODES)
     passed = modes == ("PASS", "PASS", "PASS")
     executed = all(m in ("PASS", "FAIL") for m in modes)
@@ -148,15 +153,19 @@ def validate_row(path, row):
     if passed or diagnostic:
         require(not row["unexpected"], "unexpected strict pass")
         # A fixed known failure must show new target transcripts, never the reviewed failure.
-        require(not passed or "transcripts" not in row or evidence.fixed_transcripts(path, transcripts),
+        require(not passed or "transcripts" not in row
+                or (evidence.executed_transcripts(path, transcripts) if path in evidence.REFUSALS
+                    else evidence.fixed_transcripts(path, transcripts)),
                 "strict pass with missing or reviewed failure transcripts")
     elif not row["unexpected"]:
         reviewed_dump = path in reviewed.DUMPS and row["outcome"] == "expectation_only"
         rejection = path in reviewed.REJECTIONS and row["outcome"] == "harness_error"
+        # A refusal stays a harness_error and needs its exact digests and both raw comparisons.
+        refused = row["outcome"] == "harness_error" and evidence.refused_evidence(path, transcripts, diagnostics)
         unexecuted = reviewed.UNEXECUTED.get(path, ("",))[0] == row["outcome"]
         # A known failure stays a comparison failure and needs its exact reviewed transcripts.
         known = row["outcome"] == "comparison_failure" and evidence.known_transcripts(path, transcripts)
-        require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection or known))
+        require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection or known or refused))
                 or (modes == (None,) * 3 and unexecuted), "invalid accepted outcome")
 
 
@@ -185,8 +194,9 @@ def merge(repo, candidate, batches):
         history[name] = dict(ms=item["ms"], controls=controls(name))
         require(item["rows"].keys() == manifests[name].keys(), "incomplete selection")
         for path, row in item["rows"].items():
-            # Complete evidence: every known failure path carries its digests, no other path does.
-            require(("transcripts" in row) == (path in evidence.KNOWN_FAILURES), "missing transcript evidence")
+            # Complete evidence: every known failure or refusal path carries its digests, no other path does.
+            require(("transcripts" in row) == (path in evidence.COMPLETE_EVIDENCE)
+                    and ("diagnostics" in row) == (path in evidence.REFUSALS), "missing transcript evidence")
             validate_row(path, row)
             if path in seen:
                 require(seen[path] == row, "conflicting evidence")
@@ -194,7 +204,7 @@ def merge(repo, candidate, batches):
             seen[path] = row
             results.append(dict(test=path, selection=name, outcome=row["outcome"],
                                 unexpected=row["unexpected"], **{m: row[m] for m in evidence.MODES},
-                                **({"transcripts": row["transcripts"]} if "transcripts" in row else {})))
+                                **{key: row[key] for key in ("transcripts", "diagnostics") if key in row}))
     summary = evidence.summarize(pins, {path: row["outcome"] for path, row in seen.items()})
     return dict(version=VERSION, commit=evidence.RELEASES[VERSION][0], profile="sdk-full",
                 compiler_revision=candidate["revision"], phpc_sha256=candidate["phpc_sha256"],
