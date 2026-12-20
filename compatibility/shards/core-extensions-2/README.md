@@ -81,8 +81,9 @@ files, compiler and SDK archive hashes held across the run. The SDK
 fingerprint matched the frozen census. The raw report and the review log
 stay private.
 
-This is local evidence only. Registration and Linux validation await
-independent review. The published census is unchanged.
+This is local macOS evidence only. Since #470 the batch is
+[registered](../../census/README.md#registered-second-batches). Its strict
+credit awaits a certified Linux census.
 
 ## Selection and manual review
 

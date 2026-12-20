@@ -12,7 +12,81 @@ from unittest.mock import patch
 import reviewed
 import phpt
 from reviewed import evidence
+from scopes import SECOND_BATCHES
 from test_census import encode, report, REVISION
+
+STAGES = evidence.STAGES
+# The twelve registered second batches. Their synthetic Linux reports carry
+# transcript digests and the reviewed shape of every exception they hold.
+SECOND = tuple(name for name in evidence.SELECTIONS if name in SECOND_BATCHES)
+REFUSAL_OUTPUT = "\\nFatal error: Cannot redeclare class in %s on line 2\\n"
+PATTERN_PREVIEW = "stock b'string(52) \"/tmp/x.php\"', got b'string(23) \"/__phpc__/x.php\"'"
+
+
+def synthetic(path, stage, salt=""):
+    return hashlib.sha256(f"{path}\0{stage}\0{salt}".encode()).hexdigest()
+
+
+def refused(path):
+    """The driver row of a reviewed refusal: both targets refused, as stock did, and none ran."""
+    pin = evidence.REFUSALS[path]
+    pack = f"vm pack exit 255, stdout b'{REFUSAL_OUTPUT % path}', stderr b''"
+    return dict(status="FAIL", stock_exit=255, run="PASS", vm="FAIL", embedded="FAIL",
+                pack_diagnostic="MATCH", link_diagnostic="MATCH",
+                reason=f"{pack} | {pack.replace('vm pack ', 'embedded link ', 1)}",
+                transcripts=dict(stock=pin.stock, run=pin.run))
+
+
+def known_failure(path):
+    """The driver row of a reviewed known Linux failure with its exact transcripts."""
+    return dict(status="FAIL", stock_exit=0, run="PASS", vm="FAIL", embedded="FAIL",
+                reason="vm stdout byte 40, expected b'a', got b'b' | embedded stdout byte 40, expected b'a', got b'b'",
+                transcripts=dict(zip(STAGES, evidence.KNOWN_FAILURES[path].transcripts)))
+
+
+def pattern_digests(path, salt="linux"):
+    """The pinned digests. A truncated trace gets fresh stock and run digests for each salt."""
+    pin = evidence.EXPECTATION_ONLY[path].transcripts
+    if path not in evidence.TRACE_EXPECTATIONS:
+        return dict(zip(STAGES, pin))
+    return dict(stock=synthetic(path, "stock", salt), run=synthetic(path, "run", salt), vm=pin[2], embedded=pin[3])
+
+
+def matched(path, salt="linux"):
+    """The driver row of a reviewed expectation-only comparison: both targets met the PHPT pattern."""
+    pin = evidence.EXPECTATION_ONLY[path]
+    row = dict(status="FAIL", stock_exit=pin.stock_exit, run="PASS", vm="FAIL", embedded="FAIL",
+               expectations=dict(vm="MATCH", embedded="MATCH"),
+               reason=f"vm stdout byte 7, {PATTERN_PREVIEW} | embedded stdout byte 7, {PATTERN_PREVIEW}",
+               transcripts=pattern_digests(path, salt))
+    if pin.traces is not None:
+        row["traces"] = dict(zip(STAGES, pin.traces))
+    return row
+
+
+def linux_evidence(row):
+    """Shape one second-batch driver row like the reviewed Linux probe: exceptions exact, others pass."""
+    path = row["test"]
+    row["transcripts"] = {stage: synthetic(path, stage) for stage in STAGES}
+    if path in evidence.TRACE_EXPECTATIONS:
+        # The driver records trace digests only for the truncated traces.
+        row["traces"] = {stage: synthetic(path, stage, "trace") for stage in STAGES}
+    if path in evidence.EXTERNAL_SOURCES:
+        row["source_sha256"] = evidence.EXTERNAL_SOURCES[path].sha256
+    if path in evidence.KNOWN_FAILURES:
+        row.update(known_failure(path))
+    elif path in evidence.REFUSALS:
+        row.update(refused(path))
+    elif path in evidence.EXPECTATION_ONLY:
+        row.update(matched(path))
+    elif path in reviewed.UNEXECUTED:
+        outcome, reason = reviewed.UNEXECUTED[path]
+        sha256 = row["sha256"]
+        row.clear()
+        row.update(test=path, sha256=sha256, status=outcome.upper(), reason=reason)
+    elif path in evidence.XFAILS:
+        reason = evidence.XFAILS[path].reason
+        row.update(status="FAIL", xfail=reason, stock_expectation="DIFFER", reason=f"XFAIL {reason}")
 
 
 class ReviewedTests(unittest.TestCase):
@@ -27,16 +101,29 @@ class ReviewedTests(unittest.TestCase):
                 rows.append(dict(test=path, sha256=digest, status="PASS",
                                  stock_exit=0, run="PASS", vm="PASS", embedded="PASS"))
             self.inputs[name] = rows
+        for name in SECOND:
+            for row in self.inputs[name]:
+                linux_evidence(row)
         stub = patch.object(evidence, "inventory", return_value=self.pins)
         stub.start()
         self.addCleanup(stub.stop)
+        # The import checks each reviewed external source against the release blob.
+        external = {source.path: source.sha256 for source in evidence.EXTERNAL_SOURCES.values()}
+        release = patch.object(evidence, "release_digest", side_effect=lambda repo, version, path: external[path])
+        release.start()
+        self.addCleanup(release.stop)
 
-    def reports(self):
+    def reports(self, digests=True):
+        """One synthetic Linux report per selection. Only second batches request transcript digests."""
         reports = {}
         for name, rows in self.inputs.items():
+            if name in SECOND and not digests:
+                rows = [{k: v for k, v in row.items() if k not in ("transcripts", "traces")} for row in rows]
             raw = report(name, rows)
             raw["runtime"]["machine"] = "aarch64"
             raw["sdk"]["version"] = "phpc-8.4.29-linux-aarch64-v2"
+            if name in SECOND and digests:
+                raw["transcript_digests"] = True
             reports[name] = encode(raw)
         return reports
 
@@ -46,20 +133,23 @@ class ReviewedTests(unittest.TestCase):
     def test_registered_selections_and_overlaps(self):
         data = self.census()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(len(data["results"]), 8073)
+        self.assertEqual((len(evidence.SELECTIONS), len(SECOND), len(data["results"])), (72, 12, 9580))
         owners = {row["test"]: row["selection"] for row in data["results"]}
         for row in self.inputs["upstream"]:
             self.assertEqual(owners[row["test"]], "upstream")
-        self.assertEqual(data["counts"]["unmeasured"], 1)
-        self.assertEqual(data["verified_coverage"]["matches"], len(self.pins) - 1)
-        self.assertEqual(data["tested_agreement"]["total"], len(self.pins) - 1)
+        counts = data["counts"]
+        self.assertEqual(counts["unmeasured"], 1)
+        # The second batches keep the reviewed Linux shape of #469: 1,194 strict
+        # passes among 1,507 rows. Every other row earns no credit.
+        self.assertEqual({k: v for k, v in counts.items() if v and k not in ("pass", "unmeasured")},
+                         dict(comparison_failure=20, expectation_only=28, xfail=1, diagnostic_only=3,
+                              skip=3, unsupported=1, harness_error=257))
+        self.assertEqual(data["verified_coverage"]["matches"], len(self.pins) - 1 - 313)
+        self.assertEqual(data["tested_agreement"]["total"], len(self.pins) - 1 - 313 + 20 + 28)
         self.assertEqual(set(data["selections"]), evidence.SELECTIONS.keys())
         exceptions = (reviewed.REJECTIONS, reviewed.DUMPS.keys(), reviewed.UNEXECUTED.keys())
-        # Only the four reviewed second-batch cases (#460) await registration.
-        self.assertEqual(set().union(*exceptions) - self.pins.keys(), {
-            "Zend/tests/traits/constant_016.phpt", "ext/dom/tests/gh17145.phpt",
-            "ext/standard/tests/password/password_get_info_argon2.phpt",
-            "ext/standard/tests/password/password_hash_error_argon2.phpt"})
+        # Every reviewed exception belongs to a registered selection.
+        self.assertLessEqual(set().union(*exceptions) | evidence.COMPLETE_EVIDENCE, self.pins.keys())
         self.assertEqual(sum(map(len, exceptions)), len(set().union(*exceptions)))
         self.assertLessEqual(reviewed.PARSE_ERRORS, reviewed.REJECTIONS)
         self.assertNotIn("Zend/tests/ns_080.phpt", set().union(*exceptions))
@@ -174,12 +264,14 @@ class ReviewedTests(unittest.TestCase):
         data = self.census()
         self.assertEqual(data["status"], "ok")
         # Zend/tests/ns_080.phpt passes since source-free builds omit its payload.
-        self.assertEqual(data["counts"]["unmeasured"], 13647)
-        self.assertEqual(data["counts"]["harness_error"], 318 + 153)
-        self.assertEqual(data["counts"]["expectation_only"], 21 + 33)
-        self.assertEqual((data["counts"]["skip"], data["counts"]["unsupported"]), (4, 7))
-        self.assertEqual(data["verified_coverage"], evidence.ratio(4883 + 2654, 21720))
-        self.assertEqual(data["tested_agreement"], evidence.ratio(7537, 7537 + 54))
+        # Synthetic counts with every reviewed shape, not a measured result.
+        self.assertEqual(data["counts"]["unmeasured"], 12140)
+        self.assertEqual(data["counts"]["harness_error"], 318 + 153 + 257)
+        self.assertEqual(data["counts"]["expectation_only"], 21 + 33 + 28)
+        self.assertEqual(data["counts"]["comparison_failure"], 20)
+        self.assertEqual((data["counts"]["skip"], data["counts"]["unsupported"]), (4 + 3, 7 + 1))
+        self.assertEqual(data["verified_coverage"], evidence.ratio(4883 + 2654 + 1194, 21720))
+        self.assertEqual(data["tested_agreement"], evidence.ratio(8731, 8731 + 54 + 28 + 20))
         self.assertNotIn("/private/", json.dumps(data))
         self.assertNotIn("/tmp/", json.dumps(data))
         failed = next(row for row in self.inputs["zend-calls"] if row["test"] in reviewed.REJECTIONS)

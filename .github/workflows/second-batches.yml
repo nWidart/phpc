@@ -1,10 +1,11 @@
 name: Second-batch Linux probe
 
-# Diagnostic evidence for the 12 unregistered second batches: one replay of
-# all 1,507 paths, checked against every reviewed Linux exception, and two
-# independent repeats of the five truncated Zend traces. It runs only when a
-# pull request changes this probe, never changes the targeted sample, the
-# census or its gate, and confers no credit.
+# Diagnostic evidence for the 12 second batches before registration: one
+# replay of all 1,507 paths, checked against every reviewed Linux exception,
+# and two independent repeats of the five truncated Zend traces. It runs only
+# when a pull request changes this probe, never changes the targeted sample,
+# the census or its gate, and confers no credit. Since #470 registered the
+# batches, the scope step reports `registered` and only the controls run.
 on:
   pull_request:
     paths:

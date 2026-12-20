@@ -1,4 +1,9 @@
-"""Offline controls for the second-batch Linux probe. Synthetic reports, no PHP, Docker or Git."""
+"""Offline controls for the second-batch Linux probe. Synthetic reports, no PHP, Docker or Git.
+
+Registering all twelve batches retired the probe. The run controls remove
+the batches from the registry in memory, as it stood before registration,
+so the historical probe and its frozen artifacts stay checked.
+"""
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 import hashlib
@@ -18,7 +23,7 @@ from second_batches import evidence, reviewed
 import scopes
 from test_census import report as census_report, REVISION
 import test_exceptions
-import test_refusals
+import test_reviewed
 
 phpt = probe.candidates.phpt
 XFAIL = "ext/spl/tests/gh10519.phpt"
@@ -26,6 +31,12 @@ SECRET = "/host-secret"
 PACK = f"vm pack exit 255, stdout b'\\nFatal error: in {SECRET}/case.php', stderr b''"
 TRACES = probe.TRACES
 TRACE = TRACES[0]
+
+
+def unregistered():
+    """The registry before the second batches were registered."""
+    return patch.dict(evidence.SELECTIONS, {name: policy for name, policy in evidence.SELECTIONS.items()
+                                            if name not in probe.BATCHES}, clear=True)
 
 
 def staging(seed):
@@ -99,11 +110,9 @@ def shaped(test, sha256, kind):
     if kind == "skip":
         return dict(test=test, sha256=sha256, status="SKIP", reason=f"skip {SECRET}/x")
     if kind == "refusal":
-        return dict(test_refusals.refused(test), test=test, sha256=sha256)
+        return dict(test_reviewed.refused(test), test=test, sha256=sha256)
     if kind == "pattern":
-        pin = evidence.EXPECTATION_ONLY[test]
-        return dict(test_exceptions.matched(test, pin.stock_exit, dict(zip(probe.STAGES, pin.transcripts))),
-                    test=test, sha256=sha256)
+        return dict(test_reviewed.matched(test), test=test, sha256=sha256)
     if kind == "known":
         return dict(test=test, sha256=sha256, status="FAIL", stock_exit=0, run="PASS", vm="FAIL", embedded="FAIL",
                     reason="vm stdout byte 40, expected b'a' | embedded stdout byte 40, expected b'a'",
@@ -166,6 +175,9 @@ class Runner:
 
 class Probe(unittest.TestCase):
     def setUp(self):
+        registry = unregistered()
+        registry.start()
+        self.addCleanup(registry.stop)
         self.manifests = {name: pins(name) for name in probe.BATCHES}
         self.special = {XFAIL: "xfail"}
         low = sorted(self.manifests["zend-bugs-low-2"])
@@ -194,7 +206,7 @@ class Probe(unittest.TestCase):
 
 
 class PinTests(unittest.TestCase):
-    def test_reviewed_batches_are_pinned_and_unregistered(self):
+    def test_reviewed_batches_are_pinned_and_registered(self):
         self.assertEqual(set(probe.BATCHES), set(scopes.SECOND_BATCHES))
         self.assertEqual(sum(size for size, _ in probe.BATCHES.values()), probe.CASES)
         policies = probe.policies()
@@ -202,7 +214,9 @@ class PinTests(unittest.TestCase):
         for name, (size, sha256) in probe.BATCHES.items():
             raw = policies[name].manifest.read_bytes()
             self.assertEqual((len(raw.splitlines()), hashlib.sha256(raw).hexdigest()), (size, sha256))
-            self.assertNotIn(name, evidence.SELECTIONS)
+            registered = evidence.SELECTIONS[name]
+            self.assertEqual((registered.manifest, registered.size, registered.sha256, registered.scopes),
+                             (policies[name].manifest, size, sha256, policies[name].scopes))
             self.assertEqual((policies[name].jobs, policies[name].timeout), ((1,), 30))
             paths.update(pins(name))
             # Each review README states the digest the probe pins.
@@ -246,18 +260,32 @@ class PinTests(unittest.TestCase):
 
 
 class ScopeTests(unittest.TestCase):
-    def test_only_probe_inputs_trigger_while_unregistered(self):
-        for path in probe.INPUTS:
-            self.assertEqual(probe.scope([path, "README.md"]), (True, "probe-input"))
-        for paths in ([], ["compatibility/phpt.py"], ["compatibility/ci/reviewed.py"], ["src/vfs.c"],
-                      ["compatibility/shards/zend-bugs-low-2/php-8.4.29.sha256"],
-                      ["compatibility/ci/second-batches.md"], [".github/workflows/targeted.yml"]):
-            self.assertEqual(probe.scope(paths), (False, "no-probe-input"), paths)
+    def test_only_probe_inputs_triggered_while_unregistered(self):
+        with unregistered():
+            for path in probe.INPUTS:
+                self.assertEqual(probe.scope([path, "README.md"]), (True, "probe-input"))
+            for paths in ([], ["compatibility/phpt.py"], ["compatibility/ci/reviewed.py"], ["src/vfs.c"],
+                          ["compatibility/shards/zend-bugs-low-2/php-8.4.29.sha256"],
+                          ["compatibility/ci/second-batches.md"], [".github/workflows/targeted.yml"]):
+                self.assertEqual(probe.scope(paths), (False, "no-probe-input"), paths)
 
     def test_registration_retires_the_probe_and_partial_registration_fails(self):
-        everything = dict(evidence.SELECTIONS, **dict.fromkeys(probe.BATCHES))
-        self.assertEqual(probe.scope(probe.INPUTS, everything), (False, "registered"))
-        partial = dict(evidence.SELECTIONS, **{"spl-extra-2": None})
+        # The real registry holds all twelve batches, so the probe never runs.
+        for paths in (probe.INPUTS, []):
+            self.assertEqual(probe.scope(paths), (False, "registered"))
+        # A forced run refuses before it stages or executes anything.
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "out.json"
+            with patch("sys.argv", ["second_batches.py", "run", tmp, REVISION, str(output)]), \
+                    patch.object(probe.targeted, "changes", return_value=("b" * 40, "c" * 40, list(probe.INPUTS))), \
+                    patch.object(probe, "execute") as execute, redirect_stdout(io.StringIO()), \
+                    redirect_stderr(io.StringIO()):
+                self.assertEqual(probe.main(), 1)
+            data = json.loads(output.read_text())
+        execute.assert_not_called()
+        self.assertEqual((data["status"], data["reason"], data["registered"]), ("error", "setup", False))
+        before = {name: policy for name, policy in evidence.SELECTIONS.items() if name not in probe.BATCHES}
+        partial = dict(before, **{"spl-extra-2": None})
         with self.assertRaisesRegex(ValueError, "some second batches are registered"):
             probe.scope(probe.INPUTS, partial)
 

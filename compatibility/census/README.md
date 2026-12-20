@@ -59,8 +59,9 @@ selections for the same release. The [90-case selection](../upstream/README.md),
 [Zend objects](../shards/zend-objects/README.md) and the six additions in
 the [twelve-report snapshot](#twelve-report-snapshot) require 8.4.29.
 The [next fourteen](#twenty-six-report-snapshot),
-[next fifteen](#forty-one-report-snapshot) and
-[latest nineteen](#sixty-report-snapshot) also require 8.4.29.
+[next fifteen](#forty-one-report-snapshot),
+[next nineteen](#sixty-report-snapshot) and the
+[twelve second batches](#registered-second-batches) also require 8.4.29.
 The [64-case selection](../stdlib/README.md#compare-runtime-baselines)
 supports both releases. All require the SDK CLI baseline, full v2 registry,
 relocatable VM and linked embedded execution. Keep raw reports, provenance
@@ -171,8 +172,8 @@ unsupported case or stock failure keeps its own outcome too.
 
 The [ledger](../ledger/README.md) gives the path `xfail` in every view, and
 the reviewed CI gate accepts it without credit. Earlier reports contain no
-XFAIL rows, so their outcomes do not change. Registering a selection that
-contains a reviewed XFAIL stays a separate change.
+XFAIL rows, so their outcomes do not change. Since #470 the registered
+`spl-extra-2` batch contains the reviewed XFAIL below.
 
 | PHPT | Reason |
 | --- | --- |
@@ -206,9 +207,8 @@ strict pass for them.
 
 The three entries come from the
 [second core extension batch](../shards/core-extensions-2/README.md#expectation-only-matches).
-That batch is not registered yet. No registered selection contains these
-paths, so earlier reports and scores do not change. Registering the batch
-stays a separate change.
+That batch is registered since #470. Earlier reports contain none of
+these paths, so their outcomes and scores do not change.
 
 | PHPT | Unseeded value |
 | --- | --- |
@@ -250,21 +250,21 @@ pass with full credit. It must carry all four digests, and neither target
 digest may equal its pinned failure.
 
 The census runner requests digests only for a selection that contains a
-known failure path, so registered selections run the same command as
+known failure path, so every other selection runs the same command as
 before. The [targeted sample](../ci/targeted.md#known-failures-in-the-sample)
 does the same per batch and runs every sampled known path in all modes. Worker rows and `census.json` rows for these paths, and only
 these, carry the four digests. The distributed merge and the
 [certificate](../ci/certify.py) reject missing, extra or changed digests, a
 known failure relabeled as another outcome and a pass that still shows a
 reviewed failure transcript. The certificate reports how many known
-failures it accepted. No registered selection contains these paths yet, so
-current reports, scores and gates do not change. Registering the batch
-stays a separate change.
+failures it accepted. The `zend-direct-f-z-2` batch is registered since
+#470. Earlier reports contain none of these paths, so their outcomes and
+scores do not change.
 
 ### Reviewed second-batch refusals
 
 [`php-8.4.29.refusals`](php-8.4.29.refusals) lists 257 reviewed
-pre-execution refusals from six unregistered second batches:
+pre-execution refusals from six second batches, registered since #470:
 `zend-type-declarations-2` (115), `zend-features-n-z-2` (75),
 `zend-direct-f-z-2` (29), `zend-bugs-high-2` (15), `zend-features-a-m-2`
 (15) and `zend-bugs-low-2` (8). Each line holds the release PHPT hash, which
@@ -309,9 +309,8 @@ check and reject missing, extra or changed evidence, a refusal relabeled as
 another outcome and a pass without a digest for every target. The
 certificate reports how many refusals it accepted. These pins are separate
 from `REJECTIONS` and every other reviewed exception, which keep their own
-checks. No registered selection contains these paths yet, so current
-reports, scores and gates do not change. Registering the batches stays a
-separate change.
+checks. Earlier reports contain none of these paths, so their outcomes
+and scores do not change.
 
 [`test_refusals.py`](../ci/test_refusals.py) runs offline and checks the
 pins, the gate, the merge, the certificate and negative controls. To check
@@ -324,7 +323,7 @@ skipped.
 ### Reviewed second-batch expectation-only and unexecuted cases
 
 The Linux ARM64 probe in #453 found 28 expectation-only comparisons, three
-skips and one unsupported case in the unregistered second batches. The
+skips and one unsupported case in the second batches. The
 macOS review behind #450 found the same outcome, stock exit and modes for
 each. Issue #460 reviewed all 32 against the `php-8.4.29` release PHPTs and
 the [driver](../phpt.py).
@@ -367,7 +366,7 @@ targeted sample, the distributed merge and the
 [known failures](#known-linux-comparison-failures): only their rows carry
 the four digests, only the truncated traces also carry four trace digests,
 and missing, extra, changed or relabeled evidence fails. The certificate
-reports how many it accepted, 28 when all are registered.
+reports how many it accepted: 28 with all twelve batches registered.
 
 #### Truncated traces
 
@@ -410,7 +409,8 @@ staging path is `/tmp/phpt-` plus eight characters, and PHP's default
 15-byte limit. Any other SDK stays unexpected as before. The #463 repeats
 recorded trace digests through the probe's wrapper, with the same function
 the driver now calls. No census run has recorded the driver's own `traces`
-field yet, because no registered selection contains these paths.
+field yet. The first full Linux census after #470 is the first to record
+it for these paths.
 
 The four unexecuted cases join `UNEXECUTED` in
 [reviewed.py](../ci/reviewed.py) with their exact reasons, through
@@ -434,8 +434,8 @@ must pass strictly. None of these cases earns credit. The #453 probe and
 the macOS preflight check acceptance without that SDK, so these four rows
 stay unexpected there, and the probe's frozen #450 counts still hold.
 
-No registered selection contains these 32 paths yet, so current reports,
-scores and gates do not change. Registering the batches stays a separate
+Since #470 the second batches that hold these 32 paths are registered.
+Earlier reports contain none of them, so their outcomes and scores do not
 change. [`test_exceptions.py`](../ci/test_exceptions.py) runs offline and
 checks the pins, the reasons against the published row hashes, the
 driver's trace field, the gate, the merge, the certificate, the targeted
@@ -451,6 +451,56 @@ A successful pack alone earns no credit. The importer relies on the
 stock. It uses driver diagnostics conservatively to distinguish comparison
 failures from harness errors. The `sdk-full` profile measures agreement
 across run, VM execution and linked embedded execution on one SDK.
+
+## Registered second batches
+
+Since #470 the registry holds 72 selections: the 60 of the
+[sixty-report snapshot](#sixty-report-snapshot) and the twelve
+[second batches](candidates/README.md#second-batches). They cover 9,580
+distinct PHP 8.4.29 paths. The other 12,140 paths stay unmeasured and in
+the denominator. The second batches add 1,507 paths, disjoint from each
+other and from the 8,073 earlier paths. Every earlier path keeps its owner.
+Each batch keeps its original scope's first-match rule.
+
+| Batch | Cases | Scope |
+| --- | ---: | --- |
+| [zend-bugs-low-2](../shards/zend-bugs-low-2/README.md) | 160 | `zend-bugs-low` |
+| [zend-bugs-high-2](../shards/zend-bugs-high-2/README.md) | 160 | `zend-bugs-high` |
+| [array-extra-2](../shards/array-extra-2/README.md) | 123 | `array-extra` |
+| [zend-direct-f-z-2](../shards/zend-direct-f-z-2/README.md) | 160 | `zend-direct-f-z` |
+| [zend-type-declarations-2](../shards/zend-type-declarations-2/README.md) | 143 | `zend-type-declarations` |
+| [zend-features-a-m-2](../shards/zend-features-a-m-2/README.md) | 160 | `zend-features-a-m` |
+| [zend-features-n-z-2](../shards/zend-features-n-z-2/README.md) | 160 | `zend-features-n-z` |
+| [standard-values-2](../shards/standard-values-2/README.md) | 48 | `standard-values` |
+| [date-extra-2](../shards/date-extra-2/README.md) | 44 | `date-extra` |
+| [spl-extra-2](../shards/spl-extra-2/README.md) | 29 | `spl-extra` |
+| [dom-extra-2](../shards/dom-extra-2/README.md) | 160 | `dom-extra` |
+| [core-extensions-2](../shards/core-extensions-2/README.md) | 160 | `core-extensions` |
+| Total | 1,507 | |
+
+No certified result covers the 72 selections yet. The
+[full Linux census](../ci/README.md#reproduce-the-release-census) must
+measure all of them on one compiler revision and SDK before any combined
+score. Only rows where run, VM and embedded all match stock earn credit.
+
+The batches keep every reviewed exception, each with zero credit and
+accepted only with its exact Linux evidence:
+
+- 257 [refusals](#reviewed-second-batch-refusals) stay `harness_error`.
+- 28 [expectation-only comparisons](#reviewed-second-batch-expectation-only-and-unexecuted-cases),
+  five of them [truncated traces](#truncated-traces), stay
+  `expectation_only`.
+- 20 [known Linux failures](#known-linux-comparison-failures) stay
+  `comparison_failure`.
+- Three skips and one unsupported case stay unexecuted.
+- `ext/spl/tests/gh10519.phpt` stays an [upstream XFAIL](#upstream-xfail-cases).
+- Three [unseeded transcripts](#unseeded-transcripts) stay
+  `diagnostic_only`.
+
+The [second-batch probe](../ci/second-batches.md) in #469 ran all 1,507
+paths on revision `5a8370e3b0c2290ed2e7abf596d6c319834ce7b7` and found
+exactly these 313 exception rows, each with its reviewed evidence. That
+run is diagnostic evidence. It confers no credit and certifies nothing.
 
 ## PHP 8.4.29 frozen result
 
@@ -859,9 +909,10 @@ A selection is a set of reviewed tests that may span several inventory shards.
    satisfy the scope's rule in [scopes.py](scopes.py).
    An exact [second batch](candidates/README.md#second-batches) such as
    `zend-bugs-low-2` also uses `scoped()` and inherits its original scope's
-   prefixes and rule. Other suffixes own no scope. Check a second batch
-   against its remaining pool with `candidates.py --batch` before you
-   register it.
+   prefixes and rule. Other suffixes own no scope. All twelve second
+   batches are registered, so `candidates.py --batch` now rejects each of
+   them. A future batch needs its own reviewed name in
+   [scopes.py](scopes.py) and the same check before registration.
    Compute the digest with
    `shasum -a 256 "$manifest"`. Never derive this policy from the report.
 3. Run the tests below. Import with an extra `--report NAME FILE` pair.

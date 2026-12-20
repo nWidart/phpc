@@ -71,8 +71,9 @@ report row. The manifest, checkout files, compiler and SDK archive hashes
 held across the run. The commands below include the input and SDK metadata
 hashes. The raw report stays private.
 
-This is local evidence only. Registration and Linux validation await
-independent review. The published census is unchanged. These comparisons
+This is local macOS evidence only. Since #470 the batch is
+[registered](../../census/README.md#registered-second-batches). Its strict
+credit awaits a certified Linux census. These comparisons
 do not measure native dispatch.
 
 ## Selection and manual review

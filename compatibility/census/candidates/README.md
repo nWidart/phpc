@@ -1,15 +1,17 @@
 # PHP 8.4.29 candidate inventory
 
-**Result:** 13,647 of 21,720 tracked PHP 8.4.29 PHPTs are unmeasured. They
+**Result:** 12,140 of 21,720 tracked PHP 8.4.29 PHPTs are unmeasured. They
 fall into 19 disjoint review scopes and one unscoped remainder. A static
-screen marks 2,402 candidates ready, 4,744 for review and 6,501 blocked.
+screen marks 1,228 candidates ready, 4,411 for review and 6,501 blocked.
 Each scope supplied one registered selection of the same name. Together
 they took 2,851 cases: 2,568 ready, 283 review and no blocked candidates.
-The scopes still hold 4,242 ready or review candidates.
+Twelve scopes then supplied a registered second batch. These took 1,507
+more: 1,174 ready, 333 review and none blocked. The scopes still hold 2,735
+ready or review candidates.
 
 **Setup:** Pinned php-src tag `php-8.4.29`
 (`7d70f887545452179c543abf44c97d643498f62d`), the frozen
-[shard manifest](../php-8.4.29.shards) and the 60 selections registered in
+[shard manifest](../php-8.4.29.shards) and the 72 selections registered in
 [evidence.py](../evidence.py). The tiers use the driver from
 [issue 339](https://github.com/nWidart/phpc/issues/339).
 
@@ -45,6 +47,14 @@ Registering the 19 scope selections for the
 2,851 paths from the pools. The unscoped remainder and every blocked count
 are unchanged. Each scope pool shrank by exactly its selection size.
 
+Registering the twelve [second batches](#second-batches) in #470 removed
+1,507 more paths. The previous summary is at
+[`0796e68`](https://github.com/nWidart/phpc/blob/0796e68593ca1911959303e7c3b43350a0327c39/compatibility/census/candidates/php-8.4.29.candidates).
+Each of the twelve pools shrank to the remainder that the
+[offline check](#offline-check-of-the-twelve-batches) predicted. The other
+seven pools, the unscoped remainder and every blocked count are unchanged.
+Only `flag` counts changed, because the removed candidates carried them.
+
 ## What this inventory is
 
 The [census](../README.md) counts strict evidence for reviewed paths. This
@@ -75,8 +85,8 @@ python3 -B "$candidates/test_preflight.py"
 ~~~
 
 The tool first checks the release against the frozen shard manifest. It
-then reads each of the 60 registered manifests and checks its hash and pins.
-It removes the 8,073 measured paths and reads each remaining blob by tree
+then reads each of the 72 registered manifests and checks its hash and pins.
+It removes the 9,580 measured paths and reads each remaining blob by tree
 path. Each blob must match its pinned SHA-256. The tool refuses to print a
 summary or list that differs from the
 [frozen summary](php-8.4.29.candidates).
@@ -149,7 +159,7 @@ in any further selection.
 
 ### Headroom
 
-Before registration, the 30% target needed 1,634 strict matches beyond the
+Before the 19 scope selections were registered, the 30% target needed 1,634 strict matches beyond the
 4,882 in the Linux certificate. The 19 scope selections add 2,851 cases. In
 the [frozen macOS snapshot](../README.md#sixty-report-snapshot) 2,654 of them
 passed strictly. Only the Linux census can certify the result.
@@ -184,10 +194,12 @@ When the census registers a second batch with `scoped()`, it requires every
 pin to satisfy the original scope's first-match rule. The census also keeps
 the existing overlap check against every registered manifest.
 
-None of these batches is registered yet. Check them against the remaining
-pools first. Give each batch as its name, its manifest, the reviewed case
-count and the reviewed SHA-256 of the whole manifest. Take the count and
-digest from the batch's review, never from the manifest itself.
+All twelve batches are registered since #470. Before that, each was
+checked against the remaining pools. This check is kept for a future batch
+and now rejects every one of the twelve as already registered. Give each
+batch as its name, its manifest, the reviewed case count and the reviewed
+SHA-256 of the whole manifest. Take the count and digest from the batch's
+review, never from the manifest itself.
 
 ~~~sh
 python3 -B "$candidates/candidates.py" "$repo" \
@@ -211,9 +223,9 @@ digest. Each `scope` line gives the pool, the union of that scope's batches
 and the paths that would remain. The check changes no selection, pool,
 denominator or score. It runs no PHPT.
 
-The [second-batch Linux probe](../../ci/second-batches.md) repeats these
-checks in CI. It then measures all twelve batches together on one Linux
-ARM64 build, without registering them.
+The [second-batch Linux probe](../../ci/second-batches.md) repeated these
+checks in CI. It then measured all twelve batches together on one Linux
+ARM64 build, without registering them. Registration retired it.
 
 ### Offline check of the twelve batches
 
@@ -242,7 +254,9 @@ review. Together they hold 1,507 disjoint paths. None was blocked.
 ### Report preflight
 
 [`preflight.py`](preflight.py) checks the batches together with their
-driver reports, as registration would, without registering anything. Give
+driver reports, as registration would, without registering anything. Like
+`--batch`, it now rejects the twelve registered batches. Its tests remove
+them from the registry in memory to keep the check covered. Give
 each batch as its name, its reviewed case count and manifest SHA-256, and
 its report. The manifest is read from `compatibility/shards/<name>/`.
 Give the full compiler revision that every report must record.
@@ -312,34 +326,36 @@ a wrong manifest digest, an unknown name, a duplicate batch, another
 batch's report, an altered pin, a dropped row, a different recorded
 revision, a different SDK fingerprint, and a wrong `--revision`.
 
-### Before registration
+### Registration
 
-Registration is a separate change. It must still do the following:
+#470 registered all twelve batches. It kept every condition below:
 
-- Add each batch to `SELECTIONS` with `scoped()` and its reviewed count and
-  digest. Then regenerate the frozen summary and the
-  [reachability baseline](../reachability/README.md), and update the
-  measured-path counts in the tests and documentation.
-- Keep the reviewed upstream XFAIL `ext/spl/tests/gh10519.phpt` in
+- Each batch is in `SELECTIONS` with `scoped()` and its reviewed count and
+  digest. The frozen summary, the
+  [reachability snapshot](../reachability/README.md) and the measured-path
+  counts in the tests and documentation are regenerated. The registry
+  holds 72 selections and 9,580 distinct paths. 12,140 candidates remain.
+  Every earlier path keeps its owner.
+- The reviewed upstream XFAIL `ext/spl/tests/gh10519.phpt` stays in
   `spl-extra-2`. Since #437 the census counts it as `xfail`, never as a
   strict pass.
-- Keep the three random tests in `core-extensions-2` from #429. Since #443
+- The three random tests from #429 stay in `core-extensions-2`. Since #443
   the census counts them as `diagnostic_only`, never as strict passes. The
   [batch review](../../shards/core-extensions-2/README.md) lists them.
-- Keep the 20 script read failures in `zend-direct-f-z-2` from #421 as
+- The 20 script read failures from #421 stay in `zend-direct-f-z-2` as
   comparison failures. They lower tested agreement. See the
   [batch review](../../shards/zend-direct-f-z-2/README.md). Since #454 the
   census and this preflight accept them as
   [known Linux comparison failures](../README.md#known-linux-comparison-failures)
   only when a Linux report carries their exact transcript digests. They
   stay failures with zero credit.
-- Keep the 257 pack refusals in six batches as harness errors with zero
+- The 257 pack refusals in six batches stay harness errors with zero
   credit. The census and this preflight accept them as
   [reviewed refusals](../README.md#reviewed-second-batch-refusals) only
   when a Linux report carries their exact stock and run digests and the
   driver found the complete pack and link output equal to stock. The macOS
   reports predate the link comparison, so the preflight still counts them.
-- Keep the 28 expectation-only comparisons as failed comparisons with zero
+- The 28 expectation-only comparisons stay failed comparisons with zero
   credit. The census and this preflight accept them as
   [reviewed expectation-only comparisons](../README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
   only when a Linux report carries their exact stock exit and digests, and
@@ -347,11 +363,12 @@ Registration is a separate change. It must still do the following:
   trace digests. The three skips and one unsupported case are
   accepted with their exact reasons only on the Linux SDK, so the macOS
   preflight still counts them.
-- Measure all twelve batches with one compiler revision and one SDK in the
-  [Linux census](../../ci/README.md#reproduce-the-release-census). The
-  census rejects mixed fingerprints. The batch reviews are macOS evidence
-  only. Run the [report preflight](#report-preflight) on the Linux reports
-  until it prints `status ready`.
+- The probe in #469 found every one of these 313 rows on Linux with its
+  reviewed evidence. That run is diagnostic. A
+  [full Linux census](../../ci/README.md#reproduce-the-release-census) of
+  all 72 selections on one compiler revision and SDK must still certify
+  the result. The census rejects mixed fingerprints. The batch reviews are
+  macOS evidence only.
 
 ## Limitations
 

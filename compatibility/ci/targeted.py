@@ -19,7 +19,7 @@ SMOKE = ("Zend/tests/add_002.phpt", "Zend/tests/arg_unpack/string_keys.phpt",
          "Zend/tests/array_unpack/ref1.phpt", "Zend/tests/arrow_functions/004.phpt")
 # Only narrow paths with a known owner. Shared compiler and SDK inputs fan out.
 FOCUS = {
-    "standard-array array-functions array-transforms array-extra zend-dimensions": (
+    "standard-array array-functions array-transforms array-extra array-extra-2 zend-dimensions": (
         "src/parser/tables.rs", "tests/table_loops.rs", "tests/array_results.rs",
         "tests/keyed_arrays.rs", "tests/associative.rs"),
     "standard-math bcmath-values standard-array": ("src/parser/reduction.rs",
@@ -32,7 +32,7 @@ FOCUS = {
     "zend-names": ("src/parser/constants.rs", "tests/runtime_constants.rs"),
     "property-hooks lazy-objects": ("tests/properties.rs",),
     "trait-composition zend-invocation": ("tests/class_dispatch.rs", "tests/methods.rs"),
-    "zend-calls zend-types zend-invocation zend-type-declarations": (
+    "zend-calls zend-types zend-invocation zend-type-declarations zend-type-declarations-2": (
         "tests/deep_calls.rs", "tests/linked_calls.rs", "tests/closures.rs"),
     "upstream stdlib json-filter": ("src/json.c", "src/parser/json.rs", "tests/json.rs"),
 }

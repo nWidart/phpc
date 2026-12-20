@@ -1,8 +1,8 @@
 """Reviewed second-batch expectation-only comparisons and unexecuted cases (#460, #465).
 
 Exact Linux evidence keeps each outcome, earns no credit and only stops the
-row being unexpected. The twelve second batches are not registered. These
-tests add them to the registry in memory only, with synthetic driver reports.
+row being unexpected. The twelve second batches are registered. These tests
+use synthetic driver reports for the whole registry.
 """
 import argparse
 from collections import Counter
@@ -49,15 +49,9 @@ TRACE_OTHER = "Zend/tests/bug74164.phpt"
 # The #463 replay that confirmed the truncated traces.
 REPLAY = "31d9e421fa361e3897765954d304d93ec09ce72e"
 manifest = test_refusals.manifest
-synthetic = test_refusals.synthetic
-
-
-def pinned(path, salt="linux"):
-    """The pinned driver digests. A truncated trace gets fresh stock and run digests for each salt."""
-    pin = PINS[path].transcripts
-    if path not in TRACED:
-        return dict(zip(STAGES, pin))
-    return dict(stock=synthetic(path, "stock", salt), run=synthetic(path, "run", salt), vm=pin[2], embedded=pin[3])
+synthetic = test_reviewed.synthetic
+# The pinned driver digests. A truncated trace gets fresh stock and run digests for each salt.
+pinned = test_reviewed.pattern_digests
 
 
 def traces(path):
@@ -69,22 +63,13 @@ def evidence_of(path, salt="linux"):
     return dict(transcripts=pinned(path, salt), **(dict(traces=traces(path)) if path in TRACED else {}))
 
 
-def matched(path, stock_exit, transcripts):
-    """The driver row of an expectation-only comparison: both targets met the PHPT pattern."""
-    preview = "stock b'string(52) \"/tmp/x.php\"', got b'string(23) \"/__phpc__/x.php\"'"
-    return dict(status="FAIL", stock_exit=stock_exit, run="PASS", vm="FAIL", embedded="FAIL",
-                expectations=dict(vm="MATCH", embedded="MATCH"),
-                reason=f"vm stdout byte 7, {preview} | embedded stdout byte 7, {preview}",
-                transcripts=transcripts)
-
-
 def unexecuted(path):
     outcome, reason = reviewed.UNEXECUTED[path]
     return dict(status=outcome.upper(), reason=reason)
 
 
 class PinTests(unittest.TestCase):
-    def test_pins_are_the_expectation_only_results_of_unregistered_batches(self):
+    def test_pins_are_the_expectation_only_results_of_registered_batches(self):
         self.assertEqual((len(PINS), len(TRACED)), (28, 5))
         self.assertEqual(TRACED, {"Zend/tests/bug41209.phpt", "Zend/tests/bug45805.phpt", "Zend/tests/bug51394.phpt",
                                   TRACE, TRACE_OTHER})
@@ -111,9 +96,11 @@ class PinTests(unittest.TestCase):
         # The driver records trace digests for exactly these release PHPTs.
         self.assertEqual(phpt.TRACE_TESTS, {PINS[path].phpt_sha256 for path in TRACED})
         self.assertEqual(evidence.EXPECTATION_SDK, dist.SDK)
-        registered = {line.split("  ", 1)[1] for policy in evidence.SELECTIONS.values()
-                      for line in policy.manifest.read_text().splitlines()}
-        self.assertFalse(registered & (PINS.keys() | UNEXECUTED.keys()))
+        # Each pin belongs to exactly one registered selection: its second batch.
+        owned = Counter(path for name in evidence.SELECTIONS for path in manifest(name)
+                        if path in PINS or path in UNEXECUTED)
+        self.assertEqual(owned, Counter(PINS.keys() | UNEXECUTED.keys()))
+        self.assertEqual(set(UNEXECUTED), set(reviewed.LINUX_UNEXECUTED))
 
     def test_pins_stay_separate_from_every_other_exception(self):
         others = (evidence.KNOWN_FAILURES, evidence.REFUSALS, evidence.XFAILS, evidence.UNSEEDED,
@@ -257,22 +244,8 @@ class DriverTraceTests(unittest.TestCase):
 
 
 class ExceptionTests(test_refusals.SecondBatchFixture, unittest.TestCase):
-    """The census, distributed merge and certificate with every second batch registered in memory."""
+    """The census, distributed merge and certificate with every registered second batch."""
     batches = dict(second_batches.BATCHES)
-
-    def setUp(self):
-        super().setUp()
-        for path, row in self.rows.items():
-            if path in PINS:
-                row.update(matched(path, PINS[path].stock_exit, pinned(path)))
-                if path in TRACED:
-                    row["traces"] = traces(path)
-            elif path in UNEXECUTED:
-                row.clear()
-                row.update(test=path, sha256=self.fixture.pins[path], **unexecuted(path))
-            elif path in evidence.XFAILS:
-                reason = evidence.XFAILS[path].reason
-                row.update(status="FAIL", xfail=reason, stock_expectation="DIFFER", reason=f"XFAIL {reason}")
 
     def pattern_rows(self, result):
         return {row["test"]: row for row in result["results"] if row["test"] in PINS}

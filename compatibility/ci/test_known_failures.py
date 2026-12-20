@@ -1,7 +1,7 @@
 """Known Linux comparison failures: exact evidence, no credit, no relabeling.
 
-The 20 zend-direct-f-z-2 script reads are not registered. These tests add
-the batch to the registry in memory only, with synthetic driver reports.
+The 20 zend-direct-f-z-2 script reads are registered. These tests use
+synthetic driver reports for the whole registry.
 """
 from copy import deepcopy
 import hashlib
@@ -17,9 +17,10 @@ import certify
 import distributed as dist
 import reviewed
 import second_batches
+import test_refusals
 import test_reviewed
 from reviewed import evidence
-from test_census import encode, report, REVISION
+from test_census import encode, REVISION
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shards" / "zend-direct-f-z-2"))
 import probe  # noqa: E402
@@ -30,18 +31,12 @@ STAGES = evidence.STAGES
 KNOWN = evidence.KNOWN_FAILURES
 
 
-def synthetic(path, stage, salt=""):
-    return hashlib.sha256(f"{path}\0{stage}\0{salt}".encode()).hexdigest()
+synthetic = test_reviewed.synthetic
+failure = test_reviewed.known_failure
 
 
 def pinned(path):
     return dict(zip(STAGES, KNOWN[path].transcripts))
-
-
-def failure(path):
-    return dict(status="FAIL", stock_exit=0, run="PASS", vm="FAIL", embedded="FAIL",
-                reason="vm stdout byte 40, expected b'a', got b'b' | embedded stdout byte 40, expected b'a', got b'b'",
-                transcripts=pinned(path))
 
 
 class ReviewedPinTests(unittest.TestCase):
@@ -83,19 +78,16 @@ class ReviewedPinTests(unittest.TestCase):
                                   dict(run="PASS", vm="FAIL", embedded="FAIL"), 0))
         self.assertEqual(sum(case["outcome"] == "comparison_failure" for case in runs[1]["cases"]), len(KNOWN))
 
-    def test_no_known_failure_is_registered(self):
-        registered = {line.split("  ", 1)[1] for policy in evidence.SELECTIONS.values()
-                      for line in policy.manifest.read_text().splitlines()}
-        self.assertNotIn(NAME, evidence.SELECTIONS)
-        self.assertFalse(registered & KNOWN.keys())
+    def test_every_known_failure_is_registered_in_its_batch(self):
+        size, sha256 = second_batches.BATCHES[NAME]
+        self.assertEqual(evidence.SELECTIONS[NAME], evidence.scoped(NAME, size, sha256))
+        owners = {name: test_refusals.manifest(name).keys() & KNOWN.keys() for name in evidence.SELECTIONS}
+        self.assertEqual({name: paths for name, paths in owners.items() if paths}, {NAME: KNOWN.keys()})
 
 
 class KnownFailureTests(unittest.TestCase):
     def setUp(self):
-        size, sha256 = second_batches.BATCHES[NAME]
-        registry = patch.dict(evidence.SELECTIONS, {NAME: evidence.scoped(NAME, size, sha256)})
-        registry.start()
-        self.addCleanup(registry.stop)
+        # Synthetic Linux reports for the whole registry, from test_reviewed.
         fixture = test_reviewed.ReviewedTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
@@ -105,30 +97,10 @@ class KnownFailureTests(unittest.TestCase):
         fixture.pins.update({f"other-{i}.phpt": "a" * 64 for i in range(total - len(fixture.pins))})
         self.rows = {row["test"]: row for row in fixture.inputs[NAME]}
         self.assertLessEqual(KNOWN.keys(), self.rows.keys())
-        for path, row in self.rows.items():
-            row["transcripts"] = {stage: synthetic(path, stage) for stage in STAGES}
-            if path in evidence.EXTERNAL_SOURCES:
-                row["source_sha256"] = evidence.EXTERNAL_SOURCES[path].sha256
-            if path in KNOWN:
-                row.update(failure(path))
-        external = {source.path: source.sha256 for source in evidence.EXTERNAL_SOURCES.values()}
-        release = patch.object(evidence, "release_digest", side_effect=lambda repo, version, path: external[path])
-        release.start()
-        self.addCleanup(release.stop)
         self.manifests = evidence.reviewed_manifests(reviewed.VERSION, fixture.pins, evidence.SELECTIONS)
 
     def reports(self, digests=True):
-        raw = {}
-        for name, rows in self.fixture.inputs.items():
-            if name == NAME and not digests:
-                rows = [{k: v for k, v in row.items() if k != "transcripts"} for row in rows]
-            data = report(name, rows)
-            data["runtime"]["machine"] = "aarch64"
-            data["sdk"]["version"] = dist.SDK
-            if name == NAME and digests:
-                data["transcript_digests"] = True
-            raw[name] = encode(data)
-        return raw
+        return self.fixture.reports(digests)
 
     def candidate(self, raw):
         data = evidence.decode(raw["upstream"])
@@ -164,10 +136,10 @@ class KnownFailureTests(unittest.TestCase):
         counts = result["counts"]
         self.assertEqual(counts["comparison_failure"], 20)
         self.assertEqual(result["verified_coverage"]["matches"], counts["pass"])
-        self.assertEqual(result["tested_agreement"]["total"], counts["pass"] + 20)
-        # Only known failure and refusal paths carry digests in the public census.
+        self.assertEqual(result["tested_agreement"]["total"], counts["pass"] + 20 + counts["expectation_only"])
+        # Only reviewed known failure, refusal and expectation-only paths carry digests in the public census.
         self.assertEqual({row["test"] for row in result["results"] if "transcripts" in row},
-                         evidence.COMPLETE_EVIDENCE & self.rows.keys())
+                         evidence.COMPLETE_EVIDENCE)
         certificate = certify.certificate(result, REVISION)
         self.assertEqual((certificate["matches"], certificate["known_failures"]), (counts["pass"], 20))
 
@@ -225,14 +197,9 @@ class KnownFailureTests(unittest.TestCase):
                     certify.certificate(result, REVISION)
         self.rows[path].clear()
         self.rows[path].update(good)
-        # Reports without digests keep every known failure unexpected. The
-        # passes of refusal paths in this batch lack evidence that every target
-        # ran, so the distributed merge refuses them.
+        # Reports without digests keep every known failure unexpected.
         raw = self.reports(digests=False)
         result = reviewed.public_census(".", REVISION, raw)
-        candidate, batches = self.distributed(raw)
-        with self.assertRaisesRegex(ValueError, "unexpected strict pass"), patch("builtins.print"):
-            dist.merge(".", candidate, batches)
         self.assertEqual(result["status"], "regression")
         rows = self.known_rows(result)
         self.assertTrue(all(row["unexpected"] and row["outcome"] == "comparison_failure" for row in rows.values()))

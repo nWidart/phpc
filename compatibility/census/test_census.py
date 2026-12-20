@@ -255,6 +255,12 @@ class RegisteredSelectionTests(unittest.TestCase):
             "xml-family": (138, tuple(f"ext/{name}/tests/" for name in (
                 "simplexml", "xml", "xmlreader", "xmlwriter", "libxml"))),
         }
+        # Each second batch inherits the prefixes of its original scope.
+        policies.update({f"{name}-2": (size, policies[name][1]) for name, size in (
+            ("zend-bugs-low", 160), ("zend-bugs-high", 160), ("array-extra", 123), ("zend-direct-f-z", 160),
+            ("zend-type-declarations", 143), ("zend-features-a-m", 160), ("zend-features-n-z", 160),
+            ("standard-values", 48), ("date-extra", 44), ("spl-extra", 29), ("dom-extra", 160),
+            ("core-extensions", 160))})
         self.assertEqual(policies.keys(), self.manifests.keys() - evidence.LEGACY)
         for name, (size, scopes) in policies.items():
             policy = evidence.SELECTIONS[name]

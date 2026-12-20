@@ -1,15 +1,8 @@
 php-8.4.29 7d70f887545452179c543abf44c97d643498f62d paths 21720
 certificate linux 04c870d183691bcde231366b64d76c37806f5be8 registry 7339e8f4ae7ac97a55ac6b713748094d94d7f099 selections 41 paths 5222
 input baseline sha256 7b12ac369f6b2e9d3c5c55127143fe6053d59edef3696740fee53261e3d90995
-input registry selections 41 sha256 6e297464668b8c12d762a5b385cc928445455029aa6d20a90e3dc503460cb9f3
-input pending array-extra paths 160 sha256 61a787271128900959330202256ec9749de3e3b78e299973fd1915d4dc67700e reported yes
-input pending strings-extra paths 143 sha256 b6b40b3634f1d6b210ff900c2b9f7341914405cd25de0823067749ce828bf6a2 reported yes
-input pending zend-bugs-high paths 160 sha256 a06c02a6c51b09f08017eaadbcf85242055b59ae82f4beec1e45ac5ad32464ce reported yes
-input pending zend-bugs-low paths 160 sha256 6038658dd2f39926006eabfc8c1320c95a642a5822738937042dfa283fe3a1c1 reported yes
-input pending zend-direct-f-z paths 160 sha256 159b7b0cf94249e3e3c1dd7cdf0a6dca7c052ba7c1bf76cf9c4da427b5126360 reported yes
-input pending zend-gh-issues paths 160 sha256 21a11c8a1c416e1f7869a79325bbbb065a1bded7c79b8288b304d0e95c03aeff reported yes
-input pending zend-type-declarations paths 157 sha256 e734cbc72ba2913640a39d5f09352d341c8e51dd2c3fe401eb70619cab6b5e08 reported yes
-input all sha256 7edc8958834e2f2ee2e59f659a7da40d7c4e30a400a4e453718293647b8f6d8b
+input registry selections 72 sha256 44ec368199abd4d4b058ad6f9082b599afe9057e5f2d7ac0fb9973b9335988c9
+input all sha256 6c5096e9a8c1c9c7f6f651af88be66013899885a429fdb98394c6b8c3c75977c
 path strict-pass 4882 22.476980%
 path certified-expectation-only:relocated-length-probed 11 0.050645%
 path certified-expectation-only:relocated-length-unprobed 9 0.041436%
@@ -17,25 +10,25 @@ path certified-expectation-only:literal-ownership-probed 1 0.004604%
 path certified-harness-error:compile-diagnostic-exact 282 1.298343%
 path certified-harness-error:compile-diagnostic-preview-only 36 0.165746%
 path certified-harness-error:halt-compiler-payload 1 0.004604%
-path registered-uncertified 0 0.000000%
-path pending:pass 1008 4.640884%
-path pending:expectation-only 12 0.055249%
-path pending:compile-diagnostic 75 0.345304%
-path pending:unsupported 5 0.023020%
+path registered-uncertified 4358 20.064457%
+path pending:pass 0 0.000000%
+path pending:expectation-only 0 0.000000%
+path pending:compile-diagnostic 0 0.000000%
+path pending:unsupported 0 0.000000%
 path pending:unreported 0 0.000000%
-path static-ready 3916 18.029466%
-path static-review:network 497 2.288214%
-path static-review:process 740 3.406998%
-path static-review:stdio 50 0.230203%
-path static-review:filesystem 2031 9.350829%
-path static-review:include 297 1.367403%
-path static-review:clock 43 0.197974%
-path static-review:random 99 0.455801%
-path static-review:memory 131 0.603131%
-path static-review:sections 1076 4.953959%
+path static-ready 1228 5.653775%
+path static-review:network 407 1.873849%
+path static-review:process 727 3.347145%
+path static-review:stdio 39 0.179558%
+path static-review:filesystem 1986 9.143646%
+path static-review:include 289 1.330571%
+path static-review:clock 36 0.165746%
+path static-review:random 38 0.174954%
+path static-review:memory 126 0.580110%
+path static-review:sections 763 3.512891%
 path static-blocked:driver-header 39 0.179558%
 path static-blocked:driver-section 136 0.626151%
-path static-blocked:driver-parse 19 0.087477%
+path static-blocked:driver-parse 2 0.009208%
 path static-blocked:env 55 0.253223%
 path static-blocked:ini 1674 7.707182%
 path static-blocked:test-extension 258 1.187845%
@@ -46,26 +39,26 @@ path static-blocked:platform 37 0.170350%
 bound strict-now 4882 22.476980%
 bound certified-compile-rejections 318
 bound strict-max 21402 98.535912%
-reported compile-rejections 75
-reported driver-refusals 5
-reported strict-max 21322 98.167587%
+reported compile-rejections 0
+reported driver-refusals 0
+reported strict-max 21402 98.535912%
 scenario compile-signal certified 424 baseline 424 rejections 318 missed 1
-scenario compile-signal-unmeasured 525 static-open 510 expected-rejections 394 static-open-expected 382
-scenario strict-max-if-static-blocked-stay 14804 68.158379%
-scenario strict-max-if-static-blocked-stay-and-signal 14422 66.399632%
-scenario strict-max-if-signal 20928 96.353591%
-scenario strict-max-if-signal-without-platform 20891 96.183241%
+scenario compile-signal-unmeasured 127 static-open 112 expected-rejections 95 static-open-expected 84
+scenario strict-max-if-static-blocked-stay 14901 68.604972%
+scenario strict-max-if-static-blocked-stay-and-signal 14817 68.218232%
+scenario strict-max-if-signal 21307 98.098527%
+scenario strict-max-if-signal-without-platform 21270 97.928177%
 static-unlock category driver-header primary 39 sole 39 cumulative 39
 static-unlock category driver-section primary 136 sole 136 cumulative 175
-static-unlock category driver-parse primary 19 sole 19 cumulative 194
-static-unlock category env primary 55 sole 55 cumulative 249
-static-unlock category ini primary 1674 sole 1623 cumulative 1923
-static-unlock category test-extension primary 258 sole 183 cumulative 2181
-static-unlock category library-extension primary 2586 sole 2138 cumulative 4767
-static-unlock category sapi primary 546 sole 301 cumulative 5313
-static-unlock category service primary 1168 sole 1041 cumulative 6481
-static-unlock category platform primary 37 sole 34 cumulative 6518
-static-unlock reason extension:intl library-extension sole 577
+static-unlock category driver-parse primary 2 sole 2 cumulative 177
+static-unlock category env primary 55 sole 55 cumulative 232
+static-unlock category ini primary 1674 sole 1632 cumulative 1906
+static-unlock category test-extension primary 258 sole 183 cumulative 2164
+static-unlock category library-extension primary 2586 sole 2140 cumulative 4750
+static-unlock category sapi primary 546 sole 301 cumulative 5296
+static-unlock category service primary 1168 sole 1041 cumulative 6464
+static-unlock category platform primary 37 sole 34 cumulative 6501
+static-unlock reason extension:intl library-extension sole 578
 static-unlock reason extension:mysqli service sole 449
 static-unlock reason ini:INI_directive_opcache.file_update_protection ini sole 427
 static-unlock reason extension:soap library-extension sole 361
@@ -73,7 +66,7 @@ static-unlock reason extension:gd library-extension sole 335
 static-unlock reason extension:zend_test test-extension sole 178
 static-unlock reason ini:INI_directive_phar.readonly ini sole 178
 static-unlock reason extension:pdo_mysql service sole 167
-static-unlock reason extension:curl library-extension sole 164
+static-unlock reason extension:curl library-extension sole 165
 static-unlock reason ini:INI_directive_phar.require_hash ini sole 155
 static-unlock reason sapi:fpm sapi sole 145
 static-unlock reason extension:zip library-extension sole 128
@@ -93,14 +86,14 @@ static-unlock reason extension:odbc service sole 52
 static-unlock reason extension:calendar library-extension sole 49
 static-unlock reason extension:tidy library-extension sole 47
 static-unlock reason extension:dba library-extension sole 44
-static-unlock reason ini:INI_directive_default_charset ini sole 39
+static-unlock reason ini:INI_directive_default_charset ini sole 40
 static-unlock reason ini:INI_directive_bcmath.scale ini sole 38
 static-unlock reason ini:INI_directive_session.use_cookies ini sole 38
 static-unlock reason extension:snmp service sole 37
 static-unlock reason extension:com_dotnet platform sole 34
 static-unlock reason extension:sodium library-extension sole 34
 static-unlock reason extension:readline library-extension sole 33
-static-unlock reason ini:INI_directive_sendmail_path ini sole 30
+static-unlock reason ini:INI_directive_sendmail_path ini sole 31
 static-unlock reason extension:enchant library-extension sole 29
 static-unlock reason extension:pdo_dblib service sole 28
 static-unlock reason ini:INI_directive_session.name ini sole 28
@@ -114,7 +107,6 @@ static-unlock reason extension:pdo_odbc service sole 19
 static-unlock reason ini:INI_directive_opcache.jit_buffer_size ini sole 19
 static-unlock reason unsupported-section:CAPTURE_STDIO driver-section sole 19
 static-unlock reason ini:INI_directive_include_path ini sole 18
-static-unlock reason driver:unknown_EXPECTF_placeholder driver-parse sole 17
 static-unlock reason ini:INI_memory_limit_outside_1_byte_to_256_MiB ini sole 17
 static-unlock reason unsupported-section:POST sapi sole 16
 static-unlock reason ini:INI_directive_assert.active ini sole 15
@@ -130,6 +122,7 @@ static-unlock reason unsupported-section:EXPECTHEADERS sapi sole 9
 static-unlock reason env:ENV_variable_SCRIPT_NAME env sole 8
 static-unlock reason extension:sysvmsg library-extension sole 8
 static-unlock reason ini:INI_directive_browscap ini sole 8
+static-unlock reason ini:INI_directive_session.trans_sid_tags ini sole 8
 static-unlock reason ini:VM_requires_opcache.enable_cli=1 ini sole 8
 static-unlock reason ini:INI_directive_SMTP ini sole 7
 static-unlock reason ini:INI_directive_mbstring.http_output_conv_mimetypes ini sole 7
@@ -220,7 +213,6 @@ static-unlock reason ini:INI_directive_session.cookie_path ini sole 1
 static-unlock reason ini:INI_directive_session.cookie_samesite ini sole 1
 static-unlock reason ini:INI_directive_session.cookie_secure ini sole 1
 static-unlock reason ini:INI_directive_session.gc_maxlifetime ini sole 1
-static-unlock reason ini:INI_directive_session.trans_sid_tags ini sole 1
 static-unlock reason ini:INI_directive_session.upload_progress.enabled ini sole 1
 static-unlock reason ini:INI_directive_sqlite3.defensive ini sole 1
 static-unlock reason ini:INI_directive_sqlite3.extension_dir ini sole 1
@@ -233,32 +225,32 @@ static-unlock reason unsupported-section:Milliseconds driver-header sole 1
 static-unlock reason unsupported-section:POST_RAW sapi sole 1
 static-unlock reason unsupported-section:REDIRECTTEST driver-section sole 1
 static-unlock reason unsupported-section:XLEAK driver-section sole 1
-scope zend-bugs-low pinned 160 ready 191 review 30 blocked 3 residual 221
-scope zend-bugs-high pinned 160 ready 310 review 58 blocked 7 residual 368
-scope array-extra pinned 160 ready 122 review 128 blocked 33 residual 250
-scope strings-extra pinned 143 ready 9 review 158 blocked 29 residual 150
+scope zend-bugs-low pinned 320 ready 35 review 26 blocked 3 residual 61
+scope zend-bugs-high pinned 320 ready 159 review 49 blocked 7 residual 208
+scope array-extra pinned 283 ready 20 review 107 blocked 33 residual 127
+scope strings-extra pinned 143 ready 9 review 160 blocked 27 residual 152
 scope zend-gh-issues pinned 160 ready 10 review 27 blocked 10 residual 37
-scope zend-direct-a-e pinned 0 ready 225 review 58 blocked 5 residual 123
-scope zend-direct-f-z pinned 160 ready 220 review 207 blocked 18 residual 427
-scope zend-type-declarations pinned 157 ready 146 review 20 blocked 3 residual 163
-scope zend-features-a-m pinned 0 ready 457 review 102 blocked 14 residual 399
-scope zend-features-n-z pinned 0 ready 374 review 37 blocked 41 residual 251
-scope php-language pinned 0 ready 147 review 128 blocked 152 residual 115
-scope standard-general pinned 0 ready 95 review 142 blocked 78 residual 77
-scope standard-values pinned 0 ready 140 review 149 blocked 5 residual 129
-scope date-extra pinned 0 ready 216 review 253 blocked 20 residual 309
-scope spl-extra pinned 0 ready 184 review 158 blocked 21 residual 182
-scope dom-extra pinned 0 ready 295 review 285 blocked 31 residual 420
-scope mbstring-values pinned 0 ready 81 review 180 blocked 68 residual 101
-scope core-extensions pinned 0 ready 238 review 166 blocked 77 residual 244
-scope xml-family pinned 0 ready 97 review 136 blocked 8 residual 73
-unscoped ext/standard/tests/file/ ready 16 review 756 signal 0 network 9 process 77 stdio 10 filesystem 640 include 6 sections 14
+scope zend-direct-a-e pinned 160 ready 65 review 58 blocked 5 residual 123
+scope zend-direct-f-z pinned 320 ready 102 review 165 blocked 18 residual 267
+scope zend-type-declarations pinned 300 ready 3 review 20 blocked 3 residual 23
+scope zend-features-a-m pinned 307 ready 195 review 57 blocked 14 residual 252
+scope zend-features-n-z pinned 314 ready 64 review 33 blocked 41 residual 97
+scope php-language pinned 157 ready 14 review 104 blocked 152 residual 115
+scope standard-general pinned 98 ready 9 review 130 blocked 78 residual 77
+scope standard-values pinned 208 ready 15 review 66 blocked 5 residual 81
+scope date-extra pinned 176 ready 59 review 244 blocked 10 residual 303
+scope spl-extra pinned 189 ready 16 review 137 blocked 21 residual 153
+scope dom-extra pinned 320 ready 50 review 210 blocked 31 residual 260
+scope mbstring-values pinned 147 ready 19 review 95 blocked 68 residual 101
+scope core-extensions pinned 298 ready 20 review 88 blocked 75 residual 108
+scope xml-family pinned 138 ready 5 review 90 blocked 8 residual 73
+unscoped ext/standard/tests/file/ ready 16 review 757 signal 0 network 9 process 77 stdio 10 filesystem 641 include 6 sections 14
 unscoped ext/opcache/ ready 98 review 180 signal 0 process 8 filesystem 4 include 2 sections 166
 unscoped ext/openssl/ ready 35 review 189 signal 0 network 59 filesystem 111 clock 1 random 1 memory 2 sections 15
 unscoped ext/standard/tests/streams/ ready 14 review 142 signal 1 network 50 process 20 stdio 4 filesystem 66 include 1 sections 1
 unscoped ext/zlib/ ready 35 review 116 signal 0 network 1 process 9 stdio 5 filesystem 96 random 1 memory 1 sections 3
 unscoped ext/session/ ready 14 review 98 signal 0 process 4 filesystem 10 include 74 random 4 sections 6
-unscoped sapi/cli/ ready 0 review 111 signal 0 network 21 process 42 stdio 4 filesystem 4 include 37 sections 3
+unscoped sapi/cli/ ready 0 review 112 signal 0 network 22 process 42 stdio 4 filesystem 4 include 37 sections 3
 unscoped ext/sockets/ ready 1 review 108 signal 0 network 107 sections 1
 unscoped ext/pdo/ ready 7 review 93 signal 0 network 2 process 91
 unscoped ext/phar/ ready 16 review 68 signal 0 process 2 stdio 1 filesystem 65
@@ -272,7 +264,7 @@ unscoped ext/posix/ ready 0 review 61 signal 0 process 61
 unscoped ext/exif/ ready 6 review 52 signal 0 process 3 filesystem 49
 unscoped ext/fileinfo/ ready 14 review 41 signal 0 process 3 filesystem 37 sections 1
 unscoped ext/pcre/ ready 16 review 32 signal 0 process 6 filesystem 1 include 2 memory 9 sections 14
-unscoped ext/iconv/ ready 15 review 30 signal 0 process 5 filesystem 4 clock 1 memory 5 sections 15
+unscoped ext/iconv/ ready 15 review 31 signal 0 process 5 filesystem 4 clock 1 memory 5 sections 16
 unscoped ext/standard/tests/image/ ready 4 review 35 signal 0 network 1 process 4 filesystem 27 include 1 sections 2
 unscoped ext/pdo_sqlite/ ready 6 review 28 signal 0 process 15 filesystem 9 sections 4
 unscoped ext/standard/tests/ ready 15 review 4 signal 0 network 1 clock 2 sections 1
@@ -285,34 +277,34 @@ unscoped ext/standard/tests/directory/ ready 2 review 3 signal 0 process 1 secti
 unscoped ext/standard/tests/hrtime/ ready 0 review 2 signal 0 clock 2
 unscoped ext/standard/tests/ini_info/ ready 0 review 2 signal 0 process 2
 unscoped ext/standard/tests/mail/ ready 0 review 2 signal 0 network 2
-suite Zend paths 5086 certified 1716 uncertified 0 pending 797 ready 1933 review 539 blocked 101
-suite ext/bcmath paths 169 certified 117 uncertified 0 pending 0 ready 5 review 9 blocked 38
+suite Zend paths 5086 certified 1716 uncertified 2201 pending 0 ready 633 review 435 blocked 101
+suite ext/bcmath paths 169 certified 117 uncertified 4 pending 0 ready 1 review 9 blocked 38
 suite ext/bz2 paths 27 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 27
 suite ext/calendar paths 54 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 54
 suite ext/com_dotnet paths 35 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 35
-suite ext/ctype paths 49 certified 33 uncertified 0 pending 0 ready 2 review 13 blocked 1
+suite ext/ctype paths 49 certified 33 uncertified 4 pending 0 ready 0 review 11 blocked 1
 suite ext/curl paths 168 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 168
-suite ext/date paths 708 certified 219 uncertified 0 pending 0 ready 216 review 253 blocked 20
+suite ext/date paths 708 certified 219 uncertified 176 pending 0 ready 59 review 244 blocked 10
 suite ext/dba paths 63 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 63
 suite ext/dl_test paths 3 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 3
-suite ext/dom paths 896 certified 285 uncertified 0 pending 0 ready 295 review 285 blocked 31
+suite ext/dom paths 896 certified 285 uncertified 320 pending 0 ready 50 review 210 blocked 31
 suite ext/enchant paths 29 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 29
 suite ext/exif paths 99 certified 0 uncertified 0 pending 0 ready 6 review 52 blocked 41
 suite ext/ffi paths 113 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 113
 suite ext/fileinfo paths 62 certified 0 uncertified 0 pending 0 ready 14 review 41 blocked 7
-suite ext/filter paths 122 certified 85 uncertified 0 pending 0 ready 6 review 11 blocked 20
+suite ext/filter paths 122 certified 85 uncertified 7 pending 0 ready 1 review 9 blocked 20
 suite ext/ftp paths 65 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 65
 suite ext/gd paths 336 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 336
 suite ext/gettext paths 20 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 20
 suite ext/gmp paths 95 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 95
-suite ext/hash paths 86 certified 1 uncertified 0 pending 0 ready 61 review 23 blocked 1
-suite ext/iconv paths 83 certified 22 uncertified 0 pending 0 ready 15 review 30 blocked 16
+suite ext/hash paths 86 certified 1 uncertified 67 pending 0 ready 1 review 16 blocked 1
+suite ext/iconv paths 83 certified 22 uncertified 0 pending 0 ready 15 review 31 blocked 15
 suite ext/imap paths 1 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 1
 suite ext/intl paths 587 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 587
-suite ext/json paths 97 certified 75 uncertified 0 pending 0 ready 3 review 16 blocked 3
+suite ext/json paths 97 certified 75 uncertified 9 pending 0 ready 0 review 12 blocked 1
 suite ext/ldap paths 131 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 131
-suite ext/libxml paths 30 certified 0 uncertified 0 pending 0 ready 9 review 17 blocked 4
-suite ext/mbstring paths 454 certified 125 uncertified 0 pending 0 ready 81 review 180 blocked 68
+suite ext/libxml paths 30 certified 0 uncertified 15 pending 0 ready 0 review 11 blocked 4
+suite ext/mbstring paths 454 certified 125 uncertified 147 pending 0 ready 19 review 95 blocked 68
 suite ext/mysqli paths 495 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 495
 suite ext/odbc paths 54 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 54
 suite ext/opcache paths 1003 certified 0 uncertified 0 pending 0 ready 98 review 180 blocked 725
@@ -329,35 +321,35 @@ suite ext/pdo_sqlite paths 88 certified 47 uncertified 0 pending 0 ready 6 revie
 suite ext/pgsql paths 102 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 102
 suite ext/phar paths 595 certified 0 uncertified 0 pending 0 ready 16 review 68 blocked 511
 suite ext/posix paths 64 certified 0 uncertified 0 pending 0 ready 0 review 61 blocked 3
-suite ext/random paths 72 certified 0 uncertified 0 pending 0 ready 4 review 68 blocked 0
+suite ext/random paths 72 certified 0 uncertified 55 pending 0 ready 0 review 17 blocked 0
 suite ext/readline paths 31 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 31
-suite ext/reflection paths 520 certified 374 uncertified 0 pending 0 ready 113 review 20 blocked 13
+suite ext/reflection paths 520 certified 374 uncertified 103 pending 0 ready 16 review 14 blocked 13
 suite ext/session paths 272 certified 0 uncertified 0 pending 0 ready 14 review 98 blocked 160
 suite ext/shmop paths 6 certified 0 uncertified 0 pending 0 ready 3 review 3 blocked 0
-suite ext/simplexml paths 167 certified 95 uncertified 0 pending 0 ready 46 review 24 blocked 2
+suite ext/simplexml paths 167 certified 95 uncertified 54 pending 0 ready 0 review 16 blocked 2
 suite ext/skeleton paths 3 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 3
 suite ext/snmp paths 40 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 40
 suite ext/soap paths 623 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 623
 suite ext/sockets paths 112 certified 0 uncertified 0 pending 0 ready 1 review 108 blocked 3
 suite ext/sodium paths 32 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 32
-suite ext/spl paths 783 certified 420 uncertified 0 pending 0 ready 184 review 158 blocked 21
+suite ext/spl paths 783 certified 420 uncertified 189 pending 0 ready 16 review 137 blocked 21
 suite ext/sqlite3 paths 100 certified 27 uncertified 0 pending 0 ready 5 review 62 blocked 6
-suite ext/standard paths 3883 certified 977 uncertified 0 pending 303 ready 454 review 1785 blocked 364
+suite ext/standard paths 3883 certified 977 uncertified 732 pending 0 ready 141 review 1672 blocked 361
 suite ext/sysvmsg paths 8 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 8
 suite ext/sysvsem paths 2 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 2
 suite ext/sysvshm paths 15 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 15
 suite ext/tidy paths 52 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 52
-suite ext/tokenizer paths 52 certified 1 uncertified 0 pending 0 ready 44 review 6 blocked 1
-suite ext/xml paths 72 certified 19 uncertified 0 pending 0 ready 17 review 35 blocked 1
-suite ext/xmlreader paths 62 certified 15 uncertified 0 pending 0 ready 8 review 38 blocked 1
-suite ext/xmlwriter paths 51 certified 12 uncertified 0 pending 0 ready 17 review 22 blocked 0
+suite ext/tokenizer paths 52 certified 1 uncertified 49 pending 0 ready 1 review 0 blocked 1
+suite ext/xml paths 72 certified 19 uncertified 31 pending 0 ready 0 review 21 blocked 1
+suite ext/xmlreader paths 62 certified 15 uncertified 15 pending 0 ready 1 review 30 blocked 1
+suite ext/xmlwriter paths 51 certified 12 uncertified 23 pending 0 ready 4 review 12 blocked 0
 suite ext/xsl paths 84 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 84
 suite ext/zend_test paths 138 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 138
 suite ext/zip paths 126 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 126
 suite ext/zlib paths 169 certified 0 uncertified 0 pending 0 ready 35 review 116 blocked 18
 suite sapi/apache2handler paths 20 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 20
 suite sapi/cgi paths 25 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 25
-suite sapi/cli paths 122 certified 0 uncertified 0 pending 0 ready 0 review 111 blocked 11
+suite sapi/cli paths 122 certified 0 uncertified 0 pending 0 ready 0 review 112 blocked 10
 suite sapi/fpm paths 149 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 149
 suite sapi/phpdbg paths 74 certified 0 uncertified 0 pending 0 ready 0 review 0 blocked 74
-suite tests paths 872 certified 445 uncertified 0 pending 0 ready 147 review 128 blocked 152
+suite tests paths 872 certified 445 uncertified 157 pending 0 ready 14 review 104 blocked 152

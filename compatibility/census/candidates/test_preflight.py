@@ -1,4 +1,9 @@
-"""Synthetic second batches and reports against the registered manifests. No PHP or Git."""
+"""Synthetic second batches and reports against the registered manifests. No PHP or Git.
+
+All twelve real second batches are registered now. These tests remove them
+from the registry in memory, as it stood before registration, to keep the
+preflight that admitted them.
+"""
 import contextlib
 import hashlib
 import io
@@ -12,6 +17,7 @@ from unittest.mock import patch
 import candidates
 import evidence
 import preflight
+import scopes
 from test_census import REVISION, encode, report
 
 PATHS = ("Zend/tests/bug00001_preflight.phpt", "Zend/tests/bug00002_preflight.phpt")
@@ -22,6 +28,11 @@ class PreflightTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        registry = patch.dict(evidence.SELECTIONS, {
+            name: policy for name, policy in evidence.SELECTIONS.items() if name not in scopes.SECOND_BATCHES},
+            clear=True)
+        registry.start()
+        self.addCleanup(registry.stop)
         self.pins = {}
         for policy in evidence.SELECTIONS.values():
             for line in policy.manifest.read_text().splitlines():
