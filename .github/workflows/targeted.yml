@@ -28,6 +28,10 @@ jobs:
           if grep -qi ' AS census$' experiments/embedded/linux.Dockerfile; then
             echo "target=census" >> "$GITHUB_OUTPUT"
           fi
+      - name: Decide whether the source-read probe is in scope
+        id: probe
+        run: |
+          python3 -B compatibility/shards/zend-direct-f-z-2/probe.py scope "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - name: Build candidate with read-only SDK cache
         uses: docker/build-push-action@v6
@@ -59,5 +63,20 @@ jobs:
         with:
           name: compatibility-php-targeted
           path: ${{ runner.temp }}/targeted.json
+          retention-days: 30
+          if-no-files-found: error
+      # Diagnostic evidence for the 20 script-read failures. It never changes
+      # the targeted sample, its gate or any census credit.
+      - name: Probe the 20 script-read failures in isolated containers
+        if: ${{ !cancelled() && steps.probe.outputs.run == 'true' }}
+        run: |
+          python3 -B compatibility/shards/zend-direct-f-z-2/probe.py run "$RUNNER_TEMP/php-src" "$GITHUB_SHA" \
+            "$RUNNER_TEMP/source-read-probe.json"
+      - name: Publish sanitized source-read evidence
+        if: ${{ !cancelled() && steps.probe.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-php-source-read-probe
+          path: ${{ runner.temp }}/source-read-probe.json
           retention-days: 30
           if-no-files-found: error

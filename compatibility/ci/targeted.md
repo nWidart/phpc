@@ -77,6 +77,18 @@ selection details. Inspect the job log for raw diagnostics.
   `batches` reports individual container and validation times. Compare warm
   and cold builds separately using the BuildKit log. PRs only read the cache.
 
+## Source-read probe
+
+When the tested merge changes an input of the
+[source-read probe](../shards/zend-direct-f-z-2/README.md#linux-probe), the
+same job runs the 20 pinned script-read cases from `zend-direct-f-z-2` once
+more with transcript digests, after the targeted sample and its artifact.
+It reuses the image, the PHP checkout and the container isolation. It
+publishes a separate sanitized `compatibility-php-source-read-probe`
+artifact with identities, statuses, exit codes and digests only. It does
+not change the targeted selection, results, gate or timing. An incomplete
+or failed probe fails the job; PHP failures alone do not.
+
 ## Verify locally
 
 Run the offline controls with `python3 -B compatibility/ci/test_targeted.py`.
