@@ -10,7 +10,7 @@ import sys
 from typing import NamedTuple
 
 from inventory import HERE, RELEASES, inventory, release_digest
-from scopes import SCOPES, scope_of
+from scopes import SCOPES, owner, scope_of
 
 sys.path.insert(0, str(HERE.parent / "ci"))
 from compare import hazards, require, validate
@@ -39,8 +39,12 @@ class Selection(NamedTuple):
 
 
 def scoped(name, size, sha256):
-    """A selection reviewed from one candidate scope, limited to that scope's paths."""
-    scope = next(scope for scope in SCOPES if scope.name == name)
+    """A selection reviewed from one candidate scope, limited to that scope's paths.
+
+    The name is the scope's own or one of its exact second batches in scopes.py.
+    """
+    scope = next((scope for scope in SCOPES if scope.name == owner(name)), None)
+    require(scope is not None, f"no candidate scope owns {name}")
     return Selection(HERE.parent / f"shards/{name}/php-8.4.29.sha256", size, 30, (1,), sha256,
                      scope.prefixes)
 
@@ -277,11 +281,16 @@ def decode(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-def reviewed(name, version, pins):
-    policy = SELECTIONS[name]
+def reviewed(name, version, pins, policy=None):
+    """Check a manifest against its trusted policy and the release pins.
+
+    Pass `policy` only to check a reviewed selection before registration.
+    """
+    policy = policy or SELECTIONS[name]
     require(name == "stdlib" or version == "8.4.29", f"{name} requires PHP 8.4.29")
     raw = policy.manifest.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == policy.sha256, f"changed manifest for {name}")
+    scope = owner(name)
     expected = {}
     for line in raw.decode().splitlines():
         digest, path = line.split("  ", 1)
@@ -292,11 +301,11 @@ def reviewed(name, version, pins):
                     f"out-of-scope pin for {name}: {path}")
         if name in ZEND_TOPICS:
             parent, _, filename = path.rpartition("/")
-            owner = next((topic for topic, pattern in ZEND_TOPICS.items()
+            topic = next((topic for topic, pattern in ZEND_TOPICS.items()
                           if re.search(pattern, filename, re.I)), None)
-            require(parent == "Zend/tests" and owner == name, f"out-of-scope pin for {name}: {path}")
-        if name in SCOPED:
-            require(scope_of(path) == name, f"out-of-scope pin for {name}: {path}")
+            require(parent == "Zend/tests" and topic == name, f"out-of-scope pin for {name}: {path}")
+        if scope:
+            require(scope_of(path) == scope, f"out-of-scope pin for {name}: {path}")
         if name == "dom-nodes":
             require(path.rpartition("/")[0] == "ext/dom/tests", f"out-of-scope pin for {name}: {path}")
         if name == "zend-exceptions":

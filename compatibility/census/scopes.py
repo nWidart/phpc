@@ -1,8 +1,9 @@
 """Disjoint review scopes for unmeasured PHP 8.4.29 PHPTs, decided by path alone.
 
 The candidate inventory groups unmeasured paths with these rules. The census
-registry requires every pin of a selection named after a scope to belong to
-that scope, so a registered selection cannot drift outside its review pool.
+registry requires every pin of a selection named after a scope, or of one of
+its exact second batches, to belong to that scope, so a registered selection
+cannot drift outside its review pool.
 """
 import re
 from typing import NamedTuple
@@ -62,3 +63,19 @@ def scope_of(path):
             continue
         return scope.name
     return "unscoped"
+
+
+# Second batches reviewed from the pool that remained after the first selection
+# of the scope they extend. Only these exact names inherit a scope's rule. Any
+# other suffix or name owns no scope.
+SECOND_BATCHES = {f"{name}-2": name for name in (
+    "zend-bugs-low", "zend-bugs-high", "array-extra", "zend-direct-f-z",
+    "zend-type-declarations", "zend-features-a-m", "zend-features-n-z",
+    "standard-values", "date-extra", "spl-extra", "dom-extra", "core-extensions")}
+
+
+def owner(name):
+    """The scope whose pool a selection named `name` was reviewed from, or None."""
+    if any(scope.name == name for scope in SCOPES):
+        return name
+    return SECOND_BATCHES.get(name)
