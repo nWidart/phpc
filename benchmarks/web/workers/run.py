@@ -401,18 +401,21 @@ def client(base, seconds, start, queue, request):
     samples = []
     while time.time() < start:
         time.sleep(0.001)
-    errors = {}
+    errors, examples = {}, {}
     end = time.perf_counter() + seconds
     while (now := time.perf_counter()) < end:
         try:
-            status, _, _ = send(base, method, target, headers, body)
+            status, _, data = send(base, method, target, headers, body)
             reason = None if status == 200 else f"status {status}"
+            example = data[:300].decode("utf-8", "replace")
         except (OSError, http.client.HTTPException) as error:
             reason = type(error).__name__
+            example = str(error)
         samples.append(-1 if reason else (time.perf_counter() - now) * 1e6)
         if reason:
             errors[reason] = errors.get(reason, 0) + 1
-    queue.put((samples, errors))
+            examples.setdefault(reason, example)
+    queue.put((samples, errors, examples))
 
 
 def load(base, clients, seconds, request):
@@ -422,16 +425,17 @@ def load(base, clients, seconds, request):
              for _ in range(clients)]
     for p in procs:
         p.start()
-    samples, errors = [], {}
+    samples, errors, examples = [], {}, {}
     for _ in procs:
         # A client that never reports has crashed: fail instead of waiting forever.
-        part, part_errors = queue.get(timeout=seconds + 120)
+        part, part_errors, part_examples = queue.get(timeout=seconds + 120)
         samples += part
         for reason, count in part_errors.items():
             errors[reason] = errors.get(reason, 0) + count
+            examples.setdefault(reason, part_examples[reason])
     for p in procs:
         p.join()
-    return samples, errors
+    return samples, errors, examples
 
 
 def percentile(values, q):
@@ -457,22 +461,29 @@ def measure(args):
         for workers in args.workers:
             targets = [(name, None) for name in ("fresh", "worker")] + list(args.external)
             for name, url in targets:
+                # Each request uses a new connection. Let the previous run's
+                # TIME_WAIT sockets expire so that no run starts short of ports.
+                time.sleep(args.pause)
                 server = None if url else Server(out / name, state, workers, f"{name}-{workers}", sessions)
                 base = url or server.base
                 try:
                     load(base, args.clients * workers, args.warmup, request)
-                    samples, errors = load(base, args.clients * workers, args.seconds, request)
+                    samples, errors, examples = load(base, args.clients * workers, args.seconds, request)
                 finally:
                     if server:
                         server.stop()
                 ok = [s for s in samples if s >= 0]
                 run = {"server": name, "workers": workers, "requests": len(samples),
-                       "failed": len(samples) - len(ok), "errors": errors, "samples_us": ok}
+                       "failed": len(samples) - len(ok), "errors": errors, "examples": examples,
+                       "samples_us": ok}
                 results["runs"].append(run)
+                timing = (f"p50={percentile(ok, .5):,.0f}us p95={percentile(ok, .95):,.0f}us "
+                          f"max={max(ok):,.0f}us") if ok else "no successful requests"
                 print(f"{name:>8} workers={workers:<3} requests={len(samples)} failed={run['failed']} "
-                      f"rps={len(ok) / args.seconds:,.0f} p50={percentile(ok, .5):,.0f}us "
-                      f"p95={percentile(ok, .95):,.0f}us max={max(ok):,.0f}us"
+                      f"rps={len(ok) / args.seconds:,.0f} {timing}"
                       + (f" errors={errors}" if errors else ""), flush=True)
+                for reason, example in examples.items():
+                    print(f"         first {reason}: {example!r}", flush=True)
     results["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     samples_path.write_text(json.dumps(results))
     print(f"raw samples: {samples_path}")
@@ -501,6 +512,8 @@ def main():
     p.add_argument("--clients", type=int, default=2, help="closed-loop clients per worker")
     p.add_argument("--seconds", type=float, default=10)
     p.add_argument("--warmup", type=float, default=2)
+    p.add_argument("--pause", type=float, default=35,
+                   help="seconds to wait before each server so closed connections leave TIME_WAIT")
     p.add_argument("--external", **external)
     p.set_defaults(func=measure)
     args = parser.parse_args()
