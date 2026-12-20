@@ -2,6 +2,7 @@
 import hashlib
 from pathlib import Path
 import re
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ import candidates
 from candidates import classify, scope_of
 import evidence
 import inventory
+import scopes
 
 
 def phpt(body=b"--FILE--\n<?php echo 1;\n--EXPECT--\n1\n", extra=b""):
@@ -132,6 +134,104 @@ class InputTests(unittest.TestCase):
         self.assertEqual(text, candidates.summary(pins, claimed, rows))
         with self.assertRaisesRegex(ValueError, "partition"):
             candidates.summary(pins, claimed, rows[1:])
+
+
+class SecondBatchTests(unittest.TestCase):
+    """Unregistered second batches, checked against synthetic pools before registration."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        paths = ["Zend/tests/bug1.phpt", "Zend/tests/bug2.phpt", "Zend/tests/bug3.phpt",
+                 "Zend/tests/bug60001.phpt", "ext/date/tests/a.phpt", "Zend/tests/bug4.phpt"]
+        self.pins = {path: hashlib.sha256(path.encode()).hexdigest() for path in paths}
+        # bug4 is already measured, so it is no longer a candidate.
+        self.candidates = [candidates.Candidate(path, self.pins[path], tier, ())
+                           for path, tier in zip(paths[:5], ("ready", "review", "ready", "ready", "blocked"))]
+
+    def policy(self, name, *paths, size=None, pins=None):
+        raw = "".join(f"{(pins or self.pins)[path]}  {path}\n" for path in paths).encode()
+        manifest = self.tmp / f"{name}.sha256"
+        manifest.write_bytes(raw)
+        return candidates.batch_policy(name, str(manifest), str(size or len(paths)),
+                                       hashlib.sha256(raw).hexdigest())
+
+    def consume(self, **batches):
+        return candidates.consume(self.pins, self.candidates, batches).decode()
+
+    def test_exact_names_own_their_original_scope(self):
+        self.assertEqual(len(scopes.SECOND_BATCHES), 12)
+        names = {scope.name for scope in scopes.SCOPES}
+        for scope in scopes.SCOPES:
+            self.assertEqual(scopes.owner(scope.name), scope.name)
+        for name, scope in scopes.SECOND_BATCHES.items():
+            self.assertEqual((name, scopes.owner(name)), (scope + "-2", scope))
+            self.assertIn(scope, names)
+            self.assertEqual(evidence.scoped(name, 1, "0" * 64).scopes,
+                             evidence.SELECTIONS[scope].scopes)
+        for name in ("zend-bugs-low-3", "zend-bugs-low-02", "zend-bugs-low-2-2", "zend-bugs-low2",
+                     "strings-extra-2", "upstream-2", "zend-calls", "unscoped", ""):
+            with self.subTest(name=name):
+                self.assertIsNone(scopes.owner(name))
+                with self.assertRaisesRegex(ValueError, "no candidate scope owns"):
+                    evidence.scoped(name, 1, "0" * 64)
+                with self.assertRaisesRegex(ValueError, "unknown second batch"):
+                    candidates.batch_policy(name, "x", "1", "0" * 64)
+
+    def test_batches_consume_their_pools_without_registration(self):
+        text = self.consume(**{"zend-bugs-low-2": self.policy(
+            "zend-bugs-low-2", "Zend/tests/bug1.phpt", "Zend/tests/bug2.phpt")})
+        sha = self.policy("zend-bugs-low-2", "Zend/tests/bug1.phpt", "Zend/tests/bug2.phpt").sha256
+        self.assertEqual(text, f"batch zend-bugs-low-2 scope zend-bugs-low cases 2 ready 1 review 1 "
+                               f"blocked 0 sha256 {sha}\n"
+                               "scope zend-bugs-low pool 3 consumed 2 remaining 1\n"
+                               "candidates 5 consumed 2 remaining 3\n")
+        self.assertNotIn("zend-bugs-low-2", evidence.SELECTIONS)
+
+    def test_each_scope_consumes_the_union_of_its_batches(self):
+        with patch.dict(scopes.SECOND_BATCHES, {"zend-bugs-low-3": "zend-bugs-low"}):
+            batches = {"zend-bugs-low-2": self.policy("zend-bugs-low-2", "Zend/tests/bug1.phpt"),
+                       "zend-bugs-low-3": self.policy("zend-bugs-low-3", "Zend/tests/bug3.phpt"),
+                       "date-extra-2": self.policy("date-extra-2", "ext/date/tests/a.phpt")}
+            lines = self.consume(**batches).splitlines()
+            self.assertEqual(lines[-3:], ["scope zend-bugs-low pool 3 consumed 2 remaining 1",
+                                          "scope date-extra pool 1 consumed 1 remaining 0",
+                                          "candidates 5 consumed 3 remaining 2"])
+            batches["zend-bugs-low-3"] = self.policy("zend-bugs-low-3", "Zend/tests/bug1.phpt")
+            with self.assertRaisesRegex(ValueError, "overlapping batch zend-bugs-low-3"):
+                self.consume(**batches)
+
+    def test_batches_reject_scope_pin_count_and_pool_changes(self):
+        altered = dict(self.pins, **{"Zend/tests/bug1.phpt": "f" * 64})
+        cases = (
+            # The first-match rule sends bug60001 to zend-bugs-high.
+            ((dict(), "Zend/tests/bug60001.phpt"), "out-of-scope pin"),
+            ((dict(), "ext/date/tests/a.phpt"), "out-of-scope pin"),
+            ((dict(), "Zend/tests/bug4.phpt"), "not a remaining candidate"),
+            ((dict(pins=altered), "Zend/tests/bug1.phpt"), "invalid reviewed pin"),
+            ((dict(), "Zend/tests/bug1.phpt", "Zend/tests/bug1.phpt"), "invalid reviewed pin"),
+            ((dict(size=2), "Zend/tests/bug1.phpt"), "incomplete reviewed manifest"),
+        )
+        for (options, *paths), error in cases:
+            with self.subTest(paths=paths, error=error), self.assertRaisesRegex(ValueError, error):
+                self.consume(**{"zend-bugs-low-2": self.policy("zend-bugs-low-2", *paths, **options)})
+        policy = self.policy("zend-bugs-low-2", "Zend/tests/bug1.phpt")
+        policy.manifest.write_bytes(policy.manifest.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "changed manifest"):
+            self.consume(**{"zend-bugs-low-2": policy})
+        for size, sha256 in (("0", "0" * 64), ("01", "0" * 64), ("x", "0" * 64), ("1", "0" * 63),
+                             ("1", "A" * 64)):
+            with self.subTest(size=size, sha256=sha256), self.assertRaisesRegex(ValueError, "case count"):
+                candidates.batch_policy("zend-bugs-low-2", "x", size, sha256)
+
+    def test_registered_selections_are_not_batches(self):
+        policy = self.policy("zend-bugs-low-2", "Zend/tests/bug1.phpt")
+        with patch.dict(evidence.SELECTIONS, {"zend-bugs-low-2": policy}):
+            with self.assertRaisesRegex(ValueError, "not an unregistered second batch"):
+                self.consume(**{"zend-bugs-low-2": policy})
+        with self.assertRaisesRegex(ValueError, "not an unregistered second batch"):
+            self.consume(**{"zend-bugs-low": policy})
 
 
 class FrozenTests(unittest.TestCase):

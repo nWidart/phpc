@@ -20,7 +20,7 @@ sys.path.insert(1, str(HERE.parent.parent))
 import evidence  # noqa: E402
 import inventory  # noqa: E402
 import phpt  # noqa: E402
-from scopes import SCOPES, scope_of  # noqa: E402,F401
+from scopes import SCOPES, SECOND_BATCHES, scope_of  # noqa: E402,F401
 
 VERSION = "8.4.29"
 
@@ -181,18 +181,71 @@ def summary(pins, claimed, candidates):
     return "".join(lines).encode()
 
 
+def consume(pins, candidates, batches):
+    """Account for reviewed second batches against the remaining pools before registration.
+
+    `batches` maps exact second-batch names to trusted policies. Every pin must
+    match the release, follow its original scope's rule and still be a candidate
+    in that scope. The batches must be disjoint. Each scope consumes the union
+    of its batches. Registered selections and the frozen summary are unchanged.
+    """
+    pool = {candidate.path: candidate for candidate in candidates}
+    taken = {}
+    lines = []
+    for name, policy in sorted(batches.items()):
+        evidence.require(name in SECOND_BATCHES and name not in evidence.SELECTIONS,
+                         f"not an unregistered second batch: {name}")
+        tiers = Counter()
+        for path in evidence.reviewed(name, VERSION, pins, policy):
+            evidence.require(path in pool, f"{name} pin is not a remaining candidate: {path}")
+            evidence.require(path not in taken, f"overlapping batch {name}: {path}")
+            taken[path] = name
+            tiers[pool[path].tier] += 1
+        lines.append(f"batch {name} scope {SECOND_BATCHES[name]} cases {policy.size} "
+                     f"ready {tiers['ready']} review {tiers['review']} blocked {tiers['blocked']} "
+                     f"sha256 {policy.sha256}\n")
+    pools = Counter(scope_of(candidate.path) for candidate in candidates)
+    consumed = Counter(scope_of(path) for path in taken)
+    for scope in SCOPES:
+        if consumed[scope.name]:
+            lines.append(f"scope {scope.name} pool {pools[scope.name]} consumed {consumed[scope.name]} "
+                         f"remaining {pools[scope.name] - consumed[scope.name]}\n")
+    lines.append(f"candidates {len(candidates)} consumed {len(taken)} "
+                 f"remaining {len(candidates) - len(taken)}\n")
+    return "".join(lines).encode()
+
+
+def batch_policy(name, manifest, size, sha256):
+    """A trusted policy for one unregistered second batch, from reviewed values only."""
+    evidence.require(name in SECOND_BATCHES, f"unknown second batch: {name}")
+    evidence.require(re.fullmatch("[1-9][0-9]*", size) and re.fullmatch("[0-9a-f]{64}", sha256),
+                     f"expected a case count and manifest SHA-256 for {name}")
+    return evidence.scoped(name, int(size), sha256)._replace(manifest=Path(manifest))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path, help="trusted local php-src repository with the tag")
     parser.add_argument("--list", metavar="SCOPE",
                         help="print SHA-256, path, tier and reasons for one scope, 'unscoped' or 'all'")
+    parser.add_argument("--batch", nargs=4, action="append", metavar=("NAME", "MANIFEST", "SIZE", "SHA256"),
+                        help="check an unregistered second batch against its scope's remaining pool: "
+                             + ", ".join(sorted(SECOND_BATCHES)))
     args = parser.parse_args()
+    if args.list and args.batch:
+        parser.error("--list and --batch are exclusive")
     try:
         pins, claimed, candidates = collect(args.repo)
         frozen = HERE / f"php-{VERSION}.candidates"
         text = summary(pins, claimed, candidates)
         if text != frozen.read_bytes():
             raise ValueError(f"candidates differ from frozen {frozen.name}")
+        if args.batch:
+            names = [name for name, *_ in args.batch]
+            evidence.require(len(names) == len(set(names)), "duplicate batch")
+            policies = {name: batch_policy(name, *rest) for name, *rest in args.batch}
+            sys.stdout.buffer.write(consume(pins, candidates, policies))
+            return
         if not args.list:
             sys.stdout.buffer.write(text)
             return

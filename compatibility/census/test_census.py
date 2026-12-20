@@ -306,6 +306,36 @@ class RegisteredSelectionTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "out-of-scope"):
                         evidence.reviewed(name, VERSION, {path: COMPILER})
 
+    def test_second_batches_keep_their_original_scope_rule(self):
+        for name, inside, outside in (
+                ("zend-bugs-low-2", "Zend/tests/bug59999.phpt", "Zend/tests/bug60000.phpt"),
+                ("zend-features-a-m-2", "Zend/tests/attributes/a.phpt", "Zend/tests/foo.phpt"),
+                ("standard-values-2", "ext/standard/tests/math/a.phpt", "ext/standard/tests/array/a.phpt")):
+            for path in (inside, outside):
+                with self.subTest(name=name, path=path), tempfile.TemporaryDirectory() as tmp:
+                    manifest = Path(tmp) / "pins"
+                    raw = f"{COMPILER}  {path}\n".encode()
+                    manifest.write_bytes(raw)
+                    policy = evidence.scoped(name, 1, hashlib.sha256(raw).hexdigest())._replace(
+                        manifest=manifest)
+                    if path == inside:
+                        self.assertEqual(evidence.reviewed(name, VERSION, {path: COMPILER}, policy),
+                                         {path: COMPILER})
+                    else:
+                        with self.assertRaisesRegex(ValueError, "out-of-scope"):
+                            evidence.reviewed(name, VERSION, {path: COMPILER}, policy)
+
+    def test_a_registered_second_batch_cannot_reclaim_its_first_batch(self):
+        path, digest = next(iter(self.manifests["zend-bugs-low"].items()))
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "pins"
+            raw = f"{digest}  {path}\n".encode()
+            manifest.write_bytes(raw)
+            policy = evidence.scoped("zend-bugs-low-2", 1, hashlib.sha256(raw).hexdigest())
+            with patch.dict(evidence.SELECTIONS, {"zend-bugs-low-2": policy._replace(manifest=manifest)}):
+                with self.assertRaisesRegex(ValueError, "overlapping selection zend-bugs-low-2"):
+                    evidence.reviewed_manifests(VERSION, self.pins, {"zend-bugs-low-2": b""})
+
     def test_objects_cannot_claim_calls_even_without_a_calls_report(self):
         calls = evidence.SELECTIONS["zend-calls"]
         rows = self.rows("zend-calls")

@@ -172,6 +172,94 @@ without a separate plan.
 The [frozen summary](php-8.4.29.candidates) lists exact counts for every
 suite, blocker and flag.
 
+## Second batches
+
+Twelve scopes supplied a second reviewed batch from the pool that remained
+after their first selection. [`SECOND_BATCHES`](../scopes.py) maps each exact
+name to its original scope, for example `zend-bugs-low-2` to
+`zend-bugs-low`. Only these names inherit a scope. A name such as
+`zend-bugs-low-3`, `zend-bugs-low-02` or `strings-extra-2` owns none.
+When the census registers a second batch with `scoped()`, it requires every
+pin to satisfy the original scope's first-match rule. The census also keeps
+the existing overlap check against every registered manifest.
+
+None of these batches is registered yet. Check them against the remaining
+pools first. Give each batch as its name, its manifest, the reviewed case
+count and the reviewed SHA-256 of the whole manifest. Take the count and
+digest from the batch's review, never from the manifest itself.
+
+~~~sh
+python3 -B "$candidates/candidates.py" "$repo" \
+  --batch zend-bugs-low-2 compatibility/shards/zend-bugs-low-2/php-8.4.29.sha256 \
+  160 cd7f5c253148f59936e5fa409d2e4cc4765057d512f8491e701e5ee7ad32f5b5
+~~~
+
+Repeat `--batch` for several batches. The tool first verifies the release,
+the registered manifests and the frozen summary, as above. It then rejects
+a batch for any of these reasons:
+
+- The name is not an exact second batch, or it is already registered.
+- The manifest hash, case count, a pin or a path format differs from the
+  release or the review.
+- A pin falls outside the original scope's rule.
+- A pin is no longer a candidate, because a registered selection measures it.
+- Two batches claim the same path.
+
+Each `batch` line gives the scope, case count, static tiers and manifest
+digest. Each `scope` line gives the pool, the union of that scope's batches
+and the paths that would remain. The check changes no selection, pool,
+denominator or score. It runs no PHPT.
+
+### Offline check of the twelve batches
+
+On 2026-12-20 all twelve batches passed against the tagged PHP 8.4.29
+repository, with the frozen summary unchanged. Eleven manifests are on
+`main` at `cae9ee0`. The `standard-values-2` manifest came from the pending
+review in #439 at `558c026`. Each count and digest matched the batch's
+review. Together they hold 1,507 disjoint paths. None was blocked.
+
+| Batch | Cases | Ready | Review | Pool | Remaining |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `zend-bugs-low-2` | 160 | 156 | 4 | 224 | 64 |
+| `zend-bugs-high-2` | 160 | 151 | 9 | 375 | 215 |
+| `array-extra-2` | 123 | 102 | 21 | 283 | 160 |
+| `zend-direct-f-z-2` | 160 | 118 | 42 | 445 | 285 |
+| `zend-type-declarations-2` | 143 | 143 | 0 | 169 | 26 |
+| `zend-features-a-m-2` | 160 | 115 | 45 | 426 | 266 |
+| `zend-features-n-z-2` | 160 | 157 | 3 | 298 | 138 |
+| `standard-values-2` | 48 | 7 | 41 | 134 | 86 |
+| `date-extra-2` | 44 | 31 | 13 | 357 | 313 |
+| `spl-extra-2` | 29 | 8 | 21 | 203 | 174 |
+| `dom-extra-2` | 160 | 85 | 75 | 451 | 291 |
+| `core-extensions-2` | 160 | 101 | 59 | 343 | 183 |
+| Total | 1,507 | 1,174 | 333 | 13,647 candidates | 12,140 |
+
+### Before registration
+
+Registration is a separate change. It must still do the following:
+
+- Merge #439, so that the `standard-values-2` manifest is on `main`.
+- Add each batch to `SELECTIONS` with `scoped()` and its reviewed count and
+  digest. Then regenerate the frozen summary and the
+  [reachability baseline](../reachability/README.md), and update the
+  measured-path counts in the tests and documentation.
+- Keep the reviewed upstream XFAIL `ext/spl/tests/gh10519.phpt` in
+  `spl-extra-2`. Since #437 the census counts it as `xfail`, never as a
+  strict pass.
+- Keep the three random tests in `core-extensions-2` from #429. Their
+  `EXPECTF` patterns hold, but their strict transcripts do not reproduce
+  from run to run. The review run recorded expectation-only matches. Another
+  run can record strict passes, so the census score for these three paths
+  is unstable. The [batch review](../../shards/core-extensions-2/README.md)
+  lists them.
+- Keep the 20 script read failures in `zend-direct-f-z-2` from #421 as
+  comparison failures. They lower tested agreement. See the
+  [batch review](../../shards/zend-direct-f-z-2/README.md).
+- Measure all twelve batches with one compiler revision and one SDK in the
+  [Linux census](../../ci/README.md#reproduce-the-release-census). The
+  census rejects mixed fingerprints. The batch reviews are macOS evidence
+  only.
+
 ## Limitations
 
 - The screen is static. It cannot see helpers loaded at run time, dynamic
