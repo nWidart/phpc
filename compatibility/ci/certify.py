@@ -32,13 +32,13 @@ def certificate(data, revision):
     require(data["selections"] == sorted(evidence.SELECTIONS), "incomplete registry")
     expected = owners()
     outcomes = {}
-    known = refused = 0
+    known = refused = patterns = 0
     for row in data["results"]:
         path, outcome = row["test"], row["outcome"]
         require(path in expected and path not in outcomes and expected[path] == row["selection"],
                 "unexpected path, duplicate or wrong owner")
         require(row["unexpected"] is False, "unexpected result")
-        # Every known failure or refusal path carries its transcript digests, and no other path does.
+        # Every COMPLETE_EVIDENCE path carries its transcript digests, and no other path does.
         # Only a refusal path also carries the driver's pack and link comparisons.
         require(("transcripts" in row) == (path in evidence.COMPLETE_EVIDENCE)
                 and ("diagnostics" in row) == (path in evidence.REFUSALS), "missing transcript evidence")
@@ -59,6 +59,12 @@ def certificate(data, revision):
             require(modes == ("PASS", "FAIL", "FAIL") and evidence.known_transcripts(path, row.get("transcripts")),
                     "unrecognized known failure")
             known += 1
+        elif outcome == "expectation_only" and path in evidence.EXPECTATION_ONLY:
+            # A reviewed expectation-only comparison stays a failed comparison and earns no credit.
+            require(modes == ("PASS", "FAIL", "FAIL")
+                    and evidence.pattern_transcripts(path, row.get("transcripts")),
+                    "unrecognized expectation-only comparison")
+            patterns += 1
         elif outcome == "xfail":
             require(modes == ("PASS", "PASS", "PASS") and path in evidence.XFAILS,
                     "unrecognized upstream XFAIL")
@@ -85,7 +91,7 @@ def certificate(data, revision):
     for key, value in evidence.summarize(range(total), outcomes).items():
         require(data[key] == value, f"inconsistent {key}")
     return dict(revision=revision, matches=data["counts"]["pass"], total=total,
-                paths=len(expected), known_failures=known, refusals=refused,
+                paths=len(expected), known_failures=known, expectation_only=patterns, refusals=refused,
                 version=VERSION)
 
 
@@ -95,5 +101,7 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"PHP {VERSION} · {result['matches']:,} / {result['total']:,} strict matches "
               f"({100 * result['matches'] / result['total']:.3f}%) · {result['paths']:,} reviewed paths "
-              f"· {result['known_failures']} known comparison failures · {result['refusals']} reviewed refusals "
+              f"· {result['known_failures']} known comparison failures "
+              f"· {result['expectation_only']} pinned expectation-only comparisons "
+              f"· {result['refusals']} reviewed refusals "
               f"at `{result['revision']}`", file=summary)

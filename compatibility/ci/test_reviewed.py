@@ -55,7 +55,11 @@ class ReviewedTests(unittest.TestCase):
         self.assertEqual(data["tested_agreement"]["total"], len(self.pins) - 1)
         self.assertEqual(set(data["selections"]), evidence.SELECTIONS.keys())
         exceptions = (reviewed.REJECTIONS, reviewed.DUMPS.keys(), reviewed.UNEXECUTED.keys())
-        self.assertLessEqual(set().union(*exceptions), self.pins.keys())
+        # Only the four reviewed second-batch cases (#460) await registration.
+        self.assertEqual(set().union(*exceptions) - self.pins.keys(), {
+            "Zend/tests/traits/constant_016.phpt", "ext/dom/tests/gh17145.phpt",
+            "ext/standard/tests/password/password_get_info_argon2.phpt",
+            "ext/standard/tests/password/password_hash_error_argon2.phpt"})
         self.assertEqual(sum(map(len, exceptions)), len(set().union(*exceptions)))
         self.assertLessEqual(reviewed.PARSE_ERRORS, reviewed.REJECTIONS)
         self.assertNotIn("Zend/tests/ns_080.phpt", set().union(*exceptions))

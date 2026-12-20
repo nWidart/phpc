@@ -296,9 +296,14 @@ HALT_REFUSALS = {
 # These reviewed cases never reach a comparison and earn no credit. The
 # driver refuses INI outside the runtime profile. A SKIPIF result can depend
 # on the platform's libraries, so a case that runs instead must strictly pass.
+# The last four come from the second batches (#460). The Linux probe in #453
+# publishes no reason text, so each reason was rebuilt from the release PHPT
+# and the driver, then confirmed against that run's row_sha256, which hashes
+# the complete driver row. The macOS review in #450 printed the same text.
 INI_ERROR_REPORTING = 'INI directive error_reporting outside embedded runtime profile'
 INI_REPORT_MEMLEAKS = 'INI directive report_memleaks outside embedded runtime profile'
 INI_SHORT_OPEN_TAG = 'INI directive short_open_tag outside embedded runtime profile'
+INI_VARIABLES_ORDER = 'INI directive variables_order outside embedded runtime profile'
 UNEXECUTED = {
     "ext/ctype/tests/001.phpt": ("unsupported", INI_ERROR_REPORTING),
     "ext/ctype/tests/bug25745.phpt": ("unsupported", INI_ERROR_REPORTING),
@@ -315,6 +320,13 @@ UNEXECUTED = {
         "skip", 'skip libxml2 does not support EUC-JP encoding'),
     "ext/xml/tests/xml007.phpt": (
         "skip", 'skip strtoupper on non-ascii not supported on this platform'),
+    "Zend/tests/traits/constant_016.phpt": ("unsupported", INI_VARIABLES_ORDER),
+    "ext/dom/tests/gh17145.phpt": (
+        "skip", 'skip Upstream libxml bug causes incorrect output, fixed in GNOME/libxml2@b8597f4'),
+    "ext/standard/tests/password/password_get_info_argon2.phpt": (
+        "skip", 'skip password_get_info not built with Argon2'),
+    "ext/standard/tests/password/password_hash_error_argon2.phpt": (
+        "skip", 'skip password_hash not built with Argon2'),
 }
 REJECTIONS = (ZEND_REJECTIONS | REJECTION_LINES.keys() | DIAGNOSTICS.keys()
               | MULTI_LOCATION.keys() | NO_FILE.keys() | INVALID_UTF8.keys() | HALT_REFUSALS.keys())
@@ -405,6 +417,15 @@ def accepted(row, outcome, sdk=None):
                 and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
             # A genuine fix keeps its strict pass, but needs complete new evidence.
             return False
+    if path in evidence.EXPECTATION_ONLY:
+        if outcome == "expectation_only":
+            # The row stays a failed comparison and earns no credit. Only the
+            # exact reviewed Linux transcripts stop it being unexpected.
+            return evidence.pattern_only(row, outcome, sdk)
+        if (outcome == "pass" and sdk is not None
+                and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
+            # A genuine fix keeps its strict pass, but needs complete new evidence.
+            return False
     if path in evidence.REFUSALS:
         if outcome == "harness_error":
             # No target ran and the row earns no credit. Only the exact
@@ -490,7 +511,7 @@ def accepted(row, outcome, sdk=None):
 
 
 def known_evidence(row):
-    """The public evidence of a known failure or refusal path, so later checks can repeat the gate.
+    """The public evidence of a COMPLETE_EVIDENCE path, so later checks can repeat the gate.
 
     A refusal path also carries the driver's raw pack and link comparisons.
     """
@@ -560,7 +581,7 @@ def run_selection(name, names, directory, revision, policy=None, extra=(), stder
     """
     policy = policy or evidence.SELECTIONS[name]
     if evidence.COMPLETE_EVIDENCE & set(names) and "--transcript-digests" not in extra:
-        # A known failure or refusal is accepted only with complete transcript evidence.
+        # A COMPLETE_EVIDENCE path is accepted only with complete transcript evidence.
         extra = ("--transcript-digests", *extra)
     print(f"{name}: {len(names)} reviewed paths", flush=True)
     command = [

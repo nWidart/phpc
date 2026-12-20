@@ -125,6 +125,7 @@ jobs:
           python3 -B compatibility/ci/test_reviewed.py
           python3 -B compatibility/ci/test_known_failures.py
           python3 -B compatibility/ci/test_refusals.py
+          python3 -B compatibility/ci/test_exceptions.py
           python3 -B compatibility/ci/test_targeted.py
           python3 -B compatibility/ci/test_second_batches.py
           python3 -B .github/reports/test_report.py
