@@ -2,7 +2,7 @@
 
 This page describes a benchmark harness, not a report. Each measured run is a separate dated report:
 
-- [20 December 2026](2026-12-20.md): after the launcher's cache seals, the packaged VM started Laravel 11.7 to 15.6% faster than stock PHP and Symfony 5.1 to 12.8% slower. A moved build matched stock PHP.
+- [20 December 2026](2026-12-20.md): after the launcher's cache seals, the packaged VM started Laravel 16.1 to 17.2% faster than stock PHP and Symfony 7.4 to 11.0% slower. A moved build matched stock PHP.
 - [19 December 2026](2026-12-19.md), historical: a moved build ran within the noise of stock PHP. The packaged VM started 27 to 41% slower and served warm requests 3.9 to 7.9% faster.
 
 Run it on macOS or Linux with Python 3.9+, the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/), a phpc build and the pinned inputs below.
