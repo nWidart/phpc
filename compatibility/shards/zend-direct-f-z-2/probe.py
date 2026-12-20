@@ -113,6 +113,17 @@ def identity(report, revision):
     )
 
 
+def complete(case):
+    """A case is complete only when every stage left a digest and a known exit, and every mode a result."""
+    return (all(case["transcripts"][s] is not None and case["exits"][s] is not None for s in STAGES)
+            and all(case["modes"][m] in ("PASS", "FAIL") for m in MODES))
+
+
+def pin_matches(transcripts, pinned):
+    """Equality with the macOS pin per stage, or None when the stage left no digest."""
+    return {s: None if transcripts[s] is None else transcripts[s] == pin for s, pin in zip(STAGES, pinned)}
+
+
 def sanitize(report, revision, cases, pins=PINS):
     """Build the public summary. Never copy free text from the private report."""
     rows = validate(report)
@@ -129,10 +140,9 @@ def sanitize(report, revision, cases, pins=PINS):
                     pack_diagnostic=row.get("pack_diagnostic"),
                     transcripts={s: observed.get(s) for s in STAGES},
                     exits=exits(row) if executed else {s: None for s in STAGES},
-                    macos_pin={s: None if s not in observed else observed[s] == pin
-                               for s, pin in zip(STAGES, pins[name])})
-        case["complete"] = (executed and all(case["transcripts"].values())
-                            and all(m in ("PASS", "FAIL") for m in case["modes"].values()))
+                    )
+        case["macos_pin"] = pin_matches(case["transcripts"], pins[name])
+        case["complete"] = executed and complete(case)
         public.append(case)
     return public
 
@@ -150,7 +160,7 @@ def summarize(data, cases):
     data["status"] = "complete" if count == len(PINS) and data["counts"]["complete"] == count else "incomplete"
 
 
-def check_public(data):
+def check_public(data, pins=PINS):
     """Strict schema check for the published summary: fixed keys and typed values only."""
     def exact(value, keys, where):
         require(isinstance(value, dict) and list(value) == list(keys), f"invalid {where} fields")
@@ -185,9 +195,10 @@ def check_public(data):
                 and ident["runtime"]["version"] == reviewed.VERSION and ident["runtime"]["os"] == "Linux"
                 and ident["runtime"]["machine"] in ("arm64", "aarch64") and digest(ident["runtime"]["php_sha256"]),
                 "invalid identity")
-    require(isinstance(data["cases"], list) and len(data["cases"]) in (0, len(PINS)), "invalid case list")
-    names = [c.get("test") if isinstance(c, dict) else None for c in data["cases"]]
-    require(not names or names == sorted(PINS), "cases differ from the pinned paths")
+    expected = [] if data["status"] == "error" else sorted(pins)
+    names = [c.get("test") if isinstance(c, dict) else None for c in data["cases"]] \
+        if isinstance(data["cases"], list) else None
+    require(names == expected, "cases differ from the pinned paths")
     sources = manifest()
     for case in data["cases"]:
         exact(case, ["test", "sha256", "status", "verdict", "modes", "pack_diagnostic", "transcripts",
@@ -204,6 +215,13 @@ def check_public(data):
                 and all(v is None or type(v) is bool for v in case["macos_pin"].values())
                 and all((case["transcripts"][s] is None) == (case["macos_pin"][s] is None) for s in STAGES)
                 and type(case["complete"]) is bool, f"{case['test']}: invalid case")
+        # Recompute derived fields from the stage evidence. Never trust them as given.
+        require(case["complete"] == complete(case), f"{case['test']}: inconsistent completeness")
+        require(case["macos_pin"] == pin_matches(case["transcripts"], pins[case["test"]]),
+                f"{case['test']}: inconsistent macOS pin comparison")
+        modes = set(case["modes"].values())
+        require(case["status"] != "PASS" or modes == {"PASS"}, f"{case['test']}: inconsistent pass")
+        require("FAIL" not in modes or case["status"] == "FAIL", f"{case['test']}: inconsistent failure")
     counts = data["counts"]
     if data["cases"]:
         rebuilt = dict(data, counts=None)
@@ -226,8 +244,9 @@ def execute(data, php_src, directory, image):
     data["reason"] = "setup"
     cases = stage(php_src, directory)
     data["reason"] = "driver"
+    # Driver stderr can carry raw transcripts and paths. Keep it out of the job log.
     report = targeted.run("probe", sorted(cases), directory, data["revision"], image,
-                          extra=("--transcript-digests",))
+                          extra=("--transcript-digests",), stderr=subprocess.DEVNULL)
     data["reason"] = "evidence"
     data["identity"] = identity(report, data["revision"])
     summarize(data, sanitize(report, data["revision"], cases))
@@ -259,10 +278,10 @@ def main():
     try:
         with tempfile.TemporaryDirectory() as tmp:
             execute(data, args.php_src, Path(tmp).resolve(), args.image)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        # Keep the raw error in the job log only. The artifact carries a fixed reason.
-        print(f"source-read probe {data.get('reason', 'evidence')} error: {exc}", file=sys.stderr)
+    except Exception:  # noqa: BLE001 - any failure becomes a fixed, sanitized reason
+        # Messages can quote paths or output. Log and publish the fixed reason only.
         data.setdefault("reason", "evidence")
+        print(f"source-read probe error: {REASONS[data['reason']]}", file=sys.stderr)
         data.update(status="error", identity=None, cases=[], counts=dict(cases=0))
     if data["status"] == "error":
         data = {k: data[k] for k in ("schema", "kind", "revision", "status", "reason", "scope",

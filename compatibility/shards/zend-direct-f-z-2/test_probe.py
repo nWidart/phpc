@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,7 +35,7 @@ def summary(data, pins=SYNTHETIC):
                   identity=identity(data, REVISION), credit="none", cases=[], counts={})
     summarize(public, sanitize(data, REVISION, cases, pins))
     public["seconds"] = 1.5
-    return check_public(public)
+    return check_public(public, pins)
 
 
 def rows():
@@ -170,7 +171,54 @@ class Summary(unittest.TestCase):
 class Public(unittest.TestCase):
     def rejects(self, data, message="invalid|inconsistent|differ|missing|credit"):
         with self.assertRaisesRegex(ValueError, message):
-            check_public(data)
+            check_public(data, SYNTHETIC)
+
+    def mutate(self, good, edit):
+        data = copy.deepcopy(good)
+        edit(data)
+        return data
+
+    def test_derived_fields_are_recomputed_from_stage_evidence(self):
+        good = summary(linux(rows()))
+        check_public(copy.deepcopy(good), SYNTHETIC)
+        other = "f" * 64
+        name = good["cases"][0]["test"]
+        edits = {
+            # A digest that no longer equals the pin while macos_pin still says it does.
+            "digest swapped": lambda d: d["cases"][0]["transcripts"].update(vm=other),
+            "pin claimed false": lambda d: d["cases"][0]["macos_pin"].update(stock=False),
+            "pin claimed for missing digest": lambda d: d["cases"][0]["transcripts"].update(embedded=None),
+            "missing exit kept complete": lambda d: d["cases"][0]["exits"].update(vm=None),
+            "missing digest kept complete": lambda d: (d["cases"][0]["transcripts"].update(vm=None),
+                                                       d["cases"][0]["macos_pin"].update(vm=None)),
+            "missing mode kept complete": lambda d: d["cases"][0]["modes"].update(vm=None),
+            "complete denied": lambda d: d["cases"][0].update(complete=False),
+            "pass with failed mode": lambda d: d["cases"][0].update(status="PASS"),
+            "fail without failed mode": lambda d: d["cases"][0]["modes"].update(vm="PASS", embedded="PASS")
+            or d["cases"][0].update(status="SKIP"),
+            "duplicate case": lambda d: d["cases"].__setitem__(1, copy.deepcopy(d["cases"][0])),
+            "extra case": lambda d: d["cases"].append(dict(d["cases"][0], test="Zend/tests/unpinned.phpt")),
+            "no cases": lambda d: (d["cases"].clear(), d.update(counts=dict(cases=0))),
+            "error with cases": lambda d: d.update(status="error"),
+        }
+        for label, edit in edits.items():
+            with self.subTest(label, case=name):
+                self.rejects(self.mutate(good, edit))
+
+    def test_unknown_exit_makes_the_run_incomplete(self):
+        items = rows()
+        name = "Zend/tests/017.phpt"
+        target = next(r for r in items if r["test"] == name)
+        target["reason"] = "vm CLEAN output b'x' | embedded exit 255 (stock 0), stdout byte 0"
+        data = summary(linux(items))
+        case = next(c for c in data["cases"] if c["test"] == name)
+        self.assertEqual((case["exits"]["vm"], case["transcripts"]["vm"] is not None, case["complete"]),
+                         (None, True, False))
+        self.assertEqual((data["status"], data["counts"]["complete"]), ("incomplete", 19))
+        # A forged completeness claim is rejected.
+        forged = self.mutate(data, lambda d: next(c for c in d["cases"] if c["test"] == name)
+                             .update(complete=True))
+        self.rejects(forged, "inconsistent completeness")
 
     def test_schema_is_closed(self):
         good = summary(linux(rows()))
@@ -217,9 +265,50 @@ class Public(unittest.TestCase):
             self.assertEqual((data["status"], data["reason"], data["cases"], data["identity"]),
                              ("error", "setup", [], None))
             self.assertNotIn("missing-php-src", output.read_text())
-            self.assertIn("missing-php-src", log.getvalue())
+            self.assertNotIn("missing-php-src", log.getvalue())
+            self.assertEqual(log.getvalue(), "source-read probe error: setup or release verification failed\n")
             bad = dict(data, reason="No such file: /tmp/x")
             self.rejects(bad, "invalid error reason")
+
+
+class Logs(unittest.TestCase):
+    SECRET = "/home/runner/work/secret/Zend/tests/017.php: stdout b'resource(5)'"
+
+    def run_main(self, **patches):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "probe.json"
+            argv = ["probe.py", "run", tmp, REVISION, str(output)]
+            paths = ["compatibility/shards/zend-direct-f-z-2/probe.py"]
+            with patch.object(sys, "argv", argv), patch.object(sys, "stderr", io.StringIO()) as err, \
+                    patch.object(sys, "stdout", io.StringIO()) as out, \
+                    patch.object(probe.targeted, "changes", return_value=("b" * 40, "c" * 40, paths)), \
+                    patch.object(probe, "stage", return_value={n: manifest()[n] for n in PINS}), \
+                    patch.object(probe.targeted, "run", **patches) as run:
+                code = probe.main()
+            return code, json.loads(output.read_text()), err.getvalue() + out.getvalue(), run
+
+    def test_raw_errors_never_reach_the_log_or_artifact(self):
+        for error in (ValueError(self.SECRET), OSError(self.SECRET), RuntimeError(self.SECRET),
+                      KeyError(self.SECRET)):
+            with self.subTest(error=type(error).__name__):
+                code, data, log, _ = self.run_main(side_effect=error)
+                self.assertEqual((code, data["status"], data["reason"]), (1, "error", "driver"))
+                for text in (log, json.dumps(data)):
+                    self.assertNotIn("secret", text)
+                    self.assertNotIn("resource(5)", text)
+                self.assertIn("source-read probe error: driver failed", log)
+
+    def test_driver_stderr_stays_private_and_targeted_keeps_its_log(self):
+        code, data, log, run = self.run_main(return_value=linux(rows()))
+        self.assertEqual((code, data["status"]), (0, "complete"))
+        self.assertIs(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+        self.assertEqual(run.call_args.kwargs["extra"], ("--transcript-digests",))
+        self.assertNotIn("/sdk/", log)
+        with patch.object(probe.targeted.subprocess, "run") as driver, \
+                patch.object(probe.targeted.evidence, "decode", return_value=dict(summary=dict(FAIL=1, PASS=0))):
+            driver.return_value.returncode = 1
+            probe.targeted.run("run-vm", ["Zend/tests/008.phpt"], Path("/cases"), REVISION, "image")
+            self.assertIsNone(driver.call_args.kwargs["stderr"])
 
 
 class Staging(unittest.TestCase):

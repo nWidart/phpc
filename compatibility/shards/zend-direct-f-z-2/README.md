@@ -468,10 +468,16 @@ exited like stock. Any other form, or a stage without a digest, gives
 `null`. The file never contains the driver's reason, excerpts, paths, host
 names or other free text. A setup, driver or validation error writes
 `status: error` with a fixed `reason` code (`setup`, `driver` or
-`evidence`) and no cases. The raw message stays in the job log.
+`evidence`) and no cases. The job log prints the same fixed reason, never
+the exception text. The probe discards the driver's stderr, which can
+quote transcripts and paths. The targeted sample keeps its own log as before.
 
 `status: complete` means only that all 20 rows ran every stage and kept all
-four digests. It does not mean that PHP agreed: the per-case status still
+four digests and known exit codes. A stage without a digest or a known exit
+makes its case and the run incomplete. Before upload, the schema check
+recomputes each case's completeness, its `macos_pin` values from its
+digests, its status against the mode results, the exact sorted case list
+and every count. It rejects any summary whose stored values differ. It does not mean that PHP agreed: the per-case status still
 says FAIL for each failure. A missing digest or mode makes the run
 `incomplete`. An incomplete or failed probe fails the targeted job, which
 still uploads `targeted.json` first. A complete probe with 20 failures does
