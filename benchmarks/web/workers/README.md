@@ -1,6 +1,8 @@
 # Persistent web workers: harness
 
-This page describes a harness, not a report. No timing from it has been published. A quiet run controlled by the coordinator will produce the first report as a separate page.
+This page describes a harness, not a report. Each measured run is a separate dated report:
+
+- [20 December 2026](2026-12-20.md): with 8 workers, a persistent Symfony worker served 18,393 requests/s against 16,787 for PHP-FPM with OPcache behind nginx, and 1,149 for fresh phpc processes. Laravel workers served 3.2 to 11 times as many requests as fresh processes.
 
 The [runner](run.py) builds one Symfony or Laravel application twice with `phpc build --web`. The Symfony steps follow. See [Laravel](#laravel) for the differences. The fresh executable uses `public/index.php` and boots the kernel for every request. The persistent executable uses [the Symfony entry](../../../examples/workers/symfony.php) as `public/worker.php` and boots once per worker through [`phpc_handle_request()`](https://nwidart.github.io/phpc/guides/persistent-workers/). It then checks that both return the same bytes before it times anything.
 

@@ -1,5 +1,16 @@
 [
   {
+    "source": "web/workers/2026-12-20",
+    "published": "2026-12-20T03:22:23+01:00",
+    "measured": "2026-12-20",
+    "commit": "7749c41",
+    "group": "runtime",
+    "outcome": "gain",
+    "metric": "Symfony GET /halls/3 · 8 workers, 16 closed-loop clients, session 1 · requests/s · higher is better",
+    "rows": [["phpc fresh", 1149], ["PHP-FPM + nginx", 16787], ["phpc worker", 18393]],
+    "note": "A persistent phpc worker served 9.4 to 9.6% more Symfony requests than PHP-FPM with OPcache behind nginx, with lower p50 and p95. With one worker it served 2.6 times as many. Laravel workers served 3.2 to 11 times as many requests as fresh processes; their p95 at 8 workers was 18.5 to 23.0 ms."
+  },
+  {
     "source": "app-baseline/2026-12-20",
     "published": "2026-12-20T02:40:15+01:00",
     "measured": "2026-12-20",
