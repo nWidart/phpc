@@ -59,6 +59,11 @@ class Certification(unittest.TestCase):
             certify.certificate(self.data, SHA)
         with patch.dict(evidence.XFAILS, {path: evidence.Xfail("e" * 64, "reviewed")}):
             self.assertEqual(certify.certificate(self.data, SHA)["matches"], len(rows) - 1)
+            # Relabeling the reviewed XFAIL as a pass, with matching totals, still fails.
+            relabeled = [dict(rows[0], outcome="pass"), *rows[1:]]
+            totals = evidence.summarize(range(total), {r["test"]: r["outcome"] for r in relabeled})
+            with self.assertRaisesRegex(ValueError, "relabeled upstream XFAIL"):
+                certify.certificate(dict(self.data, results=relabeled, **totals), SHA)
             with self.assertRaisesRegex(ValueError, "XFAIL"):
                 certify.certificate(dict(self.data, results=[dict(rows[0], vm="FAIL"), *rows[1:]]), SHA)
 
