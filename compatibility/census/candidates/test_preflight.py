@@ -1,8 +1,9 @@
-"""Synthetic second batches and reports against the registered manifests. No PHP or Git.
+"""Synthetic numbered batches and reports against the registered manifests. No PHP or Git.
 
-All twelve real second batches are registered now. These tests remove them
+All twelve real second batches are registered now. Most tests remove them
 from the registry in memory, as it stood before registration, to keep the
-preflight that admitted them.
+preflight that admitted them. Later numbered batches run against the full
+registry.
 """
 import contextlib
 import hashlib
@@ -28,17 +29,19 @@ class PreflightTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        self.full = dict(evidence.SELECTIONS)
         registry = patch.dict(evidence.SELECTIONS, {
             name: policy for name, policy in evidence.SELECTIONS.items() if name not in scopes.SECOND_BATCHES},
             clear=True)
         registry.start()
         self.addCleanup(registry.stop)
         self.pins = {}
-        for policy in evidence.SELECTIONS.values():
+        for policy in self.full.values():
             for line in policy.manifest.read_text().splitlines():
                 digest, path = line.split("  ", 1)
                 self.pins[path] = digest
         claimed = set(self.pins)
+        self.assertEqual(len(claimed), 9580)
         self.pins.update({path: hashlib.sha256(path.encode()).hexdigest() for path in PATHS})
         self.pool = [candidates.Candidate(path, self.pins[path], "ready", ()) for path in PATHS]
         frozen = (candidates.HERE / f"php-{candidates.VERSION}.candidates").read_bytes()
@@ -127,6 +130,30 @@ class PreflightTests(unittest.TestCase):
                 self.assertTrue(blocked)
                 self.assertIn("blocker unexpected comparison_failure 1 pack_match 0", text.decode().splitlines())
 
+    def test_later_numbered_batch_is_ready_against_the_full_registry(self):
+        with patch.dict(evidence.SELECTIONS, self.full, clear=True):
+            self.registry = dict(evidence.SELECTIONS)
+            self.assertEqual(len(self.registry), 72)
+            policies = self.policy(*PATHS, name="zend-bugs-low-3")
+            text, blocked = self.check(policies, self.report(policies))
+            lines = text.decode().splitlines()
+            self.assertFalse(blocked)
+            self.assertEqual(lines[0], "batch zend-bugs-low-3 scope zend-bugs-low cases 2 ready 2 review 0 "
+                                       f"blocked 0 sha256 {policies['zend-bugs-low-3'].sha256}")
+            self.assertEqual(lines[-1], "status ready")
+            # A registered batch is no longer a candidate for preflight.
+            second = {"zend-bugs-low-2": self.policy(*PATHS)["zend-bugs-low-2"]}
+            with self.assertRaisesRegex(ValueError, "not an unregistered numbered batch"):
+                self.check(second, self.report(second))
+            # A pin that a registered batch measures is no longer a remaining candidate.
+            taken = evidence.SELECTIONS["zend-bugs-low-2"].manifest.read_text().split()[1]
+            self.pool.append(candidates.Candidate(taken, self.pins[taken], "ready", ()))
+            policies = self.policy(taken, name="zend-bugs-low-3")
+            with self.assertRaisesRegex(ValueError, "overlapping selection"):
+                self.check(policies, self.report(policies, [dict(
+                    test=taken, sha256=self.pins[taken], status="PASS", stock_exit=0,
+                    run="PASS", vm="PASS", embedded="PASS")]))
+
     def test_invalid_batches_and_reports_are_rejected(self):
         policies = self.policy(*PATHS)
         reports = self.report(policies)
@@ -158,13 +185,14 @@ class PreflightTests(unittest.TestCase):
         (shard / "php-8.4.29.sha256").write_bytes(policy.manifest.read_bytes())
         argv = ["preflight.py", ".", "--revision", REVISION,
                 "--batch", name, str(policy.size), policy.sha256, str(report)]
-        out, err = io.StringIO(), io.StringIO()
+        out, err = io.TextIOWrapper(io.BytesIO()), io.StringIO()
         with patch.object(preflight, "SHARDS", self.tmp / "shards"), patch("sys.argv", argv), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 self.assertRaises(SystemExit) as exit:
             preflight.main()
         self.assertEqual(evidence.SELECTIONS, self.registry)
-        return exit.exception.code, out.getvalue() + err.getvalue()
+        out.flush()
+        return exit.exception.code, out.buffer.getvalue().decode() + err.getvalue()
 
     def test_cli_errors_hide_private_paths_and_report_fields(self):
         policies = self.policy(*PATHS)
@@ -173,6 +201,16 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertTrue(output.rstrip().endswith("error: cannot read a report"))
         self.assertNotIn(secret, output)
+        third = self.policy(*PATHS, name="zend-bugs-low-3")
+        report = self.tmp / "third.json"
+        report.write_bytes(self.report(third)["zend-bugs-low-3"])
+        code, output = self.cli(third, report)
+        self.assertEqual((code, output.splitlines()[-1]), (0, "status ready"))
+        for name in ("zend-bugs-low-03", "zend-bugs-low-1", "upstream-2", "zend-calls-2"):
+            with self.subTest(name=name):
+                code, output = self.cli({name: third["zend-bugs-low-3"]}, report)
+                self.assertEqual(code, 2)
+                self.assertTrue(output.rstrip().endswith("error: invalid batch arguments"))
 
         data = json.loads(self.report(policies)["zend-bugs-low-2"])
         data["results"][0]["source_sha256"] = secret

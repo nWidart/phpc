@@ -301,29 +301,29 @@ unscoped ext/standard/tests/ini_info/ ready 0 review 2 signal 0 process 2 eligib
 unscoped ext/standard/tests/mail/ ready 0 review 2 signal 0 network 2 eligible 0 estimate 0
 plan target 10860 50.000000% strict-now 8731 needs 2129
 plan certified-fixable 123 comparison-failure 20 expectation-only 82 skip 7 unsupported 8 harness-error 6
-batch zend-bugs-low-3 scope zend-bugs-low paths 47 ready 34 review 13 owner no estimate 45 cumulative 45 sha256 10fe315ffbcd30ff7929465811ed8c9d423084d34609e6f9bcbcd551ba05b5fb
-batch zend-bugs-high-3 scope zend-bugs-high paths 160 ready 150 review 10 owner no estimate 157 cumulative 202 sha256 210c2f49fc103f66f91b7f9f8511c289c581cfe17e0842b5bba8000e2490b929
-batch zend-bugs-high-4 scope zend-bugs-high paths 12 ready 0 review 12 owner no estimate 11 cumulative 213 sha256 e6dae77fb0d83cd7ab305eddd7158f70bf9fa9296bf249cba0bd50c2d348909e
-batch array-extra-3 scope array-extra paths 59 ready 20 review 39 owner no estimate 56 cumulative 269 sha256 c13ebc5f295c6ecb925e11be6b5bd030ee725b78f4d26593388e115b50dc1293
-batch strings-extra-2 scope strings-extra paths 75 ready 9 review 66 owner no estimate 70 cumulative 339 sha256 df17515ded9c73b154bb718c13c13bb0fb1e817e01125022f16261a473b3fce3
-batch zend-gh-issues-2 scope zend-gh-issues paths 13 ready 8 review 5 owner no estimate 12 cumulative 351 sha256 38b7d7ea013d3feea986b2fc00b90abf04a61fb52ab43342b831bcfbcb44bd5d
-batch zend-direct-a-e-2 scope zend-direct-a-e paths 62 ready 31 review 31 owner no estimate 59 cumulative 410 sha256 854cc3d7c907132a3c3a0860bd723bc0c84d9e8dddc58983d4b28c82305f2ef8
-batch zend-direct-f-z-3 scope zend-direct-f-z paths 160 ready 86 review 74 owner no estimate 154 cumulative 564 sha256 b5ba44aab8173c9e1ad80a9589c805b2203bcc6002a201ed8a8d3ef67841ee66
-batch zend-direct-f-z-4 scope zend-direct-f-z paths 64 ready 0 review 64 owner no estimate 60 cumulative 624 sha256 04c3001f854a752f7df4982c28e7e8d838d8f2e2b4be0c617083615588d4a180
-batch zend-type-declarations-3 scope zend-type-declarations paths 17 ready 3 review 14 owner no estimate 16 cumulative 640 sha256 dfcae2f39ed372ea3b25307b88535810ec32ca2ffd6dddf8a9b8c8aea5bdd684
-batch zend-features-a-m-3 scope zend-features-a-m paths 160 ready 160 review 0 owner no estimate 158 cumulative 798 sha256 ea3f6ce472dcb5c8fc41a93ee8d06e8d7683c6c2de78cb240021a732ba81dfec
-batch zend-features-a-m-4 scope zend-features-a-m paths 51 ready 21 review 30 owner no estimate 48 cumulative 846 sha256 3cce3c429e5e067c0644223dbe25218707ce514d61d49d4d98a020a550d4c6ff
-batch zend-features-n-z-3 scope zend-features-n-z paths 66 ready 55 review 11 owner no estimate 64 cumulative 910 sha256 3161ac4fca54b3522065b7a5ac17b1dd1b6d7b9984625dba3d0993b77e92d40f
-batch php-language-2 scope php-language paths 54 ready 13 review 41 owner no estimate 51 cumulative 961 sha256 5ee0aab164597d40cb84f0b2b9708bfb5e061a452d5f26b66319ce279515d117
-batch standard-general-2 scope standard-general paths 32 ready 9 review 23 owner no estimate 30 cumulative 991 sha256 0543d0d07382778395daee52564086cd84637bfb26f94d680605d69fa2521657
-batch standard-values-3 scope standard-values paths 36 ready 15 review 21 owner no estimate 34 cumulative 1025 sha256 e1a8c711ac9fe7c5c6b7ab951901e8b03b7c99437aca3734a26dc48ad339677a
-batch date-extra-3 scope date-extra paths 160 ready 59 review 101 owner no estimate 153 cumulative 1178 sha256 b3a1e8ce045c7db511677c47767231afd772359164b0d6fe9f500a42a202a0c6
-batch date-extra-4 scope date-extra paths 127 ready 0 review 127 owner no estimate 119 cumulative 1297 sha256 e1f717f439161360795adae8b49f235908808a06079db03c73697f4f4c92c065
-batch spl-extra-3 scope spl-extra paths 27 ready 16 review 11 owner no estimate 26 cumulative 1323 sha256 193875a3c40558ec74aa18b988edc836a094ca80df78f1a8e68b7771dc1c0da4
-batch dom-extra-3 scope dom-extra paths 76 ready 50 review 26 owner no estimate 73 cumulative 1396 sha256 868c6f05a03b6353c85df4fad05d65d85e7b155fa6e0efc8b7ee1c3de7b541c3
-batch mbstring-values-2 scope mbstring-values paths 64 ready 19 review 45 owner no estimate 61 cumulative 1457 sha256 8ac6eb6ef0ab39c27b5c5509c505c3109714a36f6862db3071a94118ce65dad7
-batch core-extensions-3 scope core-extensions paths 50 ready 20 review 30 owner no estimate 47 cumulative 1504 sha256 b4d4157c23a6d5b8c5b7433877bdfdb257bfca0aabfc472e3f25c757f8e47e06
-batch xml-family-2 scope xml-family paths 13 ready 5 review 8 owner no estimate 12 cumulative 1516 sha256 e8799622be64bc03478f849e8acd37850b59d16294526eeecf7a8dd72fe0500e
+batch zend-bugs-low-3 scope zend-bugs-low paths 47 ready 34 review 13 owner yes estimate 45 cumulative 45 sha256 10fe315ffbcd30ff7929465811ed8c9d423084d34609e6f9bcbcd551ba05b5fb
+batch zend-bugs-high-3 scope zend-bugs-high paths 160 ready 150 review 10 owner yes estimate 157 cumulative 202 sha256 210c2f49fc103f66f91b7f9f8511c289c581cfe17e0842b5bba8000e2490b929
+batch zend-bugs-high-4 scope zend-bugs-high paths 12 ready 0 review 12 owner yes estimate 11 cumulative 213 sha256 e6dae77fb0d83cd7ab305eddd7158f70bf9fa9296bf249cba0bd50c2d348909e
+batch array-extra-3 scope array-extra paths 59 ready 20 review 39 owner yes estimate 56 cumulative 269 sha256 c13ebc5f295c6ecb925e11be6b5bd030ee725b78f4d26593388e115b50dc1293
+batch strings-extra-2 scope strings-extra paths 75 ready 9 review 66 owner yes estimate 70 cumulative 339 sha256 df17515ded9c73b154bb718c13c13bb0fb1e817e01125022f16261a473b3fce3
+batch zend-gh-issues-2 scope zend-gh-issues paths 13 ready 8 review 5 owner yes estimate 12 cumulative 351 sha256 38b7d7ea013d3feea986b2fc00b90abf04a61fb52ab43342b831bcfbcb44bd5d
+batch zend-direct-a-e-2 scope zend-direct-a-e paths 62 ready 31 review 31 owner yes estimate 59 cumulative 410 sha256 854cc3d7c907132a3c3a0860bd723bc0c84d9e8dddc58983d4b28c82305f2ef8
+batch zend-direct-f-z-3 scope zend-direct-f-z paths 160 ready 86 review 74 owner yes estimate 154 cumulative 564 sha256 b5ba44aab8173c9e1ad80a9589c805b2203bcc6002a201ed8a8d3ef67841ee66
+batch zend-direct-f-z-4 scope zend-direct-f-z paths 64 ready 0 review 64 owner yes estimate 60 cumulative 624 sha256 04c3001f854a752f7df4982c28e7e8d838d8f2e2b4be0c617083615588d4a180
+batch zend-type-declarations-3 scope zend-type-declarations paths 17 ready 3 review 14 owner yes estimate 16 cumulative 640 sha256 dfcae2f39ed372ea3b25307b88535810ec32ca2ffd6dddf8a9b8c8aea5bdd684
+batch zend-features-a-m-3 scope zend-features-a-m paths 160 ready 160 review 0 owner yes estimate 158 cumulative 798 sha256 ea3f6ce472dcb5c8fc41a93ee8d06e8d7683c6c2de78cb240021a732ba81dfec
+batch zend-features-a-m-4 scope zend-features-a-m paths 51 ready 21 review 30 owner yes estimate 48 cumulative 846 sha256 3cce3c429e5e067c0644223dbe25218707ce514d61d49d4d98a020a550d4c6ff
+batch zend-features-n-z-3 scope zend-features-n-z paths 66 ready 55 review 11 owner yes estimate 64 cumulative 910 sha256 3161ac4fca54b3522065b7a5ac17b1dd1b6d7b9984625dba3d0993b77e92d40f
+batch php-language-2 scope php-language paths 54 ready 13 review 41 owner yes estimate 51 cumulative 961 sha256 5ee0aab164597d40cb84f0b2b9708bfb5e061a452d5f26b66319ce279515d117
+batch standard-general-2 scope standard-general paths 32 ready 9 review 23 owner yes estimate 30 cumulative 991 sha256 0543d0d07382778395daee52564086cd84637bfb26f94d680605d69fa2521657
+batch standard-values-3 scope standard-values paths 36 ready 15 review 21 owner yes estimate 34 cumulative 1025 sha256 e1a8c711ac9fe7c5c6b7ab951901e8b03b7c99437aca3734a26dc48ad339677a
+batch date-extra-3 scope date-extra paths 160 ready 59 review 101 owner yes estimate 153 cumulative 1178 sha256 b3a1e8ce045c7db511677c47767231afd772359164b0d6fe9f500a42a202a0c6
+batch date-extra-4 scope date-extra paths 127 ready 0 review 127 owner yes estimate 119 cumulative 1297 sha256 e1f717f439161360795adae8b49f235908808a06079db03c73697f4f4c92c065
+batch spl-extra-3 scope spl-extra paths 27 ready 16 review 11 owner yes estimate 26 cumulative 1323 sha256 193875a3c40558ec74aa18b988edc836a094ca80df78f1a8e68b7771dc1c0da4
+batch dom-extra-3 scope dom-extra paths 76 ready 50 review 26 owner yes estimate 73 cumulative 1396 sha256 868c6f05a03b6353c85df4fad05d65d85e7b155fa6e0efc8b7ee1c3de7b541c3
+batch mbstring-values-2 scope mbstring-values paths 64 ready 19 review 45 owner yes estimate 61 cumulative 1457 sha256 8ac6eb6ef0ab39c27b5c5509c505c3109714a36f6862db3071a94118ce65dad7
+batch core-extensions-3 scope core-extensions paths 50 ready 20 review 30 owner yes estimate 47 cumulative 1504 sha256 b4d4157c23a6d5b8c5b7433877bdfdb257bfca0aabfc472e3f25c757f8e47e06
+batch xml-family-2 scope xml-family paths 13 ready 5 review 8 owner yes estimate 12 cumulative 1516 sha256 e8799622be64bc03478f849e8acd37850b59d16294526eeecf7a8dd72fe0500e
 plan scope-batches 23 paths 1585 estimate 1516
 plan unscoped-eligible paths 788 estimate 737
 suite Zend paths 5086 certified 3917 uncertified 0 pending 0 ready 633 review 435 blocked 101

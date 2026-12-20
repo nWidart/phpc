@@ -190,35 +190,47 @@ without a separate plan.
 The [frozen summary](php-8.4.29.candidates) lists exact counts for every
 suite, blocker and flag.
 
-## Second batches
+## Numbered batches
 
-Twelve scopes supplied a second reviewed batch from the pool that remained
-after their first selection. [`SECOND_BATCHES`](../scopes.py) maps each exact
-name to its original scope, for example `zend-bugs-low-2` to
-`zend-bugs-low`. Only these names inherit a scope. A name such as
-`zend-bugs-low-3`, `zend-bugs-low-02` or `strings-extra-2` owns none.
-When the census registers a second batch with `scoped()`, it requires every
-pin to satisfy the original scope's first-match rule. The census also keeps
-the existing overlap check against every registered manifest.
+A scope can supply further reviewed batches from the pool that remains
+after its earlier selections. [`scopes.owner()`](../scopes.py) maps a
+canonical numbered name `<scope>-<n>` to its scope, for every scope in
+`SCOPES` and every `n` of 2 or more. Examples are `zend-bugs-low-2`,
+`zend-bugs-low-3` and `strings-extra-2`. The number uses ASCII digits
+without a sign or leading zero. Every other name owns no scope, for example
+`zend-bugs-low-1`, `zend-bugs-low-02`, `zend-bugs-low-2-2`,
+`zend-bugs-low3`, `upstream-2` or `zend-calls-2`. No scope name may end in
+a hyphen and a number, so a name never matches two scopes. The ownership of
+the 72 registered selections is unchanged: the 19 scope selections own their
+scopes, the twelve second batches own theirs, and the other selections own
+none.
 
-All twelve batches are registered since #470. Before that, each was
-checked against the remaining pools. This check is kept for a future batch
-and now rejects every one of the twelve as already registered. Give each
-batch as its name, its manifest, the reviewed case count and the reviewed
-SHA-256 of the whole manifest. Take the count and digest from the batch's
-review, never from the manifest itself.
+When the census registers a numbered batch with `scoped()`, it requires
+every pin to satisfy the original scope's first-match rule. A batch number
+grants no extra paths. For example, `zend-bugs-low-4` may not hold
+`Zend/tests/bug60001.phpt`, because the first-match rule gives that path to
+`zend-bugs-high`. The
+census also keeps the overlap check against every registered manifest.
+
+### Pool check
+
+Before registration, check each numbered batch against the remaining pools.
+Give each batch as its name, its manifest, the reviewed case count and the
+reviewed SHA-256 of the whole manifest. Take the count and digest from the
+batch's review, never from the manifest itself.
 
 ~~~sh
 python3 -B "$candidates/candidates.py" "$repo" \
-  --batch zend-bugs-low-2 compatibility/shards/zend-bugs-low-2/php-8.4.29.sha256 \
-  160 cd7f5c253148f59936e5fa409d2e4cc4765057d512f8491e701e5ee7ad32f5b5
+  --batch zend-features-a-m-3 compatibility/shards/zend-features-a-m-3/php-8.4.29.sha256 \
+  "$size" "$sha256"
 ~~~
 
 Repeat `--batch` for several batches. The tool first verifies the release,
 the registered manifests and the frozen summary, as above. It then rejects
 a batch for any of these reasons:
 
-- The name is not an exact second batch, or it is already registered.
+- The name is not a canonical numbered batch of an existing scope, or it
+  is already registered.
 - The manifest hash, case count, a pin or a path format differs from the
   release or the review.
 - A pin falls outside the original scope's rule.
@@ -230,11 +242,44 @@ digest. Each `scope` line gives the pool, the union of that scope's batches
 and the paths that would remain. The check changes no selection, pool,
 denominator or score. It runs no PHPT.
 
+A registered name is never a pending batch, so the check rejects all
+twelve second batches.
+
+### Proposed third batch of `zend-features-a-m`
+
+The [reachability plan](../reachability/README.md#proposed-batches)
+proposes `zend-features-a-m-3` as the next batch: 160 `ready` paths with
+path-list digest
+`ea3f6ce472dcb5c8fc41a93ee8d06e8d7683c6c2de78cb240021a732ba81dfec`. On
+2026-12-20 the plan's `--batch zend-features-a-m-3` output against the
+tagged PHP 8.4.29 repository hashed to that digest and held 160 paths. A
+temporary manifest of those paths with their release pins passed the pool
+check:
+
+~~~text
+batch zend-features-a-m-3 scope zend-features-a-m cases 160 ready 160 review 0 blocked 0 sha256 9d65f1c522403b0b4434fad40283fb4e3690d41034877aeb9514c6444658ef21
+scope zend-features-a-m pool 266 consumed 160 remaining 106
+candidates 12140 consumed 160 remaining 11980
+~~~
+
+The same manifest failed as `zend-features-a-m-03` (unknown name), as
+`zend-features-n-z-3` (out-of-scope pin) and as `zend-features-a-m-2`
+(already registered). This manifest is not a reviewed selection. It is
+not committed, registered or executed. The batch still needs a full manual
+review, its own shard and a registration PR.
+
+### Second batches
+
+Twelve scopes supplied a second reviewed batch, registered since #470.
+[`SECOND_BATCHES`](../scopes.py) still lists these twelve names for the
+retired probe and its tests. Ownership now comes from `owner()`. Before
+registration, each batch passed the pool check above.
+
 The [second-batch Linux probe](../../ci/second-batches.md) repeated these
 checks in CI. It then measured all twelve batches together on one Linux
 ARM64 build, without registering them. Registration retired it.
 
-### Offline check of the twelve batches
+#### Offline check of the twelve batches
 
 On 2026-12-20 all twelve batches passed against the tagged PHP 8.4.29
 repository, with the frozen summary unchanged. Eleven manifests are on
@@ -261,17 +306,18 @@ review. Together they hold 1,507 disjoint paths. None was blocked.
 ### Report preflight
 
 [`preflight.py`](preflight.py) checks the batches together with their
-driver reports, as registration would, without registering anything. Like
-`--batch`, it now rejects the twelve registered batches. Its tests remove
-them from the registry in memory to keep the check covered. Give
+driver reports, as registration would, without registering anything. It
+accepts the same canonical numbered names as `--batch` and rejects the
+twelve registered second batches. Its tests remove them from the registry
+in memory to keep that check covered, and check a third batch against the
+full registry. Give
 each batch as its name, its reviewed case count and manifest SHA-256, and
 its report. The manifest is read from `compatibility/shards/<name>/`.
 Give the full compiler revision that every report must record.
 
 ~~~sh
 python3 -B "$candidates/preflight.py" "$repo" --revision "$revision" \
-  --batch zend-bugs-low-2 160 cd7f5c253148f59936e5fa409d2e4cc4765057d512f8491e701e5ee7ad32f5b5 \
-  "$reports/zend-bugs-low-2.json"
+  --batch zend-features-a-m-3 "$size" "$sha256" "$reports/zend-features-a-m-3.json"
 ~~~
 
 The tool repeats every `--batch` check above. It then adds the batches to

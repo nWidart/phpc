@@ -2,8 +2,8 @@
 
 The candidate inventory groups unmeasured paths with these rules. The census
 registry requires every pin of a selection named after a scope, or of one of
-its exact second batches, to belong to that scope, so a registered selection
-cannot drift outside its review pool.
+its canonical numbered batches, to belong to that scope, so a registered
+selection cannot drift outside its review pool.
 """
 import re
 from typing import NamedTuple
@@ -65,17 +65,42 @@ def scope_of(path):
     return "unscoped"
 
 
-# Second batches reviewed from the pool that remained after the first selection
-# of the scope they extend. Only these exact names inherit a scope's rule. Any
-# other suffix or name owns no scope.
+# A batch number is 2 or more, in ASCII digits, without a sign or leading zero.
+NUMBER = re.compile("[2-9]|[1-9][0-9]+")
+
+
+def names(scopes):
+    """The scope names, refused if any name is repeated or could read as a numbered batch."""
+    result = frozenset(scope.name for scope in scopes)
+    if len(result) != len(scopes) or any(re.search("-[0-9]+$", name) for name in result):
+        raise ValueError("scope names must be unique and must not end in a number")
+    return result
+
+
+NAMES = names(SCOPES)
+
+# The twelve second batches that #441 reviewed and #470 registered, each from
+# the pool that remained after the first selection of its scope. The
+# second-batch probe and its tests keep this frozen set. Ownership comes from
+# owner(), which accepts any canonical numbered batch.
 SECOND_BATCHES = {f"{name}-2": name for name in (
     "zend-bugs-low", "zend-bugs-high", "array-extra", "zend-direct-f-z",
     "zend-type-declarations", "zend-features-a-m", "zend-features-n-z",
     "standard-values", "date-extra", "spl-extra", "dom-extra", "core-extensions")}
 
 
+def batch(name):
+    """The scope of a canonical numbered batch `<scope>-<n>` with n of 2 or more, or None.
+
+    Only an existing scope name followed by one hyphen and a canonical number
+    qualifies. `zend-bugs-low-3` belongs to `zend-bugs-low`. Names such as
+    `zend-bugs-low-1`, `zend-bugs-low-02`, `zend-bugs-low-2-2`, `zend-bugs-low3`
+    or `upstream-2` belong to none.
+    """
+    scope, hyphen, number = name.rpartition("-")
+    return scope if hyphen and scope in NAMES and NUMBER.fullmatch(number) else None
+
+
 def owner(name):
     """The scope whose pool a selection named `name` was reviewed from, or None."""
-    if any(scope.name == name for scope in SCOPES):
-        return name
-    return SECOND_BATCHES.get(name)
+    return name if name in NAMES else batch(name)

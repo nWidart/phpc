@@ -41,7 +41,8 @@ class Selection(NamedTuple):
 def scoped(name, size, sha256):
     """A selection reviewed from one candidate scope, limited to that scope's paths.
 
-    The name is the scope's own or one of its exact second batches in scopes.py.
+    The name is the scope's own or one of its canonical numbered batches, as
+    scopes.owner() decides.
     """
     scope = next((scope for scope in SCOPES if scope.name == owner(name)), None)
     require(scope is not None, f"no candidate scope owns {name}")
