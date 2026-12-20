@@ -99,6 +99,23 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(summary[view]["verified_coverage"], evidence.ratio(0, 1))
             self.assertEqual(summary[view]["tested_agreement"], evidence.ratio(0, 0))
 
+    def test_unseeded_diagnostic_earns_no_mode_credit(self):
+        path = "ext/random/tests/03_randomizer/methods/getFloat_error.phpt"
+        row = dict(test=path, sha256=evidence.UNSEEDED[path].phpt_sha256, status="FAIL",
+                   verdict="EXPECTATION_MATCH", stock_exit=0, expectations={"vm": "MATCH"},
+                   reason="vm stdout byte 536, stock b'float(1)', got b'float(1.0000000000000002)'",
+                   run="PASS", vm="FAIL", embedded="PASS")
+        chance = dict(test=path, sha256=row["sha256"], status="PASS", verdict="PASS", stock_exit=0,
+                      run="PASS", vm="PASS", embedded="PASS")
+        for case in (row, chance):
+            self.assertEqual(ledger.project(case), dict.fromkeys(ledger.VIEWS, "diagnostic_only"))
+            summary = ledger.summarize([path], {path: ledger.project(case)})
+            for view in ledger.VIEWS:
+                self.assertEqual(summary[view]["counts"]["diagnostic_only"], 1)
+                self.assertEqual(summary[view]["verified_coverage"], evidence.ratio(0, 1))
+                self.assertEqual(summary[view]["tested_agreement"], evidence.ratio(0, 0))
+        self.assertIn("Unseeded diagnostic", render(self.snapshot()))
+
     def test_dropping_a_whole_selection_keeps_the_release_denominator(self):
         before = self.snapshot()
         del self.inputs["upstream"]
@@ -122,8 +139,8 @@ class LedgerTests(unittest.TestCase):
         result = self.snapshot()
         totals = result["totals"]
         self.assertEqual(totals["strict"]["counts"], {
-            "pass": 58, "comparison_failure": 1, "expectation_only": 0, "xfail": 0, "matching_rejection": 1,
-            "harness_error": 2, "skip": 1, "unsupported": 1, "unmeasured": 83})
+            "pass": 58, "comparison_failure": 1, "expectation_only": 0, "xfail": 0, "diagnostic_only": 0,
+            "matching_rejection": 1, "harness_error": 2, "skip": 1, "unsupported": 1, "unmeasured": 83})
         self.assertEqual(totals["strict"]["tested_agreement"], evidence.ratio(58, 59))
         self.assertEqual(totals["vm"]["tested_agreement"], evidence.ratio(59, 60))
         self.assertEqual(totals["vm"]["counts"]["expectation_only"], 1)

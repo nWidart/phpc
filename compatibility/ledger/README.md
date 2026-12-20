@@ -58,9 +58,10 @@ locations, driver output and provenance text.
 | View | Meaning |
 | --- | --- |
 | Verified | Strict matches over every pinned path in the group. A release always has 21,720 paths for 8.4.29 or 19,745 for 8.3.38. |
-| Executed | Confirmed completed comparisons, including differences and expectation-only results. |
+| Executed | Confirmed completed comparisons, including differences and expectation-only results. Upstream XFAILs and unseeded diagnostics are excluded. |
 | Agreement | Strict matches over completed comparisons. A dash means no comparisons. |
 | Upstream XFAIL | A reviewed upstream XFAIL. Stock missed the PHPT expectation, so a matching mode earns no credit in any view. |
+| Unseeded diagnostic | A reviewed PHPT that prints an unseeded value. Stock and every mode met the expectation, but a match is chance, so no view gives credit. |
 | Compile match | A matching VM pack diagnostic. No VM execution credit. |
 | Skipped, unsupported, runner error | Separate counts for skip decisions, unmet requirements and failures to establish a comparison. |
 | Unknown | Pinned paths absent from this snapshot. |

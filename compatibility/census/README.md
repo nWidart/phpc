@@ -139,6 +139,7 @@ even when comparisons failed.
 | `matching_rejection` | VM packing reproduced the stock diagnostic. No VM program executed. |
 | `expectation_only` | Every differing mode still satisfied the PHPT expectation. Strict output differed. |
 | `xfail` | A [reviewed upstream XFAIL](#upstream-xfail-cases). Stock missed the PHPT expectation as the release declares, and every mode reproduced stock exactly. |
+| `diagnostic_only` | A [reviewed unseeded transcript](#unseeded-transcripts). Stock and every mode met the PHPT expectation with the same exit status and stderr. Any strict agreement is chance. |
 | `skip`, `unsupported` | The driver skipped the case or could not support its requirements. |
 | `harness_error` | Stock verification failed, a process failed, or the report cannot establish a completed comparison, including other pack or link failures. |
 | `unmeasured` | No imported row for this release path. |
@@ -148,7 +149,9 @@ every other bucket. **Tested agreement** divides the same passes by passes
 plus comparison failures and expectation-only cases. A zero tested denominator
 gives a null percentage. Never add percentages across releases or profiles.
 An `xfail` earns no credit in either ratio, because stock itself fails the
-test. It stays in the verified denominator like every other tracked path.
+test. A `diagnostic_only` result earns none either, because its strict
+result does not reproduce from run to run. Both stay in the verified
+denominator like every other tracked path.
 
 ### Upstream XFAIL cases
 
@@ -174,6 +177,47 @@ contains a reviewed XFAIL stays a separate change.
 | PHPT | Reason |
 | --- | --- |
 | `ext/spl/tests/gh10519.phpt` | The fix for this was bad |
+
+### Unseeded transcripts
+
+Some PHPTs print a value from an unseeded engine, and their `EXPECTF`
+accepts any such value. Stock and the candidate modes can print different
+values on every run, so a strict pass or difference only reflects chance.
+The census never gives these paths strict credit. It does not normalize
+the values, rerun the case or change the driver comparison.
+
+The census treats a row as `diagnostic_only` only for entries in
+`UNSEEDED` in [evidence.py](evidence.py). Each entry binds the release PHPT
+hash to the value it prints. Stock must complete and meet the expectation.
+Every mode must execute. A mode either reproduces stock exactly or fails
+with only a stdout difference and an independent expectation `MATCH`. A
+chance strict pass becomes `diagnostic_only` too. The import rejects a
+changed hash, an expectation claim for a mode that did not fail, a missing
+match, and an expectation-only claim with an exit or stderr difference.
+
+Real failures keep their ordinary outcome. A missed expectation or a changed
+exit status or stderr stays a `comparison_failure`. A timeout, signal, pack
+or link failure stays a `harness_error`. A skip, unsupported case or stock
+failure keeps its own outcome. The [ledger](../ledger/README.md) gives the
+path `diagnostic_only` in every view, so a mode that matched stock by chance
+earns no mode credit either. The reviewed CI gate, distributed merge and
+certificate accept the outcome only for these paths and never accept a
+strict pass for them.
+
+The three entries come from the
+[second core extension batch](../shards/core-extensions-2/README.md#expectation-only-matches).
+That batch is not registered yet. No registered selection contains these
+paths, so earlier reports and scores do not change. Registering the batch
+stays a separate change.
+
+| PHPT | Unseeded value |
+| --- | --- |
+| `ext/random/tests/01_functions/bug46587.phpt` | `mt_rand(3, 8)` |
+| `ext/random/tests/01_functions/lcg_value_deprecation.phpt` | `lcg_value()` |
+| `ext/random/tests/03_randomizer/methods/getFloat_error.phpt` | `Randomizer::getFloat(1.0, 1.0 + PHP_FLOAT_EPSILON)` on the default secure engine |
+
+These paths give no evidence of agreement on the printed values. The
+diagnostic shows only that each mode completed with output the PHPT accepts.
 
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
@@ -562,7 +606,9 @@ A selection is a set of reviewed tests that may span several inventory shards.
    complete PHPT and its prerequisites. Use only self-contained cases covered
    by the current driver schema. Fixtures need separate support. An XFAIL
    case needs a reviewed entry in `XFAILS`, described under
-   [upstream XFAIL cases](#upstream-xfail-cases).
+   [upstream XFAIL cases](#upstream-xfail-cases). A case that prints an
+   unseeded value needs a reviewed entry in `UNSEEDED`, described under
+   [unseeded transcripts](#unseeded-transcripts).
    A `FILE_EXTERNAL` source needs a reviewed entry in `EXTERNAL_SOURCES` in
    [evidence.py](evidence.py). The entry binds the PHPT hash to one sibling
    `.php` or `.inc` file and its SHA-256. The import rejects a row for that

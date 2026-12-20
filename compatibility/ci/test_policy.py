@@ -67,6 +67,28 @@ class Certification(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "XFAIL"):
                 certify.certificate(dict(self.data, results=[dict(rows[0], vm="FAIL"), *rows[1:]]), SHA)
 
+    def test_unseeded_diagnostic_is_never_counted_as_a_match(self):
+        rows = self.data["results"]
+        path = rows[0]["test"]
+        rows[0].update(outcome="diagnostic_only", vm="FAIL")
+        total = self.data["verified_coverage"]["total"]
+        self.data.update(evidence.summarize(range(total), {r["test"]: r["outcome"] for r in rows}))
+        with self.assertRaisesRegex(ValueError, "unseeded diagnostic"):
+            certify.certificate(self.data, SHA)
+        with patch.dict(evidence.UNSEEDED, {path: evidence.Unseeded("e" * 64, "value")}):
+            self.assertEqual(certify.certificate(self.data, SHA)["matches"], len(rows) - 1)
+            chance = [dict(rows[0], vm="PASS"), *rows[1:]]
+            self.assertEqual(certify.certificate(dict(self.data, results=chance), SHA)["matches"],
+                             len(rows) - 1)
+            # Relabeling the chance match as a pass, with recomputed totals, still fails.
+            relabeled = [dict(rows[0], outcome="pass", vm="PASS"), *rows[1:]]
+            totals = evidence.summarize(range(total), {r["test"]: r["outcome"] for r in relabeled})
+            with self.assertRaisesRegex(ValueError, "unseeded diagnostic"):
+                certify.certificate(dict(self.data, results=relabeled, **totals), SHA)
+            for edit in (dict(vm=None), dict(unexpected=True)):
+                with self.subTest(edit=edit), self.assertRaises(ValueError):
+                    certify.certificate(dict(self.data, results=[dict(rows[0], **edit), *rows[1:]]), SHA)
+
     def test_missing_duplicate_unexpected_or_wrong_build(self):
         rows = self.data['results']
         for values in (dict(compiler_revision='d' * 40), dict(status='regression'), dict(selections=[]),

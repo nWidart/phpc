@@ -162,6 +162,26 @@ class DistributedTests(unittest.TestCase):
         self.assertFalse(dist.reviewed.accepted(dict(test="ext/spl/tests/other.phpt"), "xfail"))
         self.assertTrue(dist.reviewed.accepted(dict(test="ext/spl/tests/other.phpt"), "pass"))
 
+    def test_sanitized_unseeded_diagnostic_requires_review_and_execution(self):
+        path, other = next(iter(evidence.UNSEEDED)), "ext/random/tests/other.phpt"
+        row = dict(outcome="diagnostic_only", unexpected=False, row_sha256="e" * 64,
+                   run="PASS", vm="FAIL", embedded="PASS")
+        dist.validate_row(path, row)
+        dist.validate_row(path, dict(row, vm="PASS"))
+        # A real failure stays visible as an unexpected comparison failure.
+        dist.validate_row(path, dict(row, outcome="comparison_failure", unexpected=True))
+        for bad_path, edit in ((path, dict(vm=None)), (path, dict(unexpected=True)),
+                               (other, {}), (path, dict(outcome="pass", vm="PASS")),
+                               (path, dict(outcome="expectation_only")),
+                               (path, dict(outcome="comparison_failure"))):
+            with self.subTest(path=bad_path, edit=edit), self.assertRaises(ValueError):
+                dist.validate_row(bad_path, dict(row, **edit))
+        dist.validate_row(other, dict(row, outcome="pass", vm="PASS"))
+        self.assertTrue(dist.reviewed.accepted(dict(test=path), "diagnostic_only"))
+        self.assertFalse(dist.reviewed.accepted(dict(test=path), "pass"))
+        self.assertFalse(dist.reviewed.accepted(dict(test=other), "diagnostic_only"))
+        self.assertTrue(dist.reviewed.accepted(dict(test=other), "pass"))
+
     def test_merge_requires_exact_batches_controls_and_rows(self):
         batches = self.batches()
         for change in ("missing", "extra", "candidate", "duplicate", "omitted", "controls",

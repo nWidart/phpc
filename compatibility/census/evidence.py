@@ -257,11 +257,36 @@ XFAILS = {
         "9f37b3e8b147b25aee1d43f139bac600a204f1ec91fc9d3d51c1a49cef0349ff",
         "The fix for this was bad"),
 }
+
+
+class Unseeded(NamedTuple):
+    """A reviewed PHPT that prints a value from an unseeded engine, bound to its bytes."""
+    phpt_sha256: str
+    value: str
+
+
+# Each entry was reviewed against the release blob. The PHPT prints a value
+# from an unseeded engine, and its EXPECTF accepts any such value. Agreement
+# between transcripts is chance, so these paths never earn strict credit.
+# A completed comparison is diagnostic only when stock and every mode met the
+# PHPT expectation with the same exit status and stderr. Every other result
+# keeps its ordinary outcome. Never add an entry without reviewing the PHPT.
+UNSEEDED = {
+    "ext/random/tests/01_functions/bug46587.phpt": Unseeded(
+        "230a4b1c170546a6813bd63b4118d434bec9e8218c296ebc92988ea1b51828bd",
+        "mt_rand(3, 8)"),
+    "ext/random/tests/01_functions/lcg_value_deprecation.phpt": Unseeded(
+        "4dfa9141f627d05f034d6d95f861d970ca531d3c7c8d9920b6e68c7478a36814",
+        "lcg_value()"),
+    "ext/random/tests/03_randomizer/methods/getFloat_error.phpt": Unseeded(
+        "babfedc83e9991d049af5c234ef6bb2cfc4f58b174d7187e7b6934a92812956d",
+        "Randomizer::getFloat(1.0, 1.0 + PHP_FLOAT_EPSILON) on the default secure engine"),
+}
 LEGACY = {"upstream", "stdlib"}
 SCOPED = {scope.name for scope in SCOPES}
 MODES = ("run", "vm", "embedded")
 OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
-            "xfail", "skip", "unsupported", "harness_error")
+            "xfail", "diagnostic_only", "skip", "unsupported", "harness_error")
 REPORT_FIELDS = set("""
     local files auto_extensions php version runtime baseline phpc compiler_revision
     phpc_sha256 root timeout results sdk summary verdicts jobs allow_unlimited_memory
@@ -397,7 +422,36 @@ def upstream_xfail(row):
     return True
 
 
+def unseeded_diagnostic(row, outcome):
+    """Check a reviewed unseeded transcript. True when it replaces a strict outcome."""
+    path = row.get("test")
+    if path not in UNSEEDED:
+        return False
+    require(row.get("sha256") == UNSEEDED[path].phpt_sha256, f"changed unseeded PHPT {path}")
+    if outcome not in ("pass", "expectation_only"):
+        # Skips, incomplete runs and real differences keep their ordinary outcome.
+        return False
+    # Stock met the expectation before any mode ran. A passing mode reproduced
+    # stock exactly. Each failing mode must meet the expectation independently,
+    # with only a stdout difference, so an exit or stderr change stays a failure.
+    failed = [mode for mode in MODES if row[mode] == "FAIL"]
+    require(all(row[mode] in ("PASS", "FAIL") for mode in MODES)
+            and row.get("expectations", {}) == dict.fromkeys(failed, "MATCH")
+            and "pack_diagnostic" not in row
+            and all(re.match(rf"{mode} stdout byte \d+,", part)
+                    for mode, part in zip(failed, row.get("reason", "").split(" | "))),
+            f"contradictory unseeded diagnostic for {path}")
+    return True
+
+
 def classify(row):
+    """Return the census outcome, after checking the row against reviewed exceptions."""
+    outcome = strict_outcome(row)
+    # A chance match on an unseeded value never earns strict credit.
+    return "diagnostic_only" if unseeded_diagnostic(row, outcome) else outcome
+
+
+def strict_outcome(row):
     # Fixture dependencies are not supported. Only reviewed FILE_EXTERNAL cases
     # may record a source, and only its exact hash. Only reviewed upstream
     # XFAIL cases may record an XFAIL, and only its exact reason.
@@ -452,7 +506,8 @@ def summarize(pins, outcomes):
     counts = Counter(outcomes.values())
     buckets = {key: counts[key] for key in OUTCOMES}
     buckets["unmeasured"] = len(pins) - len(outcomes)
-    # An upstream XFAIL is neither a strict pass nor a tested comparison.
+    # An upstream XFAIL or an unseeded diagnostic is neither a strict pass nor
+    # a tested comparison.
     tested = counts["pass"] + counts["comparison_failure"] + counts["expectation_only"]
     return dict(counts=buckets, verified_coverage=ratio(counts["pass"], len(pins)),
                 tested_agreement=ratio(counts["pass"], tested))
