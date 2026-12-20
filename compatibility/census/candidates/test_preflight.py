@@ -1,6 +1,10 @@
 """Synthetic second batches and reports against the registered manifests. No PHP or Git."""
+import contextlib
 import hashlib
+import io
+import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -105,6 +109,49 @@ class PreflightTests(unittest.TestCase):
         registered = evidence.SELECTIONS["zend-bugs-low"].manifest.read_text().split()[1]
         with self.assertRaisesRegex(ValueError, "not a remaining candidate"):
             self.check(self.policy(registered), reports)
+
+
+    def cli(self, policies, report):
+        """Run the command line on one synthetic batch. Return exit status and all output."""
+        (name, policy), = policies.items()
+        shard = self.tmp / "shards" / name
+        shutil.rmtree(shard.parent, ignore_errors=True)
+        shard.mkdir(parents=True)
+        (shard / "php-8.4.29.sha256").write_bytes(policy.manifest.read_bytes())
+        argv = ["preflight.py", ".", "--revision", REVISION,
+                "--batch", name, str(policy.size), policy.sha256, str(report)]
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(preflight, "SHARDS", self.tmp / "shards"), patch("sys.argv", argv), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as exit:
+            preflight.main()
+        self.assertEqual(evidence.SELECTIONS, self.registry)
+        return exit.exception.code, out.getvalue() + err.getvalue()
+
+    def test_cli_errors_hide_private_paths_and_report_fields(self):
+        policies = self.policy(*PATHS)
+        secret = "SECRET_PRIVATE_MARKER"
+        code, output = self.cli(policies, self.tmp / secret / "report.json")
+        self.assertEqual(code, 2)
+        self.assertTrue(output.rstrip().endswith("error: cannot read a report"))
+        self.assertNotIn(secret, output)
+
+        data = json.loads(self.report(policies)["zend-bugs-low-2"])
+        data["results"][0]["source_sha256"] = secret
+        data["results"][0]["test"] = f"Zend/tests/{secret}.phpt"
+        malformed = [data, [secret], {secret: secret}, {**data, "results": secret}, secret]
+        # The library error carries the report-controlled path. The command line must not.
+        with self.assertRaisesRegex(ValueError, secret):
+            evidence.strict_outcome(data["results"][0])
+        for index, value in enumerate(malformed):
+            path = self.tmp / f"malformed-{index}.json"
+            path.write_text(json.dumps(value))
+            with self.subTest(index):
+                code, output = self.cli(policies, path)
+                self.assertEqual(code, 2)
+                self.assertTrue(output.rstrip().endswith("error: batches or reports failed validation"))
+                self.assertNotIn(secret, output)
+                self.assertNotIn("Traceback", output)
 
 
 if __name__ == "__main__":

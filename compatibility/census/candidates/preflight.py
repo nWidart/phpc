@@ -12,7 +12,6 @@ from collections import Counter
 from contextlib import contextmanager
 import hashlib
 from pathlib import Path
-import subprocess
 import sys
 
 import candidates
@@ -67,7 +66,7 @@ def preflight(repo, revision, policies, reports):
                 # The public Linux census reports a regression for any row it does not accept.
                 if not reviewed.accepted(row, outcome):
                     surprises[outcome] += 1
-                    # Both targets refused the source with the same output as stock.
+                    # The pack step matched stock. This says nothing about the embedded link.
                     refused[outcome] += row.get("pack_diagnostic") == "MATCH"
             outcomes.update(batch)
             unexpected.update(surprises)
@@ -95,15 +94,20 @@ def main():
                         help="reviewed case count and manifest SHA-256, then the driver report: "
                              + ", ".join(sorted(candidates.SECOND_BATCHES)))
     args = parser.parse_args()
+    # Exception text can carry private paths or report-controlled fields.
+    # Print only a fixed message for the stage that failed.
+    stage = "invalid batch arguments"
     try:
         names = [name for name, *_ in args.batch]
         evidence.require(len(names) == len(set(names)), "duplicate batch")
         policies = {name: candidates.batch_policy(name, SHARDS / name / f"php-{VERSION}.sha256", size, sha256)
                     for name, size, sha256, _ in args.batch}
+        stage = "cannot read a report"
         reports = {name: Path(report).read_bytes() for name, *_, report in args.batch}
+        stage = "batches or reports failed validation"
         text, blocked = preflight(args.repo, args.revision, policies, reports)
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
-        parser.error(str(exc))
+    except Exception:  # noqa: BLE001 - malformed reports can raise any type
+        parser.error(stage)
     sys.stdout.buffer.write(text)
     sys.exit(1 if blocked else 0)
 

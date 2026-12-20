@@ -253,9 +253,15 @@ The tool repeats every `--batch` check above. It then adds the batches to
 the registry in memory only and runs the census import on the reports. That
 import checks the report schema, pins, counts, SDK baseline, scheduling
 policy, overlap with every registered manifest, and one compiler and SDK
-identity across all reports. Any failure stops the tool with exit status 2.
-Finally, it classifies each row with the census rules and checks it with
-`accepted()`, as the public Linux census does.
+identity across all reports. It finally classifies each row with the
+census rules and checks it with `accepted()`, as the public Linux census
+does.
+
+Any failure in these checks stops the tool with exit status 2 and a fixed
+message that names only the failed stage: the arguments, reading a report,
+or validation. Error details can hold private paths or
+report fields, so the tool never prints them. Use the library function
+`preflight.preflight()` locally when you need the detail.
 
 The output gives counts per report and in total, the report digests and
 the build identity. It never prints a report row, a reason or a recorded
@@ -265,7 +271,8 @@ path. Each `blocker` line names a gate that still stops registration:
   public census requires.
 - `unexpected OUTCOME N pack_match M`: N rows have an outcome that the
   public census does not accept. It would report them as a regression.
-  M of them are refusals where the pack diagnostic matched stock.
+  M of them have a pack diagnostic that matched stock. That proves only
+  the pack step. It says nothing about the embedded link output.
 
 The last line is `status ready` (exit status 0) or `status blocked`
 (exit status 1). The tool never changes a selection, exception, policy or
@@ -279,7 +286,7 @@ follows:
 | Outcome | Rows | Not accepted |
 | --- | ---: | ---: |
 | pass | 1,194 | 0 |
-| harness error (matched pack refusal) | 257 | 257 |
+| harness error (pack diagnostic matched stock) | 257 | 257 |
 | expectation only | 28 | 28 |
 | comparison failure | 20 | 20 |
 | diagnostic only (unseeded, #443) | 3 | 0 |
