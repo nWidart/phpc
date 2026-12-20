@@ -146,6 +146,16 @@ class DistributedTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 dist.sanitize("upstream", encode(report), self.manifests["upstream"], self.candidate)
 
+    def test_sanitized_upstream_xfail_requires_review_and_matching_modes(self):
+        path = next(iter(evidence.XFAILS))
+        row = dict(outcome="xfail", unexpected=False, row_sha256="e" * 64,
+                   run="PASS", vm="PASS", embedded="PASS")
+        dist.validate_row(path, row)
+        for bad_path, edit in ((path, dict(vm="FAIL")), (path, dict(unexpected=True)),
+                               ("ext/spl/tests/other.phpt", {})):
+            with self.subTest(path=bad_path, edit=edit), self.assertRaises(ValueError):
+                dist.validate_row(bad_path, dict(row, **edit))
+
     def test_merge_requires_exact_batches_controls_and_rows(self):
         batches = self.batches()
         for change in ("missing", "extra", "candidate", "duplicate", "omitted", "controls",

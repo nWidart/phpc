@@ -393,6 +393,89 @@ class EvidenceTests(unittest.TestCase):
         return report(name, [dict(test=path, sha256=self.pins[path], status="PASS", stock_exit=0,
                                   run="PASS", vm="PASS", embedded="PASS") for path in paths])
 
+    def xfail_rows(self):
+        """A reviewed upstream XFAIL beside one ordinary pass, as the driver reports them."""
+        path = "ext/spl/tests/gh10519.phpt"
+        xfail = evidence.XFAILS[path]
+        self.pins[path] = xfail.phpt_sha256
+        data = self.register("new", path, "ext/spl/tests/other.phpt", scopes=("ext/spl/tests/",))
+        rows = [{k: v for k, v in row.items() if k != "verdict"} for row in data["results"]]
+        rows[0].update(status="FAIL", reason=f"XFAIL {xfail.reason}", xfail=xfail.reason,
+                       stock_expectation="DIFFER")
+        return report("new", rows)
+
+    def import_rows(self, rows):
+        return self.run_import(new=report("new", [{k: v for k, v in row.items() if k != "verdict"}
+                                                  for row in rows]))
+
+    def test_reviewed_upstream_xfail_is_distinct_from_strict_passes(self):
+        data = self.xfail_rows()
+        row = data["results"][0]
+        self.assertEqual(row["verdict"], "XFAIL")
+        self.assertEqual(evidence.classify(row), "xfail")
+        baseline = {k: report(k, rows) for k, rows in self.rows.items()}
+        before = self.run_import(**baseline)
+        after = self.run_import(new=data, **baseline)
+        self.assertEqual(after["counts"]["xfail"], 1)
+        self.assertEqual(after["counts"]["pass"], before["counts"]["pass"] + 1)
+        self.assertEqual(after["verified_coverage"]["matches"], before["verified_coverage"]["matches"] + 1)
+        self.assertEqual(after["tested_agreement"], evidence.ratio(147, 147))
+        self.assertEqual(before["counts"]["xfail"], 0)
+
+    def test_upstream_xfail_cannot_be_invented_or_contradicted(self):
+        data = self.xfail_rows()
+        row = data["results"][0]
+        other = data["results"][1]
+        claim = dict(xfail="The fix for this was bad", stock_expectation="DIFFER")
+        for edit in (dict(xfail="Another reason"), dict(xfail=" The fix for this was bad"),
+                     dict(stock_expectation="MATCH", verdict="XPASS"), dict(reason="XFAIL changed"),
+                     dict(sha256="e" * 64), dict(status="PASS", verdict="PASS"),
+                     dict(verdict="PASS"), dict(verdict="FAIL"), dict(expectations={"vm": "MATCH"}),
+                     dict(pack_diagnostic="DIFFER")):
+            with self.subTest(edit=edit), self.assertRaisesRegex(ValueError, "XFAIL"):
+                evidence.classify(dict(row, **edit))
+        for key in ("xfail", "stock_expectation"):
+            bad = dict(row)
+            del bad[key]
+            with self.subTest(missing=key), self.assertRaisesRegex(ValueError, "XFAIL"):
+                evidence.classify(bad)
+        # A strict pass for the reviewed XFAIL contradicts pinned stock behavior.
+        strict = {k: v for k, v in row.items() if k not in ("xfail", "stock_expectation", "reason")}
+        with self.assertRaisesRegex(ValueError, "XFAIL"):
+            evidence.classify(dict(strict, status="PASS", verdict="PASS"))
+        with self.assertRaisesRegex(ValueError, "unreviewed XFAIL"):
+            evidence.classify(dict(other, status="FAIL", reason="XFAIL The fix for this was bad",
+                                   verdict="XFAIL", **claim))
+        with self.assertRaisesRegex(ValueError, "XFAIL"):
+            evidence.classify(dict(test=row["test"], sha256=row["sha256"], status="FAIL",
+                                   reason="stock EXPECT mismatch", **claim))
+        # The full import also rejects an XPASS and an unreviewed claim.
+        xpass = deepcopy(data["results"])
+        xpass[0].update(stock_expectation="MATCH", reason="XPASS The fix for this was bad")
+        with self.assertRaisesRegex(ValueError, "XFAIL"):
+            self.import_rows(xpass)
+        invented = deepcopy(data["results"])
+        invented[1].update(status="FAIL", reason="XFAIL invented", xfail="invented",
+                           stock_expectation="DIFFER")
+        with self.assertRaisesRegex(ValueError, "unreviewed XFAIL"):
+            self.import_rows(invented)
+        with patch.dict(evidence.XFAILS, clear=True), self.assertRaisesRegex(ValueError, "unreviewed XFAIL"):
+            self.run_import(new=data)
+
+    def test_upstream_xfail_keeps_mode_failures_and_incomplete_runs(self):
+        rows = self.xfail_rows()["results"]
+        rows[0].update(vm="FAIL", embedded="FAIL",
+                       reason="vm exit 1 (stock 0) | embedded stdout byte 3, stock ...")
+        self.assertEqual(self.import_rows(rows)["counts"]["comparison_failure"], 1)
+        rows[0].update(embedded="PASS", reason="vm exec timed out after 30s")
+        result = self.import_rows(rows)
+        self.assertEqual((result["counts"]["harness_error"], result["counts"]["xfail"]), (1, 0))
+        path, digest = rows[0]["test"], rows[0]["sha256"]
+        for status, outcome in (("SKIP", "skip"), ("UNSUPPORTED", "unsupported"), ("FAIL", "harness_error")):
+            rows[0] = dict(test=path, sha256=digest, status=status, reason="stock EXPECT failed")
+            with self.subTest(status=status):
+                self.assertEqual(self.import_rows(rows)["counts"][outcome], 1)
+
     def test_shard_ownership_includes_unreported_selections(self):
         path = self.rows["upstream"][0]["test"]
         duplicate = self.register("new", path)
@@ -464,7 +547,7 @@ class EvidenceTests(unittest.TestCase):
         result = self.run_import(stdlib=report("stdlib", rows))
         self.assertEqual(result["counts"], {
             "pass": 57, "comparison_failure": 1, "matching_rejection": 1, "expectation_only": 1,
-            "skip": 1, "unsupported": 1, "harness_error": 2, "unmeasured": 83})
+            "xfail": 0, "skip": 1, "unsupported": 1, "harness_error": 2, "unmeasured": 83})
         self.assertEqual(result["verified_coverage"]["total"], 147)
         self.assertEqual(result["tested_agreement"]["total"], 59)
         self.assertEqual(result["tested_agreement"]["matches"], 57)

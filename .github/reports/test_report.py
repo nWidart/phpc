@@ -167,16 +167,16 @@ class Reports(unittest.TestCase):
         census, offline = page.split('Offline checks · local suite executions')
         for label in ('7,536 / 21,720', '34.696%', '7,536 / 7,590', '99.289%', '8,073 distinct reviewed',
                       '13,647 unmeasured', 'Exceptions and regressions (537)', 'bcmath-values-harness_error-0.phpt',
-                      'core-extensions</td><td>138</td><td>132</td><td>0</td><td>6</td><td>0',
-                      'zend-features-a-m</td><td>147</td><td>125</td><td>11</td><td>11</td><td>0',
+                      'core-extensions</td><td>138</td><td>132</td><td>0</td><td>0</td><td>6</td><td>0',
+                      'zend-features-a-m</td><td>147</td><td>125</td><td>11</td><td>0</td><td>11</td><td>0',
                       'xml-family-skip-2.phpt', 'zend-direct-f-z-harness_error-33.phpt',
-                      'stdlib</td><td>56</td><td>54</td><td>2</td><td>0</td><td>0',
-                      'language-classes</td><td>149</td><td>112</td><td>1</td><td>36</td><td>0',
-                      'zend-types</td><td>148</td><td>145</td><td>3</td><td>0</td><td>0',
-                      'zend-invocation</td><td>148</td><td>99</td><td>2</td><td>47</td><td>0',
+                      'stdlib</td><td>56</td><td>54</td><td>2</td><td>0</td><td>0</td><td>0',
+                      'language-classes</td><td>149</td><td>112</td><td>1</td><td>0</td><td>36</td><td>0',
+                      'zend-types</td><td>148</td><td>145</td><td>3</td><td>0</td><td>0</td><td>0',
+                      'zend-invocation</td><td>148</td><td>99</td><td>2</td><td>0</td><td>47</td><td>0',
                       'zend-invocation-expectation_only-1.phpt', 'property-hooks-harness_error-57.phpt',
                       'zend-enums-harness_error-20.phpt', 'reflection-members-expectation_only-3.phpt',
-                      'reflection-symbols</td><td>103</td><td>102</td><td>1</td><td>0</td><td>0',
+                      'reflection-symbols</td><td>103</td><td>102</td><td>1</td><td>0</td><td>0</td><td>0',
                       'phpc-8.4.29-linux-aarch64-v2', 'a' * 40, 'b' * 40):
             self.assertIn(label, census)
         self.assertNotIn('upstream-pass-0.phpt', census)
@@ -184,6 +184,18 @@ class Reports(unittest.TestCase):
             self.assertNotIn(label, census)
             self.assertIn(label, offline)
         self.assertLess(len(page.encode()), 1_000_000)
+
+    def test_census_separates_upstream_xfail_from_matches_and_incomplete_runs(self):
+        rows = [dict(test='ext/spl/tests/gh10519.phpt', selection='spl', outcome='xfail',
+                     unexpected=False, run='PASS', vm='PASS', embedded='PASS'),
+                dict(test='ext/spl/tests/other.phpt', selection='spl', outcome='pass',
+                     unexpected=False, run='PASS', vm='PASS', embedded='PASS')]
+        self.census(rows, 1, 1)
+        page = render('compatibility', self.root, 'success')
+        for label in ('<th>Upstream XFAIL</th><th>Incomplete</th>',
+                      'spl</td><td>2</td><td>1</td><td>0</td><td>1</td><td>0</td><td>0',
+                      'Exceptions and regressions (1)', 'gh10519.phpt</td><td>spl</td><td>xfail'):
+            self.assertIn(label, page)
 
     def test_census_escapes_results_and_omits_raw_diagnostics(self):
         row = dict(test='Zend/<tag>.phpt', selection='<group>', outcome='harness_error',

@@ -129,7 +129,8 @@ def validate_row(path, row):
     modes = tuple(row[m] for m in evidence.MODES)
     passed = modes == ("PASS", "PASS", "PASS")
     require((modes == (None,) * 3 or all(m in ("PASS", "FAIL") for m in modes))
-            and passed == (row["outcome"] == "pass"), "invalid mode evidence")
+            and passed == (row["outcome"] in ("pass", "xfail"))
+            and (row["outcome"] != "xfail" or path in evidence.XFAILS), "invalid mode evidence")
     if passed:
         require(not row["unexpected"], "unexpected strict pass")
     elif not row["unexpected"]:
