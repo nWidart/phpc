@@ -5,8 +5,11 @@ sanitized baseline counts. Never checks out files, invokes PHP, runs a PHPT
 section or changes a score. The output is a plan: only imported reports
 change the census. `bound` lines follow from certified evidence and the
 census rules. `reported` lines also trust local results that await
-registration. `scenario` and `static-unlock` lines depend on static tiers and
-heuristics, which can be wrong in either direction.
+registration. `calibration` lines are measured: how certified paths of each
+static class fared. `scenario`, `static-unlock`, `batch` and `plan` lines
+depend on static tiers and heuristics, which can be wrong in either
+direction. Their estimates apply certified pass rates to unreviewed
+candidates and are never evidence.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -25,13 +28,24 @@ import candidates  # noqa: E402
 import evidence  # noqa: E402
 import inventory  # noqa: E402
 import phpt  # noqa: E402
+import scopes  # noqa: E402
 
 VERSION = "8.4.29"
 BASELINE = HERE / "baseline.json"
 SHARDS = COMPAT / "shards"
 BATCH = 160  # most cases one assigned scope review may pin
-OUTCOMES = ("pass", "expectation_only", "harness_error")
+TARGET = 10860  # 50% of the release: the next strict coverage milestone
+# Every certified outcome except a pass is partitioned by its reviewed evidence.
+OUTCOMES = evidence.OUTCOMES
 REPORTED = ("pass", "expectation_only", "compile_diagnostic", "unsupported")
+# Evidence groups whose stock PHP run is a compile-time rejection. Census
+# scoring never credits them: no VM program can run.
+REJECTION_GROUPS = ("compile-rejection", "compile-refusal", "matching-rejection")
+# Outcomes the census rules never credit as strict passes, whatever the build.
+NO_CREDIT = ("xfail", "diagnostic_only")
+# Review flags that need a driver or environment change before a batch can
+# rely on them. Proposed batches take only ready and other review candidates.
+DEFERRED = ("network", "process", "stdio", "filesystem")
 
 # Blocker categories from cheapest to most expensive to remove. A blocked
 # candidate belongs to the most expensive category among its reasons, so the
@@ -114,6 +128,19 @@ def compile_signal(data):
 
 
 SHA256 = re.compile(r"[0-9a-f]{64}")
+REVISION = re.compile(r"[0-9a-f]{40}")
+
+
+def registry_digest(manifests):
+    """Fingerprint of selection names and manifest hashes, as `input registry` prints it."""
+    text = "".join(f"{name} {digest}\n" for name, digest in sorted(manifests.items()))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def calibration_key(case):
+    """Static class used to compare certified outcomes with unmeasured candidates."""
+    key = case.tier if case.tier != "review" else f"review:{environment(case.reasons)}"
+    return key + (":signal" if case.signal else "")
 
 
 def load_baseline(path=BASELINE):
@@ -122,25 +149,42 @@ def load_baseline(path=BASELINE):
     counts = certificate["counts"]
     rows = certificate["selections"]
     evidence.require(baseline["version"] == VERSION
+                     and counts.keys() == {*OUTCOMES, "unmeasured"}
                      and sum(counts.values()) == baseline["total"]
                      and counts["unmeasured"] == baseline["total"] - certificate["paths"],
                      "baseline counts must partition the release")
+    evidence.require(REVISION.fullmatch(certificate["revision"])
+                     and SHA256.fullmatch(certificate["registry"])
+                     and certificate["registry"] == registry_digest(
+                         {name: row["sha256"] for name, row in rows.items()}),
+                     "baseline must name its revision and the registry it certified")
     for name, row in rows.items():
-        evidence.require(SHA256.fullmatch(row["sha256"])
-                         and row["paths"] == sum(row[key] for key in OUTCOMES),
+        outcomes = row.keys() - {"sha256", "paths"}
+        evidence.require(SHA256.fullmatch(row["sha256"]) and outcomes <= set(OUTCOMES)
+                         and all(row[key] > 0 for key in outcomes)
+                         and row["paths"] == sum(row[key] for key in outcomes),
                          f"baseline row for {name} must name its manifest and sum to its paths")
     # Rows count distinct paths: stdlib omits the eight it shares with upstream.
     for key, total in (("paths", certificate["paths"]),
                        *((outcome, counts[outcome]) for outcome in OUTCOMES)):
-        evidence.require(sum(row[key] for row in rows.values()) == total,
+        evidence.require(sum(row.get(key, 0) for row in rows.values()) == total,
                          f"baseline rows must sum to the certificate {key}")
-    for outcome, groups in certificate["evidence"].items():
-        evidence.require(sum(groups.values()) == counts[outcome],
+    groups = certificate["evidence"]
+    evidence.require(groups.keys() == {key for key in OUTCOMES if key != "pass" and counts[key]},
+                     "baseline evidence must cover every non-passing outcome")
+    for outcome, group in groups.items():
+        evidence.require(sum(group.values()) == counts[outcome] and all(group.values()),
                          f"baseline evidence must partition {outcome}")
     signal = certificate["compile_signal"]
-    evidence.require(signal["flagged_harness_error"] + signal["unflagged_harness_error"]
-                     == counts["harness_error"] and signal["flagged_harness_error"] <= signal["flagged"],
-                     "compile signal calibration must cover every harness error")
+    rejections = sum(group.get(name, 0) for group in groups.values() for name in REJECTION_GROUPS)
+    evidence.require(signal["flagged_rejection"] + signal["unflagged_rejection"] == rejections
+                     and signal["flagged_rejection"] <= signal["flagged"],
+                     "compile signal calibration must cover every compile rejection")
+    calibration = certificate["calibration"]
+    evidence.require(sum(row["paths"] for row in calibration.values()) == certificate["paths"]
+                     and sum(row["pass"] for row in calibration.values()) == counts["pass"]
+                     and all(0 <= row["pass"] <= row["paths"] for row in calibration.values()),
+                     "calibration must partition the certified paths and passes")
     for name, row in baseline["reported"].items():
         evidence.require(SHA256.fullmatch(row["sha256"])
                          and row["paths"] == sum(row[key] for key in REPORTED),
@@ -174,16 +218,13 @@ def pending_manifests(pins, registered):
 
 
 def collect(repo):
+    """Return the pins, the registry, pending manifests and a static Case for every path."""
     pins = inventory.inventory(repo, VERSION)
     registered = {name: set(evidence.reviewed(name, VERSION, pins)) for name in evidence.SELECTIONS}
     pending = pending_manifests(pins, registered)
-    claimed = set().union(*registered.values(), *(manifest.paths for manifest in pending.values()))
-    cases, signals = [], {}
-    for path, data in candidates.blobs(repo, pins, sorted(pins)):
-        signals[path] = compile_signal(data)
-        if path not in claimed:
-            cases.append(Case(path, *candidates.classify(path, data), signals[path]))
-    return pins, registered, pending, cases, signals
+    static = {path: Case(path, *candidates.classify(path, data), compile_signal(data))
+              for path, data in candidates.blobs(repo, pins, sorted(pins))}
+    return pins, registered, pending, static
 
 
 def ratio(part, whole):
@@ -193,10 +234,9 @@ def ratio(part, whole):
 def inputs(baseline, registered, pending, reported):
     """Lines that identify every input besides php-src and the analysis code."""
     canonical = json.dumps(baseline, sort_keys=True, separators=(",", ":")).encode()
-    registry = "".join(f"{name} {evidence.SELECTIONS[name].sha256}\n" for name in sorted(registered))
+    registry = registry_digest({name: evidence.SELECTIONS[name].sha256 for name in registered})
     lines = [f"input baseline sha256 {hashlib.sha256(canonical).hexdigest()}\n",
-             f"input registry selections {len(registered)} "
-             f"sha256 {hashlib.sha256(registry.encode()).hexdigest()}\n"]
+             f"input registry selections {len(registered)} sha256 {registry}\n"]
     lines += [f"input pending {name} paths {len(manifest.paths)} sha256 {manifest.sha256} "
               f"reported {'yes' if name in reported else 'no'}\n"
               for name, manifest in sorted(pending.items())]
@@ -205,10 +245,63 @@ def inputs(baseline, registered, pending, reported):
 
 
 def estimate(flagged, calibration):
-    return round(flagged * calibration["flagged_harness_error"] / calibration["flagged"])
+    return round(flagged * calibration["flagged_rejection"] / calibration["flagged"])
 
 
-def analyze(total, baseline, registered, pending, cases, signals):
+def tier_rates(calibration):
+    """Certified pass counts pooled by tier and signal: (passes, paths) per pooled key."""
+    pooled = defaultdict(lambda: [0, 0])
+    for key, row in calibration.items():
+        tier, signal = key.split(":")[0], key.endswith(":signal")
+        pooled[tier, signal][0] += row["pass"]
+        pooled[tier, signal][1] += row["paths"]
+    return pooled
+
+
+def expected(cases, pooled):
+    """Strict passes the cases would give at the certified pass rate of their tier."""
+    total = 0
+    for case in cases:
+        passes, paths = pooled.get((case.tier, case.signal), (0, 0))
+        total += passes / paths if paths else 0
+    return int(total)
+
+
+def eligible(case):
+    """A candidate a further scope batch could take without driver or environment work."""
+    return not case.signal and (case.tier == "ready" or case.tier == "review"
+                                and environment(case.reasons) not in DEFERRED)
+
+
+ORDER = ("ready", "sections", "memory", "random", "clock", "include")
+
+
+def batch_order(case):
+    return ORDER.index("ready" if case.tier == "ready" else environment(case.reasons)), case.path
+
+
+def batches(cases, registered):
+    """Disjoint proposals of at most BATCH eligible candidates per scope, in scope order.
+
+    Each scope's pool is disjoint from every other, so the proposals are too.
+    A name is only a suggestion: scopes.owner() must map it before the census
+    can register it.
+    """
+    owned = Counter(scopes.owner(name) for name in registered)
+    pools = defaultdict(list)
+    for case in sorted(filter(eligible, cases), key=batch_order):
+        pools[candidates.scope_of(case.path)].append(case)
+    proposals = []
+    for scope in candidates.SCOPES:
+        pool, number = pools[scope.name], owned[scope.name]
+        for start in range(0, len(pool), BATCH):
+            number += 1
+            name = scope.name if number == 1 else f"{scope.name}-{number}"
+            proposals.append((name, scope.name, pool[start:start + BATCH]))
+    return proposals
+
+
+def analyze(total, baseline, registered, pending, static):
     """Return output lines. Every release path lands in exactly one `path` line."""
     certificate = baseline["certificate"]
     rows = certificate["selections"]
@@ -218,21 +311,28 @@ def analyze(total, baseline, registered, pending, cases, signals):
                          f"certified manifest for {name} is missing or changed")
     certified = set().union(*(registered[name] for name in rows))
     evidence.require(len(certified) == certificate["paths"], "baseline paths differ from registry")
+    calibration = certificate["calibration"]
+    classes = Counter(calibration_key(static[path]) for path in certified)
+    evidence.require(classes == {key: row["paths"] for key, row in calibration.items()},
+                     "baseline calibration differs from the static classes of certified paths")
     uncertified = set().union(*registered.values()) - certified
+    claimed = certified | uncertified | set().union(*(m.paths for m in pending.values()))
+    cases = [case for path, case in sorted(static.items()) if path not in claimed]
     # A reported result applies only to the byte-identical manifest it measured.
     reported = {name: row for name, row in baseline["reported"].items()
                 if name in pending and pending[name].sha256 == row["sha256"]}
     unreported = sum(len(manifest.paths) for name, manifest in pending.items() if name not in reported)
     counts = certificate["counts"]
+    groups = certificate["evidence"]
     out = [f"php-{VERSION} {inventory.RELEASES[VERSION][0]} paths {total}\n",
            f"certificate {certificate['platform']} {certificate['revision']} registry "
            f"{certificate['registry']} selections {len(rows)} paths {len(certified)}\n",
            *inputs(baseline, registered, pending, reported)]
 
     paths = [("strict-pass", counts["pass"])]
-    for outcome in ("expectation_only", "harness_error"):
+    for outcome in OUTCOMES[1:]:
         paths += [(f"certified-{outcome.replace('_', '-')}:{group}", count)
-                  for group, count in certificate["evidence"][outcome].items()]
+                  for group, count in groups.get(outcome, {}).items()]
     paths.append(("registered-uncertified", len(uncertified)))
     reported_total = Counter()
     for row in reported.values():
@@ -249,34 +349,44 @@ def analyze(total, baseline, registered, pending, cases, signals):
     out += [f"path {name} {count} {ratio(count, total)}\n" for name, count in paths]
 
     # Census scoring never credits a compile-time rejection: no VM program runs.
-    rejections = counts["harness_error"] - certificate["evidence"]["harness_error"]["halt-compiler-payload"]
-    bound = total - rejections
+    # It never credits an upstream XFAIL or an unseeded diagnostic either.
+    rejections = sum(group.get(name, 0) for group in groups.values() for name in REJECTION_GROUPS)
+    no_credit = sum(counts[outcome] for outcome in NO_CREDIT)
+    bound = total - rejections - no_credit
     out += [f"bound strict-now {counts['pass']} {ratio(counts['pass'], total)}\n",
             f"bound certified-compile-rejections {rejections}\n",
+            f"bound certified-no-credit {no_credit}\n",
             f"bound strict-max {bound} {ratio(bound, total)}\n"]
     local = bound - reported_total["compile_diagnostic"] - reported_total["unsupported"]
     out += [f"reported compile-rejections {reported_total['compile_diagnostic']}\n",
             f"reported driver-refusals {reported_total['unsupported']}\n",
             f"reported strict-max {local} {ratio(local, total)}\n"]
 
-    calibration = certificate["compile_signal"]
+    signal = certificate["compile_signal"]
     platform = [case for case in blocked if primary(case.reasons) == "platform"]
     open_flags = sum(case.signal for case in cases if case.tier != "blocked")
     all_flags = sum(case.signal for case in cases)
     other_flags = sum(case.signal for case in cases if case not in platform)
     scenarios = [
         ("static-blocked-stay", local - len(blocked)),
-        ("static-blocked-stay-and-signal", local - len(blocked) - estimate(open_flags, calibration)),
-        ("signal", local - estimate(all_flags, calibration)),
-        ("signal-without-platform", local - estimate(other_flags, calibration) - len(platform)),
+        ("static-blocked-stay-and-signal", local - len(blocked) - estimate(open_flags, signal)),
+        ("signal", local - estimate(all_flags, signal)),
+        ("signal-without-platform", local - estimate(other_flags, signal) - len(platform)),
     ]
-    out.append(f"scenario compile-signal certified {sum(signals[path] for path in certified)} "
-               f"baseline {calibration['flagged']} rejections {calibration['flagged_harness_error']} "
-               f"missed {calibration['unflagged_harness_error']}\n")
+    out.append(f"scenario compile-signal certified {sum(static[path].signal for path in certified)} "
+               f"baseline {signal['flagged']} rejections {signal['flagged_rejection']} "
+               f"missed {signal['unflagged_rejection']}\n")
     out.append(f"scenario compile-signal-unmeasured {all_flags} static-open {open_flags} "
-               f"expected-rejections {estimate(all_flags, calibration)} "
-               f"static-open-expected {estimate(open_flags, calibration)}\n")
+               f"expected-rejections {estimate(all_flags, signal)} "
+               f"static-open-expected {estimate(open_flags, signal)}\n")
     out += [f"scenario strict-max-if-{name} {count} {ratio(count, total)}\n" for name, count in scenarios]
+
+    # Measured: how certified paths of each static class fared. Reviewed
+    # selections took the easiest candidates first, so the rates flatter
+    # what remains.
+    for key, row in sorted(calibration.items()):
+        out.append(f"calibration {key} certified {row['paths']} pass {row['pass']} "
+                   f"{ratio(row['pass'], row['paths'])}\n")
 
     running = 0
     for name in CATEGORIES:
@@ -288,31 +398,67 @@ def analyze(total, baseline, registered, pending, cases, signals):
     for reason, count in sorted(sole.items(), key=lambda item: (-item[1], item[0])):
         out.append(f"static-unlock reason {reason} {category(reason)} sole {count}\n")
 
-    scoped, pinned = defaultdict(Counter), Counter()
+    pooled = tier_rates(calibration)
+    scoped, measured = defaultdict(Counter), Counter()
     for case in cases:
-        scoped[candidates.scope_of(case.path)][case.tier] += 1
-    for path in set(uncertified).union(*(manifest.paths for manifest in pending.values())):
-        pinned[candidates.scope_of(path)] += 1
+        scope = candidates.scope_of(case.path)
+        scoped[scope][case.tier] += 1
+        scoped[scope]["signal"] += case.signal and case.tier != "blocked"
+        scoped[scope]["eligible"] += eligible(case)
+    for path in claimed:
+        measured[candidates.scope_of(path)] += 1
     for scope in candidates.SCOPES:
         tiers = scoped[scope.name]
-        open_ = tiers["ready"] + tiers["review"]
-        capacity = max(0, BATCH - pinned[scope.name])
-        out.append(f"scope {scope.name} pinned {pinned[scope.name]} ready {tiers['ready']} "
-                   f"review {tiers['review']} blocked {tiers['blocked']} "
-                   f"residual {max(0, open_ - capacity)}\n")
+        out.append(f"scope {scope.name} measured {measured[scope.name]} ready {tiers['ready']} "
+                   f"review {tiers['review']} blocked {tiers['blocked']} signal {tiers['signal']} "
+                   f"eligible {tiers['eligible']}\n")
 
-    groups = defaultdict(Counter)
+    directories = defaultdict(Counter)
+    eligible_unscoped = defaultdict(list)
     for case in cases:
         if case.tier != "blocked" and candidates.scope_of(case.path) == "unscoped":
-            groups[group(case.path)][case.tier] += 1
-            groups[group(case.path)]["signal"] += case.signal
+            name = group(case.path)
+            directories[name][case.tier] += 1
+            directories[name]["signal"] += case.signal
             if case.tier == "review":
-                groups[group(case.path)][environment(case.reasons)] += 1
-    for name, tiers in sorted(groups.items(), key=lambda item: (-item[1]["ready"] - item[1]["review"],
-                                                               item[0])):
+                directories[name][environment(case.reasons)] += 1
+            if eligible(case):
+                eligible_unscoped[name].append(case)
+    for name, tiers in sorted(directories.items(), key=lambda item: (-item[1]["ready"] - item[1]["review"],
+                                                                 item[0])):
         flags = " ".join(f"{flag} {tiers[flag]}" for flag in (*ENVIRONMENT, "sections") if tiers[flag])
         out.append(f"unscoped {name} ready {tiers['ready']} review {tiers['review']} "
-                   f"signal {tiers['signal']} {flags}".rstrip() + "\n")
+                   f"signal {tiers['signal']} {flags} eligible {len(eligible_unscoped[name])} "
+                   f"estimate {expected(eligible_unscoped[name], pooled)}\n")
+
+    # Static estimates, not measurements. Each batch still needs a full review.
+    needed = max(0, TARGET - counts["pass"])
+    out.append(f"plan target {TARGET} {ratio(TARGET, total)} strict-now {counts['pass']} needs {needed}\n")
+    # Measured paths that a compiler, driver or SDK change could turn into passes.
+    fixable = {outcome: counts[outcome] - sum(groups.get(outcome, {}).get(name, 0)
+                                              for name in REJECTION_GROUPS)
+               for outcome in OUTCOMES if outcome != "pass" and outcome not in NO_CREDIT}
+    out.append(f"plan certified-fixable {sum(fixable.values())} "
+               + " ".join(f"{key.replace('_', '-')} {value}" for key, value in fixable.items() if value)
+               + "\n")
+    proposals = batches(cases, registered)
+    proposed = set()
+    running = 0
+    for name, scope, members in proposals:
+        chosen = {case.path for case in members}
+        evidence.require(not chosen & proposed, f"overlapping proposal {name}")
+        proposed |= chosen
+        tiers = Counter(case.tier for case in members)
+        gain = expected(members, pooled)
+        running += gain
+        digest = hashlib.sha256("".join(f"{path}\n" for path in sorted(chosen)).encode()).hexdigest()
+        out.append(f"batch {name} scope {scope} paths {len(members)} ready {tiers['ready']} "
+                   f"review {tiers['review']} owner {'yes' if scopes.owner(name) == scope else 'no'} "
+                   f"estimate {gain} cumulative {running} sha256 {digest}\n")
+    unscoped_gain = sum(expected(members, pooled) for members in eligible_unscoped.values())
+    out.append(f"plan scope-batches {len(proposals)} paths {len(proposed)} estimate {running}\n")
+    out.append(f"plan unscoped-eligible paths {sum(map(len, eligible_unscoped.values()))} "
+               f"estimate {unscoped_gain}\n")
 
     suites = defaultdict(Counter)
     for path in certified | uncertified:
@@ -329,6 +475,14 @@ def analyze(total, baseline, registered, pending, cases, signals):
     return out
 
 
+def proposal(name, cases, registered):
+    """The sorted paths of one proposed batch, for review."""
+    for batch, _, members in batches(cases, registered):
+        if batch == name:
+            return sorted(case.path for case in members)
+    raise ValueError(f"no proposed batch {name}")
+
+
 def group(path):
     """Directory used to propose follow-up scopes for unscoped candidates."""
     parts = path.split("/")
@@ -340,11 +494,16 @@ def group(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path, help="trusted local php-src repository with the tag")
+    parser.add_argument("--batch", metavar="NAME", help="list the paths of one proposed batch")
     args = parser.parse_args()
     try:
         baseline = load_baseline()
-        pins, registered, pending, cases, signals = collect(args.repo)
-        lines = analyze(len(pins), baseline, registered, pending, cases, signals)
+        pins, registered, pending, static = collect(args.repo)
+        lines = analyze(len(pins), baseline, registered, pending, static)
+        if args.batch:
+            claimed = set().union(*registered.values(), *(m.paths for m in pending.values()))
+            cases = [case for path, case in sorted(static.items()) if path not in claimed]
+            lines = [f"{path}\n" for path in proposal(args.batch, cases, registered)]
         sys.stdout.write("".join(lines))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
