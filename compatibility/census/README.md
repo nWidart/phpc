@@ -478,10 +478,13 @@ Each batch keeps its original scope's first-match rule.
 | [core-extensions-2](../shards/core-extensions-2/README.md) | 160 | `core-extensions` |
 | Total | 1,507 | |
 
-No certified result covers the 72 selections yet. The
-[full Linux census](../ci/README.md#reproduce-the-release-census) must
-measure all of them on one compiler revision and SDK before any combined
-score. Only rows where run, VM and embedded all match stock earn credit.
+The [full Linux census](https://github.com/nWidart/phpc/actions/runs/50618305534)
+certified **8,731 strict matches out of 21,720 PHP 8.4.29 tests (40.198%)**
+across all 72 selections at revision `689127725e18514f96c1ed70bf07851709516e98`
+with SDK `phpc-8.4.29-linux-aarch64-v2`. Only rows where run, VM and
+embedded all match stock output and exit status earn credit. See the
+[verification paths](reachability/README.md) and
+[reproduction steps](../ci/README.md#reproduce-the-release-census).
 
 The batches keep every reviewed exception, each with zero credit and
 accepted only with its exact Linux evidence:

@@ -164,6 +164,13 @@ Before the 19 scope selections were registered, the 30% target needed 1,634 stri
 the [frozen macOS snapshot](../README.md#sixty-report-snapshot) 2,654 of them
 passed strictly. Only the Linux census can certify the result.
 
+The Linux certificate of all 72 selections at
+`689127725e18514f96c1ed70bf07851709516e98` has 8,731 strict matches. The
+50% milestone needs 2,129 more. The
+[reachability plan](../reachability/README.md#plan-to-10860-strict-matches)
+proposes disjoint batches from the remaining pools and lists the scope rule
+changes they need. Its yields are static estimates, not measurements.
+
 ### Deferred families
 
 The unscoped remainder holds whole families that need another runtime,
