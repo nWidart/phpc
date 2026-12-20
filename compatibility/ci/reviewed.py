@@ -483,13 +483,21 @@ def public_census(repo, revision, reports):
 def stage_cases(repo, dest):
     pins = evidence.inventory(repo, VERSION)
     manifests = evidence.reviewed_manifests(VERSION, pins, evidence.SELECTIONS)
-    # Copy only registered, self-contained files. Never expose the checkout,
-    # credentials or a writable host directory to the test process.
-    for name, digest in {k: v for group in manifests.values() for k, v in group.items()}.items():
+    # Copy only registered PHPTs and their reviewed external sources. Never
+    # expose the checkout, credentials or a writable host directory to the test process.
+    cases = {k: v for group in manifests.values() for k, v in group.items()}
+    files = dict(cases)
+    for name in cases.keys() & evidence.EXTERNAL_SOURCES.keys():
+        external = evidence.external_source(name)
+        require(cases[name] == external.phpt_sha256
+                and evidence.release_digest(repo, VERSION, external.path) == external.sha256,
+                f"external source differs from release: {external.path}")
+        files[external.path] = external.sha256
+    for name, digest in files.items():
         source = repo / name
         require(source.resolve(strict=True) == source and source.is_file(), f"unsafe path: {name}")
         data = source.read_bytes()
-        require(hashlib.sha256(data).hexdigest() == digest, f"changed PHPT: {name}")
+        require(hashlib.sha256(data).hexdigest() == digest, f"changed PHPT or source: {name}")
         target = dest / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

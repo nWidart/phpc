@@ -113,7 +113,10 @@ python3 -B compatibility/ci/reviewed.py "$out/php-src" "$(git rev-parse HEAD)" "
 ~~~
 
 The [single-host runner](reviewed.py) verifies the tag, complete inventory, registered
-manifests and staged test bytes. It runs only the registered selections with
+manifests and staged test bytes. It stages a `FILE_EXTERNAL` source only for a
+[reviewed entry](../census/README.md#register-a-reviewed-selection), after
+checking both the release blob and the checkout bytes against its pinned hash.
+It runs only the registered selections with
 the full SDK baseline in run, VM and embedded modes. Two selections can run
 concurrently. The runner queues larger selections first by path count, using
 registration order to break ties. The importer always reads reports in

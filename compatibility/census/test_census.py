@@ -3,6 +3,7 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -54,6 +55,29 @@ class InventoryTests(unittest.TestCase):
                 pins["tests/other.phpt"] = pins.pop("tests/256.phpt")
                 with self.assertRaisesRegex(ValueError, "frozen"):
                     inventory.inventory(".", VERSION)
+
+    def test_release_digest_reads_one_regular_blob(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def git(*args):
+                return subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t",
+                                       *args], check=True, capture_output=True).stdout
+            git("init", "-q")
+            (repo / "Zend/tests").mkdir(parents=True)
+            (repo / "Zend/tests/a.inc").write_bytes(b"<?php")
+            (repo / "Zend/tests/link.inc").symlink_to("a.inc")
+            git("add", "-A")
+            git("commit", "-qm", "x")
+            commit = git("rev-parse", "HEAD").decode().strip()
+            (repo / "Zend/tests/a.inc").write_bytes(b"edited")
+            with patch.dict(inventory.RELEASES, {VERSION: (commit, 1)}):
+                self.assertEqual(inventory.release_digest(tmp, VERSION, "Zend/tests/a.inc"),
+                                 hashlib.sha256(b"<?php").hexdigest())
+                for bad in ("Zend/tests", "Zend/tests/missing.inc", "Zend/tests/link.inc",
+                            "Zend/tests/*.inc", "Zend/tests/../tests/a.inc", "/Zend/tests/a.inc",
+                            "Zend//tests/a.inc", "Zend/tests/a.inc\n"):
+                    with self.subTest(path=bad), self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                        inventory.release_digest(tmp, VERSION, bad)
 
     def test_frozen_release_totals(self):
         for version, (commit, count) in inventory.RELEASES.items():
@@ -108,6 +132,64 @@ class RegisteredSelectionTests(unittest.TestCase):
     def test_registered_manifests_are_pinned_and_disjoint(self):
         self.assertEqual(set(self.manifests), set(evidence.SELECTIONS))
         self.assertEqual(sum(map(len, self.manifests.values())) - len(self.pins), 8)
+
+    def test_reviewed_external_source_row(self):
+        path = "Zend/tests/php_tag_only.phpt"
+        external = evidence.external_source(path)
+        self.assertEqual(external.path, "Zend/tests/php_tag_only.inc")
+        self.assertEqual(external.sha256, hashlib.sha256(b"<?php").hexdigest())
+        row = dict(test=path, sha256=external.phpt_sha256, source_sha256=external.sha256,
+                   status="PASS", stock_exit=0, run="PASS", vm="PASS", embedded="PASS")
+        self.assertEqual(evidence.classify(row), "pass")
+        for bad in (dict(source_sha256="e" * 64), dict(sha256="e" * 64), dict(source_sha256=None)):
+            with self.subTest(edit=bad), self.assertRaisesRegex(ValueError, "external source"):
+                evidence.classify(dict(row, **bad))
+        missing = dict(row)
+        del missing["source_sha256"]
+        with self.assertRaisesRegex(ValueError, "external source"):
+            evidence.classify(missing)
+        # Unsupported or skipped runs still need the reviewed dependency.
+        with self.assertRaisesRegex(ValueError, "external source"):
+            evidence.classify(dict(test=path, sha256=external.phpt_sha256, status="UNSUPPORTED",
+                                   reason="missing or symlinked FILE_EXTERNAL"))
+        other = self.rows("stdlib")[0]
+        with self.assertRaisesRegex(ValueError, "unreviewed external source"):
+            evidence.classify(dict(other, source_sha256=external.sha256))
+        for unsafe in ("Zend/tests/../php_tag_only.inc", "Zend/php_tag_only.inc",
+                       "Zend/tests/sub/php_tag_only.inc", "Zend/tests/php_tag_only.txt"):
+            with self.subTest(path=unsafe), patch.dict(evidence.EXTERNAL_SOURCES, {
+                    path: external._replace(path=unsafe)}), self.assertRaisesRegex(ValueError, "unsafe"):
+                evidence.classify(row)
+
+    def test_import_binds_external_source_to_the_release(self):
+        rows = self.rows("stdlib")
+        path, digest = rows[0]["test"], rows[0]["sha256"]
+        source = "e" * 64
+        sibling = path.rpartition("/")[0] + "/source.inc"
+        rows[0]["source_sha256"] = source
+        trusted = {path: evidence.External(digest, sibling, source)}
+        with patch.dict(evidence.EXTERNAL_SOURCES, trusted, clear=True), \
+                patch.object(evidence, "release_digest", return_value=source) as release:
+            result = evidence.census(VERSION, ".", REVISION, {"stdlib": encode(report("stdlib", rows))})
+            self.assertEqual(result["counts"]["pass"], len(rows))
+            release.assert_called_once_with(".", VERSION, sibling)
+            release.return_value = "f" * 64
+            with self.assertRaisesRegex(ValueError, "differs from php-8.4.29"):
+                evidence.census(VERSION, ".", REVISION, {"stdlib": encode(report("stdlib", rows))})
+            release.return_value = source
+            for edit in (dict(source_sha256="f" * 64), dict(source_sha256=source.upper())):
+                bad = deepcopy(rows)
+                bad[0].update(edit)
+                with self.subTest(edit=edit), self.assertRaises(ValueError):
+                    evidence.census(VERSION, ".", REVISION, {"stdlib": encode(report("stdlib", bad))})
+            bad = deepcopy(rows)
+            del bad[0]["source_sha256"]
+            with self.assertRaisesRegex(ValueError, "missing or changed external source"):
+                evidence.census(VERSION, ".", REVISION, {"stdlib": encode(report("stdlib", bad))})
+            bad = deepcopy(rows)
+            bad[1]["source_sha256"] = source
+            with self.assertRaisesRegex(ValueError, "unreviewed external source"):
+                evidence.census(VERSION, ".", REVISION, {"stdlib": encode(report("stdlib", bad))})
 
     def test_reviewed_php_84_selections_require_complete_reports(self):
         policies = {
