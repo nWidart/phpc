@@ -341,6 +341,18 @@ without any path translation. DIFFER means at least one differs. Both count
 as VM failures because no compiled program ran. `pack_diagnostics` totals the
 two groups.
 
+`--transcript-digests` adds a `transcripts` object to each executed row,
+with a SHA-256 for `stock`, `run`, `vm` and `embedded`. Each hash covers the
+whole exit status, stdout and stderr, and binds them to the test file hash
+and the stage. The driver splits each stream on the exact bytes of the
+case's ephemeral staging directory and frames every piece with its length.
+Nothing else is normalized: `/__phpc__` stays as printed, and any other byte
+difference changes the hash. A stage that timed out, was killed, exceeded
+the output limit or never ran, such as `vm` after a failed pack, has no
+hash. The flag never changes a status or verdict. The
+[report check](ci/compare.py) requires a stock hash for every compared row
+and a hash for every passing mode. Raw output stays in the private run.
+
 ### Strict results and detailed verdicts
 
 The JSON `status`, `summary`, per-mode counts and process exit code retain

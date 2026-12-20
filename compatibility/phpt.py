@@ -444,6 +444,23 @@ def compare(stock, candidate, root, vm):
         raise Failure(", ".join(differences))
 
 
+def transcript_digest(outcome, base, test_sha256, stage):
+    """Hash one complete transcript, binding it to the test file and stage.
+
+    Only the exact bytes of the ephemeral staging directory are replaced:
+    each stream is split on them and every piece is framed with its length.
+    Nothing else is normalized, so any other byte difference changes the hash.
+    """
+    code, stdout, stderr = outcome
+    marker = os.fsencode(base)
+    frame = [b"phpt-transcript-v1", test_sha256.encode(), stage.encode(), b"%d" % code]
+    for stream in (stdout, stderr):
+        parts = stream.split(marker)
+        frame.append(b"%d" % len(parts))
+        frame.extend(parts)
+    return hashlib.sha256(b"".join(b"%d:" % len(part) + part for part in frame)).hexdigest()
+
+
 def check_transcript(sections, outcome, root, timeout):
     # PHP's CLI transcript uses stderr only when stdout is empty.
     code, stdout, stderr = outcome
@@ -524,6 +541,11 @@ def run_case(path, options, extensions, result, observations=None):
                 # Do not publish raw streams or use the audit to change PASS.
                 if observations is not None:
                     observations[stage] = outcome
+                if getattr(options, "transcript_digests", False):
+                    # Record before comparison so a failure keeps its evidence.
+                    mode = "vm" if stage == "exec" else stage
+                    result.setdefault("transcripts", {})[mode] = transcript_digest(
+                        outcome, base, result["sha256"], mode)
                 if reference is None:
                     try:
                         check_transcript(sections, outcome, root, timeout)
@@ -732,6 +754,8 @@ def main():
                         help="select the embedded extension set and include PHPT EXTENSIONS")
     parser.add_argument("--jobs", type=int, default=1, help="concurrent tests (default 1)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per subprocess")
+    parser.add_argument("--transcript-digests", action="store_true",
+                        help="record a SHA-256 of each complete stock and mode transcript")
     parser.add_argument("--progress", action="store_true", help="print progress every 250 cases to stderr")
     parser.add_argument("--json", action="store_true", help="write one JSON report to stdout")
     parser.add_argument("--php-src", type=Path, help="trusted local checkout, select files or use --language")
@@ -825,6 +849,8 @@ def main():
         report["resource_heavy"] = True
     if options.runtime_includes:
         report["runtime_includes"] = True
+    if options.transcript_digests:
+        report["transcript_digests"] = True
     if not options.json:
         mode = "local" if options.local else "files" if options.files else "relocatable"
         print(f"PHP {version} ({php}) | {options.phpc} | {options.root} | VM {mode}", flush=True)

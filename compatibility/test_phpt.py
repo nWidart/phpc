@@ -14,6 +14,9 @@ from unittest.mock import patch
 
 import phpt
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "ci"))
+from compare import validate  # noqa: E402
+
 
 CASE = """--TEST--
 Control
@@ -758,6 +761,45 @@ for fd in (1, 2):
         phpt.check_expectation(sections, b"answer=%Q", self.root, 3)
         with self.assertRaises(phpt.ExpectationMismatch):
             phpt.check_expectation(sections, b"answer=42", self.root, 3)
+
+    def test_transcript_digests_cover_complete_streams_and_failed_modes(self):
+        path = CASE.replace("exit(17)", 'echo __FILE__, "\\n"; exit(17)').replace("answer=%d", "answer=%d\n%s")
+        cases = {"path.phpt": path, "status.phpt": CASE, "broken.phpt": CASE, "timeout.phpt": CASE}
+        _, plain = self.suite(cases, 1, "--timeout", "3")
+        self.assertFalse(any("transcripts" in row for row in plain.values()))
+        runs = []
+        for _ in range(2):
+            proc = self.cli("--transcript-digests", "--timeout", "3", *cases)
+            report = json.loads(proc.stdout)
+            self.assertIs(report["transcript_digests"], True)
+            runs.append(validate(report))
+        first, second = runs
+        # Each run stages under a new random directory. Only that root is replaced.
+        self.assertEqual({n: r["transcripts"] for n, r in first.items()},
+                         {n: r["transcripts"] for n, r in second.items()})
+        self.assertEqual(first["path.phpt"]["vm"], "FAIL")
+        self.assertEqual(set(first["path.phpt"]["transcripts"]), {"stock", "run", "vm"})
+        self.assertEqual(set(first["broken.phpt"]["transcripts"]), {"stock", "run"})
+        self.assertEqual(set(first["timeout.phpt"]["transcripts"]), {"stock", "vm"})
+        status = first["status.phpt"]
+        self.assertEqual(status["transcripts"]["vm"], phpt.transcript_digest(
+            (0, b"answer=42\n", b""), "/unrelated", status["sha256"], "vm"))
+        self.assertNotEqual(status["transcripts"]["vm"], status["transcripts"]["stock"])
+
+    def test_transcript_digest_framing_and_exact_root(self):
+        def digest(outcome, base="/tmp/phpt-x", stage="vm"):
+            return phpt.transcript_digest(outcome, base, "a" * 64, stage)
+
+        same = digest((0, b"/tmp/phpt-x/f.php\n", b""))
+        self.assertEqual(same, digest((0, b"/var/phpt-y/f.php\n", b""), "/var/phpt-y"))
+        for other in [digest((0, b"/tmp/phpt-x/f.php", b"")), digest((0, b"/tmp/phpt-xy/f.php\n", b"")),
+                      digest((0, b"/tmp/phpt-x/f.php\n", b""), stage="embedded"),
+                      digest((255, b"/tmp/phpt-x/f.php\n", b"")),
+                      digest((0, b"/tmp/phpt-x/f.php", b"\n")),
+                      digest((0, b"/tmp/phpt-x/f.php\n", b""), "/tmp/phpt-y")]:
+            self.assertNotEqual(same, other)
+        self.assertNotEqual(phpt.transcript_digest((0, b"", b""), "/r", "b" * 64, "vm"),
+                            digest((0, b"", b""), "/r"))
 
     def test_only_exact_vm_roots_are_mapped(self):
         def check(want, got, vm=True):

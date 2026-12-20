@@ -327,3 +327,90 @@ PY
 Check the counts even on exit 0, which permits skips and unsupported cases.
 Exit 1 indicates failures or no passes. Exit 2 indicates a selection,
 argument or preflight error.
+
+## Complete transcripts for the script reads
+
+**All 20 script-read cases still fail, and each failure now has complete
+evidence.** A second offline run of only these 20 tests recorded a SHA-256
+for each whole stock, `phpc run`, VM and embedded transcript. Every row
+kept the outcome from the frozen run: stock exited 0, `run` passed, and VM
+and embedded failed. 18 targets exited 0 and failed their expectations;
+`017` and `get_resource_id` exited 255. No case passed or earned credit.
+The excerpts in the frozen report end inside the `fopen()` warning, so they
+cannot show what follows it. These hashes cover every byte.
+
+[`transcripts.py`](transcripts.py) pins the four hashes for each case and
+checks a private report without reading raw output or the first-difference
+excerpt. It accepts a row only in one of two shapes:
+
+- An ordinary strict pass in all three modes, so a genuine fix keeps its
+  credit.
+- The reviewed failure: the manifest's test hash, stock exit 0, `run`
+  passing, both targets failing without a pack diagnostic, a `FAIL`
+  verdict, and all four hashes equal to the pins. VM and embedded are
+  compared separately, even where their output is identical.
+
+Anything else fails the check, including a changed suffix after the same
+warning, another exit status, new stderr, a partial fix in one target, an
+`EXPECTATION_MATCH`, a missing hash or a report without
+`--transcript-digests`. The frozen report has no hashes, so the check
+rejects it. Each hash replaces only the exact ephemeral staging directory,
+as the [driver guide](../../README.md#reading-results) describes.
+
+The check classifies evidence. It changes no verdict, certificate or
+registry, and approves no exception. Registration and Linux validation
+remain separate.
+
+### Run
+
+The run on 2026-12-20 from 04:39:23 to 04:39:57 UTC used macOS 27.2.1
+arm64 and the same inputs as the frozen run: compiler revision
+`bca4c7776a4d53aad7eb1e2016a749a3db92c3ba` (binary SHA-256 `437f7660…1437`),
+the full `phpc-8.4.29-darwin-aarch64-v2` SDK with PHP 8.4.29 NTS
+(`libphpc.a` SHA-256 `6adb2da5…9692`, SDK metadata hash `5eb6cd4c…855b`),
+one job, nice 15, a 30-second timeout, no automatic extensions and no
+network. The driver was this change on `677bd06`. The host was shared,
+with a one-minute load average of 4.5 at the start and 3.7 at the end. The
+manifest, the 20 checkout files, the compiler and `libphpc.a` matched their
+hashes before and after the run. Every mode, verdict and expectation
+result matched the frozen report. The excerpts differ only where the
+longer staging path, which stock prints in its own warnings, moves the
+byte offset and window. The raw report stays private. This run makes no
+timing claims.
+
+### Limits
+
+- The run was performed once. The driver tests show that hashes do not
+  change with the staging directory, but this host did not repeat the
+  20 cases.
+- The pins hold for this macOS SDK only. Linux output, or another stock
+  build, will not match until it is reviewed and pinned separately.
+- A different staging path length that changes printed lengths, such as a
+  `string(N)` dump of a path, would change the hash. None of these 20 prints
+  one, and such a change fails closed.
+
+### Check the evidence
+
+Run from the repository root with Python 3.9+. The tests use synthetic
+transcripts only.
+
+~~~sh
+python3 -B compatibility/shards/zend-direct-f-z-2/test_transcripts.py
+python3 -B compatibility/shards/zend-direct-f-z-2/transcripts.py "$PRIVATE/transcripts.json"
+~~~
+
+To reproduce the report, follow the frozen protocol above with these
+changes. Select only the 20 pinned paths, add `--transcript-digests` and
+write to a new private file:
+
+~~~sh
+set -- $(python3 -B -c 'import sys; sys.path.insert(0, "compatibility/shards/zend-direct-f-z-2")
+from transcripts import PINS; print(*PINS)')
+test "$#" -eq 20
+sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  python3 -B compatibility/phpt.py --php-src "$PHP_SRC" --phpc "$PHPC" \
+  --baseline sdk --embedded --jobs 1 --timeout 30 --transcript-digests --json "$@" \
+  > "$PRIVATE/transcripts.json" || echo "Driver exit $?"
+~~~
+
+The driver exits 1 because all 20 cases fail.
