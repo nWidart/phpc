@@ -177,7 +177,7 @@ def batches(cases):
             yield "all" if embedded else "run-vm", paths
 
 
-def run(batch, paths, directory, revision, image):
+def run(batch, paths, directory, revision, image, extra=()):
     command = [
         "docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534",
@@ -190,6 +190,7 @@ def run(batch, paths, directory, revision, image):
     ]
     if batch != "run-vm":
         command.extend(["--baseline", "sdk", "--embedded"])
+    command.extend(extra)
     proc = subprocess.run([*command, *paths], stdout=subprocess.PIPE)
     require(proc.returncode in (0, 1), "driver failed")
     report = evidence.decode(proc.stdout)

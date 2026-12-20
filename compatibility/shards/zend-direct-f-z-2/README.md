@@ -423,3 +423,76 @@ sandbox-exec -p '(version 1)(allow default)(deny network*)' \
 ~~~
 
 The driver exits 1 because all 20 cases fail.
+
+## Linux probe
+
+The macOS pins above say nothing about Linux. [`probe.py`](probe.py) collects
+the same complete-transcript evidence on the Linux ARM64 runner that the
+[targeted check](../../ci/targeted.md#source-read-probe) uses. It runs only
+when the tested merge changes one of its inputs: a file in this directory
+other than Markdown, the driver (`compatibility/phpt.py`,
+`compatibility/match.php`), the report check (`compatibility/ci/compare.py`),
+`compatibility/ci/targeted.py`, the runtime overlay in `src/vfs.c`, the Linux
+SDK Dockerfile or `targeted.yml`. Shared compiler inputs do not trigger it,
+so most PRs skip it.
+
+The probe verifies the PHP 8.4.29 tag against the frozen inventory and
+requires each of the 20 files to match both the release and this shard's
+manifest. It stages only those 20 files and runs the driver once with
+`--baseline sdk --embedded --transcript-digests`, two jobs and a 45-second
+timeout, in the same network-disabled, read-only, unprivileged container as
+the targeted sample. It then checks the report with the shared
+[report check](../../ci/compare.py), the compiler revision, the
+`phpc-8.4.29-linux-aarch64-v2` SDK and a Linux arm64 runtime.
+
+It publishes `compatibility-php-source-read-probe/source-read-probe.json`.
+The file is built field by field and checked against a closed schema
+before upload:
+
+- `revision`, `scope` (the changed inputs), `manifest_sha256` and
+  `php_release` (tag and commit).
+- `identity`: compiler revision and binary SHA-256, SDK version with its
+  `libphpc.a`, registry and producer hashes, and stock PHP version, OS,
+  machine and binary hash.
+- `cases`: for each of the 20 paths in sorted order, the test hash, the
+  driver status and verdict, the three mode results, any pack diagnostic,
+  the four transcript digests, the exit codes and `macos_pin`, which says
+  for each stage whether the digest equals the macOS pin.
+- `counts`: cases, complete cases, statuses, mode results, digests equal
+  to the macOS pins, strict passes and `credited`, which is always 0.
+  `credit` is always `none`.
+
+Exit codes come from structured fields and the driver's exact
+`<mode> exit N (stock M)` and stream-difference forms. A mode that passed
+exited like stock. Any other form, or a stage without a digest, gives
+`null`. The file never contains the driver's reason, excerpts, paths, host
+names or other free text. A setup, driver or validation error writes
+`status: error` with a fixed `reason` code (`setup`, `driver` or
+`evidence`) and no cases. The raw message stays in the job log.
+
+`status: complete` means only that all 20 rows ran every stage and kept all
+four digests. It does not mean that PHP agreed: the per-case status still
+says FAIL for each failure. A missing digest or mode makes the run
+`incomplete`. An incomplete or failed probe fails the targeted job, which
+still uploads `targeted.json` first. A complete probe with 20 failures does
+not. The probe never runs [`transcripts.py`](transcripts.py), never treats
+equality with a macOS pin as acceptance and changes no sample, gate,
+certificate, registry or census rule. Pinning Linux digests needs a
+separate review of a real run.
+
+Check the probe offline. The tests use synthetic reports only and never
+start PHP, phpc or Docker:
+
+~~~sh
+python3 -B compatibility/shards/zend-direct-f-z-2/test_probe.py
+~~~
+
+To reproduce on a Linux ARM64 host, build the `phpc-census` image from a
+tested two-parent merge as the targeted guide describes, clone the
+`php-8.4.29` tag and run:
+
+~~~sh
+python3 -B compatibility/shards/zend-direct-f-z-2/probe.py scope "$(git rev-parse HEAD)"
+python3 -B compatibility/shards/zend-direct-f-z-2/probe.py run /path/to/php-src \
+  "$(git rev-parse HEAD)" /tmp/source-read-probe.json
+~~~
