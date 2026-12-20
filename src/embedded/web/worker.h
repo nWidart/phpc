@@ -238,13 +238,19 @@ static bool request_shutdown_functions(void)
     return true;
 }
 
-static zend_module_entry *session_module(void)
+static zend_module_entry *loaded_module(const char *name)
 {
-    return zend_hash_str_find_ptr(&module_registry, ZEND_STRL("session"));
+    return zend_hash_str_find_ptr(&module_registry, name, strlen(name));
 }
 
 static void reset_superglobals(void)
 {
+    // The filter extension keeps raw copies of the request input for
+    // filter_input(). sapi_activate() forgets them without freeing them, so
+    // release them as filter's request shutdown would.
+    zend_module_entry *filter = loaded_module("filter");
+    if (filter && filter->request_shutdown_func)
+        filter->request_shutdown_func(filter->type, filter->module_number);
     for (int i = 0; i < NUM_TRACK_VARS; ++i) {
         zval_ptr_dtor(&PG(http_globals)[i]);
         ZVAL_UNDEF(&PG(http_globals)[i]);
@@ -267,7 +273,7 @@ static bool finish_request(void)
         php_output_end_all();
     } zend_end_try();
     zend_unset_timeout();
-    zend_module_entry *session = session_module();
+    zend_module_entry *session = loaded_module("session");
     if (session && session->request_shutdown_func)
         session->request_shutdown_func(session->type, session->module_number);
     zend_try {
