@@ -142,6 +142,24 @@ class Evidence(unittest.TestCase):
                                                             embedded=(0, b"ok", b""))))
         self.assertEqual(check(report(rows), SYNTHETIC)[name], "pass")
 
+    def test_pass_with_a_pinned_failure_transcript_is_a_contradiction(self):
+        name = "Zend/tests/settype_string.phpt"
+        failing = digests(name, transcripts(name))
+        fixed = digests(name, dict(transcripts(name), vm=(0, b"ok", b""), embedded=(0, b"ok", b"")))
+        for stale in ((), ("vm",), ("embedded",), ("vm", "embedded")):
+            rows = [row(n) for n in PINS]
+            target = next(r for r in rows if r["test"] == name)
+            del target["expectations"], target["reason"]
+            observed = dict(fixed, **{stage: failing[stage] for stage in stale})
+            target.update(vm="PASS", embedded="PASS", status="PASS", verdict="PASS", transcripts=observed)
+            with self.subTest(stale=stale):
+                if stale:
+                    self.rejects(report(rows), f"{stale[0]} passed with the reviewed failure transcript")
+                else:
+                    self.assertEqual(check(report(rows), SYNTHETIC)[name], "pass")
+        target["transcripts"] = {k: v for k, v in fixed.items() if k != "run"}
+        self.rejects(report(rows), "invalid transcript digests")
+
     def test_report_identity(self):
         rows = [row(n) for n in PINS]
         self.rejects(report([{k: v for k, v in r.items() if k != "transcripts"} for r in rows],

@@ -111,7 +111,9 @@ stop the Linux gate. That is the correct result for now.
   strict. A reviewed table of these 20 paths could accept only the shape
   [`audit.py`](audit.py) checks: `run` passes, both targets fail with the
   same reason, the warning names the case's own entry under the staged root,
-  and the target exit matches the pin. The certificate would count them as
+  and the target exit matches the pin. That shape rests on excerpts, so
+  [complete transcripts](#complete-transcripts-for-the-script-reads) bind
+  each whole failure as well. The certificate would count them as
   failures, never as passes. This needs a new outcome in the certificate
   and the registry, which this audit does not add.
 - A runtime fix could give a compiled module a read-only handle without its
@@ -336,7 +338,8 @@ for each whole stock, `phpc run`, VM and embedded transcript. Every row
 kept the outcome from the frozen run: stock exited 0, `run` passed, and VM
 and embedded failed. 18 targets exited 0 and failed their expectations;
 `017` and `get_resource_id` exited 255. No case passed or earned credit.
-The excerpts in the frozen report end inside the `fopen()` warning, so they
+The [script read audit](#script-read-audit) checks the sources and the
+shape of the frozen excerpts, which end inside the `fopen()` warning and
 cannot show what follows it. These hashes cover every byte.
 
 [`transcripts.py`](transcripts.py) pins the four hashes for each case and
@@ -344,7 +347,9 @@ checks a private report without reading raw output or the first-difference
 excerpt. It accepts a row only in one of two shapes:
 
 - An ordinary strict pass in all three modes, so a genuine fix keeps its
-  credit.
+  credit. All four hashes must be present, and neither target hash may
+  equal its pinned failure. A pass that still shows a reviewed failure
+  transcript is a contradiction and fails the check.
 - The reviewed failure: the manifest's test hash, stock exit 0, `run`
   passing, both targets failing without a pack diagnostic, a `FAIL`
   verdict, and all four hashes equal to the pins. VM and embedded are
@@ -357,7 +362,11 @@ warning, another exit status, new stderr, a partial fix in one target, an
 rejects it. Each hash replaces only the exact ephemeral staging directory,
 as the [driver guide](../../README.md#reading-results) describes.
 
-The check classifies evidence. It changes no verdict, certificate or
+The hashes prove only that a transcript is, or is not, byte for byte the
+reviewed one, apart from the staging directory. They cannot prove that a
+target matched stock: targets print `/__phpc__` where stock prints the
+staging path, so their hashes differ even on a pass. That comparison stays
+with the driver's strict rules. The check classifies evidence. It changes no verdict, certificate or
 registry, and approves no exception. Registration and Linux validation
 remain separate.
 

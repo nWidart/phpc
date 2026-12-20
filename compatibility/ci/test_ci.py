@@ -293,13 +293,15 @@ class Comparisons(unittest.TestCase):
         validate(dict(report(failed), transcript_digests=True))
         unexecuted = case(status="FAIL", transcripts=dict(stock="1" * 64))
         validate(dict(report(unexecuted), transcript_digests=True))
+        for evidence in ([], {}, "1" * 64, dict(stock="x"), dict(stock=None), dict(stock="1" * 64, run="2" * 64)):
+            with self.subTest(evidence=evidence), self.assertRaisesRegex(ValueError, "without a stock comparison"):
+                validate(dict(report(case(status="FAIL", transcripts=evidence)), transcript_digests=True))
         for bad in (report(case(transcripts=digests)), dict(report(case()), transcript_digests=True),
                     dict(good, transcript_digests=False),
                     dict(report(case(transcripts=dict(digests, vm="x"))), transcript_digests=True),
                     dict(report(case(transcripts=dict(digests, embedded="4" * 64))), transcript_digests=True),
                     dict(report(case(transcripts={k: v for k, v in digests.items() if k != "vm"})),
                          transcript_digests=True),
-                    dict(report(case(status="FAIL", transcripts=digests)), transcript_digests=True),
                     dict(report(case(status="FAIL", stock_exit=0, run="PASS", vm="FAIL", reason="vm pack exit 255",
                                      pack_diagnostic="DIFFER", transcripts=digests)), transcript_digests=True)):
             with self.assertRaises(ValueError):

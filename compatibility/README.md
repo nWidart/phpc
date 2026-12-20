@@ -351,7 +351,8 @@ difference changes the hash. A stage that timed out, was killed, exceeded
 the output limit or never ran, such as `vm` after a failed pack, has no
 hash. The flag never changes a status or verdict. The
 [report check](ci/compare.py) requires a stock hash for every compared row
-and a hash for every passing mode. Raw output stays in the private run.
+and a hash for every passing mode. A row whose stock run failed its
+expectation may carry only a well-formed stock hash. Raw output stays in the private run.
 
 ### Strict results and detailed verdicts
 

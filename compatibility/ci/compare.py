@@ -119,8 +119,12 @@ def validate_transcripts(report, row, modes):
         require("transcripts" not in row, f"{name}: unexpected transcript digests")
         return
     if "stock_exit" not in row:
-        require("transcripts" not in row or set(row["transcripts"]) <= {"stock"},
-                f"{name}: transcript digests without a stock comparison")
+        # Stock ran but failed its expectation, so no mode ran after it.
+        if "transcripts" in row:
+            evidence = row["transcripts"]
+            require(isinstance(evidence, dict) and list(evidence) == ["stock"]
+                    and digest(evidence["stock"]),
+                    f"{name}: transcript digests without a stock comparison")
         return
     digests = row.get("transcripts")
     require(isinstance(digests, dict) and "stock" in digests

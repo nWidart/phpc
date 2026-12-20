@@ -165,15 +165,22 @@ def check(report, pins=PINS):
         row = rows[name]
         require(row["sha256"] == sources[name], f"{name}: test hash differs from the manifest")
         modes = tuple(row.get(mode) for mode in MODES)
+        observed = row.get("transcripts", {})
         if row["status"] == "PASS":
-            # A genuine fix keeps its ordinary strict pass.
+            # A genuine fix keeps its ordinary strict pass. The driver proved
+            # the match; a digest cannot, because targets print /__phpc__
+            # where stock prints the staging path. A digest can only expose a
+            # contradiction: a passing target that still printed the pinned
+            # failure transcript.
             require(modes == ("PASS",) * 3 and row["verdict"] == "PASS", f"{name}: inconsistent pass")
+            require(set(observed) == set(STAGES), f"{name}: incomplete transcript evidence")
+            for stage, pinned in zip(STAGES[2:], digests[2:]):
+                require(observed[stage] != pinned, f"{name}: {stage} passed with the reviewed failure transcript")
             outcomes[name] = "pass"
             continue
         require((row.get("stock_exit"), *modes, row["verdict"]) == (0, "PASS", "FAIL", "FAIL", "FAIL")
                 and "pack_diagnostic" not in row and "xfail" not in row,
                 f"{name}: unexpected modes or verdict")
-        observed = row.get("transcripts", {})
         require(set(observed) == set(STAGES), f"{name}: incomplete transcript evidence")
         # Check every stage on its own. Equal targets do not stand in for each other.
         for stage, expected in zip(STAGES, digests):
