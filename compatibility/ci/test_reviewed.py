@@ -249,15 +249,20 @@ class ReviewedTests(unittest.TestCase):
                         self.assertFalse(reviewed.accepted(dict(row, **change), "harness_error"))
 
     def test_unexecuted_cases_require_their_reviewed_reason(self):
+        linux = "phpc-8.4.29-linux-aarch64-v2"
         for path, (outcome, reason) in reviewed.UNEXECUTED.items():
             row = dict(test=path, **self.unexecuted(path))
             with self.subTest(path=path):
-                self.assertTrue(reviewed.accepted(row, outcome))
+                self.assertTrue(reviewed.accepted(row, outcome, linux))
+                # The #460 cases need the Linux SDK that reported them. The others do not.
+                bound = path in reviewed.LINUX_UNEXECUTED
+                self.assertEqual(reviewed.accepted(row, outcome), not bound)
+                self.assertEqual(reviewed.accepted(row, outcome, "phpc-8.4.29-darwin-aarch64-v2"), not bound)
                 other = "unsupported" if outcome == "skip" else "skip"
-                self.assertFalse(reviewed.accepted(row, other))
-                self.assertFalse(reviewed.accepted(dict(row, reason=reason + "!"), outcome))
-                self.assertFalse(reviewed.accepted(dict(row, test="other.phpt"), outcome))
-                self.assertFalse(reviewed.accepted(dict(row, run="PASS"), outcome))
+                self.assertFalse(reviewed.accepted(row, other, linux))
+                self.assertFalse(reviewed.accepted(dict(row, reason=reason + "!"), outcome, linux))
+                self.assertFalse(reviewed.accepted(dict(row, test="other.phpt"), outcome, linux))
+                self.assertFalse(reviewed.accepted(dict(row, run="PASS"), outcome, linux))
                 self.assertTrue(reviewed.accepted(dict(test=path), "pass"))
 
     def test_path_length_dumps_require_matching_target_previews(self):

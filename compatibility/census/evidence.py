@@ -490,7 +490,9 @@ EXPECTATION_SDK = KNOWN_FAILURE_SDK
 # Each prints the staged script path, or a value that contains it, with its
 # byte count: stock prints the staging path and both targets print the
 # shorter virtual /__phpc__ path. The staging directory always has the same
-# length and transcript_digest() splits it out, so these digests repeat.
+# length and transcript_digest() splits it out, so these digests should
+# repeat. Only #453 measured them: a second Linux run has yet to confirm it.
+# A digest that does not repeat leaves its row unexpected.
 # The macOS review in #450 reported the same outcome, exit and modes.
 #
 # A row that reproduces exactly these transcripts stays expectation_only:

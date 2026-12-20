@@ -148,12 +148,10 @@ publish the driver's `link_diagnostic`.
 
 The 23 pinned
 [expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
-also come from #453 and also stay `unexpected` here. The four reviewed
-skips and unsupported case are different: their acceptance needs only the
-exact reason, not the SDK. If the probe runs again, those four rows are no
-longer `unexpected`, so `matches_macos.unexpected` turns false for
-`dom-extra-2`, `standard-values-2` and `zend-features-n-z-2`. The probe
-code and its other outcomes do not change.
+also come from #453 and also stay `unexpected` here. So do the four
+reviewed skips and unsupported case: the census accepts them only on the
+Linux SDK. The probe's outcomes, unexpected counts and #450 comparison stay
+as frozen.
 
 ## Verify locally
 

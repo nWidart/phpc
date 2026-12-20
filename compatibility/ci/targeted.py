@@ -237,9 +237,10 @@ def check(report, batch, paths, cases, revision, identity):
         # Two-mode failures always fail this gate. Never infer embedded behavior.
         outcome = ("driver_failure" if not full and row["status"] == "FAIL"
                    else evidence.classify(row))
-        # Only a full batch with digests binds the SDK, so only there can a known
-        # failure, expectation-only comparison or refusal be accepted. It keeps its outcome and modes.
-        sdk = report["sdk"]["version"] if requested else None
+        # Only a full batch binds the checked Linux SDK. A known failure,
+        # expectation-only comparison or refusal also needs the digests that only
+        # a requesting batch records. It keeps its outcome and modes.
+        sdk = report["sdk"]["version"] if full else None
         results.append(dict(test=path, selection=cases[path]["selection"], outcome=outcome,
                             unexpected=not reviewed.accepted(row, outcome, sdk),
                             **{m: row.get(m) for m in evidence.MODES},

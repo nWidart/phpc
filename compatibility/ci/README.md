@@ -217,10 +217,11 @@ differences and 11 cases that never run:
 - [23 second-batch expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
   stay `expectation_only` with zero credit. The gate stops treating them as
   unexpected only when the stock exit status and all four complete
-  transcript digests equal the reviewed Linux pins. Five more stay
-  unexpected because their digests cannot repeat. Three second-batch skips
-  and one unsupported case join the unexecuted cases above with their exact
-  reasons. Their batches are not registered yet.
+  transcript digests equal the reviewed Linux pins. Only one Linux run has
+  measured them so far. Five more stay unexpected because their digests
+  cannot repeat. Three second-batch skips and one unsupported case join the
+  unexecuted cases above with their exact reasons, accepted only on the
+  Linux SDK. Their batches are not registered yet.
 
 All of these remain incomplete or failed comparisons with zero credit.
 The local macOS evidence predates #340, so it recorded both payload cases

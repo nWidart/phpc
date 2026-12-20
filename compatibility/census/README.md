@@ -339,7 +339,10 @@ Linux runner. Both targets print the shorter virtual `/__phpc__` path.
 `EXPECTATION_ONLY` in [evidence.py](evidence.py) pins 23 of them: the PHPT
 hash, the stock exit status and all four complete transcript digests from
 #453. The staging directory always has the same length, and the digest
-splits out its exact bytes, so these digests repeat across runs. Only
+splits out its exact bytes, so these digests should repeat across runs.
+Only #453 measured these paths. A second Linux run has yet to confirm the
+pins. Until then, a digest that does not repeat keeps its row unexpected,
+which fails closed. Only
 `phpc-8.4.29-linux-aarch64-v2` qualifies. A pinned row keeps the
 `expectation_only` outcome, its failed VM and embedded modes and its place
 in the tested denominator. It earns no credit. The gate stops treating it
@@ -370,7 +373,9 @@ staging directory. The digest cannot split out a partial directory name, so
 their stock and run digests change on every run.
 
 The four unexecuted cases join `UNEXECUTED` in
-[reviewed.py](../ci/reviewed.py) with their exact reasons:
+[reviewed.py](../ci/reviewed.py) with their exact reasons, through
+`LINUX_UNEXECUTED`. Unlike the earlier unexecuted cases, they are accepted
+only on `phpc-8.4.29-linux-aarch64-v2`, the SDK that reported them:
 
 | Path | Outcome | Reason |
 | --- | --- | --- |
@@ -385,7 +390,9 @@ that #453 published, which hashes the complete driver row. The macOS
 reports printed the same text. That proves what the driver reported. The
 cause behind each skip, an older libxml and a PHP build without Argon2 on
 both runners, is inferred from the SKIPIF code. A skip that runs instead
-must pass strictly. None of these cases earns credit.
+must pass strictly. None of these cases earns credit. The #453 probe and
+the macOS preflight check acceptance without that SDK, so these four rows
+stay unexpected there, and the probe's frozen #450 counts still hold.
 
 No registered selection contains these 32 paths yet, so current reports,
 scores and gates do not change. Registering the batches stays a separate

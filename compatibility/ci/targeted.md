@@ -118,7 +118,8 @@ follow the known failure rule too. Their row stops being unexpected only on
 the Linux SDK, with the pinned stock exit status and all four digests. It
 stays `expectation_only` and earns no credit. The four reviewed second-batch
 skips and unsupported case run in all modes like the other unexecuted
-exceptions and need their exact reason.
+exceptions. They need their exact reason and the Linux SDK, which every
+full batch checks, with or without digests.
 
 ## Verify locally
 

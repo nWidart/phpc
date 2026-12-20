@@ -344,8 +344,8 @@ Registration is a separate change. It must still do the following:
   [reviewed expectation-only comparisons](../README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
   only when a Linux report carries their exact stock exit and digests. The
   other five stay unexpected. The three skips and one unsupported case are
-  accepted with their exact reasons on any SDK, so the macOS preflight no
-  longer counts them.
+  accepted with their exact reasons only on the Linux SDK, so the macOS
+  preflight still counts them.
 - Measure all twelve batches with one compiler revision and one SDK in the
   [Linux census](../../ci/README.md#reproduce-the-release-census). The
   census rejects mixed fingerprints. The batch reviews are macOS evidence

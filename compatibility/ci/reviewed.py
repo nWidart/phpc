@@ -296,10 +296,6 @@ HALT_REFUSALS = {
 # These reviewed cases never reach a comparison and earn no credit. The
 # driver refuses INI outside the runtime profile. A SKIPIF result can depend
 # on the platform's libraries, so a case that runs instead must strictly pass.
-# The last four come from the second batches (#460). The Linux probe in #453
-# publishes no reason text, so each reason was rebuilt from the release PHPT
-# and the driver, then confirmed against that run's row_sha256, which hashes
-# the complete driver row. The macOS review in #450 printed the same text.
 INI_ERROR_REPORTING = 'INI directive error_reporting outside embedded runtime profile'
 INI_REPORT_MEMLEAKS = 'INI directive report_memleaks outside embedded runtime profile'
 INI_SHORT_OPEN_TAG = 'INI directive short_open_tag outside embedded runtime profile'
@@ -320,6 +316,14 @@ UNEXECUTED = {
         "skip", 'skip libxml2 does not support EUC-JP encoding'),
     "ext/xml/tests/xml007.phpt": (
         "skip", 'skip strtoupper on non-ascii not supported on this platform'),
+}
+# Reviewed unexecuted second-batch cases (#460), accepted only on the Linux SDK
+# that reported them. The Linux probe in #453 publishes no reason text, so
+# each reason was rebuilt from the release PHPT and the driver, then
+# confirmed against that run's row_sha256, which hashes the complete driver
+# row. The macOS review in #450 printed the same text. Without the SDK
+# binding, as in the #453 probe and the macOS preflight, they stay unexpected.
+LINUX_UNEXECUTED = {
     "Zend/tests/traits/constant_016.phpt": ("unsupported", INI_VARIABLES_ORDER),
     "ext/dom/tests/gh17145.phpt": (
         "skip", 'skip Upstream libxml bug causes incorrect output, fixed in GNOME/libxml2@b8597f4'),
@@ -328,6 +332,7 @@ UNEXECUTED = {
     "ext/standard/tests/password/password_hash_error_argon2.phpt": (
         "skip", 'skip password_hash not built with Argon2'),
 }
+UNEXECUTED.update(LINUX_UNEXECUTED)
 REJECTIONS = (ZEND_REJECTIONS | REJECTION_LINES.keys() | DIAGNOSTICS.keys()
               | MULTI_LOCATION.keys() | NO_FILE.keys() | INVALID_UTF8.keys() | HALT_REFUSALS.keys())
 
@@ -404,8 +409,9 @@ def same_target_reason(reason, pack):
 def accepted(row, outcome, sdk=None):
     """Whether the gate accepts a classified row.
 
-    Pass the report's SDK version only where the row carries complete
-    transcript digests. Only then can a reviewed known failure be accepted.
+    Pass the report's SDK version only for a full Linux SDK report. A reviewed
+    known failure is accepted only when its row also carries complete
+    transcript digests.
     """
     path = row["test"]
     if path in evidence.KNOWN_FAILURES:
@@ -445,6 +451,7 @@ def accepted(row, outcome, sdk=None):
         return path in evidence.UNSEEDED
     if outcome in ("skip", "unsupported"):
         return (UNEXECUTED.get(path) == (outcome, row["reason"])
+                and (path not in LINUX_UNEXECUTED or sdk == evidence.EXPECTATION_SDK)
                 and all(row.get(mode) is None for mode in evidence.MODES))
     if (row.get("run"), row.get("vm"), row.get("embedded")) != ("PASS", "FAIL", "FAIL"):
         return False

@@ -382,6 +382,46 @@ class ExceptionTests(test_refusals.SecondBatchFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected driver profile"):
             driver(digests=False)
 
+    def test_historical_probe_and_macos_preflight_keep_their_unexpected_counts(self):
+        # The #453 probe and the macOS preflight check acceptance without the
+        # Linux SDK. The newly reviewed unexecuted cases stay unexpected there,
+        # so the frozen #450 counts still describe the probe's output.
+        raw = self.reports()
+        policies = second_batches.policies()
+        for name in ("dom-extra-2", "standard-values-2", "zend-features-n-z-2"):
+            _, cases = second_batches.sanitize(name, raw[name], self.manifests[name], policies[name], REVISION)
+            own = [case for case in cases if case["test"] in UNEXECUTED]
+            unexpected = second_batches.MACOS[name][1]
+            with self.subTest(name):
+                self.assertTrue(own and all(case["unexpected"] for case in own))
+                self.assertEqual(Counter(case["outcome"] for case in own),
+                                 {k: v for k, v in unexpected.items() if k in ("skip", "unsupported")})
+        for path in UNEXECUTED:
+            row = dict(test=path, sha256=self.fixture.pins[path], **unexecuted(path))
+            outcome = reviewed.UNEXECUTED[path][0]
+            self.assertFalse(reviewed.accepted(row, outcome))
+            self.assertFalse(reviewed.accepted(row, outcome, "phpc-8.4.29-darwin-aarch64-v2"))
+            self.assertTrue(reviewed.accepted(row, outcome, dist.SDK))
+
+    def test_targeted_full_batch_without_digests_accepts_reviewed_unexecuted_cases(self):
+        # A sample without pinned comparisons requests no digests.
+        paths = sorted(p for p in self.manifests["standard-values-2"] if p not in evidence.COMPLETE_EVIDENCE)
+        cases = {path: dict(sha256=self.fixture.pins[path], selection="standard-values-2", embedded=True)
+                 for path in paths}
+        rows = [{k: v for k, v in self.rows[path].items() if k != "transcripts"} for path in paths]
+        data = report("standard-values-2", rows)
+        data.update(jobs=2, timeout=45)
+        data["runtime"]["machine"] = "aarch64"
+        data["sdk"]["version"] = dist.SDK
+        self.assertFalse(targeted.digests("all", paths))
+        identity = {k: data[k] for k in ("runtime", "phpc_sha256", "sdk")}
+        results = {r["test"]: r for r in targeted.check(data, "all", paths, cases, REVISION, identity)}
+        skipped = UNEXECUTED.keys() & results.keys()
+        self.assertEqual(len(skipped), 2)
+        for path in skipped:
+            self.assertEqual((results[path]["outcome"], results[path]["unexpected"]), ("skip", False))
+        self.assertFalse(any(r["unexpected"] for r in results.values()))
+
     def test_second_batch_probe_keeps_pinned_comparisons_unexpected(self):
         # The probe checks acceptance without the SDK binding, so exact digests change nothing there.
         raw = self.reports()
