@@ -86,6 +86,19 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreviewed external source"):
             ledger.project(dict(row, source_sha256="e" * 64))
 
+    def test_upstream_xfail_earns_no_mode_credit(self):
+        path = "ext/spl/tests/gh10519.phpt"
+        xfail = evidence.XFAILS[path]
+        row = dict(test=path, sha256=xfail.phpt_sha256, status="FAIL", reason=f"XFAIL {xfail.reason}",
+                   verdict="XFAIL", xfail=xfail.reason, stock_expectation="DIFFER", stock_exit=0,
+                   run="PASS", vm="PASS", embedded="PASS")
+        self.assertEqual(ledger.project(row), dict.fromkeys(ledger.VIEWS, "xfail"))
+        summary = ledger.summarize([path], {path: ledger.project(row)})
+        for view in ledger.VIEWS:
+            self.assertEqual(summary[view]["counts"]["xfail"], 1)
+            self.assertEqual(summary[view]["verified_coverage"], evidence.ratio(0, 1))
+            self.assertEqual(summary[view]["tested_agreement"], evidence.ratio(0, 0))
+
     def test_dropping_a_whole_selection_keeps_the_release_denominator(self):
         before = self.snapshot()
         del self.inputs["upstream"]
@@ -109,7 +122,7 @@ class LedgerTests(unittest.TestCase):
         result = self.snapshot()
         totals = result["totals"]
         self.assertEqual(totals["strict"]["counts"], {
-            "pass": 58, "comparison_failure": 1, "expectation_only": 0, "matching_rejection": 1,
+            "pass": 58, "comparison_failure": 1, "expectation_only": 0, "xfail": 0, "matching_rejection": 1,
             "harness_error": 2, "skip": 1, "unsupported": 1, "unmeasured": 83})
         self.assertEqual(totals["strict"]["tested_agreement"], evidence.ratio(58, 59))
         self.assertEqual(totals["vm"]["tested_agreement"], evidence.ratio(59, 60))

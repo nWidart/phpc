@@ -49,6 +49,24 @@ class Certification(unittest.TestCase):
         self.assertLess(result["matches"], len(rows))
         self.assertEqual(result["matches"], sum(v == "pass" for v in outcomes.values()))
 
+    def test_upstream_xfail_is_never_counted_as_a_match(self):
+        rows = self.data["results"]
+        path = rows[0]["test"]
+        rows[0]["outcome"] = "xfail"
+        total = self.data["verified_coverage"]["total"]
+        self.data.update(evidence.summarize(range(total), {r["test"]: r["outcome"] for r in rows}))
+        with self.assertRaisesRegex(ValueError, "XFAIL"):
+            certify.certificate(self.data, SHA)
+        with patch.dict(evidence.XFAILS, {path: evidence.Xfail("e" * 64, "reviewed")}):
+            self.assertEqual(certify.certificate(self.data, SHA)["matches"], len(rows) - 1)
+            # Relabeling the reviewed XFAIL as a pass, with matching totals, still fails.
+            relabeled = [dict(rows[0], outcome="pass"), *rows[1:]]
+            totals = evidence.summarize(range(total), {r["test"]: r["outcome"] for r in relabeled})
+            with self.assertRaisesRegex(ValueError, "relabeled upstream XFAIL"):
+                certify.certificate(dict(self.data, results=relabeled, **totals), SHA)
+            with self.assertRaisesRegex(ValueError, "XFAIL"):
+                certify.certificate(dict(self.data, results=[dict(rows[0], vm="FAIL"), *rows[1:]]), SHA)
+
     def test_missing_duplicate_unexpected_or_wrong_build(self):
         rows = self.data['results']
         for values in (dict(compiler_revision='d' * 40), dict(status='regression'), dict(selections=[]),

@@ -23,6 +23,12 @@ class External(NamedTuple):
     sha256: str
 
 
+class Xfail(NamedTuple):
+    """A reviewed upstream XFAIL, bound to the PHPT bytes that declare it."""
+    phpt_sha256: str
+    reason: str
+
+
 class Selection(NamedTuple):
     manifest: Path
     size: int
@@ -237,18 +243,28 @@ EXTERNAL_SOURCES = {
         "Zend/tests/php_tag_only.inc",
         "fe5bcb54c56e0b9f456a060364dd28b2248f3a0e21c168d4ce9d009b73e83e3c"),
 }
+# Each entry was reviewed against the release blob. Stock PHP fails the PHPT's
+# own expectation, as its XFAIL section declares. A row for one of these PHPTs
+# must carry exactly this reason once stock completes. Every other row must
+# carry none. An XFAIL never counts as a strict pass, even when every mode
+# reproduces stock. Never add an entry without reviewing the release PHPT.
+XFAILS = {
+    "ext/spl/tests/gh10519.phpt": Xfail(
+        "9f37b3e8b147b25aee1d43f139bac600a204f1ec91fc9d3d51c1a49cef0349ff",
+        "The fix for this was bad"),
+}
 LEGACY = {"upstream", "stdlib"}
 SCOPED = {scope.name for scope in SCOPES}
 MODES = ("run", "vm", "embedded")
 OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
-            "skip", "unsupported", "harness_error")
+            "xfail", "skip", "unsupported", "harness_error")
 REPORT_FIELDS = set("""
     local files auto_extensions php version runtime baseline phpc compiler_revision
     phpc_sha256 root timeout results sdk summary verdicts jobs allow_unlimited_memory
     pack_diagnostics modes
 """.split())
 ROW_FIELDS = {"test", "sha256", "status", "reason", "verdict", "stock_exit",
-              "expectations", "pack_diagnostic", *MODES}
+              "expectations", "pack_diagnostic", "xfail", "stock_expectation", *MODES}
 
 
 def unique(pairs):
@@ -343,9 +359,39 @@ def external_source(path):
     return external
 
 
+def upstream_xfail(row):
+    """Check reviewed XFAIL evidence. True when it replaces a strict comparison."""
+    path = row.get("test")
+    if path not in XFAILS:
+        require("xfail" not in row and "stock_expectation" not in row,
+                f"unreviewed XFAIL for {path}")
+        return False
+    xfail = XFAILS[path]
+    require(row.get("sha256") == xfail.phpt_sha256, f"changed XFAIL PHPT {path}")
+    if "stock_exit" not in row:
+        # Stock did not complete, so the driver could not test the expectation.
+        require("xfail" not in row and "stock_expectation" not in row,
+                f"XFAIL evidence without stock for {path}")
+        return False
+    # Pinned stock PHP still fails the expectation. An XPASS contradicts the review.
+    require(row.get("xfail") == xfail.reason and row.get("stock_expectation") == "DIFFER"
+            and "expectations" not in row, f"missing or changed upstream XFAIL for {path}")
+    # A failed mode stays an ordinary failure with the same reason checks.
+    failed = any(row.get(mode) == "FAIL" for mode in MODES)
+    require(row.get("status") == "FAIL" and row.get("verdict") == ("FAIL" if failed else "XFAIL"),
+            f"contradictory XFAIL for {path}")
+    if failed:
+        return False
+    require(row.get("reason") == f"XFAIL {xfail.reason}"
+            and all(row.get(mode) == "PASS" for mode in MODES) and "pack_diagnostic" not in row,
+            f"contradictory XFAIL for {path}")
+    return True
+
+
 def classify(row):
-    # These selections have no XFAIL or fixture dependencies. Only reviewed
-    # FILE_EXTERNAL cases may record a source, and only its exact hash.
+    # Fixture dependencies are not supported. Only reviewed FILE_EXTERNAL cases
+    # may record a source, and only its exact hash. Only reviewed upstream
+    # XFAIL cases may record an XFAIL, and only its exact reason.
     require(row.keys() <= ROW_FIELDS | {"source_sha256"}, "unexpected result fields")
     path = row.get("test")
     if path in EXTERNAL_SOURCES:
@@ -355,6 +401,9 @@ def classify(row):
                 f"missing or changed external source for {path}")
     else:
         require("source_sha256" not in row, f"unreviewed external source for {path}")
+    if upstream_xfail(row):
+        # Every mode reproduced stock, but stock missed the PHPT expectation.
+        return "xfail"
     if row["status"] == "PASS":
         # compare.validate requires stock_exit and strict PASS in every mode.
         require("reason" not in row and "expectations" not in row, "contradictory pass")
@@ -394,6 +443,7 @@ def summarize(pins, outcomes):
     counts = Counter(outcomes.values())
     buckets = {key: counts[key] for key in OUTCOMES}
     buckets["unmeasured"] = len(pins) - len(outcomes)
+    # An upstream XFAIL is neither a strict pass nor a tested comparison.
     tested = counts["pass"] + counts["comparison_failure"] + counts["expectation_only"]
     return dict(counts=buckets, verified_coverage=ratio(counts["pass"], len(pins)),
                 tested_agreement=ratio(counts["pass"], tested))

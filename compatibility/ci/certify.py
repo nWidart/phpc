@@ -39,7 +39,12 @@ def certificate(data, revision):
         require(row["unexpected"] is False, "unexpected result")
         modes = tuple(row[mode] for mode in evidence.MODES)
         if outcome == "pass":
-            require(modes == ("PASS", "PASS", "PASS"), "missing strict comparison")
+            # Stock misses a reviewed XFAIL expectation, so it can never be a strict pass.
+            require(modes == ("PASS", "PASS", "PASS") and path not in evidence.XFAILS,
+                    "missing strict comparison or relabeled upstream XFAIL")
+        elif outcome == "xfail":
+            require(modes == ("PASS", "PASS", "PASS") and path in evidence.XFAILS,
+                    "unrecognized upstream XFAIL")
         elif outcome in ("skip", "unsupported"):
             require(modes == (None,) * 3 and reviewed.UNEXECUTED.get(path, ("",))[0] == outcome,
                     "unrecognized exception")

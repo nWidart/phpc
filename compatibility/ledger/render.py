@@ -23,11 +23,11 @@ def summary(label, groups):
         counts = view["counts"]
         return (name, ratio(view["verified_coverage"]), view["tested_agreement"]["total"],
                 ratio(view["tested_agreement"]), counts["comparison_failure"],
-                counts["expectation_only"], counts["matching_rejection"], counts["skip"],
+                counts["expectation_only"], counts["xfail"], counts["matching_rejection"], counts["skip"],
                 counts["unsupported"], counts["harness_error"], counts["unmeasured"])
 
     return table((label, "Verified", "Executed", "Agreement", "Differences", "Expectation only",
-                  "Compile match", "Skipped", "Unsupported", "Runner error", "Unknown"),
+                  "Upstream XFAIL", "Compile match", "Skipped", "Unsupported", "Runner error", "Unknown"),
                  (values(name, view) for name, view in groups.items()))
 
 

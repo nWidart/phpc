@@ -138,6 +138,7 @@ even when comparisons failed.
 | `comparison_failure` | Completed comparisons differ in exit status or output beyond the expectation-only case. |
 | `matching_rejection` | VM packing reproduced the stock diagnostic. No VM program executed. |
 | `expectation_only` | Every differing mode still satisfied the PHPT expectation. Strict output differed. |
+| `xfail` | A [reviewed upstream XFAIL](#upstream-xfail-cases). Stock missed the PHPT expectation as the release declares, and every mode reproduced stock exactly. |
 | `skip`, `unsupported` | The driver skipped the case or could not support its requirements. |
 | `harness_error` | Stock verification failed, a process failed, or the report cannot establish a completed comparison, including other pack or link failures. |
 | `unmeasured` | No imported row for this release path. |
@@ -146,6 +147,33 @@ even when comparisons failed.
 every other bucket. **Tested agreement** divides the same passes by passes
 plus comparison failures and expectation-only cases. A zero tested denominator
 gives a null percentage. Never add percentages across releases or profiles.
+An `xfail` earns no credit in either ratio, because stock itself fails the
+test. It stays in the verified denominator like every other tracked path.
+
+### Upstream XFAIL cases
+
+A PHPT with an `--XFAIL--` section declares that stock PHP fails its own
+expectation. The [driver](../phpt.py) reports such a case as `FAIL` with
+verdict `XFAIL` when stock misses the expectation and every mode reproduces
+stock exactly. It reports `XPASS` when stock unexpectedly satisfies it.
+
+The census accepts XFAIL evidence only for entries in `XFAILS` in
+[evidence.py](evidence.py). Each entry binds the release PHPT hash to the
+exact reason text of its XFAIL section. Once stock completes, a row for that
+PHPT must record exactly this reason with stock expectation `DIFFER`. The
+import rejects a changed reason or hash, an `XPASS`, a strict pass, an
+expectation-only claim and any XFAIL field on another path. A failed mode
+keeps its ordinary `comparison_failure` or `harness_error` outcome. A skip,
+unsupported case or stock failure keeps its own outcome too.
+
+The [ledger](../ledger/README.md) gives the path `xfail` in every view, and
+the reviewed CI gate accepts it without credit. Earlier reports contain no
+XFAIL rows, so their outcomes do not change. Registering a selection that
+contains a reviewed XFAIL stays a separate change.
+
+| PHPT | Reason |
+| --- | --- |
+| `ext/spl/tests/gh10519.phpt` | The fix for this was bad |
 
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
@@ -532,7 +560,9 @@ A selection is a set of reviewed tests that may span several inventory shards.
 
 1. Reserve new PHP 8.4.29 paths under explicit upstream directories. Review each
    complete PHPT and its prerequisites. Use only self-contained cases covered
-   by the current driver schema. Fixtures and XFAIL need separate support.
+   by the current driver schema. Fixtures need separate support. An XFAIL
+   case needs a reviewed entry in `XFAILS`, described under
+   [upstream XFAIL cases](#upstream-xfail-cases).
    A `FILE_EXTERNAL` source needs a reviewed entry in `EXTERNAL_SOURCES` in
    [evidence.py](evidence.py). The entry binds the PHPT hash to one sibling
    `.php` or `.inc` file and its SHA-256. The import rejects a row for that

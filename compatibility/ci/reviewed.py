@@ -390,9 +390,11 @@ def same_target_reason(reason, pack):
 
 
 def accepted(row, outcome):
-    if outcome == "pass":
-        return True
     path = row["test"]
+    if outcome in ("pass", "xfail"):
+        # The census accepts only a reviewed upstream XFAIL with every mode matching stock.
+        # Never accept a reviewed XFAIL path as a strict pass.
+        return (outcome == "xfail") == (path in evidence.XFAILS)
     if outcome in ("skip", "unsupported"):
         return (UNEXECUTED.get(path) == (outcome, row["reason"])
                 and all(row.get(mode) is None for mode in evidence.MODES))
