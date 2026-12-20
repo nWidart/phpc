@@ -19,10 +19,13 @@ matches.
 ## Diagnostics
 
 For all 115 failures, stock PHP stopped with a compile-time error. Pack
-exited 255 without a bundle and matched the stock diagnostic exactly. The
-embedded link step also exited 255 with the same output. Neither target
-executed. The [verdict rules](../../verdicts.py) require a VM-only failure
-for `EXPECTED_REJECTION`, so all 115 remain `FAIL`. The table lists stems
+exited 255 without a bundle, and the driver's pack diagnostic check
+matched the full stock diagnostic. The embedded link step also exited
+255. The driver records only the first 300 bytes of each link stream.
+Those excerpts agree with the pack excerpts, but the report cannot show
+that the full link output matched stock. Neither target executed. The
+[verdict rules](../../verdicts.py) require a VM-only failure for
+`EXPECTED_REJECTION`, so all 115 remain `FAIL`. The table lists stems
 under `Zend/tests/type_declarations/`. Ranges are inclusive.
 
 | Stock diagnostic | Cases |
