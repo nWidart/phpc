@@ -1,5 +1,16 @@
 [
   {
+    "source": "app-baseline/2026-12-20",
+    "published": "2026-12-20T02:40:15+01:00",
+    "measured": "2026-12-20",
+    "commit": "06c6b85",
+    "group": "startup",
+    "outcome": "mixed",
+    "metric": "Cold Laravel JSON request, one process each, session 1 · median ms per process · lower is better",
+    "rows": [["Stock PHP", 74.74], ["phpc build", 75.27], ["Composer VM", 64.77]],
+    "note": "After the launcher's cache seals, the packaged VM started Laravel 11.7 to 15.6% faster than stock PHP across three sessions. Symfony stayed 5.1 to 12.8% slower. A moved phpc build --composer matched stock PHP, and VM warm requests were 4.0 to 7.5% faster."
+  },
+  {
     "source": "app-baseline/2026-12-19",
     "published": "2026-12-19T23:17:21+01:00",
     "measured": "2026-12-19",
