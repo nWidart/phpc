@@ -358,7 +358,8 @@ def reviewed_manifests(version, pins, reports):
     return manifests
 
 
-def validate_report(report, name, version, expected):
+def validate_report(report, name, version, expected, policy=None):
+    """Check one driver report. Pass `policy` only for a reviewed batch before registration."""
     require(isinstance(report, dict) and report.keys() == REPORT_FIELDS, "unexpected report schema")
     rows = validate(report)
     require(report["version"] == version and report["baseline"] == "sdk"
@@ -372,7 +373,7 @@ def validate_report(report, name, version, expected):
             and re.fullmatch("[a-z0-9_]+-[a-z0-9_]+", target)
             and sdk["version"] == f"phpc-{version}-{target}-v2",
             "expected matching v2 SDK identity")
-    policy = SELECTIONS[name]
+    policy = policy or SELECTIONS[name]
     require(report["timeout"] == policy.timeout and report["jobs"] in policy.jobs,
             "unexpected scheduling policy")
     totals = [report[k] for k in ("summary", "verdicts", "pack_diagnostics")]

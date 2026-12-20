@@ -1,0 +1,76 @@
+name: Second-batch Linux probe
+
+# Diagnostic evidence for the 12 unregistered second batches. It runs only
+# when a pull request changes this probe, never changes the targeted sample,
+# the census or its gate, and confers no credit.
+on:
+  pull_request:
+    paths:
+      - 'compatibility/ci/second_batches.py'
+      - 'compatibility/ci/test_second_batches.py'
+      - '.github/workflows/second-batches.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: second-batch-probe-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    # About 1.2 distributed-census workers of paths on one runner, plus the build.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check probe controls and decide scope
+        id: scope
+        run: |
+          python3 -B compatibility/ci/test_second_batches.py
+          python3 -B compatibility/ci/second_batches.py scope "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+      - name: Report a skipped probe
+        if: steps.scope.outputs.run != 'true'
+        env:
+          REASON: ${{ steps.scope.outputs.reason }}
+        run: |
+          echo "::notice title=Second-batch probe skipped::$REASON"
+          echo "Second-batch probe skipped: \`$REASON\`. No artifact was produced." >> "$GITHUB_STEP_SUMMARY"
+      - name: Stage tracked build inputs
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/context"
+          git archive HEAD Cargo.toml Cargo.lock src experiments/embedded examples/demo.php compatibility \
+            examples/templates examples/frameworks/laravel/bootstrap/compiled-views.php |
+            tar -x -C "$RUNNER_TEMP/context"
+      - uses: docker/setup-buildx-action@v3
+        if: steps.scope.outputs.run == 'true'
+      - name: Build the census image with read-only SDK cache
+        if: steps.scope.outputs.run == 'true'
+        uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: ${{ runner.temp }}/context
+          file: ${{ runner.temp }}/context/experiments/embedded/linux.Dockerfile
+          target: census
+          tags: phpc-census
+          load: true
+          cache-from: type=gha,scope=phpc-embedded-arm64-v1
+      - name: Measure the 12 second batches in isolated containers
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          git clone --quiet --depth=1 --branch php-8.4.29 https://github.com/php/php-src.git "$RUNNER_TEMP/php-src"
+          python3 -B compatibility/ci/second_batches.py run "$RUNNER_TEMP/php-src" "$GITHUB_SHA" \
+            "$RUNNER_TEMP/second-batches.json"
+      - name: Publish sanitized second-batch evidence
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-php-second-batches
+          path: ${{ runner.temp }}/second-batches.json
+          retention-days: 30
+          if-no-files-found: error

@@ -15,6 +15,11 @@ standalone builds and relocation on selected PRs, nightly and before release.
   Download `compatibility-php-targeted` for selections, exclusions, confirmed
   mode executions and timing against the ten-minute job goal. The PR report
   keeps these partial results separate from certified main coverage.
+- A PR that changes the [second-batch Linux probe](second-batches.md) runs it
+  in a separate workflow. The probe measures the 1,507 paths of the twelve
+  unregistered second batches on one Linux ARM64 build. It publishes a
+  sanitized `compatibility-php-second-batches` artifact with no credit. Other
+  changes never start it.
 - Add the `full-census` label to a PR matching the compatibility workflow paths
   to require the [full Linux census](../../.github/workflows/census.yml) for
   that run and subsequent pushes in place of the targeted sample. Remove it
