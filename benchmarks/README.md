@@ -19,7 +19,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | 150,000 JSON orders in one process | 99 ms, vs 217 ms for `php -n` and 269 ms for FrankenPHP. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
 | One JSON order, runtime already unpacked | 59 ms, vs 57 ms for `php -n` and 31 ms for FrankenPHP. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
 | First launch with the macOS launcher | 1.9 to 2.2 s, which includes unpacking the runtime. | [re-run](rerun-2026-12-18.md#checkout-cli-against-frankenphp) |
-| Laravel, Symfony and WordPress, one request per process | The packaged Composer VM starts Laravel faster than stock PHP: 64.77 vs 74.74 ms per cold `json` request. Symfony is still slower, 23.29 vs 20.64 ms. VM warm requests are 4.0 to 7.5% faster. `phpc build --composer` matched stock PHP. Measured at `788e293`. | [app baseline](app-baseline/2026-12-20.md) |
+| Laravel, Symfony and WordPress, one request per process | The packaged Composer VM starts Laravel faster than stock PHP: 55.06 vs 65.73 ms per cold `json` request. Symfony is still slower, 21.97 vs 20.45 ms. VM warm requests are 4.7 to 10.7% faster. `phpc build --composer` matched stock PHP. Measured at `788e293`. | [app baseline](app-baseline/2026-12-20.md) |
 | Laravel request, warm, in process | 4,206 req/s with `--laravel-http`, vs 3,522 for stock PHP. Go and Rust peers run 8.8× and 12.6× faster. | [re-run](rerun-2026-12-18.md#laravel-in-one-process) |
 | Laravel, 8 persistent workers | 35,175 req/s, vs 25,476 for stock PHP. | [re-run](rerun-2026-12-18.md#laravel-worker-pool) |
 | Laravel executable size | 39.5 MB, down from 135 MB. Flat since `389c107`. | [compact](compact.md), [re-run](rerun-2026-12-18.md#compact-archives) |
