@@ -26,9 +26,10 @@ def project(row):
     strict = evidence.classify(row)
     result = {"strict": strict}
     for mode in evidence.MODES:
-        if strict == "xfail":
-            # Stock missed the expectation, so a matching mode earns no credit.
-            outcome = "xfail"
+        if strict in ("xfail", "diagnostic_only"):
+            # Stock missed the expectation, or the transcript prints an unseeded
+            # value, so a matching mode earns no credit.
+            outcome = strict
         elif row.get(mode) == "PASS":
             outcome = "pass"
         elif mode == "vm" and row.get("pack_diagnostic") == "MATCH":

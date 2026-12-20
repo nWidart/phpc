@@ -128,12 +128,17 @@ def validate_row(path, row):
             and row["outcome"] in evidence.OUTCOMES, "invalid sanitized evidence")
     modes = tuple(row[m] for m in evidence.MODES)
     passed = modes == ("PASS", "PASS", "PASS")
-    require((modes == (None,) * 3 or all(m in ("PASS", "FAIL") for m in modes))
-            and passed == (row["outcome"] in ("pass", "xfail"))
+    executed = all(m in ("PASS", "FAIL") for m in modes)
+    diagnostic = row["outcome"] == "diagnostic_only"
+    require((modes == (None,) * 3 or executed)
+            and (diagnostic or passed == (row["outcome"] in ("pass", "xfail")))
             # A reviewed XFAIL path is never a strict pass, and only it may be an XFAIL.
-            and (row["outcome"] == "xfail") == (passed and path in evidence.XFAILS),
+            and (row["outcome"] == "xfail") == (passed and path in evidence.XFAILS)
+            # A reviewed unseeded path is never a strict pass, and only it may be diagnostic.
+            and not (row["outcome"] == "pass" and path in evidence.UNSEEDED)
+            and (not diagnostic or (executed and path in evidence.UNSEEDED)),
             "invalid mode evidence")
-    if passed:
+    if passed or diagnostic:
         require(not row["unexpected"], "unexpected strict pass")
     elif not row["unexpected"]:
         reviewed_dump = path in reviewed.DUMPS and row["outcome"] == "expectation_only"

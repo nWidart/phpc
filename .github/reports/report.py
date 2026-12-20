@@ -251,14 +251,15 @@ def census(root):
     rows = []
     for name, counts in groups.items():
         other = counts['expectation_only'] + counts['comparison_failure']
-        incomplete = counts['paths'] - counts['pass'] - other - counts['xfail']
+        incomplete = counts['paths'] - counts['pass'] - other - counts['xfail'] - counts['diagnostic_only']
         rows.append(f'<tr><td>{escape(name)}</td><td>{counts["paths"]}</td><td>{counts["pass"]}</td>'
-                    f'<td>{other}</td><td>{counts["xfail"]}</td><td>{incomplete}</td>'
-                    f'<td>{counts["unexpected"]}</td></tr>')
+                    f'<td>{other}</td><td>{counts["xfail"]}</td><td>{counts["diagnostic_only"]}</td>'
+                    f'<td>{incomplete}</td><td>{counts["unexpected"]}</td></tr>')
     parts.append(table(['Selection', 'Distinct paths', 'Strict matches', 'Output or exit differences',
-                        'Upstream XFAIL', 'Incomplete', 'Unexpected'], rows))
-    parts.append('<p>Each path counts once. Differences, upstream XFAILs and incomplete runs receive '
-                 'no coverage credit. Agreement excludes upstream XFAILs and incomplete runs.</p>')
+                        'Upstream XFAIL', 'Unseeded diagnostic', 'Incomplete', 'Unexpected'], rows))
+    parts.append('<p>Each path counts once. Differences, upstream XFAILs, unseeded diagnostics and '
+                 'incomplete runs receive no coverage credit. Agreement excludes upstream XFAILs, '
+                 'unseeded diagnostics and incomplete runs.</p>')
     if differences:
         parts.append(f'<details><summary>Exceptions and regressions ({len(differences)})</summary>'
                      + table(['Path', 'Selection', 'Outcome', 'Run', 'VM', 'Embedded', 'Gate'], differences)

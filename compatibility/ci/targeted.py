@@ -267,7 +267,7 @@ def finish(data, seconds):
     # claim execution when the driver established a behavioral comparison.
     data["executed"] = {
         m: sum(r[m] == "PASS" or (r[m] == "FAIL" and r["outcome"] in
-                                  ("comparison_failure", "expectation_only")) for r in rows)
+                                  ("comparison_failure", "expectation_only", "diagnostic_only")) for r in rows)
         for m in evidence.MODES
     }
     complete = data.get("status") != "error"

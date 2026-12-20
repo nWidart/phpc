@@ -476,6 +476,95 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(status=status):
                 self.assertEqual(self.import_rows(rows)["counts"][outcome], 1)
 
+    def unseeded_rows(self):
+        """The three reviewed unseeded transcripts beside one ordinary pass.
+
+        bug46587 and getFloat_error keep the shape of the core-extensions-2
+        rows. lcg_value_deprecation agrees by chance in every mode.
+        """
+        bug, lcg, flt = evidence.UNSEEDED
+        for path in (bug, lcg, flt):
+            self.pins[path] = evidence.UNSEEDED[path].phpt_sha256
+        data = self.register("new", bug, lcg, flt, "ext/random/tests/other.phpt", scopes=("ext/random/tests/",))
+        rows = [{k: v for k, v in row.items() if k != "verdict"} for row in data["results"]]
+        rows[0].update(status="FAIL", run="FAIL", vm="FAIL", embedded="FAIL",
+                       expectations=dict.fromkeys(evidence.MODES, "MATCH"),
+                       reason="run stdout byte 4, stock b'int(3)', got b'int(8)' | "
+                              "vm stdout byte 4, stock b'int(3)', got b'int(4)' | "
+                              "embedded stdout byte 4, stock b'int(3)', got b'int(4)'")
+        rows[2].update(status="FAIL", vm="FAIL", expectations={"vm": "MATCH"},
+                       reason="vm stdout byte 536, stock b'float(1)', got b'float(1.0000000000000002)'")
+        return rows
+
+    def test_unseeded_transcripts_never_earn_strict_credit(self):
+        rows = self.unseeded_rows()
+        baseline = {k: report(k, r) for k, r in self.rows.items()}
+        before = self.run_import(**baseline)
+        after = self.run_import(new=report("new", rows), **baseline)
+        self.assertEqual([evidence.classify(dict(row, verdict=verdict(row))) for row in rows],
+                         ["diagnostic_only"] * 3 + ["pass"])
+        self.assertEqual(after["counts"]["diagnostic_only"], 3)
+        self.assertEqual(after["counts"]["pass"], before["counts"]["pass"] + 1)
+        self.assertEqual(after["counts"]["expectation_only"], 0)
+        self.assertEqual(after["verified_coverage"]["matches"], before["verified_coverage"]["matches"] + 1)
+        self.assertEqual(after["tested_agreement"], evidence.ratio(147, 147))
+        self.assertEqual(before["counts"]["diagnostic_only"], 0)
+        # A chance match in every mode still earns nothing.
+        for index in range(3):
+            path, digest = rows[index]["test"], rows[index]["sha256"]
+            chance = dict(test=path, sha256=digest, status="PASS", stock_exit=0, verdict="PASS",
+                          run="PASS", vm="PASS", embedded="PASS")
+            with self.subTest(path=path):
+                self.assertEqual(evidence.classify(chance), "diagnostic_only")
+
+    def test_unseeded_transcripts_keep_real_failures_and_incomplete_runs(self):
+        rows = self.unseeded_rows()
+        path, digest = rows[0]["test"], rows[0]["sha256"]
+        stdout = "vm stdout byte 4, stock b'int(3)', got b'int(9)'"
+        for edit, outcome in (
+                # A missed expectation, an exit change and a stderr change are real failures.
+                (dict(vm="FAIL", expectations={"vm": "DIFFER"}, reason=stdout), "comparison_failure"),
+                (dict(vm="FAIL", reason="vm exit 1 (stock 0)"), "comparison_failure"),
+                (dict(vm="FAIL", reason="vm stderr byte 0, stock b'', got b'x'"), "comparison_failure"),
+                # A timeout or a pack failure does not establish a comparison.
+                (dict(vm="FAIL", expectations={"vm": "MATCH"}, reason=f"{stdout} | vm exec timed out"),
+                 "harness_error"),
+                (dict(vm="FAIL", reason="vm exec timed out after 30s"), "harness_error"),
+                (dict(vm="FAIL", embedded="FAIL", pack_diagnostic="DIFFER",
+                      reason="vm pack exit 255, ... | embedded link exit 255, ..."), "harness_error")):
+            row = dict(test=path, sha256=digest, status="FAIL", stock_exit=0,
+                       run="PASS", vm="PASS", embedded="PASS")
+            row.update(edit)
+            with self.subTest(edit=edit):
+                self.assertEqual(evidence.classify(dict(row, verdict=verdict(row))), outcome)
+                result = self.import_rows([row, *rows[1:]])
+                self.assertEqual((result["counts"][outcome], result["counts"]["diagnostic_only"]), (1, 2))
+        for status, outcome in (("SKIP", "skip"), ("UNSUPPORTED", "unsupported"), ("FAIL", "harness_error")):
+            row = dict(test=path, sha256=digest, status=status, reason="stock EXPECT failed")
+            with self.subTest(status=status):
+                self.assertEqual(self.import_rows([row, *rows[1:]])["counts"][outcome], 1)
+
+    def test_unseeded_evidence_cannot_be_invented_or_relabeled(self):
+        rows = [dict(row, verdict=verdict(row)) for row in self.unseeded_rows()]
+        row = rows[0]
+        for edit in (dict(sha256="e" * 64), dict(expectations={"run": "MATCH", "vm": "MATCH"}),
+                     dict(expectations={**row["expectations"], "extra": "MATCH"}),
+                     dict(reason=row["reason"].replace("vm stdout", "vm stderr")),
+                     # An expectation claim for a mode that reproduced stock.
+                     dict(run="PASS", reason=row["reason"].partition(" | ")[2])):
+            with self.subTest(edit=edit), self.assertRaisesRegex(ValueError, "unseeded"):
+                evidence.classify(dict(row, **edit))
+        # The census rejects a strict pass claim for a changed PHPT too.
+        with self.assertRaisesRegex(ValueError, "changed unseeded PHPT"):
+            evidence.classify(dict(rows[1], sha256="e" * 64))
+        # An unseeded path cannot claim a reviewed upstream XFAIL.
+        with self.assertRaisesRegex(ValueError, "unreviewed XFAIL"):
+            evidence.classify(dict(row, xfail="random", stock_expectation="DIFFER"))
+        # Without review, the same rows are ordinary strict outcomes.
+        with patch.dict(evidence.UNSEEDED, clear=True):
+            self.assertEqual([evidence.classify(r) for r in rows],
+                             ["expectation_only", "pass", "expectation_only", "pass"])
+
     def test_shard_ownership_includes_unreported_selections(self):
         path = self.rows["upstream"][0]["test"]
         duplicate = self.register("new", path)
@@ -547,7 +636,7 @@ class EvidenceTests(unittest.TestCase):
         result = self.run_import(stdlib=report("stdlib", rows))
         self.assertEqual(result["counts"], {
             "pass": 57, "comparison_failure": 1, "matching_rejection": 1, "expectation_only": 1,
-            "xfail": 0, "skip": 1, "unsupported": 1, "harness_error": 2, "unmeasured": 83})
+            "xfail": 0, "diagnostic_only": 0, "skip": 1, "unsupported": 1, "harness_error": 2, "unmeasured": 83})
         self.assertEqual(result["verified_coverage"]["total"], 147)
         self.assertEqual(result["tested_agreement"]["total"], 59)
         self.assertEqual(result["tested_agreement"]["matches"], 57)

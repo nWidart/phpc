@@ -55,7 +55,11 @@ not reproduce from run to run:
   `float(1.0000000000000002)`.
 
 The review did not defer these three before the run. They stay in the
-manifest. Registration has to account for their unstable strict results.
+manifest with their pins and raw results unchanged. The census classifies
+them as [unseeded diagnostics](../../census/README.md#unseeded-transcripts),
+so a chance strict pass earns no credit. With that classification this
+report has 146 strict passes, 11 expectation-only matches and three
+diagnostic-only results.
 
 These results measure agreement on the selected inputs. They do not
 measure native dispatch or agreement on the deferred cases.
