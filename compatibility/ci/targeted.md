@@ -40,7 +40,9 @@ Deleting or corrupting a registered manifest also fails verification.
 4. Requests combine by union. Cases rank by SHA-256 of their upstream path,
    independent of manifest order or PR revision. The first requesting selection
    owns a shared case. The strongest mode request wins. Reviewed diagnostic,
-   dump, skip and unsupported exceptions always run in all modes when sampled.
+   dump, skip and unsupported exceptions, upstream XFAILs, unseeded values
+   and known Linux comparison failures always run in all modes when sampled.
+   This changes only their modes, never which cases are sampled.
 
 The driver runs the smoke batch first, then the cheaper run and VM batch,
 then remaining embedded comparisons. Every batch uses a fresh unprivileged,
@@ -50,7 +52,7 @@ PATH. Its runtime and compiler fingerprints must match the smoke batch.
 Full batches additionally require the same Linux ARM64 SDK. The check rejects
 missing rows, changed hashes, inconsistent exits, skips, unsupported tests
 and unexpected failures. Only full batches can use the census gate’s reviewed
-exceptions.
+exceptions. A two-mode batch that contains a reviewed exception fails the job.
 
 ## Read the artifact
 
@@ -89,10 +91,19 @@ artifact with identities, statuses, exit codes and digests only. It does
 not change the targeted selection, results, gate or timing. An incomplete
 or failed probe fails the job; PHP failures alone do not.
 
-The targeted sample itself runs without transcript digests. A
+## Known failures in the sample
+
+A full batch that contains a
 [known Linux comparison failure](../census/README.md#known-linux-comparison-failures)
-it samples after registration therefore stays unexpected and fails the
-gate. Only the census accepts these failures, with complete digests.
+runs with `--transcript-digests`. No other batch requests digests. The
+report must carry the digest flag exactly when the batch requested it,
+otherwise the job fails. The sample then applies the census rule. A row
+stops being unexpected only on the Linux SDK, with all four digests equal
+to the pins. It stays `comparison_failure` with its failed modes and earns
+no credit. Missing, changed or swapped digests, a relabeled outcome or a
+pass that still shows the reviewed failure transcript stay unexpected. The
+artifact records the four digests for these rows only. No registered
+selection contains these paths yet, so current samples do not change.
 
 ## Verify locally
 

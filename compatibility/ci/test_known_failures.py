@@ -325,9 +325,9 @@ class KnownFailureTests(unittest.TestCase):
         self.assertEqual(commands[NAME, False].count("--transcript-digests"), 1)
         self.assertEqual(commands[NAME, True].count("--transcript-digests"), 1)
 
-    def test_second_batch_probe_and_targeted_gate_keep_known_failures_unexpected(self):
-        # The second-batch probe and the targeted sample check acceptance without
-        # the SDK binding, so exact digests change nothing there.
+    def test_second_batch_probe_keeps_known_failures_unexpected(self):
+        # The second-batch probe checks acceptance without the SDK binding, so
+        # exact digests change nothing there. test_targeted covers the targeted gate.
         raw = self.reports()
         policy = second_batches.policies()[NAME]
         _, cases = second_batches.sanitize(NAME, raw[NAME], self.manifests[NAME], policy, REVISION)
@@ -335,6 +335,7 @@ class KnownFailureTests(unittest.TestCase):
         self.assertEqual(len(known), 20)
         self.assertTrue(all(c["outcome"] == "comparison_failure" and c["unexpected"] for c in known))
         self.assertTrue(all(c["transcripts"] == pinned(c["test"]) for c in known))
+        # Without the SDK binding even exact digests are not accepted.
         row = dict(self.rows["Zend/tests/008.phpt"], verdict="FAIL")
         self.assertFalse(reviewed.accepted(row, "comparison_failure"))
 

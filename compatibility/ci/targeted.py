@@ -37,6 +37,10 @@ FOCUS = {
     "upstream stdlib json-filter": ("src/json.c", "src/parser/json.rs", "tests/json.rs"),
 }
 VM = {"tests/vm.rs"}  # The actual VM loaders are shared with embedded applications.
+# Reviewed exceptions need the full SDK profile that produced them. Known
+# failures, upstream XFAILs and unseeded values are judged on all three modes.
+EXCEPTIONS = (reviewed.REJECTIONS | reviewed.DUMPS.keys() | reviewed.UNEXECUTED.keys()
+              | evidence.KNOWN_FAILURES.keys() | evidence.XFAILS.keys() | evidence.UNSEEDED.keys())
 NEW_SHARD = re.compile(r"compatibility/shards/([a-z0-9]+(?:-[a-z0-9]+)*)/php-8\.4\.29\.sha256")
 
 
@@ -119,8 +123,6 @@ def select(paths, manifests, pending=None):
 
     selected, skipped, cases = [], [], {}
     require(set(SMOKE) <= manifests["upstream"].keys(), "missing stable smoke case")
-    # Reviewed exceptions need the full SDK profile that produced them.
-    exceptions = reviewed.REJECTIONS | reviewed.DUMPS.keys() | reviewed.UNEXECUTED.keys()
     for name, manifest in manifests.items():
         reasons = []
         if name == "upstream":
@@ -149,7 +151,7 @@ def select(paths, manifests, pending=None):
         if name == "upstream":
             sample.update(SMOKE)
         full = set(ranked[:1]) if broad or name in focused else set()
-        full.update(sample & (exceptions | set(SMOKE)))
+        full.update(sample & (EXCEPTIONS | set(SMOKE)))
         if name in pins:
             full = sample
         for path in sorted(sample):
@@ -177,6 +179,11 @@ def batches(cases):
             yield "all" if embedded else "run-vm", paths
 
 
+def digests(batch, paths):
+    """Whether a batch needs complete transcript digests: a full batch with a known failure path."""
+    return batch != "run-vm" and bool(evidence.KNOWN_FAILURES.keys() & set(paths))
+
+
 def run(batch, paths, directory, revision, image, extra=(), stderr=None):
     command = [
         "docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only",
@@ -190,6 +197,9 @@ def run(batch, paths, directory, revision, image, extra=(), stderr=None):
     ]
     if batch != "run-vm":
         command.extend(["--baseline", "sdk", "--embedded"])
+    if digests(batch, paths) and "--transcript-digests" not in extra:
+        # A known failure is accepted only with complete transcript evidence.
+        extra = ("--transcript-digests", *extra)
     command.extend(extra)
     proc = subprocess.run([*command, *paths], stdout=subprocess.PIPE, stderr=stderr)
     require(proc.returncode in (0, 1), "driver failed")
@@ -201,8 +211,12 @@ def run(batch, paths, directory, revision, image, extra=(), stderr=None):
 
 def check(report, batch, paths, cases, revision, identity):
     full = batch != "run-vm"
+    require(full or not EXCEPTIONS & set(paths), "reviewed exception outside a full batch")
+    # Digests exactly when the batch holds a known failure path. validate() checks their shape.
+    requested = digests(batch, paths)
+    fields = evidence.REPORT_FIELDS | ({"transcript_digests"} if requested else set())
     rows = evidence.validate(report)
-    require(report.keys() == (evidence.REPORT_FIELDS if full else evidence.REPORT_FIELDS - {"sdk"})
+    require(report.keys() == (fields if full else fields - {"sdk"})
             and report["baseline"] == ("sdk" if full else "host")
             and report["version"] == reviewed.VERSION and report["compiler_revision"] == revision
             and report["jobs"] == 2 and report["timeout"] == 45
@@ -222,9 +236,13 @@ def check(report, batch, paths, cases, revision, identity):
         # Two-mode failures always fail this gate. Never infer embedded behavior.
         outcome = ("driver_failure" if not full and row["status"] == "FAIL"
                    else evidence.classify(row))
+        # Only a full batch with digests binds the SDK, so only there can a
+        # known failure be accepted. It keeps its failed outcome and modes.
+        sdk = report["sdk"]["version"] if requested else None
         results.append(dict(test=path, selection=cases[path]["selection"], outcome=outcome,
-                            unexpected=not reviewed.accepted(row, outcome),
-                            **{m: row.get(m) for m in evidence.MODES}))
+                            unexpected=not reviewed.accepted(row, outcome, sdk),
+                            **{m: row.get(m) for m in evidence.MODES},
+                            **(reviewed.known_evidence(row) if requested else {})))
     return results
 
 
