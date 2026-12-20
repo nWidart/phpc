@@ -251,7 +251,8 @@ digest may equal its pinned failure.
 
 The census runner requests digests only for a selection that contains a
 known failure path, so registered selections run the same command as
-before. Worker rows and `census.json` rows for these paths, and only
+before. The [targeted sample](../ci/targeted.md#known-failures-in-the-sample)
+does the same per batch and runs every sampled known path in all modes. Worker rows and `census.json` rows for these paths, and only
 these, carry the four digests. The distributed merge and the
 [certificate](../ci/certify.py) reject missing, extra or changed digests, a
 known failure relabeled as another outcome and a pass that still shows a

@@ -134,8 +134,10 @@ The probe does not apply the
 It removes the digests before classification and checks acceptance without
 the SDK binding, so the 20 script reads stay `unexpected` here, as in its
 #450 baseline. Its per-path digests remain the evidence that the pins
-repeat. The targeted sample, which runs without digests, also keeps them
-unexpected. The [report preflight](../census/candidates/README.md#report-preflight)
+repeat. After registration, the
+[targeted sample](targeted.md#known-failures-in-the-sample) requests digests
+for a batch with these paths and applies the census rule. The
+[report preflight](../census/candidates/README.md#report-preflight)
 applies the same rule as the census.
 
 ## Verify locally
