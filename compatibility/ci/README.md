@@ -209,6 +209,11 @@ differences and 11 cases that never run:
   stay `comparison_failure` with zero credit. The gate stops treating them
   as unexpected only when all four complete transcript digests equal the
   reviewed Linux pins. Their batch is not registered yet.
+- The 257 [reviewed second-batch refusals](../census/README.md#reviewed-second-batch-refusals)
+  stay `harness_error` with no executed target and zero credit. The gate
+  stops treating them as unexpected only when the stock and run digests
+  equal the reviewed Linux pins and the driver found both the pack and the
+  link output equal to stock. Their batches are not registered yet.
 
 All of these remain incomplete or failed comparisons with zero credit.
 The local macOS evidence predates #340, so it recorded both payload cases

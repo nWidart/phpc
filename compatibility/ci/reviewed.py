@@ -405,6 +405,16 @@ def accepted(row, outcome, sdk=None):
                 and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
             # A genuine fix keeps its strict pass, but needs complete new evidence.
             return False
+    if path in evidence.REFUSALS:
+        if outcome == "harness_error":
+            # No target ran and the row earns no credit. Only the exact
+            # reviewed refusal, with complete stock, pack and link equality,
+            # stops it being unexpected.
+            return evidence.refusal(row, outcome, sdk)
+        if (outcome == "pass" and sdk is not None
+                and not evidence.executed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
+            # A pass must show that every target executed, never a stale refusal.
+            return False
     if outcome in ("pass", "xfail"):
         # The census accepts only a reviewed upstream XFAIL with every mode matching stock.
         # Never accept a reviewed XFAIL path as a strict pass.
@@ -440,8 +450,8 @@ def accepted(row, outcome, sdk=None):
                                  + re.escape("\\n'"), pack) is not None
                 and same_target_reason(row["reason"], pack))
     if path in REJECTIONS and row.get("pack_diagnostic") == "MATCH":
-        # The driver records the pack comparison and only a preview for link.
-        # Require matching previews here. Neither target executed.
+        # These registered rejections predate the driver's link comparison.
+        # Require matching previews here, as reviewed. Neither target executed.
         kind = "Parse" if path in PARSE_ERRORS else "Fatal"
         if path in MULTI_LOCATION:
             pack, _, link = row["reason"].partition(" | ")
@@ -480,10 +490,16 @@ def accepted(row, outcome, sdk=None):
 
 
 def known_evidence(row):
-    """The public transcript digests of a known failure path, so later checks can repeat the gate."""
-    if row["test"] not in evidence.KNOWN_FAILURES:
+    """The public evidence of a known failure or refusal path, so later checks can repeat the gate.
+
+    A refusal path also carries the driver's raw pack and link comparisons.
+    """
+    if row["test"] not in evidence.COMPLETE_EVIDENCE:
         return {}
-    return dict(transcripts=evidence.stage_digests(row.get("transcripts")))
+    transcripts = dict(transcripts=evidence.stage_digests(row.get("transcripts")))
+    if row["test"] not in evidence.REFUSALS:
+        return transcripts
+    return dict(transcripts, diagnostics=dict(pack=row.get("pack_diagnostic"), link=row.get("link_diagnostic")))
 
 
 def public_census(repo, revision, reports):
@@ -543,8 +559,8 @@ def run_selection(name, names, directory, revision, policy=None, extra=(), stder
     driver flags and `stderr` can discard driver output that may quote paths.
     """
     policy = policy or evidence.SELECTIONS[name]
-    if evidence.KNOWN_FAILURES.keys() & set(names) and "--transcript-digests" not in extra:
-        # A known failure is accepted only with complete transcript evidence.
+    if evidence.COMPLETE_EVIDENCE & set(names) and "--transcript-digests" not in extra:
+        # A known failure or refusal is accepted only with complete transcript evidence.
         extra = ("--transcript-digests", *extra)
     print(f"{name}: {len(names)} reviewed paths", flush=True)
     command = [

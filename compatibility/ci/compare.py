@@ -98,6 +98,7 @@ def validate_verdict(row, modes):
     for mode, match in checks.items():
         require(mode in modes and row.get(mode) == "FAIL" and match in ("MATCH", "DIFFER")
                 and "xfail" not in row and not (mode == "vm" and "pack_diagnostic" in row)
+                and not (mode == "embedded" and "link_diagnostic" in row)
                 and any(part.startswith(f"{mode} stdout byte ") for part in row["reason"].split(" | ")),
                 f"{name}: unexpected {mode} expectation")
     if "xfail" in row or "stock_expectation" in row:
@@ -130,7 +131,8 @@ def validate_transcripts(report, row, modes):
     require(isinstance(digests, dict) and "stock" in digests
             and set(digests) <= {"stock", *modes} and all(map(digest, digests.values()))
             and all(mode in digests for mode in modes if row.get(mode) == "PASS")
-            and ("vm" not in digests or "pack_diagnostic" not in row),
+            and ("vm" not in digests or "pack_diagnostic" not in row)
+            and ("embedded" not in digests or "link_diagnostic" not in row),
             f"{name}: invalid transcript digests")
 
 
@@ -198,7 +200,7 @@ def validate(report):
         if status != "PASS":
             require(isinstance(row.get("reason"), str) and row["reason"], f"{name}: missing reason")
         require(embedded or "embedded" not in row, f"{name}: unexpected embedded result")
-        if any(key in row for key in (*modes, "stock_exit", "pack_diagnostic")):
+        if any(key in row for key in (*modes, "stock_exit", "pack_diagnostic", "link_diagnostic")):
             require(type(row.get("stock_exit")) is int and 0 <= row["stock_exit"] <= 255
                     and all(row.get(mode) in ("PASS", "FAIL") for mode in modes),
                     f"{name}: incomplete comparison")
@@ -208,6 +210,11 @@ def validate(report):
                 require(row["vm"] == "FAIL" and row["pack_diagnostic"] in ("MATCH", "DIFFER")
                         and (row["pack_diagnostic"] != "MATCH" or row["stock_exit"] == 255),
                         f"{name}: inconsistent diagnostic")
+            if "link_diagnostic" in row:
+                # A refused link never executed, so it can only be an embedded failure.
+                require(embedded and row["embedded"] == "FAIL" and row["link_diagnostic"] in ("MATCH", "DIFFER")
+                        and (row["link_diagnostic"] != "MATCH" or row["stock_exit"] == 255),
+                        f"{name}: inconsistent link diagnostic")
         else:
             require(status != "PASS", f"{name}: no execution")
         if "verdicts" in report:

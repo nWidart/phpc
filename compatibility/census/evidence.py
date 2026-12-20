@@ -428,6 +428,51 @@ KNOWN_FAILURES = {
          "70bcbce5932692f0291375acafd5c92b867acd26993543664a3425974c1401bc",
          "88acffb18569f88e1cf591bc528e0689c54eb03d8b37cb975be6874744825525")),
 }
+
+
+class Refusal(NamedTuple):
+    """A reviewed Linux pre-execution refusal, bound to its PHPT bytes and complete transcripts."""
+    phpt_sha256: str
+    stock: str
+    run: str
+
+
+# Reviewed refusals of the 257 second-batch paths (#458), in REFUSAL_PINS:
+# PHPT SHA-256, then the complete stock and run transcript digests from the
+# Linux ARM64 probe in #453, then the release path. Stock exited 255 with a
+# compile-time diagnostic, phpc run matched it, and no target ran: pack
+# refused with output equal to stock, and the macOS review in #450 refused
+# the same paths. Neither run recorded a complete link comparison, so no
+# pin claims one. A row matches only when the driver itself reports
+# `link_diagnostic: MATCH`: the refused embedded link reproduced the raw
+# stock exit status, stdout and stderr and left no output. Such a row stays
+# a harness_error with no execution and earns no credit. The CI gate,
+# distributed merge and certificate only stop treating it as unexpected.
+# Any other result keeps its ordinary outcome and acceptance. These pins are
+# separate from REJECTIONS and every other reviewed exception. Never add an
+# entry without the release PHPT, a Linux run and a reviewed refusal.
+REFUSAL_PINS = HERE / "php-8.4.29.refusals"
+REFUSAL_PINS_SHA256 = "0ec47a5f29f6c34e514a1b2d194eed81a2da37092856abafb3fe5897fbc6eaf0"
+REFUSAL_SDK = KNOWN_FAILURE_SDK
+REFUSAL_COUNT = 257
+
+
+def refusal_pins(raw):
+    """Parse the pin file. Any change to its bytes fails closed."""
+    require(hashlib.sha256(raw).hexdigest() == REFUSAL_PINS_SHA256, "changed refusal pins")
+    pins = {}
+    for line in raw.decode().splitlines():
+        phpt, stock, run, path = line.split("  ")
+        require(path.endswith(".phpt") and path not in pins and all(map(digest, (phpt, stock, run))),
+                "invalid refusal pin")
+        pins[path] = Refusal(phpt, stock, run)
+    require(len(pins) == REFUSAL_COUNT and list(pins) == sorted(pins), "incomplete refusal pins")
+    return pins
+
+
+REFUSALS = refusal_pins(REFUSAL_PINS.read_bytes())
+# Paths whose acceptance needs complete driver evidence in every check.
+COMPLETE_EVIDENCE = frozenset(KNOWN_FAILURES.keys() | REFUSALS.keys())
 OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
             "xfail", "diagnostic_only", "skip", "unsupported", "harness_error")
 REPORT_FIELDS = set("""
@@ -436,7 +481,8 @@ REPORT_FIELDS = set("""
     pack_diagnostics modes
 """.split())
 ROW_FIELDS = {"test", "sha256", "status", "reason", "verdict", "stock_exit",
-              "expectations", "pack_diagnostic", "xfail", "stock_expectation", "transcripts", *MODES}
+              "expectations", "pack_diagnostic", "link_diagnostic", "xfail", "stock_expectation",
+              "transcripts", *MODES}
 
 
 def unique(pairs):
@@ -630,6 +676,49 @@ def known_failure(row, outcome, sdk):
             and "transcripts" in row and known_transcripts(row["test"], stage_digests(row["transcripts"])))
 
 
+def refused_transcripts(path, transcripts):
+    """True when stock and run reproduced the reviewed transcripts and no target executed."""
+    pin = REFUSALS.get(path)
+    return pin is not None and transcripts == dict(stock=pin.stock, run=pin.run, vm=None, embedded=None)
+
+
+def refused_evidence(path, transcripts, diagnostics):
+    """Repeat the refusal check on sanitized evidence: exact digests and both raw comparisons."""
+    return refused_transcripts(path, transcripts) and diagnostics == dict(pack="MATCH", link="MATCH")
+
+
+def executed_transcripts(path, transcripts):
+    """True when a strict pass of a refusal path shows complete evidence that every target ran.
+
+    The driver proves a pass. A refused target leaves no digest, so a pass
+    without one for each stage cannot be fresh.
+    """
+    return (path in REFUSALS and isinstance(transcripts, dict) and list(transcripts) == list(STAGES)
+            and all(digest(value) for value in transcripts.values()))
+
+
+def refusal(row, outcome, sdk):
+    """True only for the exact reviewed Linux refusal of a pinned path.
+
+    The caller keeps the harness_error outcome. Without the reviewed SDK,
+    the pinned PHPT and transcripts, and complete stock, pack and link
+    equality from the driver, the row stays unexpected.
+    """
+    pin = REFUSALS.get(row.get("test"))
+    reason = row.get("reason")
+    return (pin is not None and sdk == REFUSAL_SDK and outcome == "harness_error"
+            and row.get("sha256") == pin.phpt_sha256 and row.get("status") == "FAIL"
+            and row.get("verdict") == "FAIL" and row.get("stock_exit") == 255
+            and tuple(row.get(mode) for mode in MODES) == ("PASS", "FAIL", "FAIL")
+            and row.get("pack_diagnostic") == "MATCH" and row.get("link_diagnostic") == "MATCH"
+            # Only the two refused targets failed. The previews prove nothing more.
+            and isinstance(reason, str) and reason.startswith("vm pack exit 255, ")
+            and " | embedded link exit 255, " in reason
+            and not {"expectations", "xfail", "stock_expectation", "source_sha256"} & row.keys()
+            and isinstance(row.get("transcripts"), dict) and set(row["transcripts"]) == {"stock", "run"}
+            and refused_transcripts(row["test"], stage_digests(row["transcripts"])))
+
+
 def classify(row):
     """Return the census outcome, after checking the row against reviewed exceptions."""
     outcome = strict_outcome(row)
@@ -671,6 +760,8 @@ def strict_outcome(row):
         require(any(part.startswith(mode + " ") for part in parts), "missing mode failure reason")
     if "pack_diagnostic" in row:
         require(any(part.startswith("vm pack exit 255,") for part in parts), "missing pack rejection")
+    if "link_diagnostic" in row:
+        require(any(part.startswith("embedded link exit 255,") for part in parts), "missing link refusal")
     if any(hazards(row)):
         return "harness_error"
     if row["verdict"] == "EXPECTED_REJECTION":

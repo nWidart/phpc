@@ -339,7 +339,20 @@ JSON separately records `pack_diagnostic` for exit 255 with diagnostic output
 and no bundle. MATCH requires the exact stock exit code, stdout and stderr
 without any path translation. DIFFER means at least one differs. Both count
 as VM failures because no compiled program ran. `pack_diagnostics` totals the
-two groups.
+two groups. With `--transcript-digests`, the pack must also leave nothing
+behind, as described for the link below. Without that flag the earlier rule
+stays unchanged.
+
+With `--embedded`, JSON also records `link_diagnostic` when the link exits
+255 with diagnostic output and leaves nothing behind: no application and no
+new, changed or missing name anywhere under the case's staging directory,
+compared with a listing taken just before the step. A directory that cannot
+be listed counts as output, so the driver records nothing. MATCH requires the
+complete raw stock exit code, stdout and stderr, compared before the
+300-byte reason preview and without path translation. DIFFER means at least
+one differs. A link that left output, timed out or exited otherwise records
+nothing. Both count as embedded failures because no linked program ran, so
+such a row never has an embedded digest or expectation result.
 
 `--transcript-digests` adds a `transcripts` object to each executed row,
 with a SHA-256 for `stock`, `run`, `vm` and `embedded`. Each hash covers the

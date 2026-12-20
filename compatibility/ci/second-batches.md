@@ -140,6 +140,12 @@ for a batch with these paths and applies the census rule. The
 [report preflight](../census/candidates/README.md#report-preflight)
 applies the same rule as the census.
 
+The same holds for the 257
+[reviewed refusals](../census/README.md#reviewed-second-batch-refusals).
+Their stock and run digests come from this probe's #453 run, which did not
+record a link comparison. The probe keeps them `unexpected` and does not
+publish the driver's `link_diagnostic`.
+
 ## Verify locally
 
 The controls run offline in about two seconds. They need no PHP, Docker or

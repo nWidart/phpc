@@ -50,6 +50,15 @@ case "$1" in
         fi
         test "$3" = "-d"
         test "$4" = "precision=5"
+        case "${5##*/}" in
+            linksame.php) echo answer=42; exit 255 ;;
+            linkdiff.php) echo answer=41; exit 255 ;;
+            linkerr.php) echo answer=42 >&2; exit 255 ;;
+            linklate.php) printf '%0400d' 0 | tr 0 a; echo b; exit 255 ;;
+            linkleft.php) touch "$6"; echo answer=42; exit 255 ;;
+            linktemp.php) touch "$6.partial"; echo answer=42; exit 255 ;;
+            linkcode.php) echo answer=42; exit 1 ;;
+        esac
         cat > "$6" <<'END'
 #!/bin/sh
 test ! -e ok.php && test ! -e bad.php && test ! -e helper.inc || exit 42
@@ -80,6 +89,8 @@ END
             */partial.php) mkdir "$3"; echo answer=42; exit 255 ;;
             */dangling.php) ln -s absent "$3"; echo answer=42; exit 255 ;;
             */wrongrun.php) echo answer=42; exit 255 ;;
+            */packleft.php) touch "$3.partial"; echo answer=42; exit 255 ;;
+            */packstray.php) touch stray; echo answer=42; exit 255 ;;
             */broken.php) echo 'no bundle' >&2; exit 8 ;;
         esac
         mkdir "$3"
@@ -319,6 +330,40 @@ class Controls(unittest.TestCase):
         self.assertNotIn("pack_diagnostic", rows["dangling.phpt"])
         self.assertTrue(all(r["vm"] == "FAIL" for r in rows.values()))
         self.assertNotIn("exec", (self.base / "phpc.log").read_text())
+
+    def test_link_diagnostic_needs_complete_raw_equality_and_no_output(self):
+        refusal = CASE.replace("exit(17)", "exit(255)") + "--INI--\nprecision=5\n"
+        late = ('--TEST--\nLate\n--FILE--\n<?php echo str_repeat("a", 401), "\\n"; exit(255); ?>\n'
+                "--EXPECTF--\n%s\n--INI--\nprecision=5\n")
+        cases = {f"link{name}.phpt": refusal for name in ("same", "diff", "err", "left", "temp", "code")}
+        cases["linklate.phpt"] = late
+        _, rows = self.suite(cases, 1, "--embedded", "--transcript-digests")
+        self.assertFalse(any("pack_diagnostic" in row for row in rows.values()))
+        self.assertEqual({name: row.get("link_diagnostic") for name, row in rows.items()},
+                         {"linksame.phpt": "MATCH", "linkdiff.phpt": "DIFFER", "linkerr.phpt": "DIFFER",
+                          "linklate.phpt": "DIFFER", "linkleft.phpt": None, "linktemp.phpt": None,
+                          "linkcode.phpt": None})
+        # The 300-byte previews of stock and link agree. Only the raw comparison differs.
+        late_reason = rows["linklate.phpt"]["reason"].split(" | ")[-1]
+        self.assertTrue(late_reason.startswith("embedded link exit 255, stdout b'" + "a" * 300 + "', "))
+        for row in rows.values():
+            # A refused link never executed, so it leaves no embedded digest or expectation.
+            self.assertEqual((row["run"], row["vm"], row["embedded"]), ("PASS", "PASS", "FAIL"))
+            self.assertNotIn("embedded", row["transcripts"])
+            self.assertNotIn("embedded", row.get("expectations", {}))
+            self.assertEqual(row["verdict"], "FAIL")
+
+    def test_complete_evidence_pack_diagnostic_needs_no_leftovers(self):
+        cases = {name + ".phpt": CASE.replace("exit(17)", "exit(255)")
+                 for name in ("same", "packleft", "packstray")}
+        _, plain = self.suite(cases)
+        # Without complete evidence the earlier pack rule is unchanged.
+        self.assertEqual({n: r.get("pack_diagnostic") for n, r in plain.items()},
+                         {"same.phpt": "MATCH", "packleft.phpt": "MATCH", "packstray.phpt": "MATCH"})
+        _, rows = self.suite(cases, 1, "--transcript-digests")
+        self.assertEqual({n: r.get("pack_diagnostic") for n, r in rows.items()},
+                         {"same.phpt": "MATCH", "packleft.phpt": None, "packstray.phpt": None})
+        self.assertTrue(all(r["vm"] == "FAIL" and "vm" not in r["transcripts"] for r in rows.values()))
 
     def test_local_keeps_sources_and_compares_real_paths_exactly(self):
         case = """--TEST--
@@ -815,6 +860,91 @@ for fd in (1, 2):
                           (b"/other/work", b"/other/__phpc__")]:
             with self.assertRaises(phpt.Failure):
                 check(want, got)
+
+
+class RefusalDiagnosticTests(unittest.TestCase):
+    """The refused pack and link comparison itself. These controls need no PHP."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        (self.base / "work").mkdir()
+        (self.base / "work" / "entry.php").write_text("<?php")
+        self.binary = self.base / "application"
+        self.bundle = self.base / "test.vm"
+        self.stock = (255, b"\nFatal error: " + b"x" * 400 + b"\n", b"")
+
+    def diagnostic(self, linked, before=None, output=None):
+        before = phpt.tree(self.base) if before is None else before
+        return phpt.refusal_diagnostic(linked, self.stock, output or self.binary, before, self.base)
+
+    def test_complete_streams_decide(self):
+        self.assertEqual(self.diagnostic(self.stock), "MATCH")
+        code, out, err = self.stock
+        late = (code, out[:-2] + b"y\n", err)
+        self.assertEqual(late[1][:300], out[:300])
+        for label, linked in {
+            "after the preview": late,
+            "trailing byte": (code, out + b"\n", err),
+            "stderr": (code, out, b"\n"),
+            "streams swapped": (code, err, out),
+        }.items():
+            with self.subTest(label):
+                self.assertEqual(self.diagnostic(linked), "DIFFER")
+
+    def test_only_a_clean_refusal_is_compared(self):
+        code, out, err = self.stock
+        self.assertIsNone(self.diagnostic((1, out, err)))
+        self.assertIsNone(self.diagnostic((0, out, err)))
+        self.assertIsNone(self.diagnostic((255, b"", b"")))
+        before = phpt.tree(self.base)
+        for name in ("application", "application.partial", "work/leftover", "work/nested/deep"):
+            target = self.base / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"")
+            with self.subTest(name):
+                self.assertIsNone(self.diagnostic(self.stock, before))
+            target.unlink()
+            if target.parent.name == "nested":
+                target.parent.rmdir()
+        # A dangling link is still output.
+        self.binary.symlink_to(self.base / "absent")
+        self.assertIsNone(self.diagnostic(self.stock, before))
+        self.binary.unlink()
+        self.assertEqual(self.diagnostic(self.stock, before), "MATCH")
+
+    def test_pack_leftovers_block_a_match(self):
+        before = phpt.tree(self.base)
+        self.assertEqual(self.diagnostic(self.stock, before, self.bundle), "MATCH")
+        for name in ("test.vm", "test.vm.partial", "work/leftover", "stray"):
+            target = self.base / name
+            target.write_bytes(b"")
+            with self.subTest(name):
+                self.assertIsNone(self.diagnostic(self.stock, before, self.bundle))
+            target.unlink()
+        # A removed name is a change too.
+        (self.base / "work" / "entry.php").unlink()
+        self.assertIsNone(self.diagnostic(self.stock, before, self.bundle))
+
+    def test_unreadable_tree_fails_closed(self):
+        def walk(top, onerror=None, **kwargs):
+            yield str(top), ["work"], []
+            onerror(PermissionError(13, "denied", str(top) + "/work"))
+
+        before = phpt.tree(self.base)
+        with patch.object(phpt.os, "walk", side_effect=walk):
+            with self.assertRaises(PermissionError):
+                phpt.tree(self.base)
+            self.assertIsNone(phpt.snapshot(self.base))
+            self.assertIsNone(self.diagnostic(self.stock, before, self.bundle))
+        self.assertIsNone(phpt.refusal_diagnostic(self.stock, self.stock, self.bundle, None, self.base))
+        if os.geteuid() != 0:
+            locked = self.base / "work" / "locked"
+            locked.mkdir()
+            locked.chmod(0)
+            self.addCleanup(locked.chmod, 0o700)
+            self.assertIsNone(phpt.snapshot(self.base))
 
 
 if __name__ == "__main__":

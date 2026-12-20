@@ -11,6 +11,7 @@ import targeted
 from targeted import evidence, reviewed
 from test_census import report, REVISION
 import second_batches
+from test_refusals import refused
 
 
 class TargetedTests(unittest.TestCase):
@@ -272,6 +273,7 @@ class TargetedTests(unittest.TestCase):
 
 
 KNOWN = evidence.KNOWN_FAILURES
+REFUSALS = evidence.REFUSALS
 NAME = "zend-direct-f-z-2"
 XFAIL = "ext/spl/tests/gh10519.phpt"
 
@@ -312,10 +314,12 @@ class TargetedExceptionTests(unittest.TestCase):
         return cases, changed
 
     def test_sampled_known_failure_xfail_and_unseeded_paths_run_all_modes(self):
-        # A registered focus samples a known failure. Without promotion it ran two modes.
+        # A registered focus samples a known failure and two refusals. Without promotion they ran two modes.
         cases, changed = self.promoted(self.manifests, "compatibility/shards/zend-direct-f-z-2/probe.py")
-        self.assertEqual(changed, {"Zend/tests/settype_object.phpt"})
+        self.assertEqual(changed, {"Zend/tests/settype_object.phpt", "Zend/tests/numeric_literal_separator_007.phpt",
+                                   "Zend/tests/objects_008.phpt"})
         self.assertEqual(len(cases.keys() & KNOWN.keys()), 1)
+        self.assertEqual(len(cases.keys() & REFUSALS.keys()), 2)
         # A small synthetic selection samples every exception kind and one ordinary path.
         unseeded = next(iter(evidence.UNSEEDED))
         known = "Zend/tests/008.phpt"
@@ -330,8 +334,9 @@ class TargetedExceptionTests(unittest.TestCase):
         self.assertTrue({XFAIL, unseeded, known} <= set(batches["all"]))
         self.assertFalse(targeted.EXCEPTIONS & set(batches.get("run-vm", ())))
 
-    def driver(self, paths, digests=True, sdk="phpc-8.4.29-linux-aarch64-v2", edit=None):
-        """A consistent driver report. `edit` changes each known failure row before totals."""
+    def driver(self, paths, digests=True, sdk="phpc-8.4.29-linux-aarch64-v2", edit=None, refuse=None):
+        """A consistent driver report. `edit` changes each known failure row and `refuse`
+        each refusal row before totals."""
         rows = []
         for path in paths:
             row = dict(test=path, sha256=self.cases[path]["sha256"], status="PASS", stock_exit=0,
@@ -342,6 +347,10 @@ class TargetedExceptionTests(unittest.TestCase):
                                   "embedded stdout byte 40, expected b'a', got b'b'")
                 if edit:
                     edit(row)
+            elif path in REFUSALS:
+                row.update(refused(path))
+                if refuse:
+                    refuse(row)
             elif digests:
                 row["transcripts"] = {s: hashlib.sha256(f"{path}{s}".encode()).hexdigest()
                                       for s in evidence.STAGES}
@@ -372,12 +381,21 @@ class TargetedExceptionTests(unittest.TestCase):
         self.assertEqual(rows[known], dict(test=known, selection=NAME, outcome="comparison_failure",
                                            unexpected=False, run="PASS", vm="FAIL", embedded="FAIL",
                                            transcripts=pinned(known)))
-        self.assertFalse(any("transcripts" in r for p, r in rows.items() if p != known))
+        refusals = rows.keys() & REFUSALS.keys()
+        self.assertEqual(len(refusals), 2)
+        for path in refusals:
+            self.assertEqual(rows[path], dict(test=path, selection=NAME, outcome="harness_error", unexpected=False,
+                                              run="PASS", vm="FAIL", embedded="FAIL",
+                                              transcripts=dict(stock=REFUSALS[path].stock, run=REFUSALS[path].run,
+                                                               vm=None, embedded=None),
+                                              diagnostics=dict(pack="MATCH", link="MATCH")))
+        self.assertFalse(any("transcripts" in r for p, r in rows.items() if p not in evidence.COMPLETE_EVIDENCE))
         result = dict(results=list(rows.values()), counts={})
         targeted.finish(result, 1)
         self.assertEqual(result["counts"]["unexpected"], 0)
         self.assertEqual(result["outcomes"]["comparison_failure"], 1)
-        self.assertEqual(result["modes"]["vm"]["FAIL"], 1)
+        self.assertEqual(result["outcomes"]["harness_error"], 2)
+        self.assertEqual(result["modes"]["vm"]["FAIL"], 3)
         self.assertNotIn("verified_coverage", result)
 
     def test_partial_altered_or_relabeled_known_evidence_stays_unexpected(self):
@@ -419,8 +437,8 @@ class TargetedExceptionTests(unittest.TestCase):
             self.check(self.driver(paths, sdk="phpc-8.4.29-darwin-aarch64-v2"), paths)
         with self.assertRaisesRegex(ValueError, "outside a full batch"):
             self.check(self.driver(paths), paths, "run-vm")
-        # Digests are requested only for batches that hold a known failure path.
-        others = [p for p in paths if p not in KNOWN]
+        # Digests are requested only for batches that hold a known failure or refusal path.
+        others = [p for p in paths if p not in evidence.COMPLETE_EVIDENCE]
         with self.assertRaisesRegex(ValueError, "unexpected driver profile"):
             self.check(self.driver(others), others)
         self.assertFalse(any(r["unexpected"] for r in self.check(self.driver(others, digests=False), others).values()))
@@ -470,8 +488,43 @@ class TargetedExceptionTests(unittest.TestCase):
             data = json.loads(output.read_text())
         self.assertEqual((data["status"], data["counts"]["unexpected"]), ("ok", 0))
         self.assertEqual(data["outcomes"]["comparison_failure"], 1)
+        self.assertEqual(data["outcomes"]["harness_error"], 2)
         self.assertEqual([r["test"] for r in data["results"] if "transcripts" in r],
-                         ["Zend/tests/settype_object.phpt"])
+                         ["Zend/tests/numeric_literal_separator_007.phpt", "Zend/tests/objects_008.phpt",
+                          "Zend/tests/settype_object.phpt"])
+
+    def test_changed_or_incomplete_refusal_evidence_stays_unexpected(self):
+        paths, _ = self.known_batch()
+        edits = {
+            "link differs after the preview": lambda r: r.update(link_diagnostic="DIFFER"),
+            "link left output": lambda r: r.pop("link_diagnostic"),
+            "pack differs": lambda r: r.update(pack_diagnostic="DIFFER"),
+            "changed stock digest": lambda r: r["transcripts"].update(stock="0" * 64),
+            "changed run digest": lambda r: r["transcripts"].update(run="0" * 64),
+            "run failed": lambda r: r.update(run="FAIL", reason="run stdout byte 1, x | " + r["reason"]),
+            "link timeout": lambda r: (r.pop("link_diagnostic"), r.update(
+                reason=r["reason"].partition(" | ")[0] + " | embedded link timed out after 30s")),
+        }
+        for label, edit in edits.items():
+            with self.subTest(label):
+                rows = self.check(self.driver(paths, refuse=edit), paths)
+                for path in rows.keys() & REFUSALS.keys():
+                    self.assertTrue(rows[path]["unexpected"])
+                    self.assertNotEqual(rows[path]["outcome"], "pass")
+        # A refused target that executed contradicts the driver check.
+        with self.assertRaisesRegex(ValueError, "invalid transcript digests"):
+            self.check(self.driver(paths, refuse=lambda r: r["transcripts"].update(embedded="0" * 64)), paths)
+
+        # A fix keeps its strict pass only with a digest for every target.
+        def fix(row, stages):
+            row.update(status="PASS", stock_exit=0, vm="PASS", embedded="PASS",
+                       transcripts={s: hashlib.sha256(s.encode()).hexdigest() for s in stages})
+            for key in ("reason", "pack_diagnostic", "link_diagnostic"):
+                del row[key]
+
+        rows = self.check(self.driver(paths, refuse=lambda r: fix(r, evidence.STAGES)), paths)
+        self.assertTrue(all((rows[p]["outcome"], rows[p]["unexpected"]) == ("pass", False)
+                            for p in rows.keys() & REFUSALS.keys()))
 
 
 if __name__ == "__main__":
