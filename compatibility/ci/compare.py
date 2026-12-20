@@ -107,6 +107,33 @@ def validate_verdict(row, modes):
     require(row.get("verdict") == verdict(row), f"{name}: inconsistent verdict")
 
 
+def validate_transcripts(report, row, modes):
+    """Check the shape of optional complete-transcript digests.
+
+    A digest exists for each stage the driver executed. A strict mode pass
+    always executed, so it must carry one. A failure before execution, such
+    as a timeout or a refused pack, leaves none.
+    """
+    name = row["test"]
+    if not report.get("transcript_digests"):
+        require("transcripts" not in row, f"{name}: unexpected transcript digests")
+        return
+    if "stock_exit" not in row:
+        # Stock ran but failed its expectation, so no mode ran after it.
+        if "transcripts" in row:
+            evidence = row["transcripts"]
+            require(isinstance(evidence, dict) and list(evidence) == ["stock"]
+                    and digest(evidence["stock"]),
+                    f"{name}: transcript digests without a stock comparison")
+        return
+    digests = row.get("transcripts")
+    require(isinstance(digests, dict) and "stock" in digests
+            and set(digests) <= {"stock", *modes} and all(map(digest, digests.values()))
+            and all(mode in digests for mode in modes if row.get(mode) == "PASS")
+            and ("vm" not in digests or "pack_diagnostic" not in row),
+            f"{name}: invalid transcript digests")
+
+
 def validate(report):
     """Check the driver's denominator and case invariants before comparing."""
     require(isinstance(report, dict), "expected a report")
@@ -119,6 +146,7 @@ def validate(report):
             require(isinstance(report.get(module), str) and Path(report[module]).is_absolute()
                     and digest(report.get(key)), f"invalid {module} identity")
     require(type(report.get("allow_large_memory", False)) is bool, "invalid large memory policy")
+    require(report.get("transcript_digests", True) is True, "invalid transcript digest policy")
     resource_keys = {"RUN_RESOURCE_HEAVY_TESTS", "USE_ZEND_ALLOC"}
     resource_env = report.get("resource_env", {})
     require(isinstance(resource_env, dict) and resource_env.keys() <= resource_keys
@@ -188,6 +216,7 @@ def validate(report):
             require(not ({"verdict", "expectations", "xfail", "stock_expectation"} & row.keys()),
                     f"{name}: missing verdict totals")
         validate_selection(report, row)
+        validate_transcripts(report, row, modes)
     if "verdicts" in report:
         require(report["verdicts"] == totals(rows), "inconsistent verdict totals")
     counts = Counter(row["status"] for row in rows)
