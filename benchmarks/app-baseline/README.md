@@ -2,7 +2,10 @@
 
 This page describes a benchmark harness, not a report. Each measured run is a separate dated report:
 
-- [19 December 2026](2026-12-19.md): a moved build ran within the noise of stock PHP. The packaged VM started 27 to 41% slower and served warm requests 3.9 to 7.9% faster. Run it on macOS or Linux with Python 3.9+, the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/), a phpc build and the pinned inputs below.
+- [20 December 2026](2026-12-20.md): after the launcher's cache seals, the packaged VM started Laravel 11.7 to 15.6% faster than stock PHP and Symfony 5.1 to 12.8% slower. A moved build matched stock PHP.
+- [19 December 2026](2026-12-19.md), historical: a moved build ran within the noise of stock PHP. The packaged VM started 27 to 41% slower and served warm requests 3.9 to 7.9% faster.
+
+Run it on macOS or Linux with Python 3.9+, the [embedded SDK](https://nwidart.github.io/phpc/guides/toolchain/), a phpc build and the pinned inputs below.
 
 The [runner](run.py) sends the same offline requests to three framework fixtures under stock PHP, under a moved `phpc build --composer` and, on macOS, under a moved `phpc standalone --composer-vm` executable. It checks every response before it times anything. It separates cold process latency from warm in-process request latency and writes raw samples to a private JSON file.
 
