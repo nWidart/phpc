@@ -33,21 +33,14 @@ require a VM-only failure for `EXPECTED_REJECTION`, so all 29 remain
 | Invalid class name in a constant expression (1) | `oss_fuzz_59764` |
 
 Twenty tests open their own script with `fopen(__FILE__, 'r')` and use the
-stream as a value. In the default relocatable mode the driver deletes the
-entry before VM and embedded execution, as the
-[driver guide](../../README.md) describes. In both targets the excerpt
-shows an `fopen()` warning for the script path where stock printed the
-next expected line. Eighteen then kept exit 0 and failed their
-expectations. `017` and `get_resource_id` exited 255. The cases are `008`,
-`017`, `019`, `gc_034`, `get_resource_id`, `isset_str_offset`,
-`offset_array`, `offset_bool`, `offset_long`, `offset_null`,
-`offset_string`, `resource_key` and `settype_array`, `settype_bool`,
-`settype_double`, `settype_int`, `settype_null`, `settype_object`,
-`settype_resource` and `settype_string`. The excerpts end inside the warning,
-so they do not show its full reason. These reads were
-reviewed as safe before execution and stay in the manifest.
-[`--local` bundles](https://nwidart.github.io/phpc/guides/bundles/#keep-the-original-paths)
-keep the entry on disk but were not run here.
+stream only as a value. In both relocated targets `fopen()` failed and
+printed a warning where stock printed the next expected line. Eighteen
+then kept exit 0 and failed their expectations. `017` and
+`get_resource_id` exited 255. The [script read audit](#script-read-audit)
+lists the cases, shows that none reads, seeks or inspects the file, and
+corrects the cause given when the batch merged: deleting the staged entry
+is not what makes the open fail. These reads were reviewed as safe before
+execution and stay in the manifest.
 
 `magic_const_in_global_scope` dumps `__FILE__` and `__DIR__`. Both targets
 matched the `EXPECTF` pattern, but the first string differed from stock:
@@ -69,6 +62,96 @@ object context (`objects_026`), undeclared static properties
 (`parent_class_name_without_parent`), and uncaught errors from fuzzer
 regressions (`oss_fuzz_438780145`, `oss_fuzz_456317305`,
 `oss_fuzz_60441`).
+
+## Script read audit
+
+**All 20 opens are handle-only.** None of the programs reads bytes, seeks,
+asks for metadata or includes its own file. Each needs only a successful
+read-only open of `__FILE__` that yields a resource of type `stream`. Every
+case still fails and earns no credit.
+
+| Output | Cases | What a strict match needs |
+| --- | ---: | --- |
+| Opaque value | 10 | A truthy stream resource: `008`, `gc_034`, `get_resource_id`, `isset_str_offset`, `offset_bool`, `offset_long`, `offset_null`, `offset_string`, `settype_bool`, `settype_null` |
+| Resource type | 1 | `017` prints `stream`, then `Unknown` after `fclose()` |
+| Resource number | 9 | `019`, `offset_array`, `resource_key` and `settype_array`, `settype_double`, `settype_int`, `settype_object`, `settype_resource`, `settype_string` print the number. The frozen stock excerpts show 5 for `019`, `offset_array`, `resource_key` and `settype_int`. |
+
+`get_resource_id` and `017` also call `fclose()`, and both relocated
+targets exited 255 for them. `019` also opens `__DIR__` as a directory and
+prints that resource. No case reads the directory.
+
+### Cause
+
+Relocated targets compile the entry as `/__phpc__/Zend/tests/<name>.php`,
+so `__FILE__` names a virtual path. The runtime's
+[virtual path overlay](../../../src/vfs.c) replaces the `file` wrapper. It
+answers stat and directory calls from the path index, but opens only
+non-code assets. A compiled module has no source stream, so its `fopen()`
+fails whether or not the staged entry still exists. The
+[bundle guide](https://nwidart.github.io/phpc/guides/bundles/#virtual-paths-and-autoloading)
+documents this: PHP source reads under a virtual path need physical files.
+The driver translates `/__phpc__` to the staged root before it compares
+output, so the frozen excerpts show the staged path in the warning. The
+excerpts end inside the warning text, so they do not show the reason PHP
+printed. This cause comes from reading the source. It was not confirmed by
+a run.
+
+### Routes to Linux certification
+
+The [certificate check](../../ci/certify.py) accepts a reviewed strict
+failure only as `expectation_only` or `harness_error`. These 20 rows are
+neither. Registering this manifest unchanged would mark them unexpected and
+stop the Linux gate. That is the correct result for now.
+
+- `--local` and `--files` give PHP the real file. Both bundles keep the
+  original bytes readable, so neither supports a source-free certificate.
+- Deferring the 20 paths would hide genuine runtime differences that this
+  shard already reports.
+- Separate diagnostic reporting is the smallest change that keeps the gate
+  strict. A reviewed table of these 20 paths could accept only the shape
+  [`audit.py`](audit.py) checks: `run` passes, both targets fail with the
+  same reason, the warning names the case's own entry under the staged root,
+  and the target exit matches the pin. The certificate would count them as
+  failures, never as passes. This needs a new outcome in the certificate
+  and the registry, which this audit does not add.
+- A runtime fix could give a compiled module a read-only handle without its
+  bytes. It would need to refuse every read, seek and metadata call, keep
+  `stream` as the resource type and allocate the same resource numbers as
+  stock CLI. That could earn strict passes for the 10 value cases. The type
+  case and the 9 number cases also need evidence that the targets allocate
+  the same numbers as stock. That fix changes the runtime and is out of
+  scope here.
+
+### Check the evidence
+
+Run from the repository root with Python 3.9+. Without inputs the tests use
+synthetic controls only. `PHP_SRC` points to a trusted php-8.4.29 checkout.
+`SCRIPT_READ_REPORT` points to the private relocatable report from the run
+above. The audit never runs PHP or phpc and prints no source bytes or host
+paths.
+
+~~~sh
+python3 -B compatibility/shards/zend-direct-f-z-2/test_audit.py
+PHP_SRC="$PHP_SRC" SCRIPT_READ_REPORT="$PRIVATE/zend-direct-f-z-2.json" \
+  python3 -B compatibility/shards/zend-direct-f-z-2/test_audit.py
+python3 -B compatibility/shards/zend-direct-f-z-2/audit.py \
+  --php-src "$PHP_SRC" --report "$PRIVATE/zend-direct-f-z-2.json"
+~~~
+
+The source audit checks each file's SHA-256 against the manifest. It
+accepts a FILE section only with exactly one read-only open of `__FILE__`,
+no other `__FILE__` or `__DIR__` use except `019`'s `opendir()`, and calls
+drawn only from the functions these 20 programs use or declare. Any reader,
+seek, metadata call, file class, include or dynamic call fails the check.
+The expectation must carry each pinned type or number line, and the value
+cases must print no resource. The report audit requires exactly these 20
+rows to fail with a `fopen()` warning. The allowlist covers only these
+programs. It is not a general proof for other tests.
+
+In the tagged tree, 200 parsed FILE sections call `fopen(__FILE__, 'r')`.
+This manifest holds 20 of them. The only other registered match,
+`ext/tokenizer/tests/token_get_all_variation12`, has the call inside a
+string that it tokenizes.
 
 ## Frozen SDK result
 
