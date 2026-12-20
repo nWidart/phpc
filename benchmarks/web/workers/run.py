@@ -401,11 +401,18 @@ def client(base, seconds, start, queue, request):
     samples = []
     while time.time() < start:
         time.sleep(0.001)
+    errors = {}
     end = time.perf_counter() + seconds
     while (now := time.perf_counter()) < end:
-        status, _, _ = send(base, method, target, headers, body)
-        samples.append((time.perf_counter() - now) * 1e6 if status == 200 else -1)
-    queue.put(samples)
+        try:
+            status, _, _ = send(base, method, target, headers, body)
+            reason = None if status == 200 else f"status {status}"
+        except (OSError, http.client.HTTPException) as error:
+            reason = type(error).__name__
+        samples.append(-1 if reason else (time.perf_counter() - now) * 1e6)
+        if reason:
+            errors[reason] = errors.get(reason, 0) + 1
+    queue.put((samples, errors))
 
 
 def load(base, clients, seconds, request):
@@ -415,10 +422,16 @@ def load(base, clients, seconds, request):
              for _ in range(clients)]
     for p in procs:
         p.start()
-    samples = [s for _ in procs for s in queue.get()]
+    samples, errors = [], {}
+    for _ in procs:
+        # A client that never reports has crashed: fail instead of waiting forever.
+        part, part_errors = queue.get(timeout=seconds + 120)
+        samples += part
+        for reason, count in part_errors.items():
+            errors[reason] = errors.get(reason, 0) + count
     for p in procs:
         p.join()
-    return samples
+    return samples, errors
 
 
 def percentile(values, q):
@@ -448,17 +461,18 @@ def measure(args):
                 base = url or server.base
                 try:
                     load(base, args.clients * workers, args.warmup, request)
-                    samples = load(base, args.clients * workers, args.seconds, request)
+                    samples, errors = load(base, args.clients * workers, args.seconds, request)
                 finally:
                     if server:
                         server.stop()
                 ok = [s for s in samples if s >= 0]
                 run = {"server": name, "workers": workers, "requests": len(samples),
-                       "failed": len(samples) - len(ok), "samples_us": ok}
+                       "failed": len(samples) - len(ok), "errors": errors, "samples_us": ok}
                 results["runs"].append(run)
                 print(f"{name:>8} workers={workers:<3} requests={len(samples)} failed={run['failed']} "
                       f"rps={len(ok) / args.seconds:,.0f} p50={percentile(ok, .5):,.0f}us "
-                      f"p95={percentile(ok, .95):,.0f}us max={max(ok):,.0f}us", flush=True)
+                      f"p95={percentile(ok, .95):,.0f}us max={max(ok):,.0f}us"
+                      + (f" errors={errors}" if errors else ""), flush=True)
     results["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     samples_path.write_text(json.dumps(results))
     print(f"raw samples: {samples_path}")

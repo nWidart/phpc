@@ -32,7 +32,7 @@ python3 benchmarks/web/workers/run.py measure "$out" --samples "$HOME/phpc-worke
 
 `verify` starts both executables with one worker each and sends the sequence above `--rounds` times to each. Every response must match byte for byte, excluding `Date` and with session IDs masked. The fixture kernel logs each construction. The fresh executable must boot once per request. The persistent executable must boot once. The entry [lists the `session.*` settings](https://nwidart.github.io/phpc/guides/persistent-workers/#listed-settings) that Symfony's native session storage sets, so session requests keep the worker.
 
-`measure` starts each executable with `--workers` processes and runs two closed-loop clients per worker (`--clients`) against `GET /halls/3`. Each client opens a new connection per request, as the phpc listener serves one request per connection. After `--warmup` seconds it records every request for `--seconds`, timing from connect to the last body byte. It prints requests/s, p50, p95 and the worst latency and writes every sample with the host, CPU count and load average to the `--samples` file. Failed requests are counted, never timed.
+`measure` starts each executable with `--workers` processes and runs two closed-loop clients per worker (`--clients`) against `GET /halls/3`. Each client opens a new connection per request, as the phpc listener serves one request per connection. After `--warmup` seconds it records every request for `--seconds`, timing from connect to the last body byte. It prints requests/s, p50, p95 and the worst latency and writes every sample with the host, CPU count and load average to the `--samples` file. Failed requests and connection errors are counted by reason and never timed. If a client process does not report within two minutes after its run, `measure` stops with an error.
 
 ## Laravel
 
@@ -65,7 +65,7 @@ Every response must match byte for byte, excluding `Date`. Cookie values and exp
 
 ## Compare with PHP-FPM
 
-Serve the built `app/public/index.php` from the output directory with PHP-FPM behind a proxy, using the same environment as the runner's `Server` class and the same PHP build. Pass its base URL to both commands. `verify` then also compares status, `Content-Type`, `Location`, `X-Echo` and body with the fresh executable, ignoring header order. `measure` times it with the same clients, independent of `--workers`, so size its pool to match.
+Serve the built `app/public/index.php` from the output directory with PHP-FPM behind a proxy, using the same environment as the runner's `Server` class and the same PHP build. Pass its base URL to both commands. `verify` then also compares status, `Content-Type`, `Location`, `X-Echo` and body with the fresh executable, ignoring header order. `measure` times it with the same clients, independent of `--workers`, so size its pool to match. Do not let the proxy keep more FastCGI connections alive than the pool has processes: a request queued behind an idle kept-alive connection never completes.
 
 ```sh
 python3 benchmarks/web/workers/run.py verify "$out" --external fpm=http://127.0.0.1:8080
