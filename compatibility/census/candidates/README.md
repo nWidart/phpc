@@ -71,6 +71,7 @@ python3 -B "$candidates/candidates.py" "$repo" | cmp - "$candidates/php-8.4.29.c
 python3 -B "$candidates/candidates.py" "$repo" --list zend-gh-issues
 python3 -B "$candidates/candidates.py" "$repo" --list all | wc -l
 python3 -B "$candidates/test_candidates.py"
+python3 -B "$candidates/test_preflight.py"
 ~~~
 
 The tool first checks the release against the frozen shard manifest. It
@@ -234,11 +235,83 @@ review. Together they hold 1,507 disjoint paths. None was blocked.
 | `core-extensions-2` | 160 | 101 | 59 | 343 | 183 |
 | Total | 1,507 | 1,174 | 333 | 13,647 candidates | 12,140 |
 
+### Report preflight
+
+[`preflight.py`](preflight.py) checks the batches together with their
+driver reports, as registration would, without registering anything. Give
+each batch as its name, its reviewed case count and manifest SHA-256, and
+its report. The manifest is read from `compatibility/shards/<name>/`.
+Give the full compiler revision that every report must record.
+
+~~~sh
+python3 -B "$candidates/preflight.py" "$repo" --revision "$revision" \
+  --batch zend-bugs-low-2 160 cd7f5c253148f59936e5fa409d2e4cc4765057d512f8491e701e5ee7ad32f5b5 \
+  "$reports/zend-bugs-low-2.json"
+~~~
+
+The tool repeats every `--batch` check above. It then adds the batches to
+the registry in memory only and runs the census import on the reports. That
+import checks the report schema, pins, counts, SDK baseline, scheduling
+policy, overlap with every registered manifest, and one compiler and SDK
+identity across all reports. It finally classifies each row with the
+census rules and checks it with `accepted()`, as the public Linux census
+does.
+
+Any failure in these checks stops the tool with exit status 2 and a fixed
+message that names only the failed stage: the arguments, reading a report,
+or validation. Error details can hold private paths or
+report fields, so the tool never prints them. Use the library function
+`preflight.preflight()` locally when you need the detail.
+
+The output gives counts per report and in total, the report digests and
+the build identity. It never prints a report row, a reason or a recorded
+path. Each `blocker` line names a gate that still stops registration:
+
+- `target`: the reports do not come from the Linux aarch64 SDK that the
+  public census requires.
+- `unexpected OUTCOME N pack_match M`: N rows have an outcome that the
+  public census does not accept. It would report them as a regression.
+  M of them have a pack diagnostic that matched stock. That proves only
+  the pack step. It says nothing about the embedded link output.
+
+The last line is `status ready` (exit status 0) or `status blocked`
+(exit status 1). The tool never changes a selection, exception, policy or
+score, and never counts a non-pass as a pass.
+
+On 2026-12-20 the tool checked all twelve macOS review reports. All passed
+validation with one compiler revision (`bca4c77`) and one SDK fingerprint.
+The frozen summary was unchanged. The 1,507 rows were classified as
+follows:
+
+| Outcome | Rows | Not accepted |
+| --- | ---: | ---: |
+| pass | 1,194 | 0 |
+| harness error (pack diagnostic matched stock) | 257 | 257 |
+| expectation only | 28 | 28 |
+| comparison failure | 20 | 20 |
+| diagnostic only (unseeded, #443) | 3 | 0 |
+| skip | 3 | 3 |
+| xfail (`gh10519`) | 1 | 0 |
+| unsupported | 1 | 1 |
+
+The status was `blocked`, for two reasons:
+
+- The reports come from `phpc-8.4.29-darwin-aarch64-v2`, not the Linux
+  SDK.
+- 309 rows are not accepted. The 20 comparison failures are the
+  `zend-direct-f-z-2` script reads from #421. The other 289 need either a
+  reviewed entry in [`reviewed.py`](../../ci/reviewed.py) or a fix. Decide
+  that from the Linux run, not from macOS evidence.
+
+Real-repository negative controls were rejected as expected: a wrong count,
+a wrong manifest digest, an unknown name, a duplicate batch, another
+batch's report, an altered pin, a dropped row, a different recorded
+revision, a different SDK fingerprint, and a wrong `--revision`.
+
 ### Before registration
 
 Registration is a separate change. It must still do the following:
 
-- Merge #439, so that the `standard-values-2` manifest is on `main`.
 - Add each batch to `SELECTIONS` with `scoped()` and its reviewed count and
   digest. Then regenerate the frozen summary and the
   [reachability baseline](../reachability/README.md), and update the
@@ -246,19 +319,17 @@ Registration is a separate change. It must still do the following:
 - Keep the reviewed upstream XFAIL `ext/spl/tests/gh10519.phpt` in
   `spl-extra-2`. Since #437 the census counts it as `xfail`, never as a
   strict pass.
-- Keep the three random tests in `core-extensions-2` from #429. Their
-  `EXPECTF` patterns hold, but their strict transcripts do not reproduce
-  from run to run. The review run recorded expectation-only matches. Another
-  run can record strict passes, so the census score for these three paths
-  is unstable. The [batch review](../../shards/core-extensions-2/README.md)
-  lists them.
+- Keep the three random tests in `core-extensions-2` from #429. Since #443
+  the census counts them as `diagnostic_only`, never as strict passes. The
+  [batch review](../../shards/core-extensions-2/README.md) lists them.
 - Keep the 20 script read failures in `zend-direct-f-z-2` from #421 as
   comparison failures. They lower tested agreement. See the
   [batch review](../../shards/zend-direct-f-z-2/README.md).
 - Measure all twelve batches with one compiler revision and one SDK in the
   [Linux census](../../ci/README.md#reproduce-the-release-census). The
   census rejects mixed fingerprints. The batch reviews are macOS evidence
-  only.
+  only. Run the [report preflight](#report-preflight) on the Linux reports
+  until it prints `status ready`.
 
 ## Limitations
 
@@ -269,5 +340,5 @@ Registration is a separate change. It must still do the following:
   build changes which candidates are blocked.
 - Blocked candidates stay in the denominator. Some may become measurable
   with driver or SDK changes.
-- `test_candidates.py` is not wired into CI. Run it with the census tests.
-  It needs no php-src checkout.
+- `test_candidates.py` and `test_preflight.py` are not wired into CI. Run
+  them with the census tests. They need no php-src checkout.
