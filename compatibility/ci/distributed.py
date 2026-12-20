@@ -94,8 +94,9 @@ def sanitize(name, raw, expected, candidate):
     rows = {}
     for path, row in cases.items():
         outcome = evidence.classify(row)
-        rows[path] = dict(outcome=outcome, unexpected=not reviewed.accepted(row, outcome),
-                          row_sha256=fingerprint(row), **{m: row.get(m) for m in evidence.MODES})
+        rows[path] = dict(outcome=outcome, unexpected=not reviewed.accepted(row, outcome, SDK),
+                          row_sha256=fingerprint(row), **{m: row.get(m) for m in evidence.MODES},
+                          **reviewed.known_evidence(row))
     return rows
 
 
@@ -123,9 +124,15 @@ def worker(repo, candidate, index):
 
 
 def validate_row(path, row):
-    require(row.keys() == {"outcome", "unexpected", "row_sha256", *evidence.MODES}
+    """Check one sanitized row. Only a known failure path may carry transcript digests."""
+    fields = {"outcome", "unexpected", "row_sha256", *evidence.MODES}
+    require((row.keys() == fields or path in evidence.KNOWN_FAILURES and row.keys() == fields | {"transcripts"})
             and digest(row["row_sha256"]) and type(row["unexpected"]) is bool
             and row["outcome"] in evidence.OUTCOMES, "invalid sanitized evidence")
+    transcripts = row.get("transcripts")
+    require("transcripts" not in row or isinstance(transcripts, dict) and list(transcripts) == list(evidence.STAGES)
+            and all(value is None or digest(value) for value in transcripts.values()),
+            "invalid transcript evidence")
     modes = tuple(row[m] for m in evidence.MODES)
     passed = modes == ("PASS", "PASS", "PASS")
     executed = all(m in ("PASS", "FAIL") for m in modes)
@@ -140,11 +147,16 @@ def validate_row(path, row):
             "invalid mode evidence")
     if passed or diagnostic:
         require(not row["unexpected"], "unexpected strict pass")
+        # A fixed known failure must show new target transcripts, never the reviewed failure.
+        require(not passed or "transcripts" not in row or evidence.fixed_transcripts(path, transcripts),
+                "strict pass with missing or reviewed failure transcripts")
     elif not row["unexpected"]:
         reviewed_dump = path in reviewed.DUMPS and row["outcome"] == "expectation_only"
         rejection = path in reviewed.REJECTIONS and row["outcome"] == "harness_error"
         unexecuted = reviewed.UNEXECUTED.get(path, ("",))[0] == row["outcome"]
-        require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection))
+        # A known failure stays a comparison failure and needs its exact reviewed transcripts.
+        known = row["outcome"] == "comparison_failure" and evidence.known_transcripts(path, transcripts)
+        require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection or known))
                 or (modes == (None,) * 3 and unexecuted), "invalid accepted outcome")
 
 
@@ -173,13 +185,16 @@ def merge(repo, candidate, batches):
         history[name] = dict(ms=item["ms"], controls=controls(name))
         require(item["rows"].keys() == manifests[name].keys(), "incomplete selection")
         for path, row in item["rows"].items():
+            # Complete evidence: every known failure path carries its digests, no other path does.
+            require(("transcripts" in row) == (path in evidence.KNOWN_FAILURES), "missing transcript evidence")
             validate_row(path, row)
             if path in seen:
                 require(seen[path] == row, "conflicting evidence")
                 continue
             seen[path] = row
             results.append(dict(test=path, selection=name, outcome=row["outcome"],
-                                unexpected=row["unexpected"], **{m: row[m] for m in evidence.MODES}))
+                                unexpected=row["unexpected"], **{m: row[m] for m in evidence.MODES},
+                                **({"transcripts": row["transcripts"]} if "transcripts" in row else {})))
     summary = evidence.summarize(pins, {path: row["outcome"] for path, row in seen.items()})
     return dict(version=VERSION, commit=evidence.RELEASES[VERSION][0], profile="sdk-full",
                 compiler_revision=candidate["revision"], phpc_sha256=candidate["phpc_sha256"],

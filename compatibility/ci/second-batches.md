@@ -129,6 +129,15 @@ a matching pack diagnostic), 28 `expectation_only`, 20 `comparison_failure`,
 3 `skip` and 1 `unsupported`. The probe reports the Linux values of the same
 classes. It never turns them into exceptions or registrations.
 
+The probe does not apply the
+[known Linux comparison failures](../census/README.md#known-linux-comparison-failures).
+It removes the digests before classification and checks acceptance without
+the SDK binding, so the 20 script reads stay `unexpected` here, as in its
+#450 baseline. Its per-path digests remain the evidence that the pins
+repeat. The targeted sample, which runs without digests, also keeps them
+unexpected. The [report preflight](../census/candidates/README.md#report-preflight)
+applies the same rule as the census.
+
 ## Verify locally
 
 The controls run offline in about two seconds. They need no PHP, Docker or

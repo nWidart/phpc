@@ -62,6 +62,7 @@ Run the offline controls from the repository root.
 
 ~~~sh
 python3 -B compatibility/ci/test_distributed.py
+python3 -B compatibility/ci/test_known_failures.py
 python3 -B compatibility/ci/test_reviewed.py
 python3 -B compatibility/ci/test_policy.py
 python3 -B compatibility/census/test_census.py
@@ -78,7 +79,11 @@ one day. Rerun all jobs if these artifacts have expired.
 
 Merge checks every assignment and case against the registry, rejects missing,
 duplicate or conflicting evidence and attributes overlaps to the first
-registered selection. Only a complete run produces the 30-day
+registered selection. Rows for
+[known Linux comparison failures](../census/README.md#known-linux-comparison-failures),
+and only those, carry four transcript digests. Merge and certification
+repeat the exact digest check and reject missing or changed digests and
+relabeled outcomes. Only a complete run produces the 30-day
 `compatibility-php-census/census.json` artifact. A valid regression still
 publishes the report and fails the job. Inspect unexpected rows and compare
 the complete JSON with a single-host run using the same loaded image and

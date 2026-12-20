@@ -89,6 +89,11 @@ artifact with identities, statuses, exit codes and digests only. It does
 not change the targeted selection, results, gate or timing. An incomplete
 or failed probe fails the job; PHP failures alone do not.
 
+The targeted sample itself runs without transcript digests. A
+[known Linux comparison failure](../census/README.md#known-linux-comparison-failures)
+it samples after registration therefore stays unexpected and fails the
+gate. Only the census accepts these failures, with complete digests.
+
 ## Verify locally
 
 Run the offline controls with `python3 -B compatibility/ci/test_targeted.py`.

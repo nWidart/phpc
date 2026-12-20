@@ -219,6 +219,47 @@ stays a separate change.
 These paths give no evidence of agreement on the printed values. The
 diagnostic shows only that each mode completed with output the PHPT accepts.
 
+### Known Linux comparison failures
+
+`KNOWN_FAILURES` in [evidence.py](evidence.py) lists 20 reviewed
+comparison failures that the gate may report separately instead of as
+unexpected. They are the
+[script reads](../shards/zend-direct-f-z-2/README.md#linux-pins) in
+`zend-direct-f-z-2`. Each entry binds the release PHPT hash, which the shard
+manifest and the release inventory also pin, to four complete transcript
+digests from `--transcript-digests`: stock, run, VM and embedded. The
+digests come from two independent Linux ARM64 runs, #449 and #453, which
+agreed on every digest. Only `phpc-8.4.29-linux-aarch64-v2` qualifies.
+
+A known failure changes acceptance only. Its row keeps the
+`comparison_failure` outcome and the failed VM and embedded modes. It
+counts in the tested agreement denominator and earns no coverage credit.
+The gate stops treating it as unexpected only when all of these hold:
+
+- the report is from the Linux SDK above and was run with transcript digests
+- the PHPT hash matches
+- stock exited 0, run passed, and both VM and embedded failed
+- there is no pack diagnostic, XFAIL or external source
+- the verdict is `FAIL`
+- all four digests equal the pins, each checked against its own stage
+
+Anything else keeps its ordinary outcome and stays unexpected: a changed
+or missing digest, swapped targets, another exit status, an expectation
+match, a timeout or a different failed mode. A genuine fix stays a strict
+pass with full credit. It must carry all four digests, and neither target
+digest may equal its pinned failure.
+
+The census runner requests digests only for a selection that contains a
+known failure path, so registered selections run the same command as
+before. Worker rows and `census.json` rows for these paths, and only
+these, carry the four digests. The distributed merge and the
+[certificate](../ci/certify.py) reject missing, extra or changed digests, a
+known failure relabeled as another outcome and a pass that still shows a
+reviewed failure transcript. The certificate reports how many known
+failures it accepted. No registered selection contains these paths yet, so
+current reports, scores and gates do not change. Registering the batch
+stays a separate change.
+
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
 stock. It uses driver diagnostics conservatively to distinguish comparison
