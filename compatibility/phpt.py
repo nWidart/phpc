@@ -461,25 +461,41 @@ def transcript_digest(outcome, base, test_sha256, stage):
     return hashlib.sha256(b"".join(b"%d:" % len(part) + part for part in frame)).hexdigest()
 
 
+def raise_error(error):
+    raise error
+
+
 def tree(base):
-    """Every name below the case directory, without following links."""
+    """Every name below the case directory, without following links.
+
+    Any directory that cannot be read raises OSError instead of being skipped.
+    """
     names = set()
-    for parent, directories, files in os.walk(base):
+    for parent, directories, files in os.walk(base, onerror=raise_error):
         names.update(os.path.join(parent, name) for name in directories + files)
     return names
 
 
-def link_diagnostic(linked, stock, binary, before, base):
-    """Compare a refused link with stock. None when the refusal left any output.
+def snapshot(base):
+    """The tree before a step, or None when it cannot be read completely."""
+    try:
+        return tree(base)
+    except OSError:
+        return None
+
+
+def refusal_diagnostic(outcome, stock, output, before, base):
+    """Compare a refused pack or link with stock. None when the refusal left any output.
 
     MATCH needs the complete raw exit status, stdout and stderr, before any
     preview truncation and without path translation. Nothing may remain:
-    neither the application nor a new name anywhere below the case directory.
+    neither the output nor a new, changed or missing name anywhere below the
+    case directory. A tree that cannot be read completely compares nothing.
     """
-    code, out, err = linked
-    if code != 255 or not (out or err) or os.path.lexists(binary) or tree(base) != before:
+    code, out, err = outcome
+    if code != 255 or not (out or err) or before is None or os.path.lexists(output) or snapshot(base) != before:
         return None
-    return "MATCH" if linked == stock else "DIFFER"
+    return "MATCH" if outcome == stock else "DIFFER"
 
 
 def check_transcript(sections, outcome, root, timeout):
@@ -656,12 +672,12 @@ def run_case(path, options, extensions, result, observations=None):
                             extensions_args.extend(["--extension", name.decode()])
                     command = [options.phpc, "standalone", "--embedded", *extensions_args,
                                *flags, entry, binary, *modules]
-                    before = tree(base)
+                    before = snapshot(base)
                     linked = invoke("link", command, root, timeout)
                     code, out, err = linked
                     if code or err:
                         # Keep a matching refusal separate from an executed embedded pass.
-                        diagnostic = link_diagnostic(linked, stock, binary, before, base)
+                        diagnostic = refusal_diagnostic(linked, stock, binary, before, base)
                         if diagnostic:
                             result["link_diagnostic"] = diagnostic
                         raise Failure(f"link exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
@@ -685,13 +701,22 @@ def run_case(path, options, extensions, result, observations=None):
                         for name in sorted(files):
                             if str(name) not in modules:
                                 inputs.extend(["--asset", name])
+                    # Complete evidence also proves the refused pack left nothing behind.
+                    complete = getattr(options, "transcript_digests", False)
+                    before = snapshot(base) if complete else None
                     packed = invoke("pack", [options.phpc, "pack", *pack_flags, entry, bundle, *inputs],
                                     root, timeout, path_env=path_env, case_env=env)
                     code, out, err = packed
                     if code or err:
                         # Keep a matching rejection separate from an executed VM pass.
-                        if code == 255 and (out or err) and not os.path.lexists(bundle):
-                            result["pack_diagnostic"] = "MATCH" if packed == stock else "DIFFER"
+                        if complete:
+                            diagnostic = refusal_diagnostic(packed, stock, bundle, before, base)
+                        elif code == 255 and (out or err) and not os.path.lexists(bundle):
+                            diagnostic = "MATCH" if packed == stock else "DIFFER"
+                        else:
+                            diagnostic = None
+                        if diagnostic:
+                            result["pack_diagnostic"] = diagnostic
                         raise Failure(f"pack exit {code}, stdout {out[:300]!r}, stderr {err[:300]!r}")
                     if options.files:
                         # Only bundled bytes survive. Place the new tree at the

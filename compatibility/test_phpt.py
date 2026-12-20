@@ -89,6 +89,8 @@ END
             */partial.php) mkdir "$3"; echo answer=42; exit 255 ;;
             */dangling.php) ln -s absent "$3"; echo answer=42; exit 255 ;;
             */wrongrun.php) echo answer=42; exit 255 ;;
+            */packleft.php) touch "$3.partial"; echo answer=42; exit 255 ;;
+            */packstray.php) touch stray; echo answer=42; exit 255 ;;
             */broken.php) echo 'no bundle' >&2; exit 8 ;;
         esac
         mkdir "$3"
@@ -336,6 +338,7 @@ class Controls(unittest.TestCase):
         cases = {f"link{name}.phpt": refusal for name in ("same", "diff", "err", "left", "temp", "code")}
         cases["linklate.phpt"] = late
         _, rows = self.suite(cases, 1, "--embedded", "--transcript-digests")
+        self.assertFalse(any("pack_diagnostic" in row for row in rows.values()))
         self.assertEqual({name: row.get("link_diagnostic") for name, row in rows.items()},
                          {"linksame.phpt": "MATCH", "linkdiff.phpt": "DIFFER", "linkerr.phpt": "DIFFER",
                           "linklate.phpt": "DIFFER", "linkleft.phpt": None, "linktemp.phpt": None,
@@ -349,6 +352,18 @@ class Controls(unittest.TestCase):
             self.assertNotIn("embedded", row["transcripts"])
             self.assertNotIn("embedded", row.get("expectations", {}))
             self.assertEqual(row["verdict"], "FAIL")
+
+    def test_complete_evidence_pack_diagnostic_needs_no_leftovers(self):
+        cases = {name + ".phpt": CASE.replace("exit(17)", "exit(255)")
+                 for name in ("same", "packleft", "packstray")}
+        _, plain = self.suite(cases)
+        # Without complete evidence the earlier pack rule is unchanged.
+        self.assertEqual({n: r.get("pack_diagnostic") for n, r in plain.items()},
+                         {"same.phpt": "MATCH", "packleft.phpt": "MATCH", "packstray.phpt": "MATCH"})
+        _, rows = self.suite(cases, 1, "--transcript-digests")
+        self.assertEqual({n: r.get("pack_diagnostic") for n, r in rows.items()},
+                         {"same.phpt": "MATCH", "packleft.phpt": None, "packstray.phpt": None})
+        self.assertTrue(all(r["vm"] == "FAIL" and "vm" not in r["transcripts"] for r in rows.values()))
 
     def test_local_keeps_sources_and_compares_real_paths_exactly(self):
         case = """--TEST--
@@ -847,8 +862,8 @@ for fd in (1, 2):
                 check(want, got)
 
 
-class LinkDiagnosticTests(unittest.TestCase):
-    """The refused-link comparison itself. These controls need no PHP."""
+class RefusalDiagnosticTests(unittest.TestCase):
+    """The refused pack and link comparison itself. These controls need no PHP."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -857,11 +872,12 @@ class LinkDiagnosticTests(unittest.TestCase):
         (self.base / "work").mkdir()
         (self.base / "work" / "entry.php").write_text("<?php")
         self.binary = self.base / "application"
+        self.bundle = self.base / "test.vm"
         self.stock = (255, b"\nFatal error: " + b"x" * 400 + b"\n", b"")
 
-    def diagnostic(self, linked, before=None):
+    def diagnostic(self, linked, before=None, output=None):
         before = phpt.tree(self.base) if before is None else before
-        return phpt.link_diagnostic(linked, self.stock, self.binary, before, self.base)
+        return phpt.refusal_diagnostic(linked, self.stock, output or self.binary, before, self.base)
 
     def test_complete_streams_decide(self):
         self.assertEqual(self.diagnostic(self.stock), "MATCH")
@@ -897,6 +913,38 @@ class LinkDiagnosticTests(unittest.TestCase):
         self.assertIsNone(self.diagnostic(self.stock, before))
         self.binary.unlink()
         self.assertEqual(self.diagnostic(self.stock, before), "MATCH")
+
+    def test_pack_leftovers_block_a_match(self):
+        before = phpt.tree(self.base)
+        self.assertEqual(self.diagnostic(self.stock, before, self.bundle), "MATCH")
+        for name in ("test.vm", "test.vm.partial", "work/leftover", "stray"):
+            target = self.base / name
+            target.write_bytes(b"")
+            with self.subTest(name):
+                self.assertIsNone(self.diagnostic(self.stock, before, self.bundle))
+            target.unlink()
+        # A removed name is a change too.
+        (self.base / "work" / "entry.php").unlink()
+        self.assertIsNone(self.diagnostic(self.stock, before, self.bundle))
+
+    def test_unreadable_tree_fails_closed(self):
+        def walk(top, onerror=None, **kwargs):
+            yield str(top), ["work"], []
+            onerror(PermissionError(13, "denied", str(top) + "/work"))
+
+        before = phpt.tree(self.base)
+        with patch.object(phpt.os, "walk", side_effect=walk):
+            with self.assertRaises(PermissionError):
+                phpt.tree(self.base)
+            self.assertIsNone(phpt.snapshot(self.base))
+            self.assertIsNone(self.diagnostic(self.stock, before, self.bundle))
+        self.assertIsNone(phpt.refusal_diagnostic(self.stock, self.stock, self.bundle, None, self.base))
+        if os.geteuid() != 0:
+            locked = self.base / "work" / "locked"
+            locked.mkdir()
+            locked.chmod(0)
+            self.addCleanup(locked.chmod, 0o700)
+            self.assertIsNone(phpt.snapshot(self.base))
 
 
 if __name__ == "__main__":

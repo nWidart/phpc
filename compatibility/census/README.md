@@ -288,14 +288,15 @@ stops treating it as unexpected only when all of these hold:
 - the reason starts with the refused pack and holds the refused link
 - the driver recorded `pack_diagnostic` and `link_diagnostic` as `MATCH`:
   the complete raw exit status, stdout and stderr of both refusals equal
-  stock, and neither left any output
+  stock, and neither left any output under the case's staging directory
 - there is no expectation result, XFAIL or external source
 - the verdict is `FAIL`
 - the stock and run digests equal the pins, and no target has a digest
 
 Anything else keeps its ordinary outcome and stays unexpected. That
-includes output that differs only after the 300-byte reason preview, a link
-that left a file behind, a link timeout, a changed or missing digest, a
+includes output that differs only after the 300-byte reason preview, a pack
+or link that left a file behind, a staging directory the driver could not
+list completely, a link timeout, a changed or missing digest, a
 failed run, the macOS SDK and reports without digests. A genuine fix stays a
 strict pass with full credit only when it carries a digest for every stage.
 
