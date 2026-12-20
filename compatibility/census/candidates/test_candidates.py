@@ -1,4 +1,5 @@
 """Synthetic PHPT bytes and the frozen summary. No PHP installation or execution."""
+from collections import Counter
 import hashlib
 from pathlib import Path
 import re
@@ -137,11 +138,11 @@ class InputTests(unittest.TestCase):
 
 
 class SecondBatchTests(unittest.TestCase):
-    """The pre-registration check of second batches against synthetic pools.
+    """The pre-registration check of numbered batches against synthetic pools.
 
-    All twelve batches are registered now. These tests remove them from the
-    registry in memory, as it stood before registration, to keep the check
-    that admitted them.
+    All twelve second batches are registered now. These tests remove them from
+    the registry in memory, as it stood before registration, to keep the check
+    that admitted them. The same check admits later numbered batches.
     """
 
     def setUp(self):
@@ -170,24 +171,41 @@ class SecondBatchTests(unittest.TestCase):
     def consume(self, **batches):
         return candidates.consume(self.pins, self.candidates, batches).decode()
 
-    def test_exact_names_own_their_original_scope(self):
-        self.assertEqual(len(scopes.SECOND_BATCHES), 12)
+    def test_numbered_names_own_their_original_scope(self):
         names = {scope.name for scope in scopes.SCOPES}
         for scope in scopes.SCOPES:
             self.assertEqual(scopes.owner(scope.name), scope.name)
+            self.assertIsNone(scopes.batch(scope.name))
+        # The frozen second batches keep their owners.
+        self.assertEqual(len(scopes.SECOND_BATCHES), 12)
         for name, scope in scopes.SECOND_BATCHES.items():
             self.assertEqual((name, scopes.owner(name)), (scope + "-2", scope))
             self.assertIn(scope, names)
-            self.assertEqual(evidence.scoped(name, 1, "0" * 64).scopes,
-                             evidence.SELECTIONS[scope].scopes)
-        for name in ("zend-bugs-low-3", "zend-bugs-low-02", "zend-bugs-low-2-2", "zend-bugs-low2",
-                     "strings-extra-2", "upstream-2", "zend-calls", "unscoped", ""):
+        for name, scope in (("zend-bugs-low-3", "zend-bugs-low"), ("strings-extra-2", "strings-extra"),
+                            ("zend-direct-a-e-9", "zend-direct-a-e"), ("xml-family-10", "xml-family"),
+                            ("zend-features-a-m-3", "zend-features-a-m"), ("date-extra-160", "date-extra")):
+            with self.subTest(name=name):
+                self.assertEqual((scopes.batch(name), scopes.owner(name)), (scope, scope))
+                self.assertEqual(evidence.scoped(name, 1, "0" * 64).scopes, evidence.SELECTIONS[scope].scopes)
+                self.assertEqual(evidence.scoped(name, 1, "0" * 64).manifest.parent.name, name)
+        for name in ("zend-bugs-low-1", "zend-bugs-low-0", "zend-bugs-low-02", "zend-bugs-low-2-2",
+                     "zend-bugs-low2", "zend-bugs-low-", "zend-bugs-low--2", "zend-bugs-low-+2",
+                     "zend-bugs-low- 2", "zend-bugs-low-2 ", "zend-bugs-low-2\n", "zend-bugs-low-\u0663",
+                     "zend-bugs-low-\uff12", "zend-bugs-low-2a", "zend-bugs-low-x", "Zend-bugs-low-2",
+                     "zend-bugs-lo-2", "upstream-2", "zend-calls-2", "unscoped-2", "all-2", "-2",
+                     "zend-calls", "unscoped", ""):
             with self.subTest(name=name):
                 self.assertIsNone(scopes.owner(name))
                 with self.assertRaisesRegex(ValueError, "no candidate scope owns"):
                     evidence.scoped(name, 1, "0" * 64)
-                with self.assertRaisesRegex(ValueError, "unknown second batch"):
+                with self.assertRaisesRegex(ValueError, "unknown numbered batch"):
                     candidates.batch_policy(name, "x", "1", "0" * 64)
+
+    def test_ambiguous_scope_names_are_refused(self):
+        self.assertEqual(scopes.names(scopes.SCOPES), scopes.NAMES)
+        for names in (("a", "a"), ("a", "a-2"), ("a-b", "a-b-10"), ("a-1",)):
+            with self.subTest(names=names), self.assertRaisesRegex(ValueError, "must not end in a number"):
+                scopes.names([scopes.Scope(name, "-", ("x/",)) for name in names])
 
     def test_batches_consume_their_pools_without_registration(self):
         text = self.consume(**{"zend-bugs-low-2": self.policy(
@@ -200,17 +218,32 @@ class SecondBatchTests(unittest.TestCase):
         self.assertNotIn("zend-bugs-low-2", evidence.SELECTIONS)
 
     def test_each_scope_consumes_the_union_of_its_batches(self):
-        with patch.dict(scopes.SECOND_BATCHES, {"zend-bugs-low-3": "zend-bugs-low"}):
-            batches = {"zend-bugs-low-2": self.policy("zend-bugs-low-2", "Zend/tests/bug1.phpt"),
-                       "zend-bugs-low-3": self.policy("zend-bugs-low-3", "Zend/tests/bug3.phpt"),
-                       "date-extra-2": self.policy("date-extra-2", "ext/date/tests/a.phpt")}
-            lines = self.consume(**batches).splitlines()
-            self.assertEqual(lines[-3:], ["scope zend-bugs-low pool 3 consumed 2 remaining 1",
-                                          "scope date-extra pool 1 consumed 1 remaining 0",
-                                          "candidates 5 consumed 3 remaining 2"])
-            batches["zend-bugs-low-3"] = self.policy("zend-bugs-low-3", "Zend/tests/bug1.phpt")
-            with self.assertRaisesRegex(ValueError, "overlapping batch zend-bugs-low-3"):
-                self.consume(**batches)
+        batches = {"zend-bugs-low-2": self.policy("zend-bugs-low-2", "Zend/tests/bug1.phpt"),
+                   "zend-bugs-low-3": self.policy("zend-bugs-low-3", "Zend/tests/bug3.phpt"),
+                   "date-extra-2": self.policy("date-extra-2", "ext/date/tests/a.phpt")}
+        lines = self.consume(**batches).splitlines()
+        self.assertIn("batch zend-bugs-low-3 scope zend-bugs-low cases 1 ready 1 review 0 blocked 0 "
+                      f"sha256 {batches['zend-bugs-low-3'].sha256}", lines)
+        self.assertEqual(lines[-3:], ["scope zend-bugs-low pool 3 consumed 2 remaining 1",
+                                      "scope date-extra pool 1 consumed 1 remaining 0",
+                                      "candidates 5 consumed 3 remaining 2"])
+        batches["zend-bugs-low-3"] = self.policy("zend-bugs-low-3", "Zend/tests/bug1.phpt")
+        with self.assertRaisesRegex(ValueError, "overlapping batch zend-bugs-low-3"):
+            self.consume(**batches)
+
+    def test_later_batches_follow_first_match_and_registration(self):
+        # The first-match rule sends bug60001 to zend-bugs-high, whatever the batch number.
+        with self.assertRaisesRegex(ValueError, "out-of-scope pin for zend-bugs-low-4"):
+            self.consume(**{"zend-bugs-low-4": self.policy("zend-bugs-low-4", "Zend/tests/bug60001.phpt")})
+        with self.assertRaisesRegex(ValueError, "out-of-scope pin for date-extra-3"):
+            self.consume(**{"date-extra-3": self.policy("date-extra-3", "Zend/tests/bug1.phpt")})
+        text = self.consume(**{"zend-bugs-high-3": self.policy("zend-bugs-high-3", "Zend/tests/bug60001.phpt")})
+        self.assertIn("scope zend-bugs-high pool 1 consumed 1 remaining 0\n", text)
+        # Once registered, a numbered batch's pins are measured, so no later batch can claim them.
+        policy = self.policy("zend-bugs-low-3", "Zend/tests/bug1.phpt")
+        with patch.dict(evidence.SELECTIONS, {"zend-bugs-low-3": policy}):
+            with self.assertRaisesRegex(ValueError, "not an unregistered numbered batch"):
+                self.consume(**{"zend-bugs-low-3": policy})
 
     def test_batches_reject_scope_pin_count_and_pool_changes(self):
         altered = dict(self.pins, **{"Zend/tests/bug1.phpt": "f" * 64})
@@ -238,9 +271,9 @@ class SecondBatchTests(unittest.TestCase):
     def test_registered_selections_are_not_batches(self):
         policy = self.policy("zend-bugs-low-2", "Zend/tests/bug1.phpt")
         with patch.dict(evidence.SELECTIONS, {"zend-bugs-low-2": policy}):
-            with self.assertRaisesRegex(ValueError, "not an unregistered second batch"):
+            with self.assertRaisesRegex(ValueError, "not an unregistered numbered batch"):
                 self.consume(**{"zend-bugs-low-2": policy})
-        with self.assertRaisesRegex(ValueError, "not an unregistered second batch"):
+        with self.assertRaisesRegex(ValueError, "not an unregistered numbered batch"):
             self.consume(**{"zend-bugs-low": policy})
 
 
@@ -256,6 +289,12 @@ class FrozenTests(unittest.TestCase):
         # 60 first selections (8,073 paths) and twelve second batches (1,507 paths).
         self.assertEqual((len(evidence.SELECTIONS), len(paths), total - len(paths)), (72, 9580, 12140))
         self.assertLessEqual(set(scopes.SECOND_BATCHES), evidence.SELECTIONS.keys())
+        # The numbered rule leaves every registered owner as before: 19 scope
+        # selections, the twelve second batches and 41 selections without a scope.
+        owners = {name: scopes.owner(name) for name in evidence.SELECTIONS}
+        self.assertEqual(owners, {name: name if name in scopes.NAMES else scopes.SECOND_BATCHES.get(name)
+                                  for name in evidence.SELECTIONS})
+        self.assertEqual(Counter(map(bool, owners.values())), Counter({True: 31, False: 41}))
         remaining = int(header[-1])
         self.assertEqual(sum(counts(f)["pool"] for f in groups["scope"].values()), remaining)
         self.assertEqual(sum(counts(f)["candidates"] for f in groups["suite"].values()), remaining)

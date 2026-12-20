@@ -14,6 +14,7 @@ import reachability
 from reachability import Case, Manifest, analyze, category, compile_signal, environment, primary
 import candidates
 import evidence
+import scopes
 
 SNAPSHOT = reachability.HERE / f"php-{reachability.VERSION}.reachability"
 
@@ -383,6 +384,9 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reachability.proposal("zend-type-declarations-5", cases, registered)
         self.assertEqual(reachability.batches(cases, {})[0][0], "zend-type-declarations")
+        # Every proposed name is a canonical numbered batch that its scope owns.
+        for name, scope, _ in proposals:
+            self.assertEqual(scopes.owner(name), scope)
 
 
 class PendingTests(unittest.TestCase):
@@ -461,6 +465,19 @@ class SnapshotTests(unittest.TestCase):
                                                                       batches[-1][3::2]))["cumulative"]))
         self.assertEqual(int(plan["target"][-1]),
                          reachability.TARGET - int(next(row for row in rows if row[1] == "strict-now")[2]))
+
+    def test_snapshot_batches_are_owned(self):
+        _, rows = records()
+        batches = {row[1]: dict(zip(row[2::2], row[3::2])) for row in rows if row[0] == "batch"}
+        self.assertEqual(len(batches), 23)
+        for name, fields in batches.items():
+            self.assertEqual((fields["owner"], scopes.owner(name)), ("yes", fields["scope"]), name)
+            self.assertNotIn(name, evidence.SELECTIONS)
+        # The recommended next batch: 160 ready Zend language tests, bound to their path list.
+        first = batches["zend-features-a-m-3"]
+        self.assertEqual((first["scope"], first["paths"], first["ready"], first["review"], first["sha256"]),
+                         ("zend-features-a-m", "160", "160", "0",
+                          "ea3f6ce472dcb5c8fc41a93ee8d06e8d7683c6c2de78cb240021a732ba81dfec"))
 
     def test_snapshot_identifies_its_inputs(self):
         baseline = reachability.load_baseline()

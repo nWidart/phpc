@@ -22,7 +22,9 @@ revision `689127725e18514f96c1ed70bf07851709516e98` on
 `0796e68`. Its tree equals `main` at `f172b81`. The census came from
 [run 50618305534](https://github.com/nWidart/phpc/actions/runs/50618305534).
 The [snapshot](php-8.4.29.reachability) was generated on 2026-12-20 from
-`main` at `f172b81c6ab7cb4ae3b6c9341030d1023f0311a0`.
+`main` at `f172b81c6ab7cb4ae3b6c9341030d1023f0311a0`. The same day the
+numbered-batch rule for #474, on top of `main` at `d8acec2`, regenerated it.
+Only the `owner` field of the 23 `batch` lines changed, from `no` to `yes`.
 
 **Status:** Current. A plan, not evidence. Nothing here changes the census
 denominator, the published scores, the scoring rules, the reviewed
@@ -373,7 +375,7 @@ every directory.
 
 | # | Change | Owner | Effect |
 | ---: | --- | --- | --- |
-| 1 | Let every scope own numbered batches. `scopes.owner()` maps only the twelve exact `-2` names, so none of the 23 proposals could be registered today: each `batch` line shows `owner no`. Extend the rule to `<scope>-<n>` for every scope and n of 2 or more, with the same first-match check, and update `candidates.py --batch` and the preflight to accept them. | `compatibility/census/scopes.py` | Unblocks all proposed batches |
+| 1 | Done for #474. Every scope owns canonical numbered batches `<scope>-<n>` with n of 2 or more, under the same first-match check, and `candidates.py --batch` and the preflight accept them. Each `batch` line now shows `owner yes`. | `compatibility/census/scopes.py` | Unblocks all proposed batches |
 | 2 | Add scopes after `xml-family` for the unscoped SDK suites, for example `opcache-values`, `session-values`, `openssl-values` and `pcre-iconv-zlib`. Appending keeps every earlier pool and owner unchanged. | `compatibility/census/scopes.py` | Unblocks 788 eligible candidates |
 | 3 | Compiler fixes for certified non-passes: printed lengths of relocated filenames and values (54 dumps), staged paths (28), the script reads behind the 20 known failures, and source-free refusals of invalid UTF-8 (5) and `__halt_compiler()` payloads (1). A fix must still produce a strict pass with complete digests where the gate requires them. | compiler | Up to 108 strict passes on measured paths |
 | 4 | Hermetic filesystem fixtures in the driver: per-case scratch directories, `__DIR__` fixtures and includes that move with the bundle. Certified `filesystem` review paths passed at 55.6%. | `compatibility/phpt.py` | Makes 1,986 review paths plannable |
@@ -383,14 +385,16 @@ every directory.
 | 8 | Profiles for `zend_test`, other library extensions, services, SAPIs and Windows. | SDK, CI | Separate profiles, never strict credit here |
 
 Changes 1 and 2 touch the registry's ownership rule, so each needs its own
-reviewed PR. This PR changes neither. Changes 4 to 6 change the shared
-driver and need controls for stock and fallback paths before any selection
-relies on them. Results of change 8 belong in new profiles with their own
+reviewed PR. The change for #474 made change 1 and altered only the
+`owner` field of the `batch` lines. Changes 4 to 6 change the shared driver
+and need controls for stock and fallback paths before any selection relies
+on them. Results of change 8 belong in new profiles with their own
 certificates.
 
-The recommended first step is change 1, then `zend-features-a-m-3`: 160
-`ready` Zend language tests without the compile signal, estimated at 158
-matches.
+The recommended next step is `zend-features-a-m-3`: 160 `ready` Zend
+language tests without the compile signal, estimated at 158 matches. Its
+path list and a [pool check](../candidates/README.md#proposed-third-batch-of-zend-features-a-m)
+of those paths were verified against the release.
 
 ## Limitations
 

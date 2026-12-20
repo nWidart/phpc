@@ -1,4 +1,4 @@
-"""Check unregistered second batches and their reports offline, as registration would.
+"""Check unregistered numbered batches and their reports offline, as registration would.
 
 Reads pinned Git blobs and the given reports only. Never runs PHP or a PHPT,
 and never changes a selection, pool, exception, denominator or score. The
@@ -51,7 +51,7 @@ def preflight(repo, revision, policies, reports):
     frozen = candidates.HERE / f"php-{VERSION}.candidates"
     evidence.require(candidates.summary(pins, claimed, pool) == frozen.read_bytes(),
                      f"candidates differ from frozen {frozen.name}")
-    # The #441 checks: exact names, reviewed pins, original scope, remaining pool, disjoint.
+    # The #441 checks: canonical names, reviewed pins, original scope, remaining pool, disjoint.
     lines = [candidates.consume(pins, pool, policies).decode()]
     with registered(policies):
         # Every census check, including overlap with each registered manifest
@@ -91,8 +91,8 @@ def main():
     parser.add_argument("--revision", required=True, help="full phpc commit recorded by every report")
     parser.add_argument("--batch", nargs=4, action="append", required=True,
                         metavar=("NAME", "SIZE", "SHA256", "REPORT"),
-                        help="reviewed case count and manifest SHA-256, then the driver report: "
-                             + ", ".join(sorted(candidates.SECOND_BATCHES)))
+                        help="a batch named SCOPE-N with N of 2 or more, its reviewed case count "
+                             "and manifest SHA-256, then the driver report")
     args = parser.parse_args()
     # Exception text can carry private paths or report-controlled fields.
     # Print only a fixed message for the stage that failed.

@@ -910,12 +910,12 @@ A selection is a set of reviewed tests that may span several inventory shards.
    A selection named after a [candidate scope](candidates/README.md#scopes)
    uses `scoped()`. It takes the scope's prefixes and requires every pin to
    satisfy the scope's rule in [scopes.py](scopes.py).
-   An exact [second batch](candidates/README.md#second-batches) such as
-   `zend-bugs-low-2` also uses `scoped()` and inherits its original scope's
-   prefixes and rule. Other suffixes own no scope. All twelve second
-   batches are registered, so `candidates.py --batch` now rejects each of
-   them. A future batch needs its own reviewed name in
-   [scopes.py](scopes.py) and the same check before registration.
+   A canonical [numbered batch](candidates/README.md#numbered-batches)
+   `<scope>-<n>` with `n` of 2 or more, such as `zend-bugs-low-2` or
+   `zend-features-a-m-3`, also uses `scoped()` and inherits its original
+   scope's prefixes and rule. Other names own no scope. Check a new batch
+   with `candidates.py --batch` and `preflight.py` before registration.
+   Both reject a name that is already registered.
    Compute the digest with
    `shasum -a 256 "$manifest"`. Never derive this policy from the report.
 3. Run the tests below. Import with an extra `--report NAME FILE` pair.
