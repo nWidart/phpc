@@ -22,6 +22,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | Laravel, Symfony and WordPress, one request per process | The packaged Composer VM starts Laravel faster than stock PHP: 55.06 vs 65.73 ms per cold `json` request. Symfony is still slower, 21.97 vs 20.45 ms. VM warm requests are 4.7 to 10.7% faster. `phpc build --composer` matched stock PHP. Measured at `788e293`. | [app baseline](app-baseline/2026-12-20.md) |
 | Laravel request, warm, in process | 4,206 req/s with `--laravel-http`, vs 3,522 for stock PHP. Go and Rust peers run 8.8× and 12.6× faster. | [re-run](rerun-2026-12-18.md#laravel-in-one-process) |
 | Laravel, 8 persistent workers | 35,175 req/s, vs 25,476 for stock PHP. | [re-run](rerun-2026-12-18.md#laravel-worker-pool) |
+| Symfony, 8 persistent web workers against PHP-FPM | 18,393 vs 16,787 req/s for PHP-FPM with OPcache behind nginx, with lower p50 and p95. Fresh phpc processes served 1,149. Measured at `577f0a7`. | [workers](web/workers/2026-12-20.md) |
 | Laravel executable size | 39.5 MB, down from 135 MB. Flat since `389c107`. | [compact](compact.md), [re-run](rerun-2026-12-18.md#compact-archives) |
 | Web executable, 20,000-line page, one worker | 10,050 req/s vs 2,763 for `php -S` and 899 for FrankenPHP. Tied with `php -S` on a light page. | [web server](web/README.md) |
 
@@ -79,6 +80,7 @@ The [18 December re-run](rerun-2026-12-18.md) measured these rows at `b94f892` i
 | [Bytecode loading and HTTP worker handoffs](web/costs.md) | Separate embedded image loading from worker communication and test raw modules and joined writes on mixed cart traffic. |
 | [PHP-FPM and phpc behind Nginx](web/fpm.md) | Returning carts, native quotes and mixed success and error traffic through the same reverse proxy, including sustained CPU, memory and latency tails. |
 | [Web server](web/README.md) | `phpc build --web` against `php -S` and FrankenPHP over loopback HTTP, 1 to 8 workers. |
+| [Persistent web workers against PHP-FPM](web/workers/2026-12-20.md) | Fresh and persistent `phpc build --web` executables against PHP-FPM behind nginx, Symfony and Laravel, 1 and 8 workers. |
 | [Go and Rust peers](laravel/go/pool.md) | The protocol the Go and Rust quote servers implement. No results. |
 
 The [Laravel](laravel/README.md) and [worker pool](laravel/pool.md) pages also compare with Go and Rust.
