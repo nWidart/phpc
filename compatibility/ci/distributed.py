@@ -127,6 +127,8 @@ def validate_row(path, row):
     """Check one sanitized row. Only a COMPLETE_EVIDENCE path may carry driver evidence."""
     fields = {"outcome", "unexpected", "row_sha256", *evidence.MODES}
     extra = {"transcripts", "diagnostics"} if path in evidence.REFUSALS else {"transcripts"}
+    if path in evidence.TRACE_EXPECTATIONS:
+        extra.add("traces")
     require((row.keys() == fields or path in evidence.COMPLETE_EVIDENCE and row.keys() == fields | extra)
             and digest(row["row_sha256"]) and type(row["unexpected"]) is bool
             and row["outcome"] in evidence.OUTCOMES, "invalid sanitized evidence")
@@ -134,6 +136,10 @@ def validate_row(path, row):
     require("transcripts" not in row or isinstance(transcripts, dict) and list(transcripts) == list(evidence.STAGES)
             and all(value is None or digest(value) for value in transcripts.values()),
             "invalid transcript evidence")
+    traces = row.get("traces")
+    require("traces" not in row or isinstance(traces, dict) and list(traces) == list(evidence.STAGES)
+            and all(value is None or digest(value) for value in traces.values()),
+            "invalid trace evidence")
     diagnostics = row.get("diagnostics")
     require("diagnostics" not in row or isinstance(diagnostics, dict) and list(diagnostics) == ["pack", "link"]
             and all(value in (None, "MATCH", "DIFFER") for value in diagnostics.values()),
@@ -155,7 +161,7 @@ def validate_row(path, row):
         # A fixed known failure must show new target transcripts, never the reviewed failure.
         require(not passed or "transcripts" not in row
                 or (evidence.executed_transcripts(path, transcripts) if path in evidence.REFUSALS
-                    else evidence.fixed_transcripts(path, transcripts)),
+                    else evidence.fixed_transcripts(path, transcripts, traces)),
                 "strict pass with missing or reviewed failure transcripts")
     elif not row["unexpected"]:
         reviewed_dump = path in reviewed.DUMPS and row["outcome"] == "expectation_only"
@@ -166,7 +172,7 @@ def validate_row(path, row):
         # A known failure stays a comparison failure and needs its exact reviewed transcripts.
         known = row["outcome"] == "comparison_failure" and evidence.known_transcripts(path, transcripts)
         # So does a reviewed expectation-only comparison, which stays expectation_only.
-        pattern = row["outcome"] == "expectation_only" and evidence.pattern_transcripts(path, transcripts)
+        pattern = row["outcome"] == "expectation_only" and evidence.pattern_transcripts(path, transcripts, traces)
         require((modes == ("PASS", "FAIL", "FAIL") and (reviewed_dump or rejection or known or pattern or refused))
                 or (modes == (None,) * 3 and unexecuted), "invalid accepted outcome")
 
@@ -197,7 +203,9 @@ def merge(repo, candidate, batches):
         require(item["rows"].keys() == manifests[name].keys(), "incomplete selection")
         for path, row in item["rows"].items():
             # Complete evidence: every COMPLETE_EVIDENCE path carries its digests, no other path does.
+            # Only a truncated trace carries trace digests.
             require(("transcripts" in row) == (path in evidence.COMPLETE_EVIDENCE)
+                    and ("traces" in row) == (path in evidence.TRACE_EXPECTATIONS)
                     and ("diagnostics" in row) == (path in evidence.REFUSALS), "missing transcript evidence")
             validate_row(path, row)
             if path in seen:
@@ -206,7 +214,7 @@ def merge(repo, candidate, batches):
             seen[path] = row
             results.append(dict(test=path, selection=name, outcome=row["outcome"],
                                 unexpected=row["unexpected"], **{m: row[m] for m in evidence.MODES},
-                                **{key: row[key] for key in ("transcripts", "diagnostics") if key in row}))
+                                **{key: row[key] for key in ("transcripts", "traces", "diagnostics") if key in row}))
     summary = evidence.summarize(pins, {path: row["outcome"] for path, row in seen.items()})
     return dict(version=VERSION, commit=evidence.RELEASES[VERSION][0], profile="sdk-full",
                 compiler_revision=candidate["revision"], phpc_sha256=candidate["phpc_sha256"],

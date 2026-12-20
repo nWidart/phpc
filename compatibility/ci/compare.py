@@ -116,6 +116,12 @@ def validate_transcripts(report, row, modes):
     as a timeout or a refused pack, leaves none.
     """
     name = row["test"]
+    # The driver records a trace digest beside each transcript digest, only for
+    # the reviewed truncated traces. The census binds them to those paths.
+    traces = row.get("traces")
+    require("traces" not in row or isinstance(traces, dict) and isinstance(row.get("transcripts"), dict)
+            and list(traces) == list(row["transcripts"]) and all(map(digest, traces.values())),
+            f"{name}: invalid trace digests")
     if not report.get("transcript_digests"):
         require("transcripts" not in row, f"{name}: unexpected transcript digests")
         return

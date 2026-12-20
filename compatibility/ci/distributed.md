@@ -85,7 +85,9 @@ registered selection. Rows for
 [known Linux comparison failures](../census/README.md#known-linux-comparison-failures),
 and pinned
 [second-batch expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases),
-and only those, carry four transcript digests. Rows for
+and only those, carry four transcript digests. Only the five
+[truncated traces](../census/README.md#truncated-traces) also carry four
+trace digests. Rows for
 [reviewed second-batch refusals](../census/README.md#reviewed-second-batch-refusals)
 also carry the driver's pack and link comparisons. Merge and certification
 repeat the exact check and reject missing or changed evidence and

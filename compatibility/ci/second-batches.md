@@ -85,9 +85,14 @@ staging directory, so these stock and run digests change on every run.
 The trace repeats run the unchanged driver through a short `python3 -c`
 wrapper (`trace_driver`) in the same hardened container. The wrapper wraps
 `phpt.transcript_digest`, keeps every driver digest as it is, and records a
-second digest, `trace_digest`, only for the five PHPT hashes. That digest
-frames the transcript like the driver's, and in addition cuts out exactly
-those 15 bytes, only where all of these hold:
+second digest, `phpt.trace_digest`, with its span count, only for the five
+PHPT hashes. Since #465 that function lives in the
+[driver](../phpt.py), which records the same digest in each row's `traces`
+field for these five hashes (`TRACE_TESTS`). The probe requires the
+driver's field on exactly these rows, keeps it out of the published row
+hash and rejects a repeat whose wrapper and driver digests differ. That
+digest frames the transcript like the driver's, and in addition cuts out
+exactly those 15 bytes, only where all of these hold:
 
 - the line is a stack frame: `#N`, then the staged entry with its line
   (`<entry>(N)`) or `[internal function]`
@@ -111,8 +116,11 @@ A trace counts as repeated only when both repeats:
 - cut exactly one span in stock and run and none in the targets
 - produce the same four trace digests
 
-The repeats give independent evidence for a later review. They change no
-outcome, acceptance or pin, and the census never reads trace digests.
+The repeats change no outcome, acceptance or pin here. The #463 repeats
+are the evidence behind the census
+[trace pins](../census/README.md#truncated-traces), which the census applies
+with the Linux SDK. The probe still checks acceptance without the SDK, so
+these five rows stay `unexpected` with `review: null`, as in #463.
 
 ### Time budget
 
@@ -257,7 +265,10 @@ They check:
   suffixes, lengths and prefixes, wrong files, unrelated strings and
   drift, and the container wrapper against a stand-in driver
 - trace repeats with drift, wrong span counts, changed target digests,
-  failed, missing or extra evidence, and 12 forged trace fields
+  failed, missing or extra evidence, wrapper digests that differ from the
+  driver's, and 12 forged trace fields
+- driver trace digests missing from a trace row, present on another row or
+  without a matching driver digest, and a row hash without them
 - schema 1 summaries, including mixed-in schema 2 fields
 
 To check the pinned macOS baseline against the private review reports,
