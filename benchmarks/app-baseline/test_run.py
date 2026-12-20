@@ -2,6 +2,7 @@
 
 import importlib.util
 import io
+import json
 from contextlib import redirect_stderr
 from pathlib import Path
 import sys
@@ -47,7 +48,7 @@ class FakeApp(baseline.App):
         self.variants = [baseline.Variant("stock", command, {"FAKE": stock}),
                          baseline.Variant("build", command, {"FAKE": build})]
         if vm is not None:
-            self.variants.append(baseline.Variant("vm", command, {"FAKE": vm}, vm=True))
+            self.variants.append(baseline.Variant("vm", command, {"FAKE": vm}, packaged=True))
 
 
 def record():
@@ -116,12 +117,12 @@ class Checks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "laravel vm json"):
             FakeApp(self.work, vm="differ").check()
 
-    def test_only_vm_probe_traces_modules(self):
+    def test_only_packaged_probe_traces_modules(self):
         build = baseline.Variant("build", ["x"], {"A": "1"}).traced()
-        vm = baseline.Variant("vm", ["x"], {"A": "1"}, vm=True).traced()
+        vm = baseline.Variant("vm", ["x"], {"A": "1"}, packaged=True).traced()
         self.assertEqual(build.env, {"A": "1", "PHPC_TRACE": "1"})
         self.assertEqual(vm.env, {"A": "1", "PHPC_TRACE": "1", "PHPC_VM_TRACE": "1"})
-        self.assertTrue(vm.vm)
+        self.assertTrue(vm.packaged)
 
     def test_stock_must_match_pin(self):
         with self.assertRaisesRegex(ValueError, "laravel stock json"):
@@ -154,8 +155,8 @@ class Checks(unittest.TestCase):
             baseline.measure_warm(app, 1, 4, 2, record())
 
 
-class VMBuild(unittest.TestCase):
-    """Command construction and failure handling for packaged VM executables."""
+class StandaloneBuild(unittest.TestCase):
+    """Command construction and failure handling for packaged executables."""
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -168,44 +169,73 @@ class VMBuild(unittest.TestCase):
     def app(self, cls, stderr="", status=1, laravel_http=False):
         # A fake phpc that records its arguments and fails with the given message.
         phpc = self.work / "phpc"
-        phpc.write_text(f"#!{sys.executable}\nimport sys, pathlib\n"
+        phpc.write_text(f"#!{sys.executable}\nimport os, sys, pathlib\n"
                         f"pathlib.Path({str(self.work / 'args')!r}).write_text('\\n'.join(sys.argv[1:]))\n"
+                        f"pathlib.Path({str(self.work / 'runtime')!r}).write_text(os.environ['PHPC_EMBED_RUNTIME'])\n"
                         f"sys.stderr.write({stderr!r})\nsys.exit({status})\n")
         phpc.chmod(0o755)
-        app = cls(SimpleNamespace(phpc=phpc, laravel_http=laravel_http), self.work)
+        php = Path("/sdk/install/bin/php")
+        app = cls(SimpleNamespace(phpc=phpc, php=php, laravel_http=laravel_http), self.work)
         app.env, app.source = {}, self.work / "app"
         return app
 
     def test_command(self):
-        self.assertEqual(baseline.vm_command(Path("/p/phpc"), Path("/s/main.php"), Path("/w/vm"), ["--laravel-http"]),
+        self.assertEqual(baseline.standalone_command(Path("/p/phpc"), Path("/s/main.php"), Path("/w/vm"),
+                                                     ["--composer-vm", "--laravel-http"]),
                          ["/p/phpc", "standalone", "--composer-vm", "--laravel-http", "/s/main.php", "/w/vm"])
 
-    @unittest.skipUnless(sys.platform == "darwin", "VM variants are macOS only")
     def test_builds_per_framework(self):
-        self.assertEqual(self.app(baseline.Laravel).vm_builds(), [("vm", [])])
-        self.assertEqual(self.app(baseline.Laravel, laravel_http=True).vm_builds(),
-                         [("vm", []), ("vm-http", ["--laravel-http"])])
-        self.assertEqual(self.app(baseline.Symfony, laravel_http=True).vm_builds(), [("vm", [])])
+        policy = ["--policy", str(self.work / "embedded-policy.json")]
+        embedded = ("embedded", ["--embedded", "--composer", *policy])
+        vm = [("vm", ["--composer-vm"])] if sys.platform == "darwin" else []
+        http = [("vm-http", ["--composer-vm", "--laravel-http"])] if sys.platform == "darwin" else []
+        self.assertEqual(self.app(baseline.Laravel).standalone_builds(), [embedded, *vm])
+        self.assertEqual(self.app(baseline.Laravel, laravel_http=True).standalone_builds(), [embedded, *vm, *http])
+        self.assertEqual(self.app(baseline.Symfony, laravel_http=True).standalone_builds(), [embedded, *vm])
+        self.assertEqual(self.app(baseline.WordPress).standalone_builds(), vm)
+
+    def test_embedded_policy_lists_only_staged_files(self):
+        app = self.app(baseline.Symfony)
+        for path in (baseline.EMBEDDED_POLICY["exclude"][0], baseline.EMBEDDED_POLICY["modules"][1]):
+            (app.source / path).parent.mkdir(parents=True)
+            (app.source / path).write_text("<?php\n")
+        policy = json.loads(app.embedded_policy().read_text())
+        self.assertEqual(policy, {"modules": [baseline.EMBEDDED_POLICY["modules"][1]],
+                                  "exclude": baseline.EMBEDDED_POLICY["exclude"]})
 
     def test_success_returns_executable(self):
         app = self.app(baseline.Symfony, status=0)
-        self.assertEqual(app.build_vm("vm", []), self.work / "vm")
+        self.assertEqual(app.build_standalone("vm", ["--composer-vm"]), self.work / "vm")
         self.assertEqual((self.work / "args").read_text().split("\n"),
                          ["standalone", "--composer-vm", str(self.work / "app/main.php"), str(self.work / "vm")])
+        # Embedded builds link the SDK that holds the stock PHP binary.
+        self.assertEqual((self.work / "runtime").read_text(), "/sdk/install")
 
-    def test_known_wordpress_blocker_is_recorded(self):
-        message = f"phpc: main.php:48 unresolved include expression\nphpc: {baseline.WordPress.vm_blocker}\n"
+    def test_known_blockers_are_recorded(self):
+        message = f"phpc: main.php:48 unresolved include expression\n{baseline.WordPress.blockers['vm']}\n"
         app = self.app(baseline.WordPress, message)
-        self.assertIsNone(app.build_vm("vm", []))
-        self.assertEqual(app.unsupported, {
-            "wordpress vm": f"phpc standalone --composer-vm fails: {baseline.WordPress.vm_blocker}"})
+        self.assertIsNone(app.build_standalone("vm", ["--composer-vm"]))
+        self.assertEqual(app.unsupported, {"wordpress vm": "phpc standalone --composer-vm fails: "
+                                           "no eligible vendor classes, generate an optimized Composer class map"})
+        blade = baseline.Laravel.blockers["embedded"]
+        app = self.app(baseline.Laravel, f"phpc: cannot build without source:\n{blade}\nvendor/x.md: other\n")
+        self.assertIsNone(app.build_standalone("embedded", ["--embedded", "--composer"]))
+        self.assertEqual(app.unsupported, {"laravel embedded": f"phpc standalone --embedded fails: {blade}"})
 
     def test_other_failures_stop_the_framework(self):
         with self.assertRaisesRegex(ValueError, "exited 1: phpc: link failed"):
-            self.app(baseline.WordPress, "phpc: link failed\n").build_vm("vm", [])
-        # Laravel has no known blocker, so even the WordPress message is a failure.
+            self.app(baseline.WordPress, "phpc: link failed\n").build_standalone("vm", ["--composer-vm"])
+        # Laravel has no known VM blocker, so even the WordPress message is a failure.
         with self.assertRaisesRegex(ValueError, "no eligible vendor classes"):
-            self.app(baseline.Laravel, f"phpc: {baseline.WordPress.vm_blocker}\n").build_vm("vm", [])
+            self.app(baseline.Laravel, f"{baseline.WordPress.blockers['vm']}\n").build_standalone(
+                "vm", ["--composer-vm"])
+        # Symfony has no known embedded blocker.
+        blade = baseline.Laravel.blockers["embedded"]
+        with self.assertRaisesRegex(ValueError, "Blade template"):
+            self.app(baseline.Symfony, f"{blade}\n").build_standalone("embedded", ["--embedded"])
+        # A blocker must be a whole line, not part of one.
+        with self.assertRaisesRegex(ValueError, "Blade template"):
+            self.app(baseline.Laravel, f"x {blade}\n").build_standalone("embedded", ["--embedded"])
 
 
 class WordPressStock(unittest.TestCase):
