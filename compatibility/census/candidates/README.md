@@ -214,7 +214,7 @@ denominator or score. It runs no PHPT.
 
 On 2026-12-20 all twelve batches passed against the tagged PHP 8.4.29
 repository, with the frozen summary unchanged. Eleven manifests are on
-`main` at `19ef967`. The `standard-values-2` manifest came from the pending
+`main` at `cae9ee0`. The `standard-values-2` manifest came from the pending
 review in #439 at `558c026`. Each count and digest matched the batch's
 review. Together they hold 1,507 disjoint paths. None was blocked.
 
@@ -243,8 +243,9 @@ Registration is a separate change. It must still do the following:
   digest. Then regenerate the frozen summary and the
   [reachability baseline](../reachability/README.md), and update the
   measured-path counts in the tests and documentation.
-- Rebase on the XFAIL evidence in #437 if it lands first. It changes the
-  row schema and outcome classes that these reports use.
+- Keep the reviewed upstream XFAIL `ext/spl/tests/gh10519.phpt` in
+  `spl-extra-2`. Since #437 the census counts it as `xfail`, never as a
+  strict pass.
 - Keep the three random tests in `core-extensions-2` from #429. Their
   `EXPECTF` patterns hold, but their strict transcripts do not reproduce
   from run to run. The review run recorded expectation-only matches. Another
