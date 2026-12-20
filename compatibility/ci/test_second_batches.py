@@ -2,11 +2,13 @@
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 import hashlib
+import inspect
 import io
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,10 +17,51 @@ import second_batches as probe
 from second_batches import evidence, reviewed
 import scopes
 from test_census import report as census_report, REVISION
+import test_exceptions
+import test_refusals
 
+phpt = probe.candidates.phpt
 XFAIL = "ext/spl/tests/gh10519.phpt"
 SECRET = "/host-secret"
 PACK = f"vm pack exit 255, stdout b'\\nFatal error: in {SECRET}/case.php', stderr b''"
+TRACES = probe.TRACES
+TRACE = TRACES[0]
+
+
+def staging(seed):
+    """A staging directory shaped like the driver's: /tmp/phpt- and eight random characters."""
+    alphabet = "abcdefghijklmnopqrstuvwxyz0123456789_"
+    digest = hashlib.sha256(str(seed).encode()).digest()
+    return "/tmp/phpt-" + "".join(alphabet[b % len(alphabet)] for b in digest[:8])
+
+
+def staged(test, base):
+    return f"{base}/work/{Path(test).with_suffix('.php')}"
+
+
+def trace_output(test, base, stage, argument=None, location=None):
+    """A Zend uncaught-error transcript whose stack frame cuts the file argument to 15 bytes, as PHP does."""
+    entry = staged(test, base) if stage in ("stock", "run") else f"/__phpc__/{Path(test).with_suffix('.php').name}"
+    argument = entry[:15] + "..." if argument is None else argument
+    location = entry if location is None else location
+    text = (f"PHP Fatal error:  Uncaught ErrorException: Undefined variable $id in {entry}:37\n"
+            f"Stack trace:\n#0 {location}(37): env::errorHandler(2, 'Undefined varia...', '{argument}', 37)\n"
+            f"#1 {{main}}\n  thrown in {entry} on line 37\n")
+    return 255, text.encode(), b""
+
+
+def traced(test, sha256, base):
+    """A driver row of one truncated trace, its plain digests and the probe's trace digests."""
+    plain, traces = {}, {}
+    for stage in probe.STAGES:
+        output = trace_output(test, base, stage)
+        plain[stage] = phpt.transcript_digest(output, base, sha256, stage)
+        value, spans = probe.trace_digest(output, base, sha256, stage, staged(test, base))
+        traces[stage] = dict(sha256=value, spans=spans)
+    row = dict(test=test, sha256=sha256, status="FAIL", stock_exit=255, run="PASS", vm="FAIL", embedded="FAIL",
+               expectations=dict(vm="MATCH", embedded="MATCH"),
+               reason=f"vm stdout byte 3, {SECRET} | embedded stdout byte 3, {SECRET}", transcripts=plain)
+    return row, traces
 
 
 def pins(name):
@@ -54,6 +97,18 @@ def shaped(test, sha256, kind):
                     transcripts=digests(test, *probe.STAGES))
     if kind == "skip":
         return dict(test=test, sha256=sha256, status="SKIP", reason=f"skip {SECRET}/x")
+    if kind == "refusal":
+        return dict(test_refusals.refused(test), test=test, sha256=sha256)
+    if kind == "pattern":
+        pin = evidence.EXPECTATION_ONLY[test]
+        return dict(test_exceptions.matched(test, pin.stock_exit, dict(zip(probe.STAGES, pin.transcripts))),
+                    test=test, sha256=sha256)
+    if kind == "known":
+        return dict(test=test, sha256=sha256, status="FAIL", stock_exit=0, run="PASS", vm="FAIL", embedded="FAIL",
+                    reason="vm stdout byte 40, expected b'a' | embedded stdout byte 40, expected b'a'",
+                    transcripts=dict(zip(probe.STAGES, evidence.KNOWN_FAILURES[test].transcripts)))
+    if kind == "unexecuted":
+        return dict(test_exceptions.unexecuted(test), test=test, sha256=sha256)
     if kind == "xfail":
         return dict(test=test, sha256=sha256, status="FAIL", stock_exit=0, run="PASS", vm="PASS",
                     embedded="PASS", xfail=evidence.XFAILS[test].reason, stock_expectation="DIFFER",
@@ -74,18 +129,38 @@ def report(rows, **changes):
 class Runner:
     """Stands in for the census runner and records each call."""
 
-    def __init__(self, special=None, broken=None):
+    def __init__(self, special=None, broken=None, traces=None):
         self.special = special or {}
         self.broken = broken or {}
+        # Edits to each trace repeat's rows and trace digests, by repeat number.
+        self.traces = traces or {}
         self.calls = []
 
-    def __call__(self, name, paths, directory, revision, policy=None, extra=(), stderr=None):
-        self.calls.append(dict(name=name, paths=paths, policy=policy, extra=extra, stderr=stderr))
+    def __call__(self, name, paths, directory, revision, policy=None, extra=(), stderr=None, driver=None):
+        self.calls.append(dict(name=name, paths=paths, policy=policy, extra=extra, stderr=stderr, driver=driver))
+        # Every container stages in a new random directory.
+        base = staging(len(self.calls))
+        if name == "traces":
+            repeat = sum(call["name"] == "traces" for call in self.calls)
+            rows, traces = [], {}
+            for path in paths:
+                rows.append(traced(path, self.pins[path], base)[0])
+                traces[path] = traced(path, self.pins[path], base)[1]
+            self.traces.get(repeat, lambda rows, traces: None)(rows, traces)
+            if name in self.broken:
+                return self.broken[name](name, paths)
+            return json.dumps(dict(json.loads(report(rows, compiler_revision=revision)),
+                                   trace_transcripts=traces)).encode()
         if name in self.broken:
             return self.broken[name](name, paths)
         manifest = pins(name)
-        rows = [row(p, manifest[p], self.special.get(p, "pass")) for p in paths]
+        rows = [traced(p, manifest[p], base)[0] if p in TRACES else row(p, manifest[p], self.special.get(p, "pass"))
+                for p in paths]
         return report(rows, compiler_revision=revision)
+
+    @property
+    def pins(self):
+        return {**pins("zend-bugs-low-2"), **pins("zend-bugs-high-2")}
 
 
 class Probe(unittest.TestCase):
@@ -219,6 +294,16 @@ class RunnerTests(unittest.TestCase):
             command = run.call_args.args[0]
             self.assertEqual(command[-2:], ["--json", "a.phpt"])
             self.assertIsNone(run.call_args.kwargs["stderr"])
+            self.assertEqual(command[command.index("python3"):command.index("--php-src")],
+                             ["python3", "-B", "compatibility/phpt.py"])
+            # The trace repeats replace only the driver's Python arguments, in the same container.
+            driver = probe.trace_driver({"0" * 64: TRACE})
+            reviewed.run_selection("traces", [TRACE], Path("/cases"), REVISION, policy=policy,
+                                   extra=("--transcript-digests",), stderr=subprocess.DEVNULL, driver=driver)
+            traced_command = run.call_args.args[0]
+            start = traced_command.index("python3")
+            self.assertEqual(traced_command[start:traced_command.index("--php-src")], ["python3", "-B", *driver])
+            self.assertEqual(traced_command[:start], command[:start])
 
 
 class ExecuteTests(Probe):
@@ -227,17 +312,36 @@ class ExecuteTests(Probe):
         probe.check_public(data)
         self.assertEqual(data["status"], "complete")
         self.assertEqual([c["name"] for c in runner.calls][:2], ["zend-bugs-low-2", "zend-bugs-high-2"])
+        self.assertEqual([c["name"] for c in runner.calls][-2:], ["traces", "traces"])
         for call in runner.calls:
             self.assertEqual((call["extra"], call["stderr"]), (("--transcript-digests",), subprocess.DEVNULL))
-            self.assertEqual(call["paths"], sorted(self.manifests[call["name"]]))
+            if call["name"] == "traces":
+                self.assertEqual((call["paths"], call["policy"]), (list(TRACES), probe.policies()["zend-bugs-low-2"]))
+                self.assertEqual(json.loads(call["driver"][2]), {runner.pins[p]: p for p in TRACES})
+            else:
+                self.assertEqual(call["paths"], sorted(self.manifests[call["name"]]))
+                self.assertIsNone(call["driver"])
         counts = data["counts"]
         self.assertEqual(counts["cases"], 1507)
         self.assertEqual({k: v for k, v in counts["outcomes"].items() if v},
-                         {"pass": 1500, "harness_error": 1, "expectation_only": 1, "skip": 1, "xfail": 1,
+                         {"pass": 1495, "harness_error": 1, "expectation_only": 6, "skip": 1, "xfail": 1,
                           "diagnostic_only": 3})
         self.assertEqual({k: v for k, v in counts["unexpected"].items() if v},
-                         {"harness_error": 1, "expectation_only": 1, "skip": 1})
+                         {"harness_error": 1, "expectation_only": 6, "skip": 1})
         self.assertEqual(counts["pack_match"]["harness_error"], 1)
+        # The synthetic pack refusal has no link diagnostic and no reviewed digests.
+        self.assertEqual(sum(counts["link_match"].values()), 0)
+        self.assertEqual(data["review"], dict(refusal=dict(cases=257, verified=0), expectation=dict(cases=23, verified=0),
+                                              unexecuted=dict(cases=4, verified=0),
+                                              known_failure=dict(cases=20, verified=0),
+                                              trace=dict(cases=5, verified=5)))
+        # Two new staging directories: the plain stock digests differ, the trace digests repeat.
+        first, second = (run["cases"] for run in data["traces"]["runs"])
+        for one, two in zip(first, second):
+            self.assertNotEqual(one["transcripts"]["stock"], two["transcripts"]["stock"])
+            self.assertEqual(one["traces"], two["traces"])
+            self.assertEqual(one["spans"], probe.TRACE_SPANS)
+        self.assertEqual(data["traces"]["repeated"], dict.fromkeys(TRACES, True))
         self.assertEqual((counts["credited"], data["credit"], data["registered"]), (0, "none", False))
         self.assertEqual(counts["digests"], dict(stock=1506, run=1506, vm=1505, embedded=1505))
         cases = {c["test"]: c for c in data["cases"]}
@@ -453,6 +557,376 @@ class PublicSchemaTests(Probe):
             edit(broken)
             with self.assertRaises(ValueError):
                 probe.check_public(broken)
+
+
+class TraceDigestTests(unittest.TestCase):
+    """Only PHP's 15-byte cut of the staged file argument, in a verified frame, stops a digest changing."""
+    SHA = "0" * 64
+
+    def digests(self, base, stage="stock", **changes):
+        output = trace_output(TRACE, base, stage, **changes)
+        return (phpt.transcript_digest(output, base, self.SHA, stage),
+                probe.trace_digest(output, base, self.SHA, stage, staged(TRACE, base)))
+
+    def test_a_verified_cut_repeats_across_staging_directories(self):
+        one, two = staging("one"), staging("two")
+        self.assertNotEqual(one[:15], two[:15])
+        for stage in ("stock", "run"):
+            plain_one, (trace_one, spans) = self.digests(one, stage)
+            plain_two, (trace_two, _) = self.digests(two, stage)
+            # The plain digest keeps five random characters, the trace digest does not.
+            self.assertNotEqual(plain_one, plain_two)
+            self.assertEqual((trace_one, spans), (trace_two, 1))
+        for stage in ("vm", "embedded"):
+            # The targets print the virtual path: both digests repeat and nothing is cut.
+            plain_one, (trace_one, spans) = self.digests(one, stage)
+            self.assertEqual((plain_one, trace_one, spans), (self.digests(two, stage)[0], self.digests(two, stage)[1][0], 0))
+        # Trace digests are framed apart from plain ones, so the two never coincide.
+        self.assertNotEqual(self.digests(one, "vm")[0], self.digests(one, "vm")[1][0])
+
+    def test_changed_suffixes_wrong_files_and_unrelated_strings_are_not_cut(self):
+        one, two = staging("one"), staging("two")
+        other = "{base}/work/Zend/tests/bug41210.php"
+        variants = {
+            "sixteen bytes": dict(argument="{e16}..."),
+            "fourteen bytes": dict(argument="{e14}..."),
+            "two dots": dict(argument="{e15}.."),
+            "four dots": dict(argument="{e15}...."),
+            "longer suffix": dict(argument="{e15}...x"),
+            "whole path": dict(argument="{entry}"),
+            "wrong file": dict(location=other),
+            "unstaged file": dict(location="/srv/Zend/tests/bug41209.php"),
+            "other staging": dict(argument="{o15}..."),
+        }
+        for label, change in variants.items():
+            with self.subTest(label):
+                def fill(base, value):
+                    entry, foreign = staged(TRACE, base), staged(TRACE, staging("foreign" + base))
+                    return value.format(entry=entry, e16=entry[:16], e14=entry[:14], e15=entry[:15],
+                                        o15=foreign[:15], base=base)
+                first = probe.trace_digest(trace_output(TRACE, one, "stock", **{k: fill(one, v) for k, v in change.items()}),
+                                           one, self.SHA, "stock", staged(TRACE, one))
+                second = probe.trace_digest(trace_output(TRACE, two, "stock", **{k: fill(two, v) for k, v in change.items()}),
+                                            two, self.SHA, "stock", staged(TRACE, two))
+                self.assertEqual(first[1], 0)
+                if label not in ("unstaged file", "whole path"):
+                    # Without a verified cut the random characters stay in the hash. A whole
+                    # staged path holds the full staging directory, which both digests split out.
+                    self.assertNotEqual(first[0], second[0])
+        # The cut text outside a stack frame is an unrelated string and stays as it is.
+        for base in (one, two):
+            code, stdout, stderr = trace_output(TRACE, base, "stock")
+            line = f"'{staged(TRACE, base)[:15]}...', 37)\n".encode()
+            self.assertEqual(probe.trace_spans(line + stdout, staged(TRACE, base).encode()),
+                             [(m + len(line), m + len(line) + 15) for m in [stdout.index(b"'/tmp/phpt-") + 1]])
+        echo = lambda base: (255, f"{staged(TRACE, base)[:15]}...\n".encode(), b"")
+        self.assertNotEqual(probe.trace_digest(echo(one), one, self.SHA, "stock", staged(TRACE, one)),
+                            probe.trace_digest(echo(two), two, self.SHA, "stock", staged(TRACE, two)))
+
+    def test_any_other_byte_changes_the_trace_digest(self):
+        base = staging("one")
+        code, stdout, stderr = trace_output(TRACE, base, "stock")
+        original = probe.trace_digest((code, stdout, stderr), base, self.SHA, "stock", staged(TRACE, base))
+        drifted = [
+            (code, stdout.replace(b"(37)", b"(38)"), stderr),
+            (code, stdout.replace(b"...', 37)", b"', 37)"), stderr),
+            (code, stdout.replace(b"#1 {main}", b"#1 {main} "), stderr),
+            (code, stdout, b"x"),
+            (254, stdout, stderr),
+            (code, stdout + stdout, stderr),
+        ]
+        for output in drifted:
+            self.assertNotEqual(probe.trace_digest(output, base, self.SHA, "stock", staged(TRACE, base)), original)
+        for label, args in {"hash": ("1" * 64, "stock"), "stage": (self.SHA, "run")}.items():
+            with self.subTest(label):
+                self.assertNotEqual(probe.trace_digest((code, stdout, stderr), base, *args, staged(TRACE, base)),
+                                    original)
+        # The cut moved into stderr is still a new transcript.
+        moved = probe.trace_digest((code, b"", stdout), base, self.SHA, "stock", staged(TRACE, base))
+        self.assertEqual(moved[1], 1)
+        self.assertNotEqual(moved[0], original[0])
+        with self.assertRaisesRegex(ValueError, "outside the staging directory"):
+            probe.trace_digest((code, stdout, stderr), base, self.SHA, "stock", "/srv/Zend/tests/bug41209.php")
+
+    def test_container_driver_records_trace_digests_beside_unchanged_ones(self):
+        # A stand-in for compatibility.phpt: the real digest function and a main() that hashes each stage.
+        stub = "\n".join([
+            "import hashlib, json, os, sys",
+            inspect.getsource(phpt.transcript_digest),
+            "def main():",
+            "    test, sha, base = sys.argv[-3:]",
+            "    rows = []",
+            "    for stage in ('stock', 'run', 'vm', 'embedded'):",
+            "        output = OUTPUTS[stage]",
+            "        rows.append(transcript_digest(output, base, sha, stage))",
+            "    transcript_digest((0, b'', b''), base, '1' * 64, 'stock')",
+            "    print(json.dumps(dict(results=rows, argv=sys.argv)))",
+            "    return 1",
+        ])
+        base = staging("one")
+        outputs = {stage: trace_output(TRACE, base, stage) for stage in probe.STAGES}
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "compatibility"
+            package.mkdir()
+            (package / "__init__.py").write_text("")
+            (package / "phpt.py").write_text(f"OUTPUTS = {outputs!r}\n{stub}\n")
+            driver = probe.trace_driver({self.SHA: TRACE})
+            done = subprocess.run([sys.executable, "-B", *driver, "--json", TRACE, self.SHA, base], cwd=tmp,
+                                  capture_output=True, check=False)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        data = json.loads(done.stdout)
+        self.assertEqual(data["argv"], ["compatibility/phpt.py", "--json", TRACE, self.SHA, base])
+        self.assertEqual(data["results"], [phpt.transcript_digest(outputs[s], base, self.SHA, s) for s in probe.STAGES])
+        expected = {}
+        for stage in probe.STAGES:
+            value, spans = probe.trace_digest(outputs[stage], base, self.SHA, stage, staged(TRACE, base))
+            expected[stage] = dict(sha256=value, spans=spans)
+        # Only the listed PHPT hash gains trace digests.
+        self.assertEqual(data["trace_transcripts"], {TRACE: expected})
+
+
+def exact_rows():
+    """Every reviewed Linux exception as its exact driver row."""
+    special = {XFAIL: "xfail"}
+    special.update(dict.fromkeys(evidence.REFUSALS, "refusal"))
+    special.update(dict.fromkeys(evidence.EXPECTATION_ONLY, "pattern"))
+    special.update(dict.fromkeys(evidence.KNOWN_FAILURES, "known"))
+    special.update(dict.fromkeys(reviewed.LINUX_UNEXECUTED, "unexecuted"))
+    return special
+
+
+class ReviewTests(Probe):
+    def setUp(self):
+        super().setUp()
+        self.special = exact_rows()
+
+    def reviewed_run(self):
+        if not hasattr(ReviewTests, "_reviewed"):
+            ReviewTests._reviewed = self.execute()[0]
+        return deepcopy(ReviewTests._reviewed)
+
+    def test_every_reviewed_exception_is_verified_without_changing_outcomes_or_credit(self):
+        data = self.reviewed_run()
+        probe.check_public(data)
+        self.assertEqual(data["status"], "complete")
+        self.assertEqual(data["review"], {name: dict(cases=n, verified=n) for name, n in
+                                          dict(probe.REVIEW_COUNTS, trace=5).items()})
+        counts = data["counts"]
+        # The frozen #450 classes: 257 refusals, 28 expectation-only, 20 failures, 3 skips, 1 unsupported.
+        self.assertEqual({k: v for k, v in counts["unexpected"].items() if v},
+                         {"harness_error": 257, "expectation_only": 28, "comparison_failure": 20, "skip": 3,
+                          "unsupported": 1})
+        self.assertEqual((counts["pack_match"]["harness_error"], counts["link_match"]["harness_error"]), (257, 257))
+        self.assertEqual((counts["credited"], counts["strict_pass"]), (0, 1194))
+        for case in data["cases"]:
+            self.assertEqual(case["verified"], case["review"] is not None)
+        text = json.dumps(data)
+        for private in (SECRET, "Cannot redeclare", "INI directive", "Argon2", "stdout b"):
+            self.assertNotIn(private, text)
+
+    def test_private_rows_without_exact_evidence_are_not_verified(self):
+        refusal = sorted(evidence.REFUSALS)[0]
+        pattern = sorted(evidence.EXPECTATION_ONLY)[0]
+        known = sorted(evidence.KNOWN_FAILURES)[0]
+        skipped = sorted(reviewed.LINUX_UNEXECUTED)[0]
+
+        def edit(path, change):
+            def apply(rows):
+                for item in rows:
+                    if item["test"] == path:
+                        change(item)
+            return apply
+
+        variants = {
+            "no link": (refusal, lambda r: r.pop("link_diagnostic")),
+            "link differs": (refusal, lambda r: r.update(link_diagnostic="DIFFER")),
+            "stock digest": (refusal, lambda r: r["transcripts"].update(stock="1" * 64)),
+            "pattern digest": (pattern, lambda r: r["transcripts"].update(vm="1" * 64)),
+            "known digest": (known, lambda r: r["transcripts"].update(embedded="1" * 64)),
+            "reason": (skipped, lambda r: r.update(reason=r["reason"] + ".")),
+        }
+        for label, (path, change) in variants.items():
+            with self.subTest(label):
+                batch = next(n for n in probe.BATCHES if path in self.manifests[n])
+                runner = Runner(self.special)
+                original = runner.__call__
+
+                def tampered(name, paths, *args, _path=path, _change=change, **kwargs):
+                    raw = original(name, paths, *args, **kwargs)
+                    if name != batch:
+                        return raw
+                    data = json.loads(raw)
+                    edit(_path, _change)(data["results"])
+                    return json.dumps(data).encode()
+
+                data, _ = self.execute(tampered)
+                probe.check_public(data)
+                case = next(c for c in data["cases"] if c["test"] == path)
+                self.assertFalse(case["verified"])
+                self.assertTrue(case["unexpected"])
+
+    def test_forged_review_evidence_is_rejected(self):
+        refusal = sorted(evidence.REFUSALS)[0]
+        pattern = sorted(evidence.EXPECTATION_ONLY)[0]
+        known = sorted(evidence.KNOWN_FAILURES)[0]
+        skipped = sorted(reviewed.LINUX_UNEXECUTED)[0]
+        plain = sorted(set(pins("date-extra-2")))[0]
+
+        def case(data, test):
+            return next(c for c in data["cases"] if c["test"] == test)
+
+        edits = [
+            lambda d: case(d, refusal).update(link_diagnostic="DIFFER"),
+            lambda d: case(d, refusal).update(link_diagnostic=None),
+            lambda d: case(d, refusal)["transcripts"].update(run="1" * 64),
+            lambda d: case(d, refusal).update(review="expectation"),
+            lambda d: case(d, refusal).update(verified=1),
+            lambda d: case(d, pattern)["transcripts"].update(stock="1" * 64),
+            lambda d: case(d, pattern).update(stock_exit=1),
+            lambda d: case(d, known)["transcripts"].update(vm="1" * 64),
+            lambda d: case(d, skipped).update(row_sha256="1" * 64),
+            lambda d: case(d, plain).update(verified=True),
+            lambda d: case(d, plain).update(review="refusal"),
+            lambda d: case(d, plain).update(link_diagnostic="MATCH"),
+            lambda d: d["review"]["refusal"].update(verified=256),
+            lambda d: d["review"]["trace"].update(verified=4),
+            lambda d: d["counts"]["link_match"].update(harness_error=0),
+            lambda d: d.update(review=None),
+        ]
+        for index, change in enumerate(edits):
+            with self.subTest(index=index):
+                data = self.reviewed_run()
+                change(data)
+                with self.assertRaises(ValueError):
+                    probe.check_public(data)
+
+
+class TraceRepeatTests(Probe):
+    def repeat(self, edits=None, broken=None):
+        data, _ = self.execute(Runner(self.special, broken, edits))
+        probe.check_public(data)
+        return data
+
+    def test_drift_or_incomplete_repeats_are_not_verified(self):
+        def change(field, stage, value, path=TRACE):
+            def edit(rows, traces):
+                if field == "traces":
+                    traces[path][stage]["sha256"] = value
+                elif field == "spans":
+                    traces[path][stage]["spans"] = value
+                else:
+                    next(r for r in rows if r["test"] == path)["transcripts"][stage] = value
+            return edit
+
+        variants = {
+            "stock trace drift": {2: change("traces", "stock", "1" * 64)},
+            "run trace drift": {1: change("traces", "run", "1" * 64)},
+            "target trace drift": {2: change("traces", "vm", "1" * 64)},
+            "no span": {1: change("spans", "stock", 0)},
+            "two spans": {2: change("spans", "run", 2)},
+            "target span": {1: change("spans", "embedded", 1)},
+            "target digest": {2: change("transcripts", "embedded", "1" * 64)},
+        }
+        for label, edits in variants.items():
+            with self.subTest(label):
+                data = self.repeat(edits)
+                self.assertEqual(data["status"], "complete")
+                self.assertFalse(data["traces"]["repeated"][TRACE])
+                self.assertEqual(data["review"]["trace"], dict(cases=5, verified=4))
+
+    def test_a_failed_repeat_keeps_the_batches_and_fails_the_run(self):
+        def crash(name, paths):
+            raise ValueError(SECRET)
+
+        def no_traces(rows, traces):
+            traces.clear()
+            traces[TRACE] = {}
+
+        def extra_stage(rows, traces):
+            traces[TRACE]["link"] = dict(sha256="1" * 64, spans=0)
+
+        def unlisted(rows, traces):
+            traces["Zend/tests/bug39944.phpt"] = {}
+
+        for label, (edits, broken, status) in {
+                "driver": (None, {"traces": crash}, "driver"),
+                "missing": ({1: no_traces}, None, "evidence"),
+                "stage": ({1: extra_stage}, None, "evidence"),
+                "unlisted": ({1: unlisted}, None, "evidence")}.items():
+            with self.subTest(label):
+                data = self.repeat(edits, broken)
+                self.assertEqual(data["status"], "incomplete")
+                self.assertIn(status, [run["status"] for run in data["traces"]["runs"]])
+                self.assertEqual(data["counts"]["cases"], 1507)
+                self.assertNotIn(SECRET, json.dumps(data))
+                if label != "driver":
+                    self.assertFalse(any(data["traces"]["repeated"].values()))
+
+    def test_forged_trace_evidence_is_rejected(self):
+        def trace_case(data, index=0, test=TRACE):
+            return next(c for c in data["traces"]["runs"][index]["cases"] if c["test"] == test)
+
+        edits = [
+            lambda d: d["traces"]["repeated"].update({TRACE: False}),
+            lambda d: d["traces"]["runs"].pop(),
+            lambda d: d["traces"]["runs"][0].update(status="driver"),
+            lambda d: d["traces"]["runs"][0]["cases"].pop(),
+            lambda d: d["traces"].update(tests=list(TRACES[1:])),
+            lambda d: trace_case(d)["traces"].update(stock=None),
+            lambda d: trace_case(d)["traces"].update(stock="x"),
+            lambda d: trace_case(d)["spans"].update(run=-1),
+            lambda d: trace_case(d).update(sha256="0" * 64),
+            lambda d: trace_case(d).update(reason="vm stdout byte 3"),
+            lambda d: trace_case(d, 1)["traces"].update(run="1" * 64),
+            lambda d: d["policy"].update(trace_repeats=3),
+        ]
+        for index, change in enumerate(edits):
+            with self.subTest(index=index):
+                data = self.complete()
+                change(data)
+                with self.assertRaises(ValueError):
+                    probe.check_public(data)
+
+
+class FrozenSchemaTests(Probe):
+    """The #453 artifact predates link, review and trace evidence. It still validates as schema 1."""
+
+    def frozen(self):
+        data = self.complete()
+        data["schema"] = probe.FROZEN_SCHEMA
+        del data["policy"]["trace_repeats"], data["traces"], data["review"], data["counts"]["link_match"]
+        for case in data["cases"]:
+            del case["link_diagnostic"], case["review"], case["verified"]
+        return data
+
+    def test_frozen_summaries_still_validate(self):
+        probe.check_public(self.frozen())
+        error = probe.errored(probe.initial(REVISION, []))
+        error.update(schema=probe.FROZEN_SCHEMA, seconds=0)
+        del error["policy"]["trace_repeats"], error["traces"], error["review"]
+        probe.check_public(error)
+
+    def test_frozen_summaries_cannot_mix_in_new_fields(self):
+        edits = [
+            lambda d: d.update(schema=3),
+            lambda d: d.update(review={}),
+            lambda d: d["policy"].update(trace_repeats=2),
+            lambda d: d["cases"][0].update(link_diagnostic=None),
+            lambda d: d["counts"].update(link_match={}),
+            lambda d: d["cases"][0].update(outcome="skip"),
+        ]
+        for index, change in enumerate(edits):
+            with self.subTest(index=index):
+                data = self.frozen()
+                change(data)
+                with self.assertRaises(ValueError):
+                    probe.check_public(data)
+
+    @unittest.skipUnless(os.environ.get("PHPC_SECOND_BATCH_PROBE"),
+                         "set PHPC_SECOND_BATCH_PROBE to the private #453 second-batches.json")
+    def test_the_453_artifact_still_validates(self):
+        data = probe.check_public(json.loads(Path(os.environ["PHPC_SECOND_BATCH_PROBE"]).read_bytes()))
+        self.assertEqual((data["schema"], data["status"], data["counts"]["cases"]), (1, "complete", 1507))
 
 
 if __name__ == "__main__":

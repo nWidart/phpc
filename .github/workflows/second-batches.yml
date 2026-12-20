@@ -1,8 +1,10 @@
 name: Second-batch Linux probe
 
-# Diagnostic evidence for the 12 unregistered second batches. It runs only
-# when a pull request changes this probe, never changes the targeted sample,
-# the census or its gate, and confers no credit.
+# Diagnostic evidence for the 12 unregistered second batches: one replay of
+# all 1,507 paths, checked against every reviewed Linux exception, and two
+# independent repeats of the five truncated Zend traces. It runs only when a
+# pull request changes this probe, never changes the targeted sample, the
+# census or its gate, and confers no credit.
 on:
   pull_request:
     paths:
@@ -20,7 +22,8 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-24.04-arm
-    # About 1.2 distributed-census workers of paths on one runner, plus the build.
+    # About 1.2 distributed-census workers of paths on one runner, plus the build
+    # and two five-path trace repeats.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +63,7 @@ jobs:
           tags: phpc-census
           load: true
           cache-from: type=gha,scope=phpc-embedded-arm64-v1
-      - name: Measure the 12 second batches in isolated containers
+      - name: Measure the 12 second batches and repeat five traces in isolated containers
         if: steps.scope.outputs.run == 'true'
         run: |
           git clone --quiet --depth=1 --branch php-8.4.29 https://github.com/php/php-src.git "$RUNNER_TEMP/php-src"
