@@ -2,8 +2,9 @@
 """Compare matched offline Laravel, Symfony and WordPress requests with stock PHP.
 
 Each framework is staged from trusted local inputs, checked against pinned
-responses under stock PHP and built with `phpc build --composer` and, on macOS,
-`phpc standalone --composer-vm`. The builds are moved and their source renamed
+responses under stock PHP and built with `phpc build --composer`, with
+`phpc standalone --embedded --composer` for Laravel and Symfony and, on macOS,
+with `phpc standalone --composer-vm`. The builds are moved and their source renamed
 away before each candidate must match stock byte for byte. Timing runs only
 after every check passes. Raw samples go to a private JSON file outside the
 repository.
@@ -74,7 +75,7 @@ UNSUPPORTED = {
     "wordpress warm": "WordPress defines constants and globals while loading, so one process serves one request",
     "wordpress active plugin": "a moved build cannot read plugin headers; see compatibility/applications/wordpress",
     "phpc run": "compiles on every launch, so it is a compiler measurement, not an application baseline",
-    "embedded executables": "strict source-free packaging rejects 102 WordPress core assets that contain <?",
+    "wordpress embedded": "strict source-free packaging rejects 102 WordPress core assets that contain <?",
     "vm --no-source": "source-free VM builds need precompiled Blade templates and an audited resource policy",
     "HTTP serving": "requests are in-memory; no socket, web server or worker pool is involved",
     "OPcache and JIT": "stock and build run php -n with the same extensions; vm uses OPcache only as its compiled module cache, with JIT off",
@@ -83,6 +84,15 @@ UNSUPPORTED = {
 VM_PLATFORM = "the Composer VM launcher (phpc standalone --composer-vm) is macOS only"
 NATIVE = re.compile(rb"^phpc_native_\d+ native$", re.M)
 VM_MODULE = re.compile(rb"^phpc_vm vendor/", re.M)
+# Strict embedded packaging blocks unreviewed files containing <?. The fixtures
+# never run or read these, so the policy compiles the two extensionless
+# Symfony scripts as modules and omits the Markdown file. Paths missing from a
+# staged tree are left out of its policy.
+EMBEDDED_POLICY = {
+    "modules": ["vendor/symfony/error-handler/Resources/bin/patch-type-declarations",
+                "vendor/symfony/var-dumper/Resources/bin/var-dump-server"],
+    "exclude": ["vendor/psr/log/README.md"],
+}
 
 
 def require(condition, message):
@@ -120,20 +130,23 @@ def host():
     return {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "loadavg": list(load)}
 
 
-def vm_command(phpc, entry, executable, flags=()):
-    return [str(phpc), "standalone", "--composer-vm", *flags, str(entry), str(executable)]
+def standalone_command(phpc, entry, executable, flags):
+    return [str(phpc), "standalone", *flags, str(entry), str(executable)]
 
 
 class Variant:
-    """One way to run an entry script, with its private environment."""
+    """One way to run an entry script, with its private environment.
 
-    def __init__(self, name, cmd, env, vm=False):
-        self.name, self.cmd, self.env, self.vm = name, cmd, env, vm
+    Packaged variants are standalone executables that load compiled modules.
+    """
+
+    def __init__(self, name, cmd, env, packaged=False):
+        self.name, self.cmd, self.env, self.packaged = name, cmd, env, packaged
 
     def traced(self):
-        """The same command with native dispatch and, for VM builds, module loading traced."""
-        trace = {"PHPC_TRACE": "1", **({"PHPC_VM_TRACE": "1"} if self.vm else {})}
-        return Variant(f"traced {self.name}", self.cmd, dict(self.env, **trace), self.vm)
+        """The same command with native dispatch and, for packaged builds, module loading traced."""
+        trace = {"PHPC_TRACE": "1", **({"PHPC_VM_TRACE": "1"} if self.packaged else {})}
+        return Variant(f"traced {self.name}", self.cmd, dict(self.env, **trace), self.packaged)
 
     def launch(self, args, cwd, extra=None, timeout=120):
         started = time.perf_counter_ns()
@@ -146,8 +159,8 @@ class App:
     """A staged framework fixture with stock and moved-build variants."""
 
     framework = ""
-    # Exact `phpc standalone --composer-vm` error that marks a known, recorded blocker.
-    vm_blocker = None
+    # Exact `phpc standalone` stderr line per executable name that marks a known, recorded blocker.
+    blockers = {}
 
     def __init__(self, options, work):
         self.options, self.work = options, work
@@ -169,27 +182,41 @@ class App:
     def check_stock(self, name, result):
         apps.compare(f"{self.framework} stock {name}", apps.Output(stdout=self.expected(name)), result)
 
-    def vm_builds(self):
-        """Names and extra flags of the packaged VM executables to build."""
-        if sys.platform != "darwin":
-            return []
-        builds = [("vm", [])]
-        if self.framework == "laravel" and self.options.laravel_http:
-            builds.append(("vm-http", ["--laravel-http"]))
+    def standalone_builds(self):
+        """Names and `phpc standalone` flags of the packaged executables to build."""
+        builds = []
+        if self.framework != "wordpress":
+            builds.append(("embedded", ["--embedded", "--composer", "--policy", str(self.embedded_policy())]))
+        if sys.platform == "darwin":
+            builds.append(("vm", ["--composer-vm"]))
+            if self.framework == "laravel" and self.options.laravel_http:
+                builds.append(("vm-http", ["--composer-vm", "--laravel-http"]))
         return builds
 
-    def build_vm(self, name, flags):
-        """Build one VM executable from the staged source. Return its path, or None for a known blocker."""
+    def embedded_policy(self):
+        """Write the embedded resource policy for the staged tree and return its path."""
+        policy = {key: [path for path in paths if (self.source / path).is_file()]
+                  for key, paths in EMBEDDED_POLICY.items()}
+        path = self.work / "embedded-policy.json"
+        path.write_text(json.dumps(policy))
+        return path
+
+    def build_standalone(self, name, flags):
+        """Build one executable from the staged source. Return its path, or None for a known blocker."""
         executable = self.work / name
-        # The temporary HOME must not hide an installed rustup toolchain.
-        env = dict(self.env, RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")))
-        cmd = vm_command(self.options.phpc, self.source / "main.php", executable, flags)
+        # The temporary HOME must not hide an installed rustup toolchain. Embedded
+        # builds link the SDK that holds the stock PHP binary.
+        env = dict(self.env, RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
+                   PHPC_EMBED_RUNTIME=str(self.options.php.parents[1]))
+        cmd = standalone_command(self.options.phpc, self.source / "main.php", executable, flags)
         result = apps.execute(cmd, self.work, env, timeout=1800)
         if not result.status:
             return executable
         error = result.stderr.decode(errors="replace")
-        if self.vm_blocker and f"phpc: {self.vm_blocker}\n" in error:
-            self.unsupported[f"{self.framework} {name}"] = f"phpc standalone --composer-vm fails: {self.vm_blocker}"
+        blocker = self.blockers.get(name)
+        if blocker in error.splitlines():
+            reason = blocker.removeprefix("phpc: ")
+            self.unsupported[f"{self.framework} {name}"] = f"phpc standalone {flags[0]} fails: {reason}"
             return None
         raise ValueError(f"{cmd} exited {result.status}: {(result.stdout + result.stderr)[-1800:].decode(errors='replace')}")
 
@@ -198,7 +225,7 @@ class App:
         build = self.work / "build"
         apps.build([self.options.phpc, "build", "--composer", self.source / "main.php", build],
                    self.work, self.env)
-        executables = [(name, self.build_vm(name, flags)) for name, flags in self.vm_builds()]
+        executables = [(name, self.build_standalone(name, flags)) for name, flags in self.standalone_builds()]
         # Stock keeps the staged source at a new path; the moved builds must not depend on it.
         self.source = self.source.rename(self.work / "stock")
         moved = self.work / "moved/build"
@@ -212,7 +239,8 @@ class App:
             self.notes.append("phpc build selected no native functions; the build runs wholly in Zend")
         self.variants = [Variant("stock", [*php, str(self.source / "main.php")], self.env),
                          Variant("build", cmd, self.env)]
-        # VM launches share one private launcher cache directory, primed by the first check.
+        # Executables run with an empty PATH. VM launches share one private
+        # launcher cache directory, primed by the first check.
         launcher = self.work / "launcher"
         for name, executable in executables:
             if executable is None:
@@ -221,7 +249,7 @@ class App:
                 launcher.mkdir(mode=0o700)
             target = executable.rename(moved.parent / name)
             self.variants.append(Variant(name, [str(target)], dict(self.env, PATH="", TMPDIR=str(launcher)),
-                                         vm=True))
+                                         packaged=True))
 
     def run(self, variant, name, count=1, samples=None):
         args = [*REQUESTS[self.framework][name][0]]
@@ -251,7 +279,7 @@ class App:
                 _, traced = self.run(probe, name)
                 apps.compare(f"{self.framework} {probe.name} {name}", reference, traced._replace(stderr=b""))
                 found = {"native_calls": len(NATIVE.findall(traced.stderr))}
-                if variant.vm:
+                if variant.packaged:
                     found["vm_modules"] = len(VM_MODULE.findall(traced.stderr))
                     require(found["vm_modules"], f"{self.framework} {variant.name} {name} loaded no compiled "
                                                  "vendor modules; PHPC_VM_TRACE printed no phpc_vm vendor/ line")
@@ -295,6 +323,8 @@ class Composer(App):
 
 class Laravel(Composer):
     framework = suite = "laravel"
+    # The fixture renders this view, so strict embedded packaging needs it precompiled.
+    blockers = {"embedded": "resources/views/poster.blade.php: Blade template requires precompilation"}
 
 
 class Symfony(Composer):
@@ -309,7 +339,7 @@ apps.REQUIRE.setdefault("symfony-http", ["symfony/http-kernel", "symfony/routing
 class WordPress(App):
     framework = "wordpress"
     # WordPress loads core with its own loader, so Composer's class map lists no core classes.
-    vm_blocker = "no eligible vendor classes, generate an optimized Composer class map"
+    blockers = {"vm": "phpc: no eligible vendor classes, generate an optimized Composer class map"}
 
     def stage(self):
         inputs = self.options.wordpress_inputs.resolve(strict=True)
@@ -406,12 +436,15 @@ def benchmark(framework, options, work, report):
     if framework == "wordpress":
         record["notes"].append(f"the full core tree is used; {app.blocked} static assets contain <?, "
                                "which strict standalone packaging rejects but phpc build --composer accepts")
-    if any(v.vm for v in app.variants):
+    if any(v.name.startswith("vm") for v in app.variants):
         record["notes"].append("vm variants load eligible vendor classes as compiled OPcache modules (file cache, "
                                "JIT off) from the PHP runtime packaged at build time; application files, Composer "
                                "bootstrap and excluded vendor files still compile from source")
         record["notes"].append("vm launches reuse launcher caches primed by the first check; first-launch "
                                "extraction is not timed")
+    if any(v.name == "embedded" for v in app.variants):
+        record["notes"].append("the embedded variant is one process: the executable links the PHP runtime and "
+                               "loads every packaged module from its own payload")
     record["commands"] = {v.name: [str(part) for part in v.cmd] for v in app.variants}
     record["checks"] = app.check()
     app.reference = {}
