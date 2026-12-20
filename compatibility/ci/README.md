@@ -205,6 +205,10 @@ differences and 11 cases that never run:
   reviewed reason, or pass strictly if the Linux libraries let it run.
   Neither earns credit. Merge and certification accept only these reviewed
   paths with their reviewed outcome and no executed mode.
+- The 20 [known Linux comparison failures](../census/README.md#known-linux-comparison-failures)
+  stay `comparison_failure` with zero credit. The gate stops treating them
+  as unexpected only when all four complete transcript digests equal the
+  reviewed Linux pins. Their batch is not registered yet.
 
 All of these remain incomplete or failed comparisons with zero credit.
 The local macOS evidence predates #340, so it recorded both payload cases

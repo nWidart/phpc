@@ -89,6 +89,33 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(lines[-1], "status blocked")
         self.assertNotIn(b"private", text)
 
+    def test_known_linux_failure_needs_exact_digests_on_linux(self):
+        path = "Zend/tests/008.phpt"
+        known = evidence.KNOWN_FAILURES[path]
+        self.pins[path] = known.phpt_sha256
+        self.pool.append(candidates.Candidate(path, known.phpt_sha256, "ready", ()))
+        policies = self.policy(path, name="zend-direct-f-z-2")
+        pinned = dict(zip(evidence.STAGES, known.transcripts))
+        row = dict(test=path, sha256=known.phpt_sha256, status="FAIL", stock_exit=0, run="PASS", vm="FAIL",
+                   embedded="FAIL", reason="vm stdout byte 0, detail | embedded stdout byte 0, detail")
+
+        def check(target, transcripts):
+            data = json.loads(self.report(policies, [dict(row, transcripts=transcripts)], target)[
+                "zend-direct-f-z-2"])
+            data["transcript_digests"] = True
+            return self.check(policies, {"zend-direct-f-z-2": encode(data)})
+
+        text, blocked = check("linux-aarch64", pinned)
+        self.assertFalse(blocked)
+        # The failure stays a failure in the counts.
+        self.assertIn("comparison_failure 1", text.decode().splitlines()[-2])
+        for target, transcripts in (("linux-aarch64", dict(pinned, embedded="0" * 64)),
+                                    ("darwin-aarch64", pinned)):
+            text, blocked = check(target, transcripts)
+            with self.subTest(target=target):
+                self.assertTrue(blocked)
+                self.assertIn("blocker unexpected comparison_failure 1 pack_match 0", text.decode().splitlines())
+
     def test_invalid_batches_and_reports_are_rejected(self):
         policies = self.policy(*PATHS)
         reports = self.report(policies)

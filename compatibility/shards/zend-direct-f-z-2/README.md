@@ -98,10 +98,12 @@ a run.
 
 ### Routes to Linux certification
 
-The [certificate check](../../ci/certify.py) accepts a reviewed strict
-failure only as `expectation_only` or `harness_error`. These 20 rows are
-neither. Registering this manifest unchanged would mark them unexpected and
-stop the Linux gate. That is the correct result for now.
+When this audit was written, the [certificate check](../../ci/certify.py)
+accepted a reviewed strict failure only as `expectation_only` or
+`harness_error`. These 20 rows are neither, so registering this manifest
+would have marked them unexpected and stopped the Linux gate. The
+separate reporting route below now exists for Linux: see
+[Linux pins](#linux-pins).
 
 - `--local` and `--files` give PHP the real file. Both bundles keep the
   original bytes readable, so neither supports a source-free certificate.
@@ -483,8 +485,8 @@ says FAIL for each failure. A missing digest or mode makes the run
 still uploads `targeted.json` first. A complete probe with 20 failures does
 not. The probe never runs [`transcripts.py`](transcripts.py), never treats
 equality with a macOS pin as acceptance and changes no sample, gate,
-certificate, registry or census rule. Pinning Linux digests needs a
-separate review of a real run.
+certificate, registry or census rule. The reviewed Linux pins are
+described in [Linux pins](#linux-pins).
 
 Check the probe offline. The tests use synthetic reports only and never
 start PHP, phpc or Docker:
@@ -501,4 +503,42 @@ tested two-parent merge as the targeted guide describes, clone the
 python3 -B compatibility/shards/zend-direct-f-z-2/probe.py scope "$(git rev-parse HEAD)"
 python3 -B compatibility/shards/zend-direct-f-z-2/probe.py run /path/to/php-src \
   "$(git rev-parse HEAD)" /tmp/source-read-probe.json
+~~~
+
+## Linux pins
+
+Two independent Linux ARM64 runs produced the evidence for these pins:
+
+- #449: the source-read probe at tested merge
+  `da5c63440e8d75571f45fc7694518da787d774da`, 20 cases, 2 jobs, 45 s
+  timeout
+- #453: the second-batch probe at tested merge
+  `ff215ea048f887ea8d52f7b54a132b2de52716bd`, the whole batch under the
+  census policy, 1 job, 30 s timeout
+
+Both runs used the `phpc-8.4.29-linux-aarch64-v2` SDK and the same phpc
+binary (`d10f5bd8…`). The `libphpc.a` and stock PHP binary hashes differ
+between the two images. Both artifacts pass their own schema checks. For
+each of the 20 cases, they agree on all four digests, on the test hash
+recorded in the shard manifest, on stock exit 0, on `run` passing and on
+both targets failing. Neither run has a pack diagnostic. #453 classifies
+exactly these 20 rows as `comparison_failure`. The Linux digests equal the
+macOS pins in `transcripts.py`, except stock and run for
+`Zend/tests/017.phpt`.
+
+`KNOWN_FAILURES` in [evidence.py](../../census/evidence.py) pins these
+Linux digests. The census then reports each exact failure as a known
+`comparison_failure`: it keeps its failed modes and its place in the tested
+denominator, earns no credit, and no longer counts as unexpected. Any
+other transcript or result blocks as before. A genuine fix keeps its
+strict pass. See
+[known Linux comparison failures](../../census/README.md#known-linux-comparison-failures)
+for the exact rule. This shard is still not registered.
+
+The two artifacts stay private. To compare them with the pins, put
+`source-read-probe.json` and `second-batches.json` in one directory and run:
+
+~~~sh
+PHPC_KNOWN_FAILURE_ARTIFACTS=/path/to/artifacts \
+  python3 -B compatibility/ci/test_known_failures.py
 ~~~

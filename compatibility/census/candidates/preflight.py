@@ -64,7 +64,7 @@ def preflight(repo, revision, policies, reports):
                 outcome = evidence.classify(row)
                 batch[outcome] += 1
                 # The public Linux census reports a regression for any row it does not accept.
-                if not reviewed.accepted(row, outcome):
+                if not reviewed.accepted(row, outcome, summary["sdk"]):
                     surprises[outcome] += 1
                     # The pack step matched stock. This says nothing about the embedded link.
                     refused[outcome] += row.get("pack_diagnostic") == "MATCH"

@@ -32,17 +32,28 @@ def certificate(data, revision):
     require(data["selections"] == sorted(evidence.SELECTIONS), "incomplete registry")
     expected = owners()
     outcomes = {}
+    known = 0
     for row in data["results"]:
         path, outcome = row["test"], row["outcome"]
         require(path in expected and path not in outcomes and expected[path] == row["selection"],
                 "unexpected path, duplicate or wrong owner")
         require(row["unexpected"] is False, "unexpected result")
+        # Every known failure path carries its transcript digests, and no other path does.
+        require(("transcripts" in row) == (path in evidence.KNOWN_FAILURES), "missing transcript evidence")
         modes = tuple(row[mode] for mode in evidence.MODES)
         if outcome == "pass":
             # Stock misses a reviewed XFAIL expectation, so it can never be a strict pass.
             require(modes == ("PASS", "PASS", "PASS") and path not in evidence.XFAILS
                     and path not in evidence.UNSEEDED,
                     "missing strict comparison or relabeled upstream XFAIL or unseeded diagnostic")
+            # A fixed known failure keeps its pass only with new target transcripts.
+            require("transcripts" not in row or evidence.fixed_transcripts(path, row["transcripts"]),
+                    "strict pass with missing or reviewed failure transcripts")
+        elif outcome == "comparison_failure":
+            # A known failure stays a failure in the tested denominator and earns no credit.
+            require(modes == ("PASS", "FAIL", "FAIL") and evidence.known_transcripts(path, row.get("transcripts")),
+                    "unrecognized known failure")
+            known += 1
         elif outcome == "xfail":
             require(modes == ("PASS", "PASS", "PASS") and path in evidence.XFAILS,
                     "unrecognized upstream XFAIL")
@@ -63,7 +74,7 @@ def certificate(data, revision):
     for key, value in evidence.summarize(range(total), outcomes).items():
         require(data[key] == value, f"inconsistent {key}")
     return dict(revision=revision, matches=data["counts"]["pass"], total=total,
-                paths=len(expected), version=VERSION)
+                paths=len(expected), known_failures=known, version=VERSION)
 
 
 if __name__ == "__main__":
@@ -72,4 +83,4 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"PHP {VERSION} · {result['matches']:,} / {result['total']:,} strict matches "
               f"({100 * result['matches'] / result['total']:.3f}%) · {result['paths']:,} reviewed paths "
-              f"at `{result['revision']}`", file=summary)
+              f"· {result['known_failures']} known comparison failures at `{result['revision']}`", file=summary)

@@ -328,7 +328,11 @@ Registration is a separate change. It must still do the following:
   [batch review](../../shards/core-extensions-2/README.md) lists them.
 - Keep the 20 script read failures in `zend-direct-f-z-2` from #421 as
   comparison failures. They lower tested agreement. See the
-  [batch review](../../shards/zend-direct-f-z-2/README.md).
+  [batch review](../../shards/zend-direct-f-z-2/README.md). Since #454 the
+  census and this preflight accept them as
+  [known Linux comparison failures](../README.md#known-linux-comparison-failures)
+  only when a Linux report carries their exact transcript digests. They
+  stay failures with zero credit.
 - Measure all twelve batches with one compiler revision and one SDK in the
   [Linux census](../../ci/README.md#reproduce-the-release-census). The
   census rejects mixed fingerprints. The batch reviews are macOS evidence

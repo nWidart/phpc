@@ -389,8 +389,22 @@ def same_target_reason(reason, pack):
     return reason == f"{pack} | {pack.replace('vm pack ', 'embedded link ', 1)}"
 
 
-def accepted(row, outcome):
+def accepted(row, outcome, sdk=None):
+    """Whether the gate accepts a classified row.
+
+    Pass the report's SDK version only where the row carries complete
+    transcript digests. Only then can a reviewed known failure be accepted.
+    """
     path = row["test"]
+    if path in evidence.KNOWN_FAILURES:
+        if outcome == "comparison_failure":
+            # The row stays a failure in the tested denominator. Only the
+            # exact reviewed Linux transcripts stop it being unexpected.
+            return evidence.known_failure(row, outcome, sdk)
+        if (outcome == "pass" and sdk is not None
+                and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
+            # A genuine fix keeps its strict pass, but needs complete new evidence.
+            return False
     if outcome in ("pass", "xfail"):
         # The census accepts only a reviewed upstream XFAIL with every mode matching stock.
         # Never accept a reviewed XFAIL path as a strict pass.
@@ -465,6 +479,13 @@ def accepted(row, outcome):
     return False
 
 
+def known_evidence(row):
+    """The public transcript digests of a known failure path, so later checks can repeat the gate."""
+    if row["test"] not in evidence.KNOWN_FAILURES:
+        return {}
+    return dict(transcripts=evidence.stage_digests(row.get("transcripts")))
+
+
 def public_census(repo, revision, reports):
     require(reports.keys() == evidence.SELECTIONS.keys(), "missing or unknown selection")
     summary = evidence.census(VERSION, repo, revision, reports)
@@ -479,8 +500,9 @@ def public_census(repo, revision, reports):
                 continue
             outcome = evidence.classify(row)
             results[path] = dict(test=path, selection=name, outcome=outcome,
-                                 unexpected=not accepted(row, outcome),
-                                 **{mode: row.get(mode) for mode in evidence.MODES})
+                                 unexpected=not accepted(row, outcome, summary["sdk"]),
+                                 **{mode: row.get(mode) for mode in evidence.MODES},
+                                 **known_evidence(row))
     failed = any(row["unexpected"] for row in results.values())
     return dict(summary, results=list(results.values()), status="regression" if failed else "ok")
 
@@ -521,6 +543,9 @@ def run_selection(name, names, directory, revision, policy=None, extra=(), stder
     driver flags and `stderr` can discard driver output that may quote paths.
     """
     policy = policy or evidence.SELECTIONS[name]
+    if evidence.KNOWN_FAILURES.keys() & set(names) and "--transcript-digests" not in extra:
+        # A known failure is accepted only with complete transcript evidence.
+        extra = ("--transcript-digests", *extra)
     print(f"{name}: {len(names)} reviewed paths", flush=True)
     command = [
         "docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only", "--cap-drop", "ALL",
