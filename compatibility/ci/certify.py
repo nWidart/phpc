@@ -39,8 +39,10 @@ def certificate(data, revision):
                 "unexpected path, duplicate or wrong owner")
         require(row["unexpected"] is False, "unexpected result")
         # Every COMPLETE_EVIDENCE path carries its transcript digests, and no other path does.
-        # Only a refusal path also carries the driver's pack and link comparisons.
+        # Only a refusal path also carries the driver's pack and link comparisons,
+        # and only a truncated trace its trace digests.
         require(("transcripts" in row) == (path in evidence.COMPLETE_EVIDENCE)
+                and ("traces" in row) == (path in evidence.TRACE_EXPECTATIONS)
                 and ("diagnostics" in row) == (path in evidence.REFUSALS), "missing transcript evidence")
         modes = tuple(row[mode] for mode in evidence.MODES)
         if outcome == "pass":
@@ -52,7 +54,7 @@ def certificate(data, revision):
             # A pass of a refusal path needs evidence that every target executed.
             require("transcripts" not in row
                     or (evidence.executed_transcripts(path, row["transcripts"]) if path in evidence.REFUSALS
-                        else evidence.fixed_transcripts(path, row["transcripts"])),
+                        else evidence.fixed_transcripts(path, row["transcripts"], row.get("traces"))),
                     "strict pass with missing or reviewed failure transcripts")
         elif outcome == "comparison_failure":
             # A known failure stays a failure in the tested denominator and earns no credit.
@@ -62,7 +64,7 @@ def certificate(data, revision):
         elif outcome == "expectation_only" and path in evidence.EXPECTATION_ONLY:
             # A reviewed expectation-only comparison stays a failed comparison and earns no credit.
             require(modes == ("PASS", "FAIL", "FAIL")
-                    and evidence.pattern_transcripts(path, row.get("transcripts")),
+                    and evidence.pattern_transcripts(path, row.get("transcripts"), row.get("traces")),
                     "unrecognized expectation-only comparison")
             patterns += 1
         elif outcome == "xfail":

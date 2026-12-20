@@ -154,6 +154,9 @@ class SecondBatchFixture:
         self.assertLessEqual(REFUSALS.keys(), self.rows.keys())
         for path, row in self.rows.items():
             row["transcripts"] = {stage: synthetic(path, stage) for stage in STAGES}
+            if path in evidence.TRACE_EXPECTATIONS:
+                # The driver records trace digests only for the truncated traces.
+                row["traces"] = {stage: synthetic(path, stage, "trace") for stage in STAGES}
             if path in evidence.EXTERNAL_SOURCES:
                 row["source_sha256"] = evidence.EXTERNAL_SOURCES[path].sha256
             if path in evidence.KNOWN_FAILURES:
@@ -172,7 +175,7 @@ class SecondBatchFixture:
         raw = {}
         for name, rows in self.fixture.inputs.items():
             if name in self.batches and not digests:
-                rows = [{k: v for k, v in row.items() if k != "transcripts"} for row in rows]
+                rows = [{k: v for k, v in row.items() if k not in ("transcripts", "traces")} for row in rows]
             data = report(name, rows)
             data["runtime"]["machine"] = "aarch64"
             data["sdk"]["version"] = dist.SDK

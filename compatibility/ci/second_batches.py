@@ -18,9 +18,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import inspect
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -111,14 +109,16 @@ FROZEN_SCHEMA = 1
 # Reviewed Linux exceptions each probe row is checked against, with the SDK.
 REVIEWS = {
     "refusal": evidence.REFUSALS,
-    "expectation": evidence.EXPECTATION_ONLY,
+    # The truncated traces are the separate `trace` review below.
+    "expectation": {path: pin for path, pin in evidence.EXPECTATION_ONLY.items() if pin.traces is None},
     "unexecuted": reviewed.LINUX_UNEXECUTED,
     "known_failure": evidence.KNOWN_FAILURES,
 }
 REVIEW_COUNTS = {"refusal": 257, "expectation": 23, "unexecuted": 4, "known_failure": 20}
 # The five expectation-only traces whose stock and run output keeps a
 # 15-byte cut of the staged file argument (#460), and how often to repeat them.
-TRACES = tuple(sorted(evidence.UNREPEATABLE_EXPECTATIONS))
+# The driver records their trace digests itself since #465.
+TRACES = tuple(sorted(evidence.TRACE_EXPECTATIONS))
 TRACE_BATCH = "zend-bugs-low-2"  # Its policy (1 job, 30 s) schedules the repeats.
 TRACE_REPEATS = 2
 # What every verified trace transcript must show, per stage: one cut staged
@@ -126,54 +126,9 @@ TRACE_REPEATS = 2
 TRACE_SPANS = dict(stock=1, run=1, vm=0, embedded=0)
 
 
-# The two functions below also run inside the census container, copied by
-# trace_driver(). They may use only the standard library.
-def trace_spans(stream, entry):
-    """Byte spans of the staged file argument that PHP cut in verified stack trace frames.
-
-    PHP prints a string argument longer than zend.exception_string_param_max_len
-    (15 bytes by default) as its first 15 bytes and `...`. A span counts only
-    when the frame's location is the staged entry itself or an internal call,
-    and only as the error handler's file argument: the last string argument,
-    followed by the integer line. Anything else stays as it is.
-    """
-    prefix = entry[:15]
-    if len(entry) <= 15:
-        return []
-    frame = re.compile(rb"^#[0-9]+ (?:" + re.escape(entry) + rb"\([0-9]+\)|\[internal function\]): [^\n]*, '("
-                       + re.escape(prefix) + rb")\.\.\.', [0-9]+\)$", re.M)
-    return [match.span(1) for match in frame.finditer(stream)]
-
-
-def trace_digest(outcome, base, test_sha256, stage, entry):
-    """Hash one complete transcript like phpt.transcript_digest, also framing out verified cut arguments.
-
-    Returns the digest and the number of spans. Each stream is cut at the
-    verified spans, then every piece is split on the exact staging directory.
-    Every piece is framed with its length, so any other byte difference,
-    including a changed suffix or a cut argument outside a verified frame,
-    changes the hash.
-    """
-    code, stdout, stderr = outcome
-    marker, entry = os.fsencode(base), os.fsencode(entry)
-    if not entry.startswith(marker + b"/"):
-        raise ValueError("entry outside the staging directory")
-    frame = [b"phpt-trace-transcript-v1", test_sha256.encode(), stage.encode(), b"%d" % code]
-    spans = 0
-    for stream in (stdout, stderr):
-        cuts = [0, *[edge for span in trace_spans(stream, entry) for edge in span], len(stream)]
-        pieces = [stream[cuts[i]:cuts[i + 1]] for i in range(0, len(cuts), 2)]
-        spans += len(pieces) - 1
-        frame.append(b"%d" % len(pieces))
-        for piece in pieces:
-            parts = piece.split(marker)
-            frame.append(b"%d" % len(parts))
-            frame.extend(parts)
-    return hashlib.sha256(b"".join(b"%d:" % len(part) + part for part in frame)).hexdigest(), spans
-
-
-# Runs the unchanged driver and records trace digests beside its own, only
-# for the given PHPT hashes. The report gains one top-level field.
+# Runs the unchanged driver and records the driver's own trace digests again,
+# with their span counts, only for the given PHPT hashes. The report gains
+# one top-level field.
 TRACE_GLUE = """
 TESTS = json.loads(sys.argv[1])
 traces = {}
@@ -184,7 +139,7 @@ def recorded(outcome, base, test_sha256, stage):
     test = TESTS.get(test_sha256)
     if test is not None:
         entry = f"{base}/work/{Path(test).with_suffix('.php')}"
-        value, spans = trace_digest(outcome, base, test_sha256, stage, entry)
+        value, spans = phpt.trace_digest(outcome, base, test_sha256, stage, entry)
         traces.setdefault(test, {})[stage] = dict(sha256=value, spans=spans)
     return original(outcome, base, test_sha256, stage)
 
@@ -202,13 +157,13 @@ sys.exit(code)
 
 
 def trace_driver(tests):
-    """Driver arguments for the trace repeats: `-c` with the copied functions, then the hash map."""
+    """Driver arguments for the trace repeats: `-c` with the glue, then the hash map."""
     source = "\n".join([
-        "import hashlib, io, json, os, re, sys",
+        "import io, json, sys",
         "from contextlib import redirect_stdout",
         "from pathlib import Path",
         "from compatibility import phpt",
-        inspect.getsource(trace_spans), inspect.getsource(trace_digest), TRACE_GLUE])
+        TRACE_GLUE])
     return ("-c", source, json.dumps(tests, sort_keys=True))
 
 
@@ -315,9 +270,14 @@ def sanitize(name, raw, expected, policy, revision):
     # The digests are opt-in driver evidence the census report schema omits.
     require(isinstance(report, dict) and report.get("transcript_digests") is True, "missing digests")
     validate(report)
+    # The driver records trace digests beside its own exactly for the truncated traces.
+    require(all(("traces" in row) == (row["test"] in TRACES and "transcripts" in row) for row in report["results"]),
+            "invalid trace digests")
     digests = {row["test"]: row.get("transcripts", {}) for row in report["results"]}
     plain = {k: v for k, v in report.items() if k != "transcript_digests"}
-    plain["results"] = [{k: v for k, v in row.items() if k != "transcripts"} for row in report["results"]]
+    # Neither digest enters the row hash, so row_sha256 stays comparable with earlier probes.
+    plain["results"] = [{k: v for k, v in row.items() if k not in ("transcripts", "traces")}
+                        for row in report["results"]]
     rows = evidence.validate_report(plain, name, VERSION, expected, policy)
     require(plain["compiler_revision"] == revision and plain["jobs"] == policy.jobs[0],
             "unexpected revision or scheduling policy")
@@ -349,6 +309,8 @@ def sanitize_traces(raw, expected, policy, revision):
     report = evidence.decode(raw)
     require(isinstance(report, dict), "invalid report")
     traces = report.pop("trace_transcripts", None)
+    native = {row.get("test"): row.get("traces") for row in report.get("results", [])
+              if isinstance(row, dict)}
     ident, cases = sanitize(TRACE_BATCH, json.dumps(report).encode(), expected, policy, revision)
     require(isinstance(traces, dict) and set(traces) <= set(expected), "invalid trace digests")
     result = []
@@ -358,7 +320,9 @@ def sanitize_traces(raw, expected, policy, revision):
         require(isinstance(recorded, dict)
                 and set(recorded) == {s for s in STAGES if case["transcripts"][s] is not None}
                 and all(isinstance(v, dict) and list(v) == ["sha256", "spans"] and digest(v["sha256"])
-                        and type(v["spans"]) is int and v["spans"] >= 0 for v in recorded.values()),
+                        and type(v["spans"]) is int and v["spans"] >= 0 for v in recorded.values())
+                # The glue calls the driver's own function, so both must agree.
+                and (native.get(case["test"]) or {}) == {s: v["sha256"] for s, v in recorded.items()},
                 "invalid trace digests")
         result.append(dict({k: case[k] for k in TRACE_FIELDS},
                            traces={s: recorded[s]["sha256"] if s in recorded else None for s in STAGES},

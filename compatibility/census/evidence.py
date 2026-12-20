@@ -474,10 +474,15 @@ REFUSALS = refusal_pins(REFUSAL_PINS.read_bytes())
 
 
 class PatternOnly(NamedTuple):
-    """A reviewed Linux expectation-only comparison, bound to its PHPT bytes and complete transcripts."""
+    """A reviewed Linux expectation-only comparison, bound to its PHPT bytes and complete transcripts.
+
+    A truncated trace pins no stock or run transcript (None). It pins all
+    four trace digests instead.
+    """
     phpt_sha256: str
     stock_exit: int
-    transcripts: tuple[str, str, str, str]
+    transcripts: tuple[str | None, str | None, str, str]
+    traces: tuple[str, str, str, str] | None = None
 
 
 # The only SDK whose transcripts these pins describe.
@@ -490,15 +495,27 @@ EXPECTATION_SDK = KNOWN_FAILURE_SDK
 # Each prints the staged script path, or a value that contains it, with its
 # byte count: stock prints the staging path and both targets print the
 # shorter virtual /__phpc__ path. The staging directory always has the same
-# length and transcript_digest() splits it out, so these digests should
-# repeat. Only #453 measured them: a second Linux run has yet to confirm it.
-# A digest that does not repeat leaves its row unexpected.
+# length and transcript_digest() splits it out, so these digests repeat:
+# the #463 replay reproduced all 23 of them. A digest that does not repeat
+# leaves its row unexpected.
 # The macOS review in #450 reported the same outcome, exit and modes.
 #
 # A row that reproduces exactly these transcripts stays expectation_only:
 # a failed comparison in the tested denominator with no credit. The CI
 # gate, distributed merge and certificate only stop treating it as
 # unexpected. Any other result keeps its ordinary outcome and acceptance.
+#
+# Five more entries are truncated Zend traces (#465). Their uncaught stack
+# trace prints the staged file argument cut to 15 bytes, `'/tmp/phpt-xxxxx...'`,
+# with five random characters of the staging directory, so their stock and
+# run transcript digests never repeat. Each pins the stock exit, the VM and
+# embedded transcript digests, which print the virtual path and repeat, and
+# the four trace digests that phpt.trace_digest() records for these PHPT
+# hashes only. Each trace digest cuts exactly the 15 bytes in verified stack
+# frames and nothing else. The #463 replay ran them in three new containers:
+# the VM and embedded digests agreed in all three, and two independent
+# repeats agreed on every trace digest with one cut span in stock and run
+# and none in the targets. These rows still need every driver digest.
 #
 # Never add an entry without reviewing the release PHPT and a Linux run.
 EXPECTATION_ONLY = {
@@ -514,6 +531,33 @@ EXPECTATION_ONLY = {
          "2b85012b505693ba236557b870c3c25ab2840aaadfb108f8697a2c50ce9f7c42",
          "a15d829c7c4096772a8441e1360d47e9fd91cda1c1320fec8ab9ca30132009bb",
          "6803d82719a008eb78d053730547a295a8b7ef8d1a41c14c320254a16daa69ab")),
+    "Zend/tests/bug41209.phpt": PatternOnly(
+        "0941a4b68043afbab0f1949b6bd4d2db6fa818e6cdd118bbd9e87462ae89572b", 255,
+        (None, None,
+         "7fc75246aab9c08e2c40a5c3432bd1d07a38f0df62d4e2eec71e3b3c3d5832c3",
+         "0c5ae76f895ad3ee168dd40c7790283cbf0925fab97691abd50ae8ecefc7efc7"),
+        ("ed7a4e0c0bbf58d14e518212c1ac70b2784fd4e6af412b840cb28bc5d31cf90d",
+         "57bd00e2b8c3af0dd796fc3eae5684bc925602d4e161e6b3b2f4af3e47bd3e69",
+         "e9f66241b8b5b5f12e8978893b9a39ac1d6f63d9d3c0cd213294347866562d4f",
+         "ab8e8011faa24f21ec1a969b72627ef677d84d31eb78e002207c5ee00249f2a0")),
+    "Zend/tests/bug45805.phpt": PatternOnly(
+        "079b40f6d28a1295c751eed93d18abd024235799f6965f864e402f0aaa405368", 255,
+        (None, None,
+         "9a787f8297109d8bf1adb14d77dc7f2d19f11d1268ca568d4b107fb2039d8bd7",
+         "fe9db5bb63d5b01de168d25d98e831f987e8bf2b37e01ac479f966170a8dcf92"),
+        ("1cf4401c4b3704bef1dc4ed9a3809a66cacc043dcfe755d4353c8ddaa7369990",
+         "a59ee962172cbc1583bc103021091fa25272b801c979adec3563ba068e498193",
+         "c1cb7ae016b7b7a12a080d2b187f2c7699b5b46290667d6d266848628b1735d4",
+         "3dd484fda26a97df74e7a403e80cb74ffc4c4cd3da3f33068c00920ca2787984")),
+    "Zend/tests/bug51394.phpt": PatternOnly(
+        "885caef7cb213e66c8a0cdbe13a836629e0c8be5fbb8a61166009845ba1c2a66", 255,
+        (None, None,
+         "89915d56e3b95a0943574c91e1320446f35f40c8e0c4dbc35e1e9e4ad8b62b2f",
+         "d3b764e079637a5f11a125cbe47d84a05c938d1e8cd670e68bf77eaac745770e"),
+        ("d1196cfb9bd19a19e4d86a1243792e903d5657cd59a827dc6e442143adf808cf",
+         "7a654c607a5a4cde5b62989efe513e7f3721d05ff751e098bfc11a868b67d314",
+         "3dfca5912bed152409cab59167b238a0d73f1a5fe51885f396b550f7e938da50",
+         "f7da481c74f4cf238b8a18c412889c50fa767fa43a1393a1405567f8cbabf5e0")),
     "Zend/tests/bug52193.phpt": PatternOnly(
         "c9cd5a195533f57eab1a6b63729628bc177571f7de5b79781592bf16c0819ab9", 0,
         ("5a24aacda79df35734c7a1547a9a7c4075572a03788143be5f748d29a9ebc425",
@@ -532,12 +576,30 @@ EXPECTATION_ONLY = {
          "c7eb4488721d29d260a8280b9056c1d49ed76a7837ee46643725bce78b05f7e0",
          "6d21040917d1de69851780cf9e22de1f87ad2450ac5ac1b85c0cd5b2be6ad83d",
          "f50998714089ab2d3ddd267cd5aba56fa78e00e8208f5336c35dbb467f52540e")),
+    "Zend/tests/bug72101.phpt": PatternOnly(
+        "7aee92e587aa1dcdf586f033dfc706a44ad0398cdd763d7436d5d5dcb9ee2692", 255,
+        (None, None,
+         "61d4f586910597b23ec2e7edd26bff189149607ddda2365080f0dadfbf5baa19",
+         "8fc137100458d7c4a58250d1365e6d64864bbbd2794681eb496523c15310c086"),
+        ("672da8fbeea336107ce933058c71cc6a51530d743289aceea15b7a290e49d9e5",
+         "0a5071db9a6f7a61886421952686f8ef44cca88418aef0569f631b2b8e763409",
+         "9a69c7a40ba21a20c42a9d4fa405d6202f66e520dbe76c57b7a42ca3d6ac8532",
+         "d236d47edbfe6bf43436d90f9078eded6a9106a2a42969e298098fd88b0ffa5e")),
     "Zend/tests/bug72581.phpt": PatternOnly(
         "aaecf166f5918e8b9b5165fa8033860c8fa53b80e10f3a9b9b417da2140e737a", 0,
         ("806c13f7549c04d2d1a77d8ee287c551529ac3fc490884997027597f9cac007a",
          "07dbaeb42d9c6f384e118ade99a2f77aae3a2d4c25d59c570e8593f0bef2a9ad",
          "bdb9ccb26c3179d281344782c60420bb0c6d411773dde620d7b5d3abf7a44609",
          "6256fb09160d489c1fa1328641cbdc5b733f45ce6ccc28f990f23230e3bb9c56")),
+    "Zend/tests/bug74164.phpt": PatternOnly(
+        "8d5be9438404870e9058fad10cea1f161c50976ed7f2ca0cd50aafa0c592e8a7", 255,
+        (None, None,
+         "568768e0b315ae5f9000f44cb2c282d0d47250a22f803b7474a338b4f437fac0",
+         "07bab60b02f3c176a681f103f1f326460195554a178ccf2b32e83c63a7e0a346"),
+        ("ad4fe8e23987d50ccb06d76e01149879309bb842ef1c4ea7f1c71a1adf366bca",
+         "fd227562d2a63af6be84af7b66fbb404e9db2286b361429e21066fe925640ad3",
+         "d272ef8b52bf69f9d04a1f492b2c8242bf07e10cf137334d2cf852a2db07bfb1",
+         "101585f72134bab462531acffa3810525885737f03887b6b4e5f5c88fa16cd1e")),
     "Zend/tests/constexpr/new_arg_eval.phpt": PatternOnly(
         "8b5a3c42cae16a62939a31aaf4b58ca3d630a8dccda754bd1cafd4dad3e9c184", 0,
         ("8bb79cceb495d0e0c05b6e5ea4e69515c2efca4b18c1e2596f875be98d37c721",
@@ -641,14 +703,8 @@ EXPECTATION_ONLY = {
          "49a834347cad9322f40570df194aec5cade4f5b86fc55780dd6c07740ef985ec",
          "88409a0c3c75e24f4d2908232c4493e04d95d70e83295b30f28e81ade91e3541")),
 }
-# The other five expectation-only results of #453 have no pin. Each stack
-# trace cuts the staged file argument to 15 bytes, which keeps five random
-# characters of the staging directory in stock and run output, so their
-# digests cannot repeat. They keep their outcome and stay unexpected.
-UNREPEATABLE_EXPECTATIONS = frozenset({
-    "Zend/tests/bug41209.phpt", "Zend/tests/bug45805.phpt", "Zend/tests/bug51394.phpt",
-    "Zend/tests/bug72101.phpt", "Zend/tests/bug74164.phpt",
-})
+# The truncated traces: their rows also carry the driver's trace digests.
+TRACE_EXPECTATIONS = frozenset(path for path, pin in EXPECTATION_ONLY.items() if pin.traces)
 # Paths whose acceptance needs complete driver evidence in every check.
 COMPLETE_EVIDENCE = frozenset(KNOWN_FAILURES.keys() | REFUSALS.keys() | EXPECTATION_ONLY.keys())
 OUTCOMES = ("pass", "comparison_failure", "matching_rejection", "expectation_only",
@@ -660,7 +716,7 @@ REPORT_FIELDS = set("""
 """.split())
 ROW_FIELDS = {"test", "sha256", "status", "reason", "verdict", "stock_exit",
               "expectations", "pack_diagnostic", "link_diagnostic", "xfail", "stock_expectation",
-              "transcripts", *MODES}
+              "transcripts", "traces", *MODES}
 
 
 def unique(pairs):
@@ -826,17 +882,29 @@ def known_transcripts(path, transcripts):
     return known is not None and transcripts == dict(zip(STAGES, known.transcripts))
 
 
-def fixed_transcripts(path, transcripts):
+def complete_digests(digests):
+    """True when every stage, in order, has a digest."""
+    return (isinstance(digests, dict) and list(digests) == list(STAGES)
+            and all(digest(value) for value in digests.values()))
+
+
+def fixed_transcripts(path, transcripts, traces=None):
     """True when a strict pass of a known failure or expectation-only path carries complete, new target evidence.
 
     The driver proves a pass. A digest cannot, because targets print the
     virtual entry where stock prints the staging path. It can only expose a
-    pass that still printed the reviewed transcript.
+    pass that still printed the reviewed transcript. A truncated trace also
+    needs complete trace digests with new target digests. No other path may
+    carry trace digests.
     """
     known = KNOWN_FAILURES.get(path) or EXPECTATION_ONLY[path]
-    return (isinstance(transcripts, dict) and list(transcripts) == list(STAGES)
-            and all(digest(value) for value in transcripts.values())
-            and all(transcripts[stage] != pinned for stage, pinned in zip(STAGES[2:], known.transcripts[2:])))
+    pinned = getattr(known, "traces", None)
+
+    def new(digests, pins):
+        return all(digests[stage] != value for stage, value in zip(STAGES[2:], pins[2:]))
+
+    return (complete_digests(transcripts) and new(transcripts, known.transcripts)
+            and (traces is None if pinned is None else complete_digests(traces) and new(traces, pinned)))
 
 
 def known_failure(row, outcome, sdk):
@@ -854,10 +922,26 @@ def known_failure(row, outcome, sdk):
             and "transcripts" in row and known_transcripts(row["test"], stage_digests(row["transcripts"])))
 
 
-def pattern_transcripts(path, transcripts):
-    """True when every stage reproduced the reviewed Linux expectation-only transcript exactly."""
+def pattern_transcripts(path, transcripts, traces=None):
+    """True when every stage reproduced the reviewed Linux expectation-only transcript exactly.
+
+    A truncated trace needs every driver digest, the pinned VM and embedded
+    ones, and exactly its four pinned trace digests. Its stock and run
+    digests keep five random characters, so only their trace digests are
+    compared. No other path may carry trace digests.
+    """
     pin = EXPECTATION_ONLY.get(path)
-    return pin is not None and transcripts == dict(zip(STAGES, pin.transcripts))
+    if pin is None:
+        return False
+    if pin.traces is None:
+        return traces is None and transcripts == dict(zip(STAGES, pin.transcripts))
+    return (complete_digests(transcripts) and (transcripts["vm"], transcripts["embedded"]) == pin.transcripts[2:]
+            and traces == dict(zip(STAGES, pin.traces)))
+
+
+def row_traces(row):
+    """The driver's trace digests normalized to every stage, or None when the row has none."""
+    return stage_digests(row["traces"]) if "traces" in row else None
 
 
 def pattern_only(row, outcome, sdk):
@@ -875,7 +959,8 @@ def pattern_only(row, outcome, sdk):
             and row.get("expectations") == dict(vm="MATCH", embedded="MATCH")
             and not {"pack_diagnostic", "link_diagnostic", "xfail", "stock_expectation",
                      "source_sha256"} & row.keys()
-            and "transcripts" in row and pattern_transcripts(row["test"], stage_digests(row["transcripts"])))
+            and "transcripts" in row
+            and pattern_transcripts(row["test"], stage_digests(row["transcripts"]), row_traces(row)))
 
 
 def refused_transcripts(path, transcripts):
@@ -934,6 +1019,8 @@ def strict_outcome(row):
     # XFAIL cases may record an XFAIL, and only its exact reason.
     require(row.keys() <= ROW_FIELDS | {"source_sha256"}, "unexpected result fields")
     path = row.get("test")
+    # Only the reviewed truncated traces record trace digests. validate() checks their shape.
+    require("traces" not in row or path in TRACE_EXPECTATIONS, f"unexpected trace digests for {path}")
     if path in EXTERNAL_SOURCES:
         external = external_source(path)
         require(row.get("sha256") == external.phpt_sha256

@@ -367,6 +367,19 @@ hash. The flag never changes a status or verdict. The
 and a hash for every passing mode. A row whose stock run failed its
 expectation may carry only a well-formed stock hash. Raw output stays in the private run.
 
+For five reviewed release PHPTs, listed by hash as `TRACE_TESTS`, the flag
+also adds a `traces` object with one more SHA-256 beside each stage hash.
+These are the
+[truncated Zend traces](census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases).
+PHP prints the staged file argument of their uncaught stack trace as its
+first 15 bytes and `...`, which keeps five random characters of the
+staging directory. `trace_digest()` hashes the same complete transcript
+with its own framing and also cuts out exactly those 15 bytes, only in a
+stack frame of the staged entry or an internal call where they are the last
+string argument before the line. Any other byte, suffix, length or location
+stays in the hash. The report check requires one trace hash for each stage
+hash and nothing else. No other row records trace hashes.
+
 ### Strict results and detailed verdicts
 
 The JSON `status`, `summary`, per-mode counts and process exit code retain

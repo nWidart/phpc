@@ -51,16 +51,17 @@ def trace_output(test, base, stage, argument=None, location=None):
 
 
 def traced(test, sha256, base):
-    """A driver row of one truncated trace, its plain digests and the probe's trace digests."""
+    """A driver row of one truncated trace, with its plain and trace digests, and the glue's trace digests."""
     plain, traces = {}, {}
     for stage in probe.STAGES:
         output = trace_output(test, base, stage)
         plain[stage] = phpt.transcript_digest(output, base, sha256, stage)
-        value, spans = probe.trace_digest(output, base, sha256, stage, staged(test, base))
+        value, spans = phpt.trace_digest(output, base, sha256, stage, staged(test, base))
         traces[stage] = dict(sha256=value, spans=spans)
     row = dict(test=test, sha256=sha256, status="FAIL", stock_exit=255, run="PASS", vm="FAIL", embedded="FAIL",
                expectations=dict(vm="MATCH", embedded="MATCH"),
-               reason=f"vm stdout byte 3, {SECRET} | embedded stdout byte 3, {SECRET}", transcripts=plain)
+               reason=f"vm stdout byte 3, {SECRET} | embedded stdout byte 3, {SECRET}", transcripts=plain,
+               traces={stage: value["sha256"] for stage, value in traces.items()})
     return row, traces
 
 
@@ -385,6 +386,34 @@ class ExecuteTests(Probe):
                 self.assertIsNone(data["batches"]["dom-extra-2"]["matches_macos"])
                 self.assertNotIn(SECRET, json.dumps(data))
 
+    def test_driver_trace_digests_belong_only_to_the_truncated_traces(self):
+        def batch(edit):
+            def broken(name, paths):
+                manifest, base = pins(name), staging(name)
+                rows = [traced(p, manifest[p], base)[0] if p in TRACES else row(p, manifest[p]) for p in paths]
+                edit(rows)
+                return report(rows)
+            return broken
+
+        other = next(p for p in sorted(pins("zend-bugs-low-2")) if p not in TRACES and p not in self.special)
+        variants = {
+            "missing": lambda rows: next(r for r in rows if r["test"] == TRACE).pop("traces"),
+            "ordinary row": lambda rows: next(r for r in rows if r["test"] == other).update(
+                traces=digests(other, *probe.STAGES)),
+            "extra stage": lambda rows: next(r for r in rows if r["test"] == TRACE)["transcripts"].pop("vm"),
+        }
+        for label, edit in variants.items():
+            with self.subTest(label):
+                data, _ = self.execute(Runner(self.special, {"zend-bugs-low-2": batch(edit)}))
+                self.assertEqual((data["status"], data["batches"]["zend-bugs-low-2"]["status"]),
+                                 ("incomplete", "evidence"))
+        # Neither digest enters the published row hash.
+        data = self.complete()
+        case = next(c for c in data["cases"] if c["test"] == TRACE)
+        driver = traced(TRACE, pins("zend-bugs-low-2")[TRACE], staging(1))[0]
+        plain = {k: v for k, v in driver.items() if k not in ("transcripts", "traces")}
+        self.assertEqual(case["row_sha256"], probe.fingerprint(dict(plain, verdict="EXPECTATION_MATCH")))
+
     def test_reports_outside_the_census_profile_are_rejected(self):
         def changed(**changes):
             def run(name, paths):
@@ -566,7 +595,7 @@ class TraceDigestTests(unittest.TestCase):
     def digests(self, base, stage="stock", **changes):
         output = trace_output(TRACE, base, stage, **changes)
         return (phpt.transcript_digest(output, base, self.SHA, stage),
-                probe.trace_digest(output, base, self.SHA, stage, staged(TRACE, base)))
+                phpt.trace_digest(output, base, self.SHA, stage, staged(TRACE, base)))
 
     def test_a_verified_cut_repeats_across_staging_directories(self):
         one, two = staging("one"), staging("two")
@@ -604,10 +633,11 @@ class TraceDigestTests(unittest.TestCase):
                     entry, foreign = staged(TRACE, base), staged(TRACE, staging("foreign" + base))
                     return value.format(entry=entry, e16=entry[:16], e14=entry[:14], e15=entry[:15],
                                         o15=foreign[:15], base=base)
-                first = probe.trace_digest(trace_output(TRACE, one, "stock", **{k: fill(one, v) for k, v in change.items()}),
-                                           one, self.SHA, "stock", staged(TRACE, one))
-                second = probe.trace_digest(trace_output(TRACE, two, "stock", **{k: fill(two, v) for k, v in change.items()}),
-                                            two, self.SHA, "stock", staged(TRACE, two))
+                first, second = (
+                    phpt.trace_digest(
+                        trace_output(TRACE, base, "stock", **{k: fill(base, v) for k, v in change.items()}),
+                        base, self.SHA, "stock", staged(TRACE, base))
+                    for base in (one, two))
                 self.assertEqual(first[1], 0)
                 if label not in ("unstaged file", "whole path"):
                     # Without a verified cut the random characters stay in the hash. A whole
@@ -617,16 +647,16 @@ class TraceDigestTests(unittest.TestCase):
         for base in (one, two):
             code, stdout, stderr = trace_output(TRACE, base, "stock")
             line = f"'{staged(TRACE, base)[:15]}...', 37)\n".encode()
-            self.assertEqual(probe.trace_spans(line + stdout, staged(TRACE, base).encode()),
+            self.assertEqual(phpt.trace_spans(line + stdout, staged(TRACE, base).encode()),
                              [(m + len(line), m + len(line) + 15) for m in [stdout.index(b"'/tmp/phpt-") + 1]])
         echo = lambda base: (255, f"{staged(TRACE, base)[:15]}...\n".encode(), b"")
-        self.assertNotEqual(probe.trace_digest(echo(one), one, self.SHA, "stock", staged(TRACE, one)),
-                            probe.trace_digest(echo(two), two, self.SHA, "stock", staged(TRACE, two)))
+        self.assertNotEqual(phpt.trace_digest(echo(one), one, self.SHA, "stock", staged(TRACE, one)),
+                            phpt.trace_digest(echo(two), two, self.SHA, "stock", staged(TRACE, two)))
 
     def test_any_other_byte_changes_the_trace_digest(self):
         base = staging("one")
         code, stdout, stderr = trace_output(TRACE, base, "stock")
-        original = probe.trace_digest((code, stdout, stderr), base, self.SHA, "stock", staged(TRACE, base))
+        original = phpt.trace_digest((code, stdout, stderr), base, self.SHA, "stock", staged(TRACE, base))
         drifted = [
             (code, stdout.replace(b"(37)", b"(38)"), stderr),
             (code, stdout.replace(b"...', 37)", b"', 37)"), stderr),
@@ -636,23 +666,25 @@ class TraceDigestTests(unittest.TestCase):
             (code, stdout + stdout, stderr),
         ]
         for output in drifted:
-            self.assertNotEqual(probe.trace_digest(output, base, self.SHA, "stock", staged(TRACE, base)), original)
+            self.assertNotEqual(phpt.trace_digest(output, base, self.SHA, "stock", staged(TRACE, base)), original)
         for label, args in {"hash": ("1" * 64, "stock"), "stage": (self.SHA, "run")}.items():
             with self.subTest(label):
-                self.assertNotEqual(probe.trace_digest((code, stdout, stderr), base, *args, staged(TRACE, base)),
+                self.assertNotEqual(phpt.trace_digest((code, stdout, stderr), base, *args, staged(TRACE, base)),
                                     original)
         # The cut moved into stderr is still a new transcript.
-        moved = probe.trace_digest((code, b"", stdout), base, self.SHA, "stock", staged(TRACE, base))
+        moved = phpt.trace_digest((code, b"", stdout), base, self.SHA, "stock", staged(TRACE, base))
         self.assertEqual(moved[1], 1)
         self.assertNotEqual(moved[0], original[0])
         with self.assertRaisesRegex(ValueError, "outside the staging directory"):
-            probe.trace_digest((code, stdout, stderr), base, self.SHA, "stock", "/srv/Zend/tests/bug41209.php")
+            phpt.trace_digest((code, stdout, stderr), base, self.SHA, "stock", "/srv/Zend/tests/bug41209.php")
 
     def test_container_driver_records_trace_digests_beside_unchanged_ones(self):
-        # A stand-in for compatibility.phpt: the real digest function and a main() that hashes each stage.
+        # A stand-in for compatibility.phpt: the real digest functions and a main() that hashes each stage.
         stub = "\n".join([
-            "import hashlib, json, os, sys",
+            "import hashlib, json, os, re, sys",
             inspect.getsource(phpt.transcript_digest),
+            inspect.getsource(phpt.trace_spans),
+            inspect.getsource(phpt.trace_digest),
             "def main():",
             "    test, sha, base = sys.argv[-3:]",
             "    rows = []",
@@ -679,7 +711,7 @@ class TraceDigestTests(unittest.TestCase):
         self.assertEqual(data["results"], [phpt.transcript_digest(outputs[s], base, self.SHA, s) for s in probe.STAGES])
         expected = {}
         for stage in probe.STAGES:
-            value, spans = probe.trace_digest(outputs[stage], base, self.SHA, stage, staged(TRACE, base))
+            value, spans = phpt.trace_digest(outputs[stage], base, self.SHA, stage, staged(TRACE, base))
             expected[stage] = dict(sha256=value, spans=spans)
         # Only the listed PHPT hash gains trace digests.
         self.assertEqual(data["trace_transcripts"], {TRACE: expected})
@@ -811,7 +843,9 @@ class TraceRepeatTests(Probe):
         def change(field, stage, value, path=TRACE):
             def edit(rows, traces):
                 if field == "traces":
+                    # Real drift changes the driver's trace digest and the glue's alike.
                     traces[path][stage]["sha256"] = value
+                    next(r for r in rows if r["test"] == path)["traces"][stage] = value
                 elif field == "spans":
                     traces[path][stage]["spans"] = value
                 else:
@@ -848,11 +882,25 @@ class TraceRepeatTests(Probe):
         def unlisted(rows, traces):
             traces["Zend/tests/bug39944.phpt"] = {}
 
+        def disagree(rows, traces):
+            # The glue calls the driver's own trace digest, so any disagreement is broken evidence.
+            traces[TRACE]["stock"]["sha256"] = "1" * 64
+
+        def unrecorded(rows, traces):
+            next(r for r in rows if r["test"] == TRACE).pop("traces")
+
+        def foreign(rows, traces):
+            row = next(r for r in rows if r["test"] == TRACE)
+            row["test"], row["sha256"] = "Zend/tests/bug39944.phpt", "0" * 64
+
         for label, (edits, broken, status) in {
                 "driver": (None, {"traces": crash}, "driver"),
                 "missing": ({1: no_traces}, None, "evidence"),
                 "stage": ({1: extra_stage}, None, "evidence"),
-                "unlisted": ({1: unlisted}, None, "evidence")}.items():
+                "unlisted": ({1: unlisted}, None, "evidence"),
+                "disagree": ({2: disagree}, None, "evidence"),
+                "unrecorded": ({1: unrecorded}, None, "evidence"),
+                "foreign": ({2: foreign}, None, "evidence")}.items():
             with self.subTest(label):
                 data = self.repeat(edits, broken)
                 self.assertEqual(data["status"], "incomplete")

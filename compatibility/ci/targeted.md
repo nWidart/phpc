@@ -112,11 +112,14 @@ SDK, with the pinned stock and run digests, no target digest and both the
 pack and the link output equal to stock. It stays `harness_error` and earns
 no credit. Its artifact row also records the two comparisons.
 
-The 23 pinned
+The 28 pinned
 [second-batch expectation-only comparisons](../census/README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
 follow the known failure rule too. Their row stops being unexpected only on
-the Linux SDK, with the pinned stock exit status and all four digests. It
-stays `expectation_only` and earns no credit. The four reviewed second-batch
+the Linux SDK, with the pinned stock exit status and all four digests. For
+the five [truncated traces](../census/README.md#truncated-traces) the stock
+and run digests need only exist, and all four trace digests must equal the
+pins. Their artifact row also records the trace digests. It stays
+`expectation_only` and earns no credit. The four reviewed second-batch
 skips and unsupported case run in all modes like the other unexecuted
 exceptions. They need their exact reason and the Linux SDK, which every
 full batch checks, with or without digests.

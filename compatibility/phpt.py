@@ -461,6 +461,63 @@ def transcript_digest(outcome, base, test_sha256, stage):
     return hashlib.sha256(b"".join(b"%d:" % len(part) + part for part in frame)).hexdigest()
 
 
+# Release PHPT hashes of the five reviewed Zend traces (#460, #463) whose
+# stock and run output cut the staged file argument to 15 bytes, keeping five
+# random characters of the staging directory. Only these rows also record
+# trace_digest(), and only with --transcript-digests.
+TRACE_TESTS = frozenset({
+    "0941a4b68043afbab0f1949b6bd4d2db6fa818e6cdd118bbd9e87462ae89572b",  # Zend/tests/bug41209.phpt
+    "079b40f6d28a1295c751eed93d18abd024235799f6965f864e402f0aaa405368",  # Zend/tests/bug45805.phpt
+    "885caef7cb213e66c8a0cdbe13a836629e0c8be5fbb8a61166009845ba1c2a66",  # Zend/tests/bug51394.phpt
+    "7aee92e587aa1dcdf586f033dfc706a44ad0398cdd763d7436d5d5dcb9ee2692",  # Zend/tests/bug72101.phpt
+    "8d5be9438404870e9058fad10cea1f161c50976ed7f2ca0cd50aafa0c592e8a7",  # Zend/tests/bug74164.phpt
+})
+
+
+def trace_spans(stream, entry):
+    """Byte spans of the staged file argument that PHP cut in verified stack trace frames.
+
+    PHP prints a string argument longer than zend.exception_string_param_max_len
+    (15 bytes by default) as its first 15 bytes and `...`. A span counts only
+    when the frame's location is the staged entry itself or an internal call,
+    and only as the error handler's file argument: the last string argument,
+    followed by the integer line. Anything else stays as it is.
+    """
+    prefix = entry[:15]
+    if len(entry) <= 15:
+        return []
+    frame = re.compile(rb"^#[0-9]+ (?:" + re.escape(entry) + rb"\([0-9]+\)|\[internal function\]): [^\n]*, '("
+                       + re.escape(prefix) + rb")\.\.\.', [0-9]+\)$", re.M)
+    return [match.span(1) for match in frame.finditer(stream)]
+
+
+def trace_digest(outcome, base, test_sha256, stage, entry):
+    """Hash one complete transcript like transcript_digest, also framing out verified cut arguments.
+
+    Returns the digest and the number of spans. Each stream is cut at the
+    verified spans, then every piece is split on the exact staging directory.
+    Every piece is framed with its length, so any other byte difference,
+    including a changed suffix or a cut argument outside a verified frame,
+    changes the hash.
+    """
+    code, stdout, stderr = outcome
+    marker, entry = os.fsencode(base), os.fsencode(entry)
+    if not entry.startswith(marker + b"/"):
+        raise ValueError("entry outside the staging directory")
+    frame = [b"phpt-trace-transcript-v1", test_sha256.encode(), stage.encode(), b"%d" % code]
+    spans = 0
+    for stream in (stdout, stderr):
+        cuts = [0, *[edge for span in trace_spans(stream, entry) for edge in span], len(stream)]
+        pieces = [stream[cuts[i]:cuts[i + 1]] for i in range(0, len(cuts), 2)]
+        spans += len(pieces) - 1
+        frame.append(b"%d" % len(pieces))
+        for piece in pieces:
+            parts = piece.split(marker)
+            frame.append(b"%d" % len(parts))
+            frame.extend(parts)
+    return hashlib.sha256(b"".join(b"%d:" % len(part) + part for part in frame)).hexdigest(), spans
+
+
 def raise_error(error):
     raise error
 
@@ -583,6 +640,9 @@ def run_case(path, options, extensions, result, observations=None):
                     mode = "vm" if stage == "exec" else stage
                     result.setdefault("transcripts", {})[mode] = transcript_digest(
                         outcome, base, result["sha256"], mode)
+                    if result["sha256"] in TRACE_TESTS:
+                        result.setdefault("traces", {})[mode] = trace_digest(
+                            outcome, base, result["sha256"], mode, entry)[0]
                 if reference is None:
                     try:
                         check_transcript(sections, outcome, root, timeout)

@@ -340,10 +340,11 @@ Registration is a separate change. It must still do the following:
   driver found the complete pack and link output equal to stock. The macOS
   reports predate the link comparison, so the preflight still counts them.
 - Keep the 28 expectation-only comparisons as failed comparisons with zero
-  credit. The census and this preflight accept 23 of them as
+  credit. The census and this preflight accept them as
   [reviewed expectation-only comparisons](../README.md#reviewed-second-batch-expectation-only-and-unexecuted-cases)
-  only when a Linux report carries their exact stock exit and digests. The
-  other five stay unexpected. The three skips and one unsupported case are
+  only when a Linux report carries their exact stock exit and digests, and
+  for the five [truncated traces](../README.md#truncated-traces) the driver's
+  trace digests. The three skips and one unsupported case are
   accepted with their exact reasons only on the Linux SDK, so the macOS
   preflight still counts them.
 - Measure all twelve batches with one compiler revision and one SDK in the

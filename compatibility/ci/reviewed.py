@@ -429,7 +429,8 @@ def accepted(row, outcome, sdk=None):
             # exact reviewed Linux transcripts stop it being unexpected.
             return evidence.pattern_only(row, outcome, sdk)
         if (outcome == "pass" and sdk is not None
-                and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")))):
+                and not evidence.fixed_transcripts(path, evidence.stage_digests(row.get("transcripts")),
+                                                   evidence.row_traces(row))):
             # A genuine fix keeps its strict pass, but needs complete new evidence.
             return False
     if path in evidence.REFUSALS:
@@ -520,11 +521,14 @@ def accepted(row, outcome, sdk=None):
 def known_evidence(row):
     """The public evidence of a COMPLETE_EVIDENCE path, so later checks can repeat the gate.
 
-    A refusal path also carries the driver's raw pack and link comparisons.
+    A refusal path also carries the driver's raw pack and link comparisons,
+    a truncated trace its trace digests.
     """
     if row["test"] not in evidence.COMPLETE_EVIDENCE:
         return {}
     transcripts = dict(transcripts=evidence.stage_digests(row.get("transcripts")))
+    if row["test"] in evidence.TRACE_EXPECTATIONS:
+        transcripts["traces"] = evidence.stage_digests(row.get("traces"))
     if row["test"] not in evidence.REFUSALS:
         return transcripts
     return dict(transcripts, diagnostics=dict(pack=row.get("pack_diagnostic"), link=row.get("link_diagnostic")))

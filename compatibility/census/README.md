@@ -336,13 +336,13 @@ value built from it, with its byte count or as a trace argument. Stock
 prints the staging path, `/tmp/phpt-` plus eight random characters on the
 Linux runner. Both targets print the shorter virtual `/__phpc__` path.
 
-`EXPECTATION_ONLY` in [evidence.py](evidence.py) pins 23 of them: the PHPT
-hash, the stock exit status and all four complete transcript digests from
-#453. The staging directory always has the same length, and the digest
-splits out its exact bytes, so these digests should repeat across runs.
-Only #453 measured these paths. A second Linux run has yet to confirm the
-pins. Until then, a digest that does not repeat keeps its row unexpected,
-which fails closed. Only
+`EXPECTATION_ONLY` in [evidence.py](evidence.py) pins all 28. For 23 it
+holds the PHPT hash, the stock exit status and all four complete transcript
+digests from #453. The staging directory always has the same length, and
+the digest splits out its exact bytes, so these digests repeat across runs:
+the #463 replay reproduced all 23. A digest that does not repeat keeps its
+row unexpected, which fails closed. The other five are
+[truncated traces](#truncated-traces), pinned through trace digests. Only
 `phpc-8.4.29-linux-aarch64-v2` qualifies. A pinned row keeps the
 `expectation_only` outcome, its failed VM and embedded modes and its place
 in the tested denominator. It earns no credit. The gate stops treating it
@@ -353,27 +353,64 @@ as unexpected only when all of these hold:
 - run passed, and both VM and embedded failed and met the PHPT expectation
 - the verdict is `EXPECTATION_MATCH`
 - there is no pack or link diagnostic, XFAIL or external source
-- all four digests equal the pins
+- all four digests equal the pins, or for a truncated trace, all four
+  driver digests are present, the VM and embedded digests and all four trace
+  digests equal the pins
 
 Anything else keeps its ordinary outcome and stays unexpected. A genuine fix
 stays a strict pass with full credit only when it carries a digest for every
-stage and neither target digest equals its pin. The census runner, the
+stage and neither target digest equals its pin. A truncated trace also needs
+a trace digest for every stage, neither target trace digest equal to its
+pin. The census runner, the
 targeted sample, the distributed merge and the
 [certificate](../ci/certify.py) treat these paths like the
 [known failures](#known-linux-comparison-failures): only their rows carry
-the four digests, and missing, changed or relabeled evidence fails. The
-certificate reports how many it accepted.
+the four digests, only the truncated traces also carry four trace digests,
+and missing, extra, changed or relabeled evidence fails. The certificate
+reports how many it accepted, 28 when all are registered.
 
-The other five have no pin and stay unexpected:
+#### Truncated traces
+
 `Zend/tests/bug41209.phpt`, `bug45805.phpt`, `bug51394.phpt`,
-`bug72101.phpt` and `bug74164.phpt`, listed as
-`UNREPEATABLE_EXPECTATIONS`. Their uncaught stack traces cut the staged
-file argument to 15 bytes, which keeps five random characters of the
-staging directory. The digest cannot split out a partial directory name, so
-their stock and run digests change on every run. The
-[second-batch probe](../ci/second-batches.md#truncated-traces) repeats them
-with a separate trace digest that cuts out only that argument in verified
-stack frames. It changes no outcome, acceptance or pin here.
+`bug72101.phpt` and `bug74164.phpt` (#465) print an uncaught stack trace
+whose error handler received the staged file as an argument. PHP prints a
+string argument longer than `zend.exception_string_param_max_len` (15
+bytes) as its first 15 bytes and `...`: `'/tmp/phpt-k3x9a...'`. That keeps
+five random characters of the staging directory. The driver digest cannot
+split out a partial directory name, so their stock and run digests change
+on every run. The targets print the virtual path, so their digests repeat.
+
+Since #465 the [driver](../phpt.py) records a `traces` object beside
+`transcripts` for exactly these five release PHPT hashes (`TRACE_TESTS`).
+Each trace digest is `trace_digest()`, moved unchanged from the
+[second-batch probe](../ci/second-batches.md#truncated-traces). It cuts out
+only those 15 bytes in verified stack frames and changes on any other byte.
+`TRACE_EXPECTATIONS` lists the paths whose pins hold `traces`. Each pin
+holds the PHPT hash, stock exit 255, the VM and embedded transcript digests
+and the four trace digests, with no stock or run transcript digest. A row
+stays `expectation_only` with no credit, and stops being unexpected only
+when it meets every condition above, still carries a well-formed stock and
+run digest, and carries exactly the pinned trace digests.
+
+The evidence comes from private artifacts that are not in Git:
+
+- The #453 probe, at `ff215ea048f887ea8d52f7b54a132b2de52716bd`, gave the
+  same PHPT hashes, stock exit and VM and embedded digests as the pins.
+- The #463 replay, at `31d9e421fa361e3897765954d304d93ec09ce72e`, ran each
+  path in its batch container and in two new repeat containers. All three
+  gave the pinned VM and embedded digests. Both repeats gave the pinned
+  trace digests, with one cut span in stock and run and none in the
+  targets.
+
+The three #463 containers gave three different stock and run transcript
+digests for each path, so none is pinned.
+
+Limits: the pins describe one SDK and the Linux ARM64 runtime, whose
+staging path is `/tmp/phpt-` plus eight characters, and PHP's default
+15-byte limit. Any other SDK stays unexpected as before. The #463 repeats
+recorded trace digests through the probe's wrapper, with the same function
+the driver now calls. No census run has recorded the driver's own `traces`
+field yet, because no registered selection contains these paths.
 
 The four unexecuted cases join `UNEXECUTED` in
 [reviewed.py](../ci/reviewed.py) with their exact reasons, through
@@ -400,12 +437,14 @@ stay unexpected there, and the probe's frozen #450 counts still hold.
 No registered selection contains these 32 paths yet, so current reports,
 scores and gates do not change. Registering the batches stays a separate
 change. [`test_exceptions.py`](../ci/test_exceptions.py) runs offline and
-checks the pins, the reasons against the published row hashes, the gate,
-the merge, the certificate, the targeted check and negative controls. To
-check the pins against the private evidence, point `PHPC_EXCEPTION_EVIDENCE`
-at a directory with the #453 `second-batches.json` and a checkout of the
-`php-8.4.29` tag under `php-src/`. Without it, that test reports itself as
-skipped.
+checks the pins, the reasons against the published row hashes, the
+driver's trace field, the gate, the merge, the certificate, the targeted
+check and negative controls, including genuine trace fixes and tampered
+trace evidence. To check the pins against the private evidence, point
+`PHPC_EXCEPTION_EVIDENCE` at a directory with the #453 `second-batches.json`
+and a checkout of the `php-8.4.29` tag under `php-src/`, and
+`PHPC_TRACE_EVIDENCE` at the #463 `second-batches.json`. Without them,
+those tests report themselves as skipped.
 
 A successful pack alone earns no credit. The importer relies on the
 [driver](../phpt.py) recording VM PASS only after `exec` returns and matches
