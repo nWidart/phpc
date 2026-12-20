@@ -59,7 +59,7 @@ The audit runs [Composer discovery](../composer/#discovery) and PHP tokenization
 
 The audit and strict Composer builds block unreviewed resources containing the byte pair `<?`. This covers `<?php`, `<?=` and short tags even when the builder disables `short_open_tag`. It also blocks XML declarations, processing instructions, documentation examples and incidental matches in binary files. A file extension or a parse error cannot rule out readable PHP elsewhere in the file. The compiler preserves accepted resource bytes and keeps PHP modules on the separate compilation path.
 
-The [reviewed list](https://github.com/nWidart/phpc/blob/main/src/source.php) preserves nine private Composer resources from the locked examples. Each must match both the exact project-relative path and SHA-256 of the entire file.
+The [reviewed list](https://github.com/nWidart/phpc/blob/main/src/source.php) preserves nine private Composer resources from the locked examples. Each must match both the exact project-relative path and the SHA-256 of the entire file. A path may list more than one reviewed version: Routing’s `routing-1.0.xsd` is accepted as shipped in 8.2.1 and in 7.4.27, which drops two `firewall` attributes.
 
 - In the [Symfony Console example](https://github.com/nWidart/phpc/blob/main/examples/frameworks/symfony/composer.lock), DependencyInjection 7.4.27 ships `services-1.0.xsd`. Its only `<?` starts the XML declaration.
 - In the [Laravel example](https://github.com/nWidart/phpc/blob/main/examples/frameworks/laravel/composer.lock), Guzzle’s upgrade guide and six Symfony schemas contain XML declarations or a stylesheet instruction. Laravel’s exception renderer uses `<?` inside JavaScript.
