@@ -317,22 +317,31 @@ fn worker_run(root: &Path, entry: &str) -> (String, String) {
     )
 }
 
-#[test]
-fn web_persistent_worker_matches_fresh_requests() {
+// Returns false when the caller should return: the SDK is missing, or the
+// test already ran again in a child with the SDK tools first on PATH.
+fn on_runtime_path() -> bool {
     let Some(runtime) = env::var_os("PHPC_EMBED_RUNTIME") else {
         eprintln!("skipping persistent worker test: PHPC_EMBED_RUNTIME is unset");
-        return;
+        return false;
     };
     let bin = Path::new(&runtime).canonicalize().unwrap().join("bin");
     let path = env::var_os("PATH").unwrap_or_default();
-    if env::split_paths(&path).next().as_ref() != Some(&bin) {
-        let path = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap();
-        let status = Command::new(env::current_exe().unwrap())
-            .args(["--exact", std::thread::current().name().unwrap()])
-            .env("PATH", path)
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if env::split_paths(&path).next().as_ref() == Some(&bin) {
+        return true;
+    }
+    let path = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap();
+    let status = Command::new(env::current_exe().unwrap())
+        .args(["--exact", std::thread::current().name().unwrap()])
+        .env("PATH", path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    false
+}
+
+#[test]
+fn web_persistent_worker_matches_fresh_requests() {
+    if !on_runtime_path() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -414,4 +423,45 @@ fn web_persistent_worker_matches_fresh_requests() {
             "{log}"
         );
     }
+}
+
+// One lifecycle serves thousands of requests with a query string, cookies and
+// headers. Request data must not accumulate on the request heap.
+#[test]
+fn web_persistent_worker_keeps_memory_flat() {
+    if !on_runtime_path() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let fixture = Path::new("tests/fixtures/web/memory");
+    let app = root.join("app");
+    fs::create_dir_all(&app).unwrap();
+    fs::copy(fixture.join("worker.php"), app.join("worker.php")).unwrap();
+    let args: Vec<std::ffi::OsString> =
+        vec![app.join("worker.php").into(), root.join("worker").into()];
+    super::super::build_for(&args, Some(super::Host::Harness(fixture.join("host.c")))).unwrap();
+    fs::remove_dir_all(&app).unwrap();
+    let output = Command::new(root.join("worker"))
+        .current_dir(&root)
+        .env_clear()
+        .env("TMPDIR", &root)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let usage: Vec<i64> = stdout
+        .lines()
+        .enumerate()
+        .map(|(i, line)| {
+            // filter_input() and $_GET must both see this request's input.
+            let fields: Vec<_> = line.split(' ').collect();
+            assert_eq!(fields[1..], [i.to_string(), i.to_string()], "{line}");
+            fields[0].parse().unwrap()
+        })
+        .collect();
+    assert_eq!(usage.len(), 3000);
+    // Allow one-time growth from caches that warm up in early requests.
+    let growth = usage[2999] - usage[99];
+    assert!(growth < 4096, "grew {growth} bytes: {:?}", &usage[..10]);
 }
