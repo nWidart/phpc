@@ -585,6 +585,11 @@ fn resource_classification_is_independent_of_short_open_tag() {
         // The exact name of a reviewed resource cannot admit different bytes.
         (SERVICES_SCHEMA, b"<?xml version='1.0'?>", blocked),
         (
+            "vendor/symfony/routing/Loader/schema/routing/routing-1.0.xsd",
+            b"<?xml version='1.0'?>",
+            blocked,
+        ),
+        (
             "vendor/symfony/translation/Resources/schemas/xml.xsd",
             b"<?xml version='1.0'?><? echo 1; ?>",
             blocked,
@@ -675,6 +680,18 @@ fn locked_framework_resources_require_exact_paths_and_bytes() {
     ] {
         check_reviewed_resource(&laravel, name);
     }
+
+    // Routing 7.4.27 ships the 8.2.1 schema without its two "firewall"
+    // attributes. Rebuild those bytes from the locked 8.2.1 file.
+    let schema = "vendor/symfony/routing/Loader/schema/routing/routing-1.0.xsd";
+    let current = fs::read_to_string(laravel.join(schema)).unwrap();
+    let firewall = "    <xsd:attribute name=\"firewall\" type=\"xsd:string\" />\n";
+    assert_eq!(current.matches(firewall).count(), 2);
+    let older = tempfile::tempdir().unwrap();
+    let path = older.path().join(schema);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, current.replace(firewall, "")).unwrap();
+    check_reviewed_resource(older.path(), schema);
 }
 
 fn check_reviewed_resource(project: &Path, name: &str) {
